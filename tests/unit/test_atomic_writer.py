@@ -8,6 +8,7 @@ import os
 import shutil
 import stat
 import sys
+from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
@@ -134,21 +135,20 @@ def test_backup_racing_an_identical_name_does_not_overwrite(
     target.write_bytes(b"v1")
     when = datetime(2026, 8, 25, 3, 14, 10, 123456, tzinfo=UTC)
 
-    real_copy2 = shutil.copy2
+    real_copy = backups._copy_owner_only
     inner: list[BackupInfo] = []
 
-    def copy2_then_race(src: Path, dst: Path, *args: object, **kwargs: object) -> object:
-        result = real_copy2(src, dst, *args, **kwargs)
+    def copy_then_race(src: Path, dst: Path) -> None:
+        real_copy(src, dst)
         if not inner:  # only the outer call races; the inner one must not recurse
-            monkeypatch.setattr(shutil, "copy2", real_copy2)
+            monkeypatch.setattr(backups, "_copy_owner_only", real_copy)
             target.write_bytes(b"v2")
             info = create_backup(target, backup_dir=backup_dir, now=when)
             assert info is not None
             inner.append(info)
-            monkeypatch.setattr(shutil, "copy2", copy2_then_race)
-        return result
+            monkeypatch.setattr(backups, "_copy_owner_only", copy_then_race)
 
-    monkeypatch.setattr(shutil, "copy2", copy2_then_race)
+    monkeypatch.setattr(backups, "_copy_owner_only", copy_then_race)
     outer = create_backup(target, backup_dir=backup_dir, now=when)
 
     assert outer is not None
@@ -513,14 +513,14 @@ def test_backup_is_written_via_a_temp_file(tmp_path: Path, monkeypatch: pytest.M
     target.write_bytes(b"v1")
     target.chmod(0o644)
 
-    real_copy2 = shutil.copy2
+    real_copy = backups._copy_owner_only
     seen_dst: list[Path] = []
 
-    def fake_copy2(src: Path, dst: Path, *args: object, **kwargs: object) -> object:
+    def fake_copy(src: Path, dst: Path) -> None:
         seen_dst.append(Path(dst))
-        return real_copy2(src, dst, *args, **kwargs)
+        real_copy(src, dst)
 
-    monkeypatch.setattr(shutil, "copy2", fake_copy2)
+    monkeypatch.setattr(backups, "_copy_owner_only", fake_copy)
 
     real_link = os.link
     modes_at_link: list[int] = []
@@ -552,10 +552,10 @@ def test_failed_backup_copy_leaves_no_stray_temp_file(
     backup_dir = tmp_path / "backups"
     target.write_bytes(b"v1")
 
-    def failing_copy2(src: Path, dst: Path, *args: object, **kwargs: object) -> object:
+    def failing_copy(src: Path, dst: Path) -> None:
         raise OSError("disk gone")
 
-    monkeypatch.setattr(shutil, "copy2", failing_copy2)
+    monkeypatch.setattr(backups, "_copy_owner_only", failing_copy)
 
     with pytest.raises(AtomicWriteError):
         create_backup(target, backup_dir=backup_dir)
@@ -1048,21 +1048,20 @@ def test_backup_racing_an_identical_name_does_not_overwrite_without_hard_links(
 
     monkeypatch.setattr(atomic_writer.os, "link", unsupported_link)
 
-    real_copy2 = shutil.copy2
+    real_copy = backups._copy_owner_only
     inner: list[BackupInfo] = []
 
-    def copy2_then_race(src: Path, dst: Path, *args: object, **kwargs: object) -> object:
-        result = real_copy2(src, dst, *args, **kwargs)
+    def copy_then_race(src: Path, dst: Path) -> None:
+        real_copy(src, dst)
         if not inner:  # only the outer call races; the inner one must not recurse
-            monkeypatch.setattr(shutil, "copy2", real_copy2)
+            monkeypatch.setattr(backups, "_copy_owner_only", real_copy)
             target.write_bytes(b"v2")
             info = create_backup(target, backup_dir=backup_dir, now=when)
             assert info is not None
             inner.append(info)
-            monkeypatch.setattr(shutil, "copy2", copy2_then_race)
-        return result
+            monkeypatch.setattr(backups, "_copy_owner_only", copy_then_race)
 
-    monkeypatch.setattr(shutil, "copy2", copy2_then_race)
+    monkeypatch.setattr(backups, "_copy_owner_only", copy_then_race)
     outer = create_backup(target, backup_dir=backup_dir, now=when)
 
     assert outer is not None
@@ -1852,3 +1851,57 @@ def test_legacy_backup_notice_counts_a_bracketed_name(
 
     assert notice is not None
     assert "1 older backup " in notice
+
+
+@pytest.mark.skipif(os.name != "posix", reason="permission bits are not meaningful on this OS")
+def test_backup_temp_stays_owner_only_until_it_is_named_in_a_shared_backup_dir(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # An existing --backup-dir keeps its own (here world-readable) mode, so
+    # the temp copy must be 0600 at every step until it gets its final
+    # name, even from a 0644 database: copying the source's metadata must
+    # never copy its mode onto the temp, not even briefly.
+    target = tmp_path / "data.txt"
+    target.write_bytes(b"private keys")
+    target.chmod(0o644)
+    backup_dir = tmp_path / "shared-backups"
+    backup_dir.mkdir()
+    backup_dir.chmod(0o755)
+    seen: list[tuple[str, int]] = []
+
+    def record(step: str) -> None:
+        for temp in backup_dir.glob("*.tmp-*"):
+            seen.append((step, temp.stat().st_mode & 0o777))
+
+    def after(name: str, real: Callable[..., object]) -> Callable[..., object]:
+        def spy(*args: object, **kwargs: object) -> object:
+            result = real(*args, **kwargs)
+            record(name)
+            return result
+
+        return spy
+
+    def before(name: str, real: Callable[..., object]) -> Callable[..., object]:
+        def spy(*args: object, **kwargs: object) -> object:
+            record(name)
+            return real(*args, **kwargs)
+
+        return spy
+
+    monkeypatch.setattr(shutil, "copyfileobj", after("copyfileobj", shutil.copyfileobj))
+    monkeypatch.setattr(shutil, "copystat", after("copystat", shutil.copystat))
+    monkeypatch.setattr(os, "utime", after("utime", os.utime))
+    monkeypatch.setattr(os, "chmod", after("chmod", os.chmod))
+    monkeypatch.setattr(os, "link", before("link", os.link))
+    old_umask = os.umask(0o022)
+    try:
+        info = create_backup(target, backup_dir=backup_dir)
+    finally:
+        os.umask(old_umask)
+
+    assert seen
+    assert [step for step, mode in seen if mode != 0o600] == []
+    assert info is not None
+    assert info.path.stat().st_mode & 0o777 == 0o600
+    assert info.path.stat().st_mtime_ns == target.stat().st_mtime_ns
+    assert backup_dir.stat().st_mode & 0o777 == 0o755

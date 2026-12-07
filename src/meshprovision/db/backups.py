@@ -521,14 +521,7 @@ def create_backup(
     name = backup_name(name_targets[0], when)
     tmp_destination = fs_primitives.temp_sibling(resolved_dir, name)
     try:
-        shutil.copy2(target, tmp_destination)
-        # copy2 creates the temp at the process umask, then gives it the
-        # source's mode; the owner-only backup directory keeps it private
-        # until this chmod, which comes before it gets its final name.
-        try:
-            tmp_destination.chmod(FILE_MODE)
-        except OSError as chmod_exc:
-            _logger.debug("Failed to chmod backup %s: %s", tmp_destination, chmod_exc)
+        _copy_owner_only(target, tmp_destination)
         # Flushed before it gets its final name, so that name never points
         # at a copy the disk does not hold yet.
         fs_primitives.fsync_file(tmp_destination)
@@ -556,6 +549,29 @@ def create_backup(
         created_at=when,
         size_bytes=size_bytes,
     )
+
+
+def _copy_owner_only(source: Path, destination: Path) -> None:
+    """Copy ``source`` to a new ``destination`` that is owner-only throughout.
+
+    ``shutil.copy2`` would create ``destination`` at the process umask
+    (typically 0644) and write the whole database -- private keys
+    included -- before any mode change, and a ``--backup-dir`` that
+    already exists keeps its own mode (often 0755), so nothing else
+    would keep that copy private. ``destination`` is therefore created
+    ``0o600`` with ``O_CREAT | O_EXCL`` and keeps that mode: only the
+    source's timestamps are carried over (``os.utime``, which the
+    stale-temp sweep and backup ordering rely on), never its mode, as
+    ``shutil.copystat`` would.
+
+    Raises:
+        OSError: If ``destination`` already exists or any step fails.
+    """
+    fd = os.open(destination, os.O_CREAT | os.O_EXCL | os.O_WRONLY, FILE_MODE)
+    with os.fdopen(fd, "wb") as out, source.open("rb") as src:
+        shutil.copyfileobj(src, out)
+        copied = os.fstat(src.fileno())
+    os.utime(destination, ns=(copied.st_atime_ns, copied.st_mtime_ns))
 
 
 def _parse_backup_timestamp(name: str, target: Path) -> datetime | None:
@@ -594,7 +610,7 @@ def _backup_sort_key(path: Path, target: Path) -> tuple[datetime, float]:
     newest existing one, so two backups share a timestamp only when two
     writers race for the same name (one then carries a ``-N`` suffix)
     or a backup carries the legacy second-resolution format;
-    ``shutil.copy2`` (used by :func:`create_backup`) preserves
+    the copy :func:`create_backup` makes carries
     ``target``'s mtime onto each backup, and since ``target``'s mtime
     advances between writes, that mtime is normally a finer-grained
     tiebreaker for creation order. A backup collision suffix from

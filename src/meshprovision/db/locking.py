@@ -21,7 +21,7 @@ lock of any kind (see
 copiers do not need one: every write to the target installs a new inode
 with a single ``os.replace()``, so an ``open()`` that already resolved
 the path keeps reading the version it opened, through to completion.
-``shutil.copy2`` therefore always yields one complete, self-consistent
+A raw copy (``cp``, ``shutil.copy2``) therefore always yields one complete, self-consistent
 version of the target -- the pre-write one or the post-write one, never
 a mixture -- with no lock involved.
 

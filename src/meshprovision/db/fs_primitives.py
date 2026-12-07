@@ -33,10 +33,10 @@ Both classes of temp file -- a backup's temp copy and a target's own
 write temp -- are swept opportunistically at their creation sites, since
 a SIGKILL between creating one and renaming it leaves an orphan nothing
 else on disk ever reclaims. The sweep is age-guarded, and the guard
-cannot key off mtime alone: ``shutil.copy2`` restores the *source*
+cannot key off mtime alone: ``create_backup`` sets the *source*
 file's mtime onto a backup temp, so a temp created seconds ago from a
 month-old database looks a month old by mtime. Staleness is therefore
-``now - max(st_mtime, st_ctime)``, and ``st_ctime`` (which ``copystat``
+``now - max(st_mtime, st_ctime)``, and ``st_ctime`` (which that ``os.utime``
 bumps and which no userspace call can set backwards) keeps a live
 concurrent backup's temp file from being swept out from under it.
 """
@@ -110,10 +110,10 @@ def sweep_stale_temps(directory: Path, pattern: str) -> int:
 
     A match younger than :data:`STALE_TEMP_MIN_AGE_SECONDS` (read at call
     time) is kept. Age is measured as ``now - max(st_mtime, st_ctime)``,
-    not by mtime alone. ``shutil.copy2`` restores the source database's
+    not by mtime alone. ``create_backup`` sets the source database's
     mtime onto a backup temp, so an in-flight backup of a month-old
     database carries a month-old mtime the moment it is created; ``st_ctime`` is bumped
-    by that same ``copystat`` and cannot be moved backwards from
+    by that same ``os.utime`` and cannot be moved backwards from
     userspace, so taking the newer of the two errs towards keeping a
     file that might still be live.
 

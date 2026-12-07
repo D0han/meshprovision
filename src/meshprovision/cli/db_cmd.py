@@ -300,7 +300,7 @@ def db_backup(
 
     Note:
         Deliberately does not take the cross-process write lock (see
-        :mod:`meshprovision.db.locking`): ``shutil.copy2`` (used by
+        :mod:`meshprovision.db.locking`): the backup copy (made by
         :func:`~meshprovision.db.backups.create_backup`) reads whichever
         inode it opened through to completion even if a concurrent
         writer's ``os.replace`` re-points the path mid-copy. Do not "fix"

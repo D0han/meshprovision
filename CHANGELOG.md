@@ -2062,6 +2062,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Security
 
+- A backup written into an existing `--backup-dir` (which keeps its own
+  mode, often 0755) is now owner-only from the moment it is created: the
+  temporary copy used to be created at the umask (0644) and hold the whole
+  database, private keys included, until its mode was fixed, and a kill
+  in between left it readable by other users.
 - `mesh -vv` and `-vvv` no longer print the screen-lock PIN
   (`DeviceUIConfig.pin_code`), the Bluetooth pairing PIN, a lockdown
   passphrase or a channel URL (which carries the channel keys) from the
