@@ -266,8 +266,13 @@ def test_db_restore_refuses_without_confirmation_when_non_interactive(
     assert db_path.read_bytes() == before
 
 
+@pytest.mark.parametrize("answer", ["n\n", "\n"], ids=["no", "bare_enter"])
 def test_db_restore_declined_at_the_prompt_changes_nothing(
-    runner: CliRunner, env: dict[str, str], seed_db: Callable[..., Path], tmp_path: Path
+    runner: CliRunner,
+    env: dict[str, str],
+    seed_db: Callable[..., Path],
+    tmp_path: Path,
+    answer: str,
 ) -> None:
     backup_dir = tmp_path / "backups"
     db_path = seed_db(nodes=[NodeRecord(node_id="deadbe01", short_name="OLD1", region="EU_868")])
@@ -280,7 +285,7 @@ def test_db_restore_declined_at_the_prompt_changes_nothing(
         runner,
         ["--interactive", "db", "restore", str(old_backup), "--backup-dir", str(backup_dir)],
         env,
-        input="n\n",
+        input=answer,
     )
 
     assert result.exit_code == ExitCode.INTERRUPTED
@@ -759,13 +764,14 @@ def test_db_forget_refuses_without_confirmation_when_non_interactive(
     assert loaded.nodes[0]["archived_at"] == ""
 
 
+@pytest.mark.parametrize("answer", ["n\n", "\n"], ids=["no", "bare_enter"])
 def test_db_forget_declined_at_the_prompt_changes_nothing(
-    runner: CliRunner, env: dict[str, str], seed_db: Callable[..., Path]
+    runner: CliRunner, env: dict[str, str], seed_db: Callable[..., Path], answer: str
 ) -> None:
     db_path = seed_db(nodes=[NodeRecord(node_id="deadbe01", short_name="MT00")])
     before = db_fingerprint(db_path)
 
-    result = invoke(runner, ["--interactive", "db", "forget", "deadbe01"], env, input="n\n")
+    result = invoke(runner, ["--interactive", "db", "forget", "deadbe01"], env, input=answer)
 
     assert result.exit_code == ExitCode.INTERRUPTED
     assert "Aborted." in result.stderr

@@ -1193,8 +1193,9 @@ def test_mismatched_pending_keypair_is_never_adopted(
     _assert_no_secrets(second.stderr)
 
 
+@pytest.mark.parametrize("answer", ["n\n", "\n"], ids=["no", "bare_enter"])
 def test_declining_the_apply_prompt_aborts_before_any_write(
-    runner: CliRunner, env: dict[str, str], bus: DeviceBus
+    runner: CliRunner, env: dict[str, str], bus: DeviceBus, answer: str
 ) -> None:
     iface = bus.use(FakeMeshInterface("deadbe01"))
     db_path = Path(env["MESHPROVISION_DB_PATH"])
@@ -1203,7 +1204,7 @@ def test_declining_the_apply_prompt_aborts_before_any_write(
     # --interactive is mandatory here: CliRunner's stdin is not a TTY, so the
     # prompt would otherwise become a NonInteractiveError instead of a decline.
     result = invoke(
-        runner, ["--interactive", "provision", "--port", "/dev/ttyFAKE0"], env, input="n\n"
+        runner, ["--interactive", "provision", "--port", "/dev/ttyFAKE0"], env, input=answer
     )
 
     assert result.exit_code == int(ExitCode.INTERRUPTED)

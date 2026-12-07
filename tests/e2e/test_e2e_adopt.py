@@ -1404,14 +1404,17 @@ def test_adopt_does_not_warn_about_its_own_previously_persisted_fingerprint(
     assert not any("CVE-2025-52464" in w for w in json.loads(second.stdout)["warnings"])
 
 
+@pytest.mark.parametrize("answer", ["n\n", "\n"], ids=["no", "bare_enter"])
 def test_declining_the_adopt_prompt_writes_nothing(
-    runner: CliRunner, env: dict[str, str], bus: DeviceBus
+    runner: CliRunner, env: dict[str, str], bus: DeviceBus, answer: str
 ) -> None:
     db_path = Path(env["MESHPROVISION_DB_PATH"])
     before = db_fingerprint(db_path)
     iface = bus.use(FakeMeshInterface("deadbe01"))
 
-    result = invoke(runner, ["--interactive", "adopt", "--port", "/dev/ttyFAKE0"], env, input="n\n")
+    result = invoke(
+        runner, ["--interactive", "adopt", "--port", "/dev/ttyFAKE0"], env, input=answer
+    )
 
     assert result.exit_code == int(ExitCode.INTERRUPTED)
     assert "Aborted." in result.stderr

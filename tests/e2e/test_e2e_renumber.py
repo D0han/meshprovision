@@ -179,15 +179,20 @@ def test_db_renumber_refuses_without_confirmation_when_non_interactive(
     assert db_fingerprint(db_path) == before
 
 
+@pytest.mark.parametrize("answer", ["n\n", "\n"], ids=["no", "bare_enter"])
 def test_db_renumber_declined_at_the_prompt_changes_nothing(
-    runner: CliRunner, env: dict[str, str], seed_db: Callable[..., Path], keypair: KeyPair
+    runner: CliRunner,
+    env: dict[str, str],
+    seed_db: Callable[..., Path],
+    keypair: KeyPair,
+    answer: str,
 ) -> None:
     db_path = _seed_keyed(seed_db, keypair)
     before = db_fingerprint(db_path)
     new = key_derived_id(keypair.public)
 
     result = invoke(
-        runner, ["--interactive", "db", "renumber", _OLD.hex, new.hex], env, input="n\n"
+        runner, ["--interactive", "db", "renumber", _OLD.hex, new.hex], env, input=answer
     )
 
     assert result.exit_code == ExitCode.INTERRUPTED
