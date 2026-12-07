@@ -368,7 +368,8 @@ def test_without_a_memo_the_probe_and_every_region_are_still_asked(tmp_path: Pat
 
 
 @respx.mock
-def test_a_single_region_is_asked_directly_without_probe_or_memo(tmp_path: Path) -> None:
+def test_a_single_region_is_asked_directly_without_probe(tmp_path: Path) -> None:
+    """A memo entry for a region not configured is neither asked nor dropped."""
     now = [_NOW]
     mocked = _mock(found_in=None)
     memo = _memo(tmp_path, now)
@@ -692,6 +693,35 @@ def test_without_a_memo_a_stale_match_asks_every_region_once_and_the_freshest_wi
     assert mocked.calls() == {"status": 1, "Zachód": 1, "Gdańsk": 1, "Rzeszów": 1}
     assert client.stats.network_requests == 1 + len(regions)
     assert _memo(tmp_path, now).region_for(_NODE) == "Gdańsk"
+
+
+@respx.mock
+def test_a_single_region_remembers_a_found_node_with_the_same_requests(tmp_path: Path) -> None:
+    """Round 75 F1: `mesh network` reads the memo; one region never wrote it."""
+    now = [_NOW]
+    mocked = _mock(found_in="Gdańsk")
+    source, client = _source(tmp_path, now, regions=("Gdańsk",), memo=_memo(tmp_path, now))
+
+    assert source.fetch_node(_NODE) is not None
+
+    assert mocked.calls() == {"status": 0, "Zachód": 0, "Gdańsk": 1, "Rzeszów": 0}
+    assert client.stats.network_requests == 1
+    assert _memo(tmp_path, now).region_for(_NODE) == "Gdańsk"
+
+
+@respx.mock
+def test_a_single_region_forgets_a_node_it_no_longer_has(tmp_path: Path) -> None:
+    now = [_NOW]
+    mocked = _mock(found_in=None)
+    memo = _memo(tmp_path, now)
+    memo.remember(_NODE, "Gdańsk")
+    source, client = _source(tmp_path, now, regions=("Gdańsk",), memo=memo)
+
+    assert source.fetch_node(_NODE) is None
+
+    assert mocked.calls() == {"status": 0, "Zachód": 0, "Gdańsk": 1, "Rzeszów": 0}
+    assert client.stats.network_requests == 1
+    assert _memo(tmp_path, now).region_for(_NODE) is None
 
 
 @respx.mock

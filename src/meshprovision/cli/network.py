@@ -149,9 +149,14 @@ def _exit(ctx: CliContext, report: NetworkReport, code: int) -> None:
     Raises:
         SystemExit: With ``code``, when it is not 0.
     """
-    if code == ExitCode.DATASOURCE and report.refresh is None:
+    if code == ExitCode.DATASOURCE:
         regions = ", ".join(region.region for region in report.regions)
-        ctx.error(f"No stored data for {regions}; run without --no-fetch to fetch it.")
+        if report.refresh is None:
+            ctx.error(f"No stored data for {regions}; run without --no-fetch to fetch it.")
+        elif report.refresh.failures:
+            ctx.error(f"No data for {regions}: the fetch failed and nothing is stored yet.")
+        else:
+            ctx.error(f"No data for {regions}: lorastats returned none and nothing is stored.")
     if code:
         raise SystemExit(code)
 

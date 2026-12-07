@@ -364,7 +364,7 @@ def test_a_node_unknown_to_lorastats_costs_exactly_one_request(
     assert json.loads(first.stdout)["failures"] == []
 
 
-def test_a_single_region_flag_is_asked_directly_without_probe_or_memo(
+def test_a_single_region_flag_is_asked_directly_and_remembered(
     runner: CliRunner,
     env: dict[str, str],
     seed_db: Callable[..., Path],
@@ -381,7 +381,9 @@ def test_a_single_region_flag_is_asked_directly_without_probe_or_memo(
         assert _calls(routes) == {"Gdańsk": 1, "Zachód": 0, "status": 0}
 
     assert _requests(result.stdout) == 1
-    assert not (Path(env["MESHPROVISION_CACHE_DIR"]) / REGION_MEMO_FILENAME).exists()
+    # Round 75 F1: without the memo, `mesh network` never learned this region.
+    memo = json.loads((Path(env["MESHPROVISION_CACHE_DIR"]) / REGION_MEMO_FILENAME).read_text())
+    assert memo["nodes"][_NODE]["region"] == "Gdańsk"
 
 
 def test_a_status_probe_failure_is_reported_as_a_lorastats_failure(

@@ -288,6 +288,20 @@ def test_a_rate_limit_without_stored_data_exits_three(
     assert result.exit_code == 3, result.output
     assert "no data yet" in result.stdout
     assert lorastats.listed == []
+    # Round 75 F2: STDERR says so for every exit 3, not only with --no-fetch.
+    assert "No data for PL: the fetch failed and nothing is stored yet." in result.stderr
+
+
+def test_a_failed_fetch_with_json_still_says_why_on_stderr(
+    runner: CliRunner, env: dict[str, str], seed_db: Callable[..., Path]
+) -> None:
+    _seed(seed_db)
+
+    result, _ = _run(runner, env, ["keys", "--region", "PL", "--json"], _Lorastats(status=503))
+
+    assert result.exit_code == 3, result.output
+    assert json.loads(result.stdout)
+    assert "No data for PL: the fetch failed and nothing is stored yet." in result.stderr
 
 
 def test_a_failed_refresh_with_stored_data_exits_seven_and_shows_it(

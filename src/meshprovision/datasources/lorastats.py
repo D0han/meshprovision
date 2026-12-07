@@ -50,7 +50,8 @@ answers with a fresh record, one for a node lorastats does not know, and
 at most ``1 + len(regions)`` otherwise (the status probe plus every
 region, the memo's included), with at most :data:`LORASTATS_MAX_REGIONS`
 regions. A single region is asked directly, exactly one request per
-node, without probe or memo.
+node, without the status probe; the memo is still updated from its
+answer, since ``mesh network`` learns our regions from it.
 """
 
 from __future__ import annotations
@@ -191,8 +192,8 @@ class LorastatsSource(BaseHTTPDataSource):
             region_list: Where to get the regions when none are
                 configured, on first use.
             region_memo: Where to remember the region each node was found
-                in, when more than one region is asked. ``None``
-                remembers nothing (the status probe still applies).
+                in (with one region too: ``mesh network`` reads it).
+                ``None`` remembers nothing (the status probe still applies).
 
         Raises:
             meshprovision.errors.MissingContactError: If ``contact`` is
@@ -263,7 +264,8 @@ class LorastatsSource(BaseHTTPDataSource):
     ) -> NodeObservation | None:
         """Fetch one node's observation from the region it lives in.
 
-        With more than one configured region, the memo's region is asked
+        A single configured region is asked directly, and the memo is
+        updated from its answer. With more than one, the memo's region is asked
         first; when it does not answer, or there is none, the status endpoint
         is asked whether lorastats knows the node (no region is asked when it
         does not), then every other configured region in order. When it
@@ -320,6 +322,7 @@ class LorastatsSource(BaseHTTPDataSource):
             regions = self._configured()
             if len(regions) == 1:
                 found = self._search(nid, regions, tracker, force_refresh)
+                self._update_memo(nid, found, self._remembered_region(nid, regions))
             else:
                 found = self._search_learning(nid, regions, tracker, force_refresh)
         finally:
@@ -357,13 +360,31 @@ class LorastatsSource(BaseHTTPDataSource):
         else:
             others = tuple(candidate for candidate in regions if candidate != remembered)
             found = self._search(nid, others, tracker, force_refresh, known=first)
-        if self._memo is not None:
-            if found is None:
-                if remembered is not None:
-                    self._memo.forget(nid)
-            elif found[1] != remembered:
-                self._memo.remember(nid, found[1])
+        self._update_memo(nid, found, remembered)
         return found
+
+    def _update_memo(
+        self, nid: NodeId, found: tuple[NodeObservation, str] | None, remembered: str | None
+    ) -> None:
+        """Remember the region that answered, or forget one that no longer does.
+
+        Done for a single configured region too: ``mesh network`` reads
+        the memo to learn which regions our nodes live in, and without
+        it would keep asking for a ``mesh status`` run that never wrote
+        one. No request is made either way.
+
+        Args:
+            nid: The node looked up.
+            found: The observation and the region that answered, or ``None``.
+            remembered: The memo's configured region for ``nid``, or ``None``.
+        """
+        if self._memo is None:
+            return
+        if found is None:
+            if remembered is not None:
+                self._memo.forget(nid)
+        elif found[1] != remembered:
+            self._memo.remember(nid, found[1])
 
     def _remembered_region(self, nid: NodeId, regions: tuple[str, ...]) -> str | None:
         """Return the memo's region for ``nid`` when it is one of ``regions``.
