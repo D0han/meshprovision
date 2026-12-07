@@ -501,9 +501,9 @@ def test_from_backup_profile_re_adopt_reporting_no_admin_keys_still_clears_them(
     tmp_path: Path,
     keypair_factory: Callable[[], KeyPair],
 ) -> None:
-    """The counterpart: a profile does report its (empty) admin-key list, which replaces."""
+    """The counterpart: a profile's security section reports its (empty) admin-key list."""
     _seed_observed_with_admin_keys(seed_db, keypair_factory(), keypair_factory())
-    cfg = write_profile_cfg(tmp_path / "profile.cfg")
+    cfg = write_profile_cfg(tmp_path / "profile.cfg", with_security=True)
 
     result = invoke(
         runner,
@@ -519,6 +519,94 @@ def test_from_backup_profile_re_adopt_reporting_no_admin_keys_still_clears_them(
     node = NodeRecord.from_row(ods.load_database(Path(env["MESHPROVISION_DB_PATH"])).nodes[0])
     assert node.authorized_admin_keys == ()
     assert node.unregistered_admin_keys == ()
+
+
+_OWNER_ONLY_YAML = "owner: Meshtastic MT01\nowner_short: MT01\n"
+_LORA_ONLY_YAML = _OWNER_ONLY_YAML + "config:\n  lora:\n    region: US\n"
+
+
+@pytest.mark.parametrize(
+    ("profile_text", "region"),
+    [(_OWNER_ONLY_YAML, "EU_868"), (_LORA_ONLY_YAML, "US")],
+    ids=["owner-only", "lora-only"],
+)
+def test_from_backup_re_adopt_keeps_every_section_the_profile_does_not_carry(
+    runner: CliRunner,
+    env: dict[str, str],
+    seed_db: Callable[..., Path],
+    tmp_path: Path,
+    keypair_factory: Callable[[], KeyPair],
+    profile_text: str,
+    region: str,
+) -> None:
+    """Round 76 S1: a missing section is not one full of protobuf defaults.
+
+    Without ``device`` the role is not CLIENT, without ``lora`` the region is
+    not UNSET, and without ``security`` the admin keys are not "none".
+    """
+    admin, stray = keypair_factory(), keypair_factory()
+    seed_db(
+        nodes=[
+            NodeRecord(
+                node_id="a0cb5cc4",
+                management=ManagementMode.OBSERVED,
+                role="ROUTER",
+                region="EU_868",
+                authorized_admin_keys=("ADMIN1_pub",),
+                unregistered_admin_keys=(encode_key(stray.public),),
+            )
+        ],
+        keys=[
+            KeyRecord.from_material(
+                "ADMIN1", KeyType.ADMIN_PUBLIC, admin.public, origin=KeyOrigin.CAPTURED
+            )
+        ],
+    )
+    profile = tmp_path / "profile.yaml"
+    profile.write_text(profile_text)
+
+    result = invoke(
+        runner,
+        [
+            *("adopt", "--from-backup", str(profile), "--node-id", "!a0cb5cc4"),
+            *("--no-lookup", "--json", "--yes"),
+        ],
+        env,
+    )
+
+    assert result.exit_code == 0, result.output
+    assert json.loads(result.stdout)["admin_keys_reported"] is False
+    node = NodeRecord.from_row(ods.load_database(Path(env["MESHPROVISION_DB_PATH"])).nodes[0])
+    assert node.role == "ROUTER"
+    assert node.region == region
+    assert node.authorized_admin_keys == ("ADMIN1_pub",)
+    assert [key.get_secret_value() for key in node.unregistered_admin_keys] == [
+        encode_key(stray.public)
+    ]
+
+
+def test_from_backup_re_adopt_with_a_default_valued_section_still_replaces(
+    runner: CliRunner, env: dict[str, str], seed_db: Callable[..., Path], tmp_path: Path
+) -> None:
+    """A section the profile carries is a report, even when every value is the default."""
+    seed_db(
+        nodes=[NodeRecord(node_id="a0cb5cc4", management=ManagementMode.OBSERVED, role="ROUTER")]
+    )
+    profile = tmp_path / "profile.yaml"
+    profile.write_text(_OWNER_ONLY_YAML + "config:\n  device: {}\n")
+
+    result = invoke(
+        runner,
+        [
+            *("adopt", "--from-backup", str(profile), "--node-id", "!a0cb5cc4"),
+            *("--no-lookup", "--yes"),
+        ],
+        env,
+    )
+
+    assert result.exit_code == 0, result.output
+    node = NodeRecord.from_row(ods.load_database(Path(env["MESHPROVISION_DB_PATH"])).nodes[0])
+    assert node.role == "CLIENT"
 
 
 def test_from_backup_conflicting_node_id_refuses_without_force(

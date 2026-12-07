@@ -1277,8 +1277,13 @@ def write_profile_cfg(
     channel_url: str = "",
     public_key: bytes = b"",
     private_key: bytes = b"",
+    with_security: bool = False,
 ) -> Path:
-    """Write a synthetic ``.cfg`` ``DeviceProfile`` backup to ``path``."""
+    """Write a synthetic ``.cfg`` ``DeviceProfile`` backup to ``path``.
+
+    ``with_security`` carries a ``security`` section even with no keys set
+    (an empty admin-key list a re-adopt must take as reported).
+    """
     profile = clientonly_pb2.DeviceProfile()
     profile.long_name = long_name
     profile.short_name = short_name
@@ -1286,6 +1291,8 @@ def write_profile_cfg(
         profile.channel_url = channel_url
     profile.config.lora.region = config_pb2.Config.LoRaConfig.EU_868
     profile.config.device.role = config_pb2.Config.DeviceConfig.CLIENT
+    if with_security:
+        profile.config.security.SetInParent()
     if public_key:
         profile.config.security.public_key = public_key
     if private_key:

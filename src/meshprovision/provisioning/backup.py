@@ -304,26 +304,56 @@ def live_config_from_backup(bundle: BackupBundle, *, node_id: NodeId) -> detect.
         role_raw=role_raw,
         firmware_version=firmware_version,
     )
-    if bundle.profile is None:
-        # No .cfg/.yaml was supplied, so local_config/module_config above
-        # are bare protobuf messages with no data behind them at all --
-        # every "sections"/"module_sections" scalar detect.py just read
-        # off them is a protobuf zero-value (role=CLIENT, region=UNSET,
-        # ...), indistinguishable downstream from a genuine observation.
-        # A node-db-only export (the easiest backup for an operator to
-        # produce) carries no config section whatsoever; strip the
-        # fabricated section data here rather than let it masquerade as
-        # observed truth. hw_model/firmware_version/security are
-        # unaffected -- they come from `entry`, not these sections, and
-        # remain real when `entry` itself is real. A recognized role IS
-        # real too (NodeDbEntry.role is the one section-shaped field this
-        # source can genuinely report -- NodeDbEntry has no region field
-        # at all) so it alone survives the strip.
-        kept_sections: dict[str, Mapping[str, object]] = (
-            {"device": {"role": role_recognized}} if role_recognized is not None else {}
-        )
-        result = replace(result, sections=kept_sections, module_sections={}, module_enabled={})
-    return result
+    return _reported_sections_only(result, bundle.profile, role_recognized=role_recognized)
+
+
+def _reported_sections_only(
+    result: detect.LiveConfig, profile: ProfileBackup | None, *, role_recognized: str | None
+) -> detect.LiveConfig:
+    """Drop every config section the backup does not actually carry.
+
+    ``detect`` reads every section off the protobuf messages, so a section
+    the backup never mentions reads as its protobuf zero values (role
+    ``CLIENT``, region ``UNSET``, ...), indistinguishable downstream from a
+    genuine observation: a re-adopt from an owner-only or lora-only profile
+    would overwrite the recorded region and role with them. Only a section
+    the profile has (``HasField``) is kept -- one it carries with default
+    values is still a real report, and still replaces. A node-db export
+    carries no section at all; its recognized role (the one section-shaped
+    field it can report) is kept as ``device.role`` when the profile has no
+    ``device`` section of its own. ``hw_model``, ``firmware_version`` and
+    ``security`` are unaffected: they do not come from these sections.
+
+    Args:
+        result: The live config built from the backup's messages.
+        profile: The parsed profile, or ``None`` when only a node-db
+            export was given.
+        role_recognized: The node-db entry's recognized role, when it
+            filled in the role, else ``None``.
+
+    Returns:
+        ``result`` with only the reported sections.
+    """
+
+    def carried(message: str, name: str) -> bool:
+        return profile is not None and getattr(profile, message).HasField(name)
+
+    sections: dict[str, Mapping[str, object]] = {
+        name: fields for name, fields in result.sections.items() if carried("local_config", name)
+    }
+    if role_recognized is not None and "device" not in sections:
+        sections["device"] = {"role": role_recognized}
+    module_sections = {
+        name: fields
+        for name, fields in result.module_sections.items()
+        if carried("module_config", name)
+    }
+    module_enabled = {
+        name: enabled for name, enabled in result.module_enabled.items() if name in module_sections
+    }
+    return replace(
+        result, sections=sections, module_sections=module_sections, module_enabled=module_enabled
+    )
 
 
 def suggest_node_ids_by_name(

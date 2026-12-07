@@ -341,8 +341,9 @@ class BackupSource:
             has no channel, or its PSK is not the 32-byte AES256 form.
         warnings: The backup bundle's own warnings, plus the skipped-PSK
             warning when a channel PSK could not be recorded.
-        reports_admin_keys: Whether a profile was given: a node-db export
-            alone carries no admin keys.
+        reports_admin_keys: Whether a profile with a ``security`` section
+            was given: a node-db export, or a profile without that
+            section (owner-only, lora-only), carries no admin keys.
     """
 
     live: LiveConfig
@@ -413,5 +414,6 @@ def read_backup_source(
         fixed_position=bundle.fixed_position,
         channel=channel,
         warnings=warnings,
-        reports_admin_keys=bundle.profile is not None,
+        reports_admin_keys=bundle.profile is not None
+        and bundle.profile.local_config.HasField("security"),
     )
