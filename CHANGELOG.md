@@ -776,6 +776,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- A loranet entry reporting an uptime past 32 bits (or a negative one) is
+  dropped as a coercion failure: one past `timedelta`'s range, for a node
+  lorastats also reports a `LastBoot` for, crashed the whole `mesh status`
+  table (and `--watch`) with a traceback.
+- A known-bad-keys blocklist saved with a UTF-8 byte-order mark loads (the
+  mark broke its first-line comment: `mesh db verify` exited 6), and one
+  that is not UTF-8 is a key-material error naming the file instead of a
+  raw `UnicodeDecodeError`. `scripts/update_known_bad_keys.py` reads both
+  its source and its target the same way.
+- The `is_muted` docs said a muted channel's traffic is not relayed: it
+  only silences notifications; what a node relays is unchanged.
 - The "Another mesh command is using the node database" hint no longer
   blames only `mesh provision` or `mesh admin`: `mesh adopt`, `mesh db
   forget`/`renumber`/`restore` and `mesh init` take the same lock (`mesh
@@ -2088,6 +2099,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Security
 
+- A backup interrupted with Ctrl-C no longer leaves its temp copy (the
+  whole database, private keys included) in the backup directory, where
+  only a later backup into the same directory would remove it.
 - `mesh adopt --from-backup` no longer expands a YAML file's merge keys
   (`<<: [*a, *a, ...]`) while detecting its format, before the alias
   refusal ran. On PyYAML 6.0 a crafted file of a few hundred bytes takes a
