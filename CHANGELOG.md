@@ -212,9 +212,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   template switch `sync_peers` (on by default; set `false` to opt out) makes
   `mesh provision` do the same as its last step; a failure there is a
   warning.
-- Single `mesh` console script (distribution `meshprovision`) with eight
-  subcommands/subcommand groups: `init`, `provision`, `status`, `admin`,
-  `db`, `adopt`, `template`, and `peers`.
+- Single `mesh` console script (distribution `meshprovision`) with eleven
+  subcommands/subcommand groups: `init`, `provision`, `status`, `health`,
+  `network`, `remote`, `admin`, `db`, `adopt`, `template`, and `peers`.
 - `mesh init`: creates whatever first-run artifacts (`.env`,
   `config/template.yaml`, `data/nodes_db.ods`) are still missing --
   prompts once for `MESHPROVISION_CONTACT`, the one setting with no
@@ -254,11 +254,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `mesh db list`: offline counterpart to `mesh status` -- a plain dump of the
   `Nodes` sheet's own content, with no device connection or external data
   source involved. Like its table, "No nodes found." goes to STDERR.
-- `mesh template validate`: a sixth subcommand group. Validates the
-  configured template file with no database or device needed, letting a
-  template failure be the command's own real result rather than the
-  degraded-to-a-warning treatment `mesh db verify`'s own template
-  cross-check deliberately gives it.
+- `mesh template validate`, in the `mesh template` subcommand group:
+  validates the configured template file with no database or device
+  needed, letting a template failure be the command's own real result
+  rather than the degraded-to-a-warning treatment `mesh db verify`'s own
+  template cross-check deliberately gives it.
 - `mesh db forget`: archives (soft-deletes) a node via a new
   `archived_at` column -- the row (including `authorized_admin_keys` and
   `notes`) is never deleted, so audit history survives. An archived node
@@ -308,7 +308,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `hw_model` -> chipset lookup, protobuf enum <-> name mapping, and a dedicated
   exception hierarchy rooted at `MeshprovisionError` with mapped exit codes.
 - Pydantic template and settings models, with byte-accurate name-length
-  validation (4-byte `short_name`, 39-byte `long_name`) and namespace-capacity
+  validation (4-byte `short_name`, 25-byte `long_name`) and namespace-capacity
   computation, warning and exhaustion handling.
 - TTL disk cache wrapping every outbound HTTP request, with TLS verification,
   timeouts, and retry with exponential backoff on 5xx/network errors only.
@@ -326,8 +326,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   every command, the security model, and Linux Mint troubleshooting: a
   landing-page README plus a `docs/` directory (see `### Changed` below).
 - `-v`/`--verbose` (repeatable, global): `-v` raises this tool's own logs to
-  `DEBUG`; `-vv` additionally unmutes `meshtastic`/`httpx`; `-vvv` also
-  unmutes `bleak`/`httpcore`/`urllib3`. An explicit `--log-level` still wins.
+  `INFO`; `-vv` to `DEBUG`, additionally unmuting `meshtastic`/`httpx`;
+  `-vvv` also unmutes `bleak`/`httpcore`/`urllib3`. An explicit
+  `--log-level` still wins.
   Every connect (serial/BLE/TCP, including `mesh adopt`, which previously
   printed nothing at all between device selection and its report) now prints
   a `Connecting over ...` line and, while the connection is in flight, a
@@ -497,7 +498,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   or `--contact ADDRESS`, whichever it needs, instead of a generic hint.
 - Runtime dependencies now declare lower bounds: protobuf 6.31 (an
   older one made every live configuration read fail), click 8.2, httpx
-  0.25, pydantic 2.0, structlog 22.1, cryptography 38.0.4, rich 13.3.1,
+  0.25, pydantic 2.8, structlog 22.1, cryptography 38.0.4, rich 13.3.1,
   python-dotenv 0.21, platformdirs 2.6.2 and odfpy 1.4.1. The build
   backend is held below hatchling 2.
 - `MESHPROVISION_CONTACT` (and `mesh init --contact`) must be an email
@@ -632,9 +633,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `mesh status` no longer asks the lorastats region `PL` by default: it is
   not a region on lorastats.pl, which answers an unknown region with an empty
   list. At most 16 regions can be configured.
-- `mesh status` now colors each row by how long ago the node was last
-  seen: green within 24 hours, yellow within 2 days, orange within a
-  week, red beyond that, and dim when it was never seen. Previously the
+- `mesh status` now colors by how long ago the node was last seen:
+  green within 24 hours, yellow within 2 days, orange within a week, red
+  beyond that, and dim when it was never seen (per cell, not per row:
+  see the `Added` entry on colored cells). Previously the
   color followed the online/stale/offline label (2 and 24 hour
   defaults). The `Status` label, `--stale-after`/`--offline-after` and
   the exit code are unchanged.
