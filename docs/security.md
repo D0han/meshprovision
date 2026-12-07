@@ -27,7 +27,8 @@ Inbound only. The template's `admin_nodes` public keys are resolved from
 the `Keys` sheet and written into the target's `config.security.admin_key`
 (Python API: `security.adminKey`) — a `repeated bytes` field, capacity 3.
 A non-empty `admin_nodes` is the node's whole admin key set: any other
-admin key on the device is removed. An empty `admin_nodes` keeps every
+admin key on the device is removed, and a named key that fails the audit
+is left out, so if none passes the device ends up with no admin key. An empty `admin_nodes` keeps every
 admin key the device already holds (only one that fails the weak-key
 audit, below, is removed), so emptying the list never retires an admin:
 name the admins that stay instead.
@@ -130,14 +131,16 @@ under a new node id, the one derived from its new key, so `mesh provision`
 sees a node it does not know (FOREIGN), not a key change, and only the
 device's names still tie it to its row. The plan warns
 (`name_matches_active_row`) when its short or long name is an active
-row's. Decline, run the `mesh db renumber OLD NEW --force` the warning
+row's. A name proves nothing, since any board can carry it: make sure it
+is the same physical board before moving the row. If it is, decline, run the `mesh db renumber OLD NEW --force` the warning
 names (`--force` because no recorded key proves the new id), and re-run
 `mesh provision`: the row, its keys and every admin key reference to them
 move to the new id, and the re-run records the device's new key, or, when
 the old key is an authorized admin key, refuses as above and names the
 `mesh admin import --overwrite` to run. Accepting the plan instead enrolls
 the device as another node and leaves the old row, with the key the
-device no longer holds, authorized wherever it was.
+device no longer holds, authorized wherever it was. A replacement or a
+different board should be enrolled as a new node, and the old row retired.
 
 ## CVE-2025-52464 and the weak-key audit
 

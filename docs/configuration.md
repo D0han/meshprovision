@@ -267,8 +267,9 @@ unresolvable ref is an error naming the ref and pointing at
 "repairs" the list toward three.
 
 A non-empty list is the device's whole admin key set: the keys it names
-are authorized and every other admin key on the device is removed
-(`live_admin_key_revoked`). An empty list means no opinion, not zero
+that pass the weak-key audit are authorized and every other admin key on
+the device is removed (`live_admin_key_revoked`), so if none of them
+passes, the device is left with no admin key. An empty list means no opinion, not zero
 admins: the device keeps every admin key it already holds (only one that
 fails the weak-key audit is removed), so clearing the list to retire the
 last admin revokes nothing. To retire an admin, name the ones that stay
