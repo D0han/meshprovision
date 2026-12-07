@@ -27,6 +27,7 @@ from rich.table import Table
 from rich.text import Text
 
 from meshprovision.battery import is_external_power
+from meshprovision.name_pattern import SHORT_NAME_MAX_BYTES
 from meshprovision.nodeid import NODE_ID_COLUMN_WIDTH
 from meshprovision.status import timefmt
 from meshprovision.status.cadence import Cadence, CadenceSource, interval_text
@@ -190,6 +191,18 @@ AVAILABILITY_LABELS: Final[MappingProxyType[Availability, str]] = MappingProxyTy
     }
 )
 """Display label for the ``Status`` column, by availability."""
+
+_PINNED_COLUMN_WIDTHS: Final[Mapping[str, int]] = MappingProxyType(
+    {
+        "Node": NODE_ID_COLUMN_WIDTH,
+        "Short": max(len("Short"), SHORT_NAME_MAX_BYTES),
+        "Status": max(len(label) for label in AVAILABILITY_LABELS.values()),
+    }
+)
+"""Columns kept whole on one line however narrow the console (80 columns
+without a terminal): what tells the rows apart, the node id or, with it
+hidden by default, the short name, and its status. Rich squeezes the
+other columns to make room."""
 
 _AVAILABILITY_STYLES: Final[MappingProxyType[Availability, str]] = MappingProxyType(
     {
@@ -597,10 +610,8 @@ def build_table(
 
     table = Table(title=None, box=box.SIMPLE_HEAVY, header_style="bold")
     for header, justify in columns:
-        node = header == "Node"
-        table.add_column(
-            header, justify=justify, no_wrap=node, min_width=NODE_ID_COLUMN_WIDTH if node else None
-        )
+        pinned = _PINNED_COLUMN_WIDTHS.get(header)
+        table.add_column(header, justify=justify, no_wrap=pinned is not None, min_width=pinned)
     for row in rows:
         table.add_row(*row)
     table.caption = _caption(report, extra)

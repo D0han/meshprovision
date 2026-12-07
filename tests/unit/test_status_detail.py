@@ -215,3 +215,44 @@ def test_assess_status_refreshes_the_reported_nodes_without_gateway_checks(
     assert [call[0] for call in packets.calls] == ["reports", "decoded"]
     assert health.network_requests == 0
     assert store.load(_A).boots == (boot.timestamp(),)
+
+
+def _narrow_rows(*, hidden: frozenset[str]) -> list[str]:
+    nodes = [
+        MergedNode(
+            node_id=node_id,
+            short_name=short,
+            long_name=f"Meshprovision node {short}",
+            battery_level=50,
+            voltage=3.8,
+            channel_utilization=10.0,
+            air_util_tx=1.0,
+            last_device_metrics=_NOW,
+            last_seen=_NOW - timedelta(minutes=5),
+        )
+        for node_id, short in ((_A, "MTa1"), (_B, "MTa2"))
+    ]
+    out = io.StringIO()
+    console = Console(file=out, width=80, emoji=False, color_system=None)
+    render.render_console(_report(*nodes), console=console, hidden=hidden)
+    return out.getvalue().splitlines()
+
+
+def test_the_default_table_at_80_columns_keeps_short_name_and_status_whole() -> None:
+    # 80 columns is what a pipe or cron gets; with Node hidden by default the
+    # short name is what tells the rows apart.
+    lines = _narrow_rows(hidden=render.DEFAULT_HIDDEN_COLUMNS)
+
+    rows = [line.split() for line in lines if "MTa" in line]
+    assert [(row[0], row[2]) for row in rows] == [("MTa1", "unknown"), ("MTa2", "unknown")]
+    assert any(line.split()[:2] == ["Short", "Lo…"] for line in lines)
+    assert all(len(line) <= 80 for line in lines)
+
+
+def test_the_full_table_at_80_columns_keeps_the_node_id_whole() -> None:
+    lines = _narrow_rows(hidden=frozenset())
+
+    assert [line.split()[0] for line in lines if _A.display in line or _B.display in line] == [
+        _A.display,
+        _B.display,
+    ]

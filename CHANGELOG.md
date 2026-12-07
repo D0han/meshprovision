@@ -789,6 +789,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- `mesh status` piped or under cron (80 columns) cut every cell short:
+  with the Node column hidden by default, the short name showed as `MT…`
+  and no two rows could be told apart. The Node, Short and Status columns
+  are now never cut or wrapped; the other columns are squeezed instead.
+  `--json` is unchanged.
 - A template `device.tzdef` longer than 64 UTF-8 bytes is refused when the
   template loads. The firmware's field holds 64 bytes, and a longer string
   dropped the whole device config write in the middle of `mesh provision`.

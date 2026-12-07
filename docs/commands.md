@@ -767,6 +767,8 @@ mesh status --no-history-refresh
 The table columns are: Node, Short, Long, Mgmt, Status, Last seen, Every,
 Timestamp, Metrics, Batt, Volt, ChUtil, AirTx, Seen By, Uptime; the default
 view leaves out Node and Mgmt (they are in `--json` and `--detail full`).
+Node, Short and Status are never cut short or wrapped, however narrow the
+terminal; the other columns are squeezed to make room.
 
 When the node has a local health history (see `mesh health`), a `Batt`,
 `Volt`, `ChUtil` or `AirTx` reading is followed by an arrow: `↑` when it went
@@ -2008,7 +2010,9 @@ adopt` and the other commands that write do not. A crontab line needs:
 - **Output.** STDOUT carries only the report or the `--json` document;
   logging, warnings and errors go to STDERR (see the output contract at
   the top). Without a terminal, tables are 80 columns wide, so long
-  cells such as names and roles are cut short (node ids never are): set
+  cells such as names and roles are cut short (in `mesh status`, the
+  node id, short name and status never are, so each row stays
+  identifiable, but the long name and most readings are): set
   `COLUMNS=200` for a
   table you keep in a log, and use `--json` for anything a script reads.
   No prompt can wait for an answer, as stdin is not a TTY. `--watch` is
