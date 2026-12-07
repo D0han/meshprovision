@@ -53,9 +53,11 @@ __all__ = [
 ]
 
 NEXT_STEPS: Final[tuple[str, ...]] = (
-    "Edit config/template.yaml -- check lora.region (EU_868 for Poland), and edit the name "
-    "patterns and admin_nodes.",
+    "Edit config/template.yaml -- check lora.region (EU_868 for Poland), edit the name "
+    "patterns, and list your admin nodes' labels in admin_nodes (or leave it empty).",
     "mesh template validate",
+    "mesh admin bootstrap --ref ADMIN1 --port /dev/ttyUSB0 -- once per admin_nodes label, "
+    "with that admin's own device connected (or `mesh admin import ADMIN1=<BASE64>`).",
     "mesh db verify",
     "mesh provision --dry-run --port /dev/ttyUSB0",
 )

@@ -97,14 +97,23 @@ covered in [Installation](docs/installation.md).
    command offers to do the same thing whenever setup is incomplete, so
    this step is optional but recommended first.
 2. Edit `config/template.yaml` — check `lora.region` (`EU_868` for
-   Poland, as shipped), and edit the name patterns and `admin_nodes`. See the
+   Poland, as shipped), edit the name patterns, and list your admin nodes'
+   labels in `admin_nodes` (for example `[ADMIN1]`; empty is fine too). See the
    [template walkthrough](docs/configuration.md#template-walkthrough-configtemplateyaml).
-3. `mesh db verify` — confirms the database loads, the schema validates,
-   and the key rows pass the weak-key audit. Run it after any hand-edit;
-   if it ever fails, `mesh db restore --known-good` undoes the edit.
-4. `mesh template validate` — checks the edited template (names, ranges,
+3. `mesh template validate` — checks the edited template (names, ranges,
    region and preset, admin refs) without touching a device.
-5. `mesh provision --dry-run --port /dev/ttyUSB0` — prints the exact
+4. `mesh admin bootstrap --ref ADMIN1 --port /dev/ttyUSB0` — once per
+   `admin_nodes` label, with that admin's own device connected: provisions
+   it and records its key as `ADMIN1_pub` (`mesh admin import
+   ADMIN1=<BASE64>` registers a key you already hold instead). Skip it with
+   an empty `admin_nodes`.
+5. `mesh db verify` — confirms the database loads, the schema validates,
+   every `admin_nodes` label has its `Keys` row, and the key rows pass the
+   weak-key audit (an unregistered label fails it: step 4 fixes that). Run
+   it after any hand-edit of the database; if an edit leaves the file
+   unreadable, `mesh db restore --known-good` brings back the last copy a
+   `mesh` command loaded (a template mistake is fixed in the template).
+6. `mesh provision --dry-run --port /dev/ttyUSB0` — prints the exact
    change plan without writing to the device or the database.
 
 ## Command cheat sheet

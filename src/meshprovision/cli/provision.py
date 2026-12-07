@@ -49,6 +49,7 @@ from meshprovision.cli.provision_keys import (
     finalize_admin_key_rotation_error,
     select_keypair,
     taken_node_ids,
+    template_for_bootstrap,
 )
 from meshprovision.cli.transport import (
     TransportOptions,
@@ -320,6 +321,9 @@ def _gather_plan_inputs(
     Raises:
         AdminKeyCapacityError: If the resolved admin-key set exceeds the
             firmware's capacity.
+        LockdownRefusedError: If a bootstrap's ``--ref`` is the template's
+            only, still unregistered, admin and it sets ``is_managed``
+            (see :func:`~meshprovision.cli.provision_keys.template_for_bootstrap`).
         NamespaceExhaustedError: If a name pattern's namespace is
             exhausted while allocating a new name.
         NodeArchivedError: If the node's database record was archived
@@ -367,7 +371,8 @@ def _gather_plan_inputs(
         drifts = ()
         removed_admin_key_refs = ()
 
-    admin_keys = resolve_admin_keys(db.keys, template, known_bad=known_bad)
+    plan_template = template_for_bootstrap(ctx, template, db.keys, opts.admin_ref)
+    admin_keys = resolve_admin_keys(db.keys, plan_template, known_bad=known_bad)
 
     db_public_key: bytes | None = None
     db_key_record = db.keys.find(schema.ref_for(live.node_id.hex, KeyType.ADMIN_PUBLIC))
@@ -452,7 +457,7 @@ def _gather_plan_inputs(
 
     inputs = plan_mod.PlanInputs(
         live=live,
-        template=template,
+        template=plan_template,
         db_entry=record,
         state=detection.state,
         admin_keys=admin_keys,

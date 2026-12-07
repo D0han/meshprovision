@@ -1595,7 +1595,15 @@ mesh admin list --json
   addition to its own `--ref`
   -- including the admin-key-rotation refusal above: bootstrapping a node
   whose recorded key already backs an admin ref is refused the same way,
-  with no bypass flag.
+  with no bypass flag. When the template's `admin_nodes` already lists the
+  `--ref` label and it has no `Keys` row yet (the quick start's order),
+  that one entry is left out of the run, with a note: the node is not
+  authorized for itself, and the other entries apply as usual, or, with
+  none left, the device keeps the admin keys it holds (an empty
+  `admin_nodes`). With `security.is_managed: true` and no other entry, the
+  run is refused instead (`LockdownRefusedError`, exit `5`): locking the
+  node would leave nobody able to administer it. Any other unregistered
+  entry still refuses, as in `mesh provision`.
 - `import` registers a public key you already hold, without touching a
   device. It validates length and canonical base64 (malformed key
   material exits `6`, naming the `REF` whose key it is; a missing `=`

@@ -789,6 +789,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- The quick start no longer dead-ends: with `ADMIN1` listed in
+  `admin_nodes`, `mesh admin bootstrap --ref ADMIN1` refused (exit 5),
+  telling you to run `mesh admin bootstrap`. That one entry is now left
+  out of the run while it has no `Keys` row, with a note; with no other
+  entry the device keeps the admin keys it holds, and a template with
+  `security.is_managed: true` is refused instead. Any other unregistered
+  entry still refuses, and its hint now names `--ref` and the label. The
+  README and `mesh init`'s next steps register admins before `mesh db
+  verify`, and no longer say `mesh db restore --known-good` undoes a
+  template edit.
 - `mesh status` piped or under cron (80 columns) cut every cell short:
   with the Node column hidden by default, the short name showed as `MT…`
   and no two rows could be told apart. The Node, Short and Status columns

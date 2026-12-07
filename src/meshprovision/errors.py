@@ -120,9 +120,9 @@ MAX_ADMIN_KEYS: Final[int] = 3
 field limited to three entries by the Meshtastic firmware)."""
 
 ADMIN_REF_HINT: Final = (
-    "Register the admin key first with `mesh admin bootstrap` (provisions a device and "
-    "records it as an admin) or `mesh admin import <REF>=<BASE64>` (registers a public "
-    "key you already hold)."
+    "Register it with `mesh admin bootstrap --ref {ref}` with that admin's own device "
+    "connected (provisions it and records it as an admin), or `mesh admin import "
+    "{ref}=<BASE64>` (registers a public key you already hold)."
 )
 
 ENROLL_HINT: Final = (
@@ -1217,17 +1217,17 @@ class AdminRefUnresolvedError(AdminKeyError):
         message: str,
         *,
         ref: str,
-        hint: str | None = ADMIN_REF_HINT,
+        hint: str | None = None,
     ) -> None:
         """Initialize the error.
 
         Args:
             message: Human-readable description of what went wrong.
             ref: The unresolved admin node reference.
-            hint: Actionable suggestion; defaults to pointing at the two
-                admin bootstrap commands.
+            hint: Actionable suggestion; defaults to :data:`ADMIN_REF_HINT`
+                for ``ref``, naming the two commands that register it.
         """
-        super().__init__(message, hint=hint)
+        super().__init__(message, hint=hint if hint is not None else ADMIN_REF_HINT.format(ref=ref))
         self.ref = ref
 
 

@@ -80,8 +80,8 @@ def test_user_message_with_and_without_hint() -> None:
 def test_admin_ref_unresolved_default_hint_names_both_bootstrap_commands() -> None:
     exc = AdminRefUnresolvedError("unresolved", ref="ADMIN1")
     assert exc.hint is not None
-    assert "mesh admin bootstrap" in exc.hint
-    assert "mesh admin import" in exc.hint
+    assert "`mesh admin bootstrap --ref ADMIN1`" in exc.hint
+    assert "`mesh admin import ADMIN1=<BASE64>`" in exc.hint
     assert exc.ref == "ADMIN1"
 
 

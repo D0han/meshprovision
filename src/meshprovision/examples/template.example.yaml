@@ -61,9 +61,10 @@ sync_peers: true
 # name you choose) -- NOT a key. At provisioning time it must resolve to
 # a "<ref>_pub" row in the Keys sheet of your ODS database; meshprovision
 # appends "_pub"/"_priv" itself, so a ref must not already end in either.
-# Register one with `mesh admin bootstrap` (provisions a device and
-# records it as an admin) or `mesh admin import <REF>=<BASE64>`
-# (registers a public key you already hold).
+# Register one with `mesh admin bootstrap --ref <REF>` (provisions that
+# admin's own device and records it as an admin; it may already be listed
+# here) or `mesh admin import <REF>=<BASE64>` (registers a public key you
+# already hold).
 admin_nodes: []
 
 device:
