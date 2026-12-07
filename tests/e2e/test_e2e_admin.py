@@ -228,6 +228,54 @@ def test_admin_bootstrap_pending_message_names_the_right_ref_and_node_on_rotatio
     assert "pending: authorize ADMIN2_pub on node aaaa0001" not in result.stderr
 
 
+def test_admin_bootstrap_names_no_pending_line_for_an_admin_this_node_now_authorizes(
+    runner: CliRunner,
+    env: dict[str, str],
+    bus: DeviceBus,
+    write_template: Callable[..., Path],
+    seed_db: Callable[..., Path],
+    keypair_factory: Callable[[], KeyPair],
+) -> None:
+    """The rotation setup above, but with ADMIN1 in the template.
+
+    This run authorizes ADMIN1_pub on aaaa0003, so the loop over other
+    admins must find aaaa0003 absent from ADMIN1's ``pending_on`` and
+    print no pending line for it.
+    """
+    admin1_kp = keypair_factory()
+    admin2_kp = keypair_factory()
+    seed_db(
+        nodes=[
+            NodeRecord(
+                node_id="aaaa0001",
+                management=ManagementMode.TEMPLATE,
+                authorized_admin_keys=("ADMIN2_pub",),
+            ),
+            NodeRecord(node_id="aaaa0003", management=ManagementMode.TEMPLATE),
+        ],
+        keys=[
+            *KeyRecord.for_keypair("aaaa0001", admin1_kp, origin=KeyOrigin.CAPTURED),
+            *KeyRecord.for_keypair("ADMIN1", admin1_kp, origin=KeyOrigin.IMPORTED),
+            *KeyRecord.for_keypair("aaaa0003", admin2_kp, origin=KeyOrigin.CAPTURED),
+            *KeyRecord.for_keypair("ADMIN2", admin2_kp, origin=KeyOrigin.IMPORTED),
+        ],
+    )
+    env["MESHPROVISION_TEMPLATE_PATH"] = str(write_template(admin_nodes=["ADMIN1"]))
+    iface = bus.use(FakeMeshInterface("aaaa0003"))
+    iface.localNode.localConfig.security.public_key = admin2_kp.public
+    iface.localNode.localConfig.security.private_key = admin2_kp.private.reveal()
+
+    result = invoke(
+        runner,
+        ["admin", "bootstrap", "--port", "/dev/ttyFAKE0", "--ref", "ADMIN2", "--yes"],
+        env,
+    )
+
+    assert result.exit_code == 0, result.output
+    assert "Authorized on !aaaa0003: ADMIN1_pub" in result.stderr
+    assert "pending: authorize ADMIN1_pub" not in result.stderr
+
+
 def test_admin_bootstrap_pending_message_warns_when_ref_is_not_in_template(
     runner: CliRunner,
     env: dict[str, str],

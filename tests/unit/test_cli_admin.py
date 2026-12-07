@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import io
+from datetime import UTC, datetime
 from typing import TYPE_CHECKING
 
 import pytest
@@ -10,11 +11,19 @@ from rich.console import Console
 
 from meshprovision.cli import admin
 from meshprovision.crypto.weakkeys import AuditResult, WeakKeyCheck, WeakKeyFinding
+from meshprovision.db import observed_keys
+from meshprovision.db.keys import KeyRecord
+from meshprovision.db.nodes import NodeRecord
+from meshprovision.db.schema import KeyOrigin, KeyType
 from meshprovision.errors import SettingsError, WeakKeySeverity
 from meshprovision.provisioning import admin_custody
 
 if TYPE_CHECKING:
-    pass
+    from collections.abc import Callable
+
+    from meshprovision.crypto.keys import KeyPair
+    from meshprovision.db.keys import KeyRepository
+    from meshprovision.db.nodes import NodeRepository
 
 pytestmark = pytest.mark.unit
 
@@ -120,3 +129,86 @@ def test_admin_list_at_80_columns_keeps_every_id_whole_one_per_line() -> None:
     for node in ("cafe0001", "deadbe01", "deadbe02", "deadbe03"):
         assert node in text
     assert not any("deadbe01" in line and "deadbe02" in line for line in lines)
+
+
+class _WarnRecorder:
+    def __init__(self) -> None:
+        self.warnings: list[str] = []
+
+    def warn(self, message: str) -> None:
+        self.warnings.append(message)
+
+
+def _seed_overwritten_admin(keys: KeyRepository, old: KeyPair, new: KeyPair) -> None:
+    """ADMIN1_pub was just overwritten with ``new``; ADMIN1_priv still holds ``old``."""
+    for record in KeyRecord.for_keypair("ADMIN1", old, origin=KeyOrigin.IMPORTED):
+        keys.upsert(record)
+    keys.upsert(
+        KeyRecord.from_material(
+            "ADMIN1", KeyType.ADMIN_PUBLIC, new.public, origin=KeyOrigin.IMPORTED
+        )
+    )
+
+
+def test_stale_alias_warning_skips_observed_refs_and_archived_nodes(
+    nodes: NodeRepository, keys: KeyRepository, keypair_factory: Callable[[], KeyPair]
+) -> None:
+    old, new = keypair_factory(), keypair_factory()
+    _seed_overwritten_admin(keys, old, new)
+    for owner in ("ALIAS1", observed_keys.observed_owner(old.public)):
+        keys.upsert(
+            KeyRecord.from_material(
+                owner, KeyType.ADMIN_PUBLIC, old.public, origin=KeyOrigin.IMPORTED
+            )
+        )
+    nodes.upsert(NodeRecord(node_id="aaaa0001", authorized_admin_keys=("ALIAS1_pub",)))
+    nodes.upsert(
+        NodeRecord(
+            node_id="aaaa0002",
+            authorized_admin_keys=("ALIAS1_pub",),
+            archived_at=datetime(2026, 1, 1, tzinfo=UTC),
+        )
+    )
+    ctx = _WarnRecorder()
+
+    admin._warn_stale_admin_alias(
+        ctx,  # type: ignore[arg-type]
+        nodes=nodes,
+        keys=keys,
+        ref="ADMIN1",
+        key_ref="ADMIN1_pub",
+        old_material=old.public,
+    )
+
+    stale = next(w for w in ctx.warnings if "still holds the previous key" in w)
+    assert stale.startswith("ALIAS1_pub still holds")
+    assert "observed-" not in stale
+    assert "!aaaa0001" in stale
+    assert "!aaaa0002" not in stale
+
+
+@pytest.mark.parametrize("private_matches", [False, True], ids=["mismatched", "matching"])
+def test_stale_alias_warning_flags_a_private_key_that_no_longer_derives(
+    nodes: NodeRepository,
+    keys: KeyRepository,
+    keypair_factory: Callable[[], KeyPair],
+    private_matches: bool,
+) -> None:
+    old, new = keypair_factory(), keypair_factory()
+    _seed_overwritten_admin(keys, old, new)
+    if private_matches:
+        for record in KeyRecord.for_keypair("ADMIN1", new, origin=KeyOrigin.IMPORTED):
+            keys.upsert(record)
+    ctx = _WarnRecorder()
+
+    admin._warn_stale_admin_alias(
+        ctx,  # type: ignore[arg-type]
+        nodes=nodes,
+        keys=keys,
+        ref="ADMIN1",
+        key_ref="ADMIN1_pub",
+        old_material=old.public,
+    )
+
+    flagged = any("ADMIN1_priv was not, and no longer derives it" in w for w in ctx.warnings)
+    assert flagged is not private_matches
