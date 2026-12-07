@@ -304,6 +304,29 @@ class _ResponseTooLargeError(httpx.RequestError):
         super().__init__(f"the response body is larger than {limit} bytes", request=request)
 
 
+class _StackedEncodingError(httpx.RequestError):
+    """A response names more than one ``Content-Encoding``.
+
+    ``httpx`` decodes each in turn, so ``gzip, gzip`` multiplies the
+    compression ratio past what :func:`_read_capped`'s cap can stop in
+    time (one small chunk already decodes to hundreds of MB). No server
+    this client talks to stacks encodings, so it is refused unread:
+    deterministic, never retried, never cached.
+    """
+
+    def __init__(self, encodings: Sequence[str], *, request: httpx.Request) -> None:
+        """Initialize the error.
+
+        Args:
+            encodings: The encodings the response named, in order.
+            request: The request whose response named them.
+        """
+        super().__init__(
+            f"the response names more than one Content-Encoding ({', '.join(encodings)})",
+            request=request,
+        )
+
+
 class _ResponseTooSlowError(httpx.RequestError):
     """A response body took longer than :data:`BODY_READ_DEADLINE_SECONDS` to arrive.
 
@@ -360,6 +383,25 @@ def _read_capped(
     return b"".join(chunks)
 
 
+def _refuse_stacked_encoding(response: httpx.Response) -> None:
+    """Refuse a response that names more than one ``Content-Encoding``, before its body.
+
+    Args:
+        response: A response opened with ``stream=True``, body unread.
+
+    Raises:
+        _StackedEncodingError: If it names more than one encoding, in one
+            header or several.
+    """
+    encodings = [
+        token.strip()
+        for token in response.headers.get_list("content-encoding", split_commas=True)
+        if token.strip()
+    ]
+    if len(encodings) > 1:
+        raise _StackedEncodingError(encodings, request=response.request)
+
+
 def _refuse_insecure_redirect(response: httpx.Response) -> None:
     """``httpx`` response hook: refuse any ``https`` -> non-``https`` redirect.
 
@@ -380,7 +422,11 @@ def _refuse_insecure_redirect(response: httpx.Response) -> None:
     source = response.request.url
     try:
         target = source.join(response.headers["location"])
-    except httpx.InvalidURL as exc:
+        # httpx decodes an IDNA host only when asked: `https://xn--/`
+        # joins fine, then raises idna's ValueError where httpx builds
+        # the next request. Ask here, so it is refused like any bad URL.
+        _ = target.host
+    except (httpx.InvalidURL, ValueError) as exc:
         raise _InvalidRedirectError(str(exc), request=response.request) from exc
     if source.scheme == "https" and target.scheme != "https":
         raise _InsecureRedirectError(str(target.copy_with(query=None)), request=response.request)
@@ -696,7 +742,8 @@ def _parse_retry_after(value: str | None, *, clock: Callable[[], float]) -> floa
         return float(stripped)
     try:
         parsed = email.utils.parsedate_to_datetime(stripped)
-    except (ValueError, TypeError):
+    except (ValueError, TypeError, OverflowError):
+        # OverflowError: a year too large for a C long.
         return None
     if parsed.tzinfo is None:
         return None
@@ -991,9 +1038,10 @@ class CachedHTTPClient:
         Args:
             cache_dir: Directory the on-disk cache is stored under. Its
                 immediate children are two-hex-character shard
-                directories; it is created (with parents) on first use
-                and chmod'd to ``0o700`` on the first write, since
-                responses carry node data.
+                directories. :func:`check_cache_root` creates it (with
+                parents) owner-only on first use, since responses carry
+                node data, and refuses an existing one other users can
+                write; it never chmods an existing one.
             user_agent: The ``User-Agent`` header sent on every request.
                 Must be non-empty after stripping whitespace.
             ttl: Default freshness window, in seconds, used when a call
@@ -1509,6 +1557,7 @@ class CachedHTTPClient:
                 # retried below, as with a buffered request.
                 response = self._send_following_redirects(request)
                 try:
+                    _refuse_stacked_encoding(response)
                     content = _read_capped(response, max_bytes)
                 finally:
                     response.close()

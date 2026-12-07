@@ -213,7 +213,12 @@ def _audit(value: object) -> Any:
     """Read ``null`` or ``[severity, [checks]]``; ``False`` when malformed."""
     if value is None:
         return None
-    if not isinstance(value, list) or len(value) != 2 or value[0] not in _AUDIT_SEVERITIES:
+    if (
+        not isinstance(value, list)
+        or len(value) != 2
+        or not isinstance(value[0], str)  # an unhashable one cannot be looked up
+        or value[0] not in _AUDIT_SEVERITIES
+    ):
         return False
     checks = value[1]
     if not isinstance(checks, list) or not all(_text(check) for check in checks):

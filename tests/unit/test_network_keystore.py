@@ -153,6 +153,8 @@ _GOOD = ["11111111", _DIGEST, NOW, NOW, [1792530000], None, None, None, False, N
         pytest.param(9, ["fatal", []], id="unknown-severity"),
         pytest.param(9, ["warning", [""]], id="blank-check"),
         pytest.param(9, ["warning"], id="audit-too-short"),
+        pytest.param(9, [["warning"], []], id="unhashable-severity"),
+        pytest.param(9, [{"a": 1}, []], id="object-severity"),
     ],
 )
 def test_a_malformed_entry_is_dropped(tmp_path: Path, index: int, value: object) -> None:

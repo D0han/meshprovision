@@ -371,6 +371,14 @@ def test_parse_retry_after_malformed_date_returns_none() -> None:
     assert _parse_retry_after("not a date", clock=lambda: 0.0) is None
 
 
+def test_parse_retry_after_a_year_past_a_c_long_returns_none() -> None:
+    """Round 74 S4: parsedate_to_datetime raised OverflowError, a traceback."""
+    from meshprovision.cache.http import _parse_retry_after
+
+    huge = "Mon, 01 Jan 99999999999999999999 00:00:00 GMT"
+    assert _parse_retry_after(huge, clock=lambda: 0.0) is None
+
+
 @pytest.mark.parametrize(
     "value",
     ["²", "¹²", "١٢", "୧"],
@@ -717,8 +725,8 @@ def test_a_twenty_first_redirect_fails_as_a_loop_without_retry(tmp_path: Path) -
 @respx.mock
 @pytest.mark.parametrize(
     "location",
-    [b"/\x1b]52;c;QQ==\x07", b"https://\x9b31mX/"],
-    ids=["control-character-in-path", "c1-byte-in-host"],
+    [b"/\x1b]52;c;QQ==\x07", b"https://\x9b31mX/", b"https://xn--/"],
+    ids=["control-character-in-path", "c1-byte-in-host", "malformed-idna-host"],
 )
 def test_a_redirect_to_an_invalid_url_fails_once_without_retry(
     tmp_path: Path, location: bytes
@@ -788,6 +796,47 @@ def test_undecodable_content_encoding_raises_http_error_without_retry(tmp_path: 
     assert client.stats.retries == 0
     assert client.stats.network_requests == 1
     assert route.call_count == 1
+
+
+@respx.mock
+@pytest.mark.parametrize(
+    "headers",
+    [
+        [("content-encoding", "gzip, gzip")],
+        [("content-encoding", "gzip"), ("content-encoding", "deflate")],
+    ],
+    ids=["one-header", "two-headers"],
+)
+def test_stacked_content_encodings_are_refused_unread_without_retry(
+    tmp_path: Path, headers: list[tuple[str, str]]
+) -> None:
+    """Round 74 S3: `gzip, gzip` decoded one small chunk to hundreds of MB past the cap."""
+    body = gzip.compress(gzip.compress(b'{"a": 1}'))
+    route = respx.get(URL).mock(
+        return_value=httpx.Response(200, headers=headers, stream=_RawByteStream(body))
+    )
+    client = _make_client(tmp_path, now=[0.0])
+
+    with pytest.raises(HttpError) as exc_info:
+        client.get(URL)
+    assert isinstance(exc_info.value.__cause__, http_module._StackedEncodingError)
+    assert "more than one Content-Encoding" in str(exc_info.value)
+    assert route.call_count == 1
+    assert client.stats.retries == 0
+    assert list((tmp_path / "cache").rglob("*.json")) == []
+
+
+@respx.mock
+def test_a_single_content_encoding_is_still_decoded(tmp_path: Path) -> None:
+    body = gzip.compress(b'{"a": 1}')
+    respx.get(URL).mock(
+        return_value=httpx.Response(
+            200, headers={"content-encoding": "gzip"}, stream=_RawByteStream(body)
+        )
+    )
+    client = _make_client(tmp_path, now=[0.0])
+
+    assert client.get(URL).json() == {"a": 1}
 
 
 @respx.mock

@@ -789,6 +789,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Network fetches refuse a response naming more than one
+  `Content-Encoding` (`gzip, gzip` decoded to hundreds of MB before the
+  size cap could stop it), and a redirect to a malformed IDNA host such
+  as `https://xn--/` is an invalid-redirect error instead of a traceback.
+  A `Retry-After` date with an absurd year is ignored like any other bad
+  value instead of a traceback, and a stored key-audit entry whose
+  severity is not a string is dropped instead of crashing the load.
 - Reading the database is bounded against two more crafted files: a zip
   member that declares a small size is read in 64 KiB pieces, so it no
   longer inflates in full (hundreds of MB) before failing its CRC check;
