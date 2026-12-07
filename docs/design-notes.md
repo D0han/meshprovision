@@ -34,7 +34,8 @@ documented here rather than buried.
    does so in a class of its own (`LorastatsRegionFeed`; `LorastatsSource`
    still has no bulk method), only for the regions our nodes live in (at
    most 4 unless `--region` names others), at most once every 15 minutes
-   per region and always from `since=` once a region has been fetched
+   per region (once a minute with `--refresh`) and always from `since=`
+   once a region has been fetched
    (about 0.6 MB per hour instead of 25 MB per day), keeping only hourly
    counts; see [`mesh network`](commands.md#mesh-network).
 4. **`odfpy` directly, not `pandas`.** pandas type-coerces cells, and a

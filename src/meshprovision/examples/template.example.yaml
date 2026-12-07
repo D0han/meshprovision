@@ -32,7 +32,7 @@ short_name_pattern: "MT{n}{n}" # widest rendering "MTZZ" = 4 bytes; capacity 36*
 long_name_pattern: "Meshtastic MT{n}{n}"
 name_suffix_alphabet: "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ" # base36
 name_min_capacity: 100 # warn at template-load time if the pattern yields fewer names than this
-name_capacity_warn_utilization: 0.9 # warn on every run once 90% of the namespace is used
+name_capacity_warn_utilization: 0.9 # warn when allocating a name with 90% of short names used
 name_capacity_strict: false # true turns the capacity-floor warning above into a hard load error
 
 # Owner-identity field, sent through the same admin message as the names

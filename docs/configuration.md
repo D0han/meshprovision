@@ -213,9 +213,12 @@ base36 alphabet above is `36 ** 2 = 1296` names. `name_min_capacity: 100`
 warns at load time if either pattern yields fewer names than that (naming
 the one that runs out first);
 `name_capacity_strict: true` turns that warning into a hard load error;
-`name_capacity_warn_utilization: 0.9` warns on every run once 90% of the
-namespace is in use; exhaustion of the namespace is a clear error naming
-the offending pattern.
+`name_capacity_warn_utilization: 0.9` warns when a run allocates a new
+name and 90% of the short-name namespace is already in use (a run that
+allocates no name does not check; the long-name pattern, consulted only
+when the matching long name is taken or out of range, always warns at
+90%); exhaustion of the namespace is a clear error naming the offending
+pattern.
 
 ```yaml
 # is_unmessagable: false
@@ -389,8 +392,11 @@ exactly. Firmware 2.8 keeps at most 15 bits (about 700 m) on a channel
 anyone can decrypt (no key, a 1-byte key, or the default key's family, as
 on a stock LongFast primary): a higher value is written as given, the plan
 warns (`position_precision_capped`), and the verify accepts 15. Firmware
-2.7 keeps the value. `is_muted` mutes the channel's traffic (received but
-not relayed/notified).
+2.7 keeps the value. `is_muted` silences the channel's notifications: on
+firmware 2.7 and later the node's own alerts (external-notification
+buzzer, vibration and LED, screen wake); on 2.6, where the field is named
+`is_client_muted`, only client apps honour it. It does not change what the
+node receives or relays, so it saves no airtime.
 
 Unlike every other block above, this one is **not** part of
 `config`/`module_config`: a device's channels live in a separate
@@ -506,7 +512,7 @@ unless a range is given.
 | Field | Value | Meaning |
 |---|---|---|
 | `position_precision` | bits, 0-32 | Position precision shared on the primary channel; 0 shares none, 32 is exact; at most 15 is kept on a channel anyone can decrypt (firmware 2.8) |
-| `is_muted` | `true`/`false` | The primary channel is muted |
+| `is_muted` | `true`/`false` | The primary channel's notifications are silenced (relaying is unchanged) |
 
 #### `security`
 

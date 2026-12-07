@@ -588,8 +588,9 @@ class DefaultChannelSection(BaseModel):
         position_precision: Position precision shared in this channel's
             broadcasts, in bits, 0-32 (0 disables position sharing on this
             channel, 32 shares it exactly).
-        is_muted: Whether this channel's traffic is muted (received but not
-            relayed/notified).
+        is_muted: Whether this channel's notifications are silenced (the
+            node's alerts and screen wake on firmware 2.7+, client apps
+            only on 2.6). What the node receives or relays is unchanged.
     """
 
     model_config = ConfigDict(frozen=True, extra="forbid")

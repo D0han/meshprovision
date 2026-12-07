@@ -207,8 +207,9 @@ class TemplateConfig(BaseModel):
         name_min_capacity: Namespace-capacity floor for
             :attr:`short_name_pattern`; crossing it below is a warning,
             or (with :attr:`name_capacity_strict`) a hard error.
-        name_capacity_warn_utilization: Utilization ratio at which
-            :func:`check_capacity_utilization` warns.
+        name_capacity_warn_utilization: Utilization ratio of the
+            short-name namespace at which allocating a new name warns
+            (:func:`check_capacity_utilization`).
         name_capacity_strict: Whether falling below
             :attr:`name_min_capacity` is a hard error rather than a
             warning.
