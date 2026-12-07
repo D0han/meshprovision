@@ -38,20 +38,29 @@ is now 25 regardless of which firmware a given device runs. A name that
 fits in 25 bytes always fit in the old 39-byte limit too, so this is a
 pure tightening, not a behavior change for anyone still on 2.7.x.
 
-**Informational, no code change needed:** new US nodes now default to the
-`LongTurbo` modem preset instead of `LongFast`, and the two presets
-cannot hear each other. meshprovision has no opinion on modem preset
-defaults — it applies whatever `lora.modem_preset` your template
-specifies — but if you're provisioning new nodes onto an existing US
-mesh, check your template names the preset your mesh actually uses
-rather than relying on the device's own factory default.
+**Informational, no code change needed:** a new node whose region is first
+set to US **from the device's own on-screen menu** now starts on the
+`LongTurbo` modem preset instead of `LongFast`, and the two presets cannot
+hear each other. Verified in the firmware source at v2.8.3
+(`MenuHandler.cpp`, `presetForRegionSelection`): it is menu-only. The US
+region's default and the factory default stay `LongFast`
+(`RadioInterface.cpp`, `NodeDB.cpp`), so a region set from the app, the
+CLI or `mesh provision` keeps `LongFast`. meshprovision has no opinion on
+modem preset defaults — it applies whatever `lora.modem_preset` your
+template specifies — but if a new US node's region was set on its screen
+before it reached you, check that your template names the preset your mesh
+actually uses rather than relying on the device's own default.
 
 **Informational: `lora.coding_rate` with a preset.** Verified in the
 firmware source at v2.8.2 (`RadioInterface.cpp`): a `coding_rate` of 5-8
 that is higher than the preset's raises the preset's coding rate even
 with `use_preset` on (nodes on the same preset still hear each other, at
 more airtime per packet). The 2.8.1 protobuf documentation says this holds
-since firmware 2.7.18 (unverified). meshprovision does not
+since firmware 2.7.18 (unverified). Firmware 2.7.26 (verified in its
+source, `RadioInterface::applyModemConfig`) goes further: any `coding_rate`
+of 5-8 that differs from the preset's replaces it, so a **lower** one also
+lowers the node's coding rate (less airtime, less error correction); 2.8.3
+only ever raises it. meshprovision does not
 set `coding_rate` (it reads it only to refuse `lora.use_preset: false`
 on a node without its own radio parameters), so a value set earlier in
 the app survives `mesh provision`; reset it to 0 in the app if a node

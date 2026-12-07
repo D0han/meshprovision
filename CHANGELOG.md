@@ -1950,7 +1950,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   operator up front that the node needs `--enroll` again on retry. The
   previous hint predated `--enroll`/`management`, so a literal re-run
   hit `NodeNotEnrolledError` a second time before reaching the right fix.
-- `mesh provision`/`mesh repair`'s admin-key drift detection no longer
+- `mesh provision`'s admin-key drift detection no longer
   reports a false `ADMIN_KEYS` drift for a key registered under more than
   one `Keys` sheet reference (for example `mesh admin bootstrap --ref
   LABEL`'s deliberate dual filing). The lookup used to invert `{ref:
@@ -2165,7 +2165,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The HTTP client no longer reads a redirect's body before following it.
   `httpx` read every 3xx body in full (with no size limit, so a few hundred
   KiB of gzip could decode to hundreds of MiB) and kept each hop's body in
-  memory until the request ended, before the 64 MiB response cap applied to
+  memory until the request ended, before the response size cap applied to
   the final response. Redirects are now followed by the client itself, up to
   20 hops, closing each 3xx response unread. A redirect to an invalid URL (a
   `Location` header with a control character or an invalid host name) now
@@ -2178,9 +2178,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   no pid is written into a lock file that has more than one hard link (a
   warning is logged; the lock is still taken, since backup tools hard-link
   files legitimately).
-- A data-source response whose body is larger than 64 MiB after
-  decompression is refused (that source fails for the run, it is not
-  retried) and never cached, so a small compressed response from a hostile
+- A data-source response whose body is larger than its size cap after
+  decompression (64 MiB, or 128 MiB for a lorastats region's raw packets)
+  is refused (that source fails for the run, it is not retried) and never
+  cached, so a small compressed response from a hostile
   or broken server can no longer fill memory and the HTTP cache. The largest
   real response, the loranet.pl node dump, is about 13 MB.
 - `mesh adopt --from-backup` refuses a profile YAML that uses aliases
