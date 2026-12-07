@@ -683,7 +683,8 @@ def load_template(path: Path | str) -> TemplateConfig:
         The validated :class:`TemplateConfig`.
 
     Raises:
-        TemplateValidationError: If the file does not exist, is not
+        TemplateValidationError: If the path's leading ``~user`` cannot
+            be expanded, the file does not exist, is not
             UTF-8, is not valid YAML, its top level is not a mapping, or
             its contents fail :class:`TemplateConfig` validation.
         MeshprovisionError: Any structured error a
@@ -691,7 +692,14 @@ def load_template(path: Path | str) -> TemplateConfig:
             example :class:`~meshprovision.errors.NamePatternError`)
             propagates unchanged -- see the module docstring for why.
     """
-    resolved = Path(path).expanduser()
+    try:
+        resolved = Path(path).expanduser()
+    except RuntimeError as exc:
+        raise TemplateValidationError(
+            "Template path: its leading ~ names a user whose home directory could not be found.",
+            field=None,
+            hint="Use an absolute path or ~/ in --template-path or MESHPROVISION_TEMPLATE_PATH.",
+        ) from exc
     if not resolved.is_file():
         raise TemplateValidationError(
             f"Template file not found: {resolved}",

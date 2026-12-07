@@ -322,8 +322,15 @@ class Settings(BaseModel):
 
         Returns:
             The path with any leading ``~`` expanded.
+
+        Raises:
+            ValueError: If the leading ``~user`` names no user here, so
+                the error names the variable instead of a traceback.
         """
-        return Path(value).expanduser()
+        try:
+            return Path(value).expanduser()
+        except RuntimeError as exc:
+            raise ValueError(UNEXPANDABLE_HOME) from exc
 
     @field_validator("contact", mode="before")
     @classmethod
@@ -510,6 +517,38 @@ def _unrecognized_env_keys(source: Mapping[str, object]) -> set[str]:
     }
 
 
+def _read_dotenv(path: Path, *, discovered: bool) -> dict[str, str | None] | None:
+    """Parse one ``.env`` file, refusing one that is not UTF-8.
+
+    Args:
+        path: The ``--env-file`` value, or the discovered ``.env``.
+        discovered: True when ``path`` came from the upward search, so it
+            must pass :func:`read_discovered_env_file`'s trust checks.
+
+    Returns:
+        The parsed values, or ``None`` for an explicit path that is not
+        a file (an explicit ``--env-file`` that does not exist is
+        ignored, as before).
+
+    Raises:
+        SettingsError: If the file is not valid UTF-8, or a discovered
+            file is refused by :func:`read_discovered_env_file`.
+    """
+    try:
+        if discovered:
+            text = read_discovered_env_file(path)
+        elif path.is_file():
+            text = path.read_text(encoding="utf-8")
+        else:
+            return None
+    except UnicodeDecodeError as exc:
+        raise SettingsError(
+            f"{path} must be UTF-8 encoded.",
+            hint="Re-save the file as UTF-8 (most editors offer the encoding on Save As).",
+        ) from exc
+    return dotenv.dotenv_values(stream=io.StringIO(text))
+
+
 def load_settings(
     *,
     env_file: Path | str | None = None,
@@ -570,17 +609,10 @@ def load_settings(
     origins: dict[str, str] = {}
     unrecognized: set[str] = set()
     if search_dotenv or env_file is not None:
-        dotenv_values: dict[str, str | None] | None = None
-        dotenv_path: Path | None
-        if env_file is not None:
-            dotenv_path = Path(env_file)
-            if dotenv_path.is_file():
-                dotenv_values = dotenv.dotenv_values(dotenv_path)
-        else:
-            dotenv_path = find_env_file()
-            if dotenv_path is not None:
-                text = read_discovered_env_file(dotenv_path)
-                dotenv_values = dotenv.dotenv_values(stream=io.StringIO(text))
+        dotenv_path = Path(env_file) if env_file is not None else find_env_file()
+        dotenv_values = (
+            None if dotenv_path is None else _read_dotenv(dotenv_path, discovered=env_file is None)
+        )
         if dotenv_values is not None and dotenv_path is not None:
             values.update({k: v for k, v in dotenv_values.items() if v is not None})
             origins.update(dict.fromkeys(values, str(dotenv_path.absolute())))
@@ -626,6 +658,12 @@ def load_settings(
     except ValidationError as exc:
         raise _settings_error(exc, origins, overrides or {}) from exc
 
+
+UNEXPANDABLE_HOME: Final[str] = (
+    "its leading ~ names a user whose home directory could not be found; "
+    "use an absolute path or ~/ for your own home"
+)
+"""Why a path's ``~`` or ``~user`` prefix cannot be expanded (never echoes the value)."""
 
 _ENV_NAME_OF_FIELD: Final[Mapping[str, str]] = MappingProxyType(
     {field: env_name for env_name, field in ENV_FIELD_MAP.items()}

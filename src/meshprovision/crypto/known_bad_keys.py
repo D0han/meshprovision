@@ -155,11 +155,19 @@ def default_known_bad_keys_path(*, db_path: Path | None = None) -> Path | None:
 
     Raises:
         SettingsError: If :data:`KNOWN_BAD_KEYS_ENV` is set to a path
-            that does not exist.
+            that does not exist, or whose leading ``~user`` cannot be
+            expanded.
     """
     env_value = os.environ.get(KNOWN_BAD_KEYS_ENV)
     if env_value and env_value.strip():
-        candidate = Path(env_value.strip()).expanduser()
+        try:
+            candidate = Path(env_value.strip()).expanduser()
+        except RuntimeError as exc:
+            raise SettingsError(
+                f"{KNOWN_BAD_KEYS_ENV}: its leading ~ names a user whose home directory "
+                "could not be found.",
+                hint=f"Use an absolute path or ~/ in {KNOWN_BAD_KEYS_ENV}, or unset it.",
+            ) from exc
         if candidate.exists():
             return candidate
         raise SettingsError(

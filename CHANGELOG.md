@@ -789,6 +789,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- A `.env` file that is not UTF-8 (saved as cp1250 or latin-1, found by
+  the upward search or given with `--env-file`) is refused with an error
+  naming the file, instead of a traceback on every command. A path in
+  `MESHPROVISION_DB_PATH`, `MESHPROVISION_TEMPLATE_PATH`,
+  `MESHPROVISION_CACHE_DIR`, `MESHPROVISION_KNOWN_BAD_KEYS`, `--db-path`,
+  `--template-path` or `--env-file` that starts with `~user` for a user
+  that does not exist is refused naming the setting, also instead of a
+  traceback.
 - `mesh db verify` names a stale formula, a coerced cell or extra content
   once (`Nodes.E2: cached ...`), not as `Nodes.Nodes.E2: Nodes.E2: ...`.
 - `--ble-address` given a device's advertised name (`Meshtastic_ab3c`) no

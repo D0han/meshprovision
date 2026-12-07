@@ -211,11 +211,21 @@ def inspect_setup(
 
     Returns:
         A :class:`SetupStatus` describing all three artifacts.
+
+    Raises:
+        SettingsError: If ``env_file`` starts with a ``~user`` whose home
+            directory cannot be found.
     """
     base = cwd if cwd is not None else Path.cwd()
 
     if env_file is not None:
-        env_path = Path(env_file).expanduser()
+        try:
+            env_path = Path(env_file).expanduser()
+        except RuntimeError as exc:
+            raise SettingsError(
+                "--env-file: its leading ~ names a user whose home directory could not be found.",
+                hint="Use an absolute path or ~/ for your own home.",
+            ) from exc
     else:
         found = find_env_file(base)
         env_path = found if found is not None else base / ".env"
