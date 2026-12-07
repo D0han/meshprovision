@@ -100,6 +100,17 @@ def test_exit_codes(report: NetworkReport, crypto: bool, code: int) -> None:
     assert report.exit_code(crypto=report.keys_critical) == code
 
 
+def test_a_critical_key_in_a_later_region_alone_exits_6() -> None:
+    regions = (
+        RegionReport("R0", NOW, _scan()),
+        RegionReport("R1", NOW, _scan(critical_ours=True)),
+    )
+    report = NetworkReport(NOW, 1, (), regions, NetworkRefresh())
+
+    assert report.keys_critical is True
+    assert report.exit_code(crypto=report.keys_critical) == 6
+
+
 def test_without_fetching_nothing_failed() -> None:
     report = NetworkReport(NOW, 1, (), (RegionReport("R", NOW, _scan()),), None)
 

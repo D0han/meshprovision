@@ -310,6 +310,29 @@ def test_our_key_on_an_old_id_is_no_migration_when_our_id_is_not_key_derived() -
     assert scan.fleet_critical
 
 
+def test_a_migration_is_judged_on_the_derived_ids_whole_history_not_the_window() -> None:
+    """rs69 T2: clipped to the window, the derived id would seem to start after ours ended."""
+    day = 24 * HOUR_SECONDS
+    t0 = _H - 21 * day
+    ours = "aaaa0001"
+    derived_id = key_derived_id(_KEY).hex
+    assert derived_id != ours
+    mine = KeySeen(ours, _DIGEST, t0 + 1 * day, t0 + 5 * day, (floor_hour(t0 + 5 * day),))
+    clone = KeySeen(
+        derived_id,
+        _DIGEST,
+        t0 + 2 * day,
+        t0 + 20 * day,
+        (floor_hour(t0 + 2 * day), floor_hour(t0 + 20 * day)),
+        derived=True,
+    )
+
+    scan = scan_keys((mine, clone), (fleet_key(ours, _KEY),), start=t0 + 10 * day)
+
+    assert _pair(scan.findings, derived_id) == [("our-key-elsewhere", "critical")]
+    assert scan.fleet_critical
+
+
 @pytest.mark.parametrize(
     ("gap", "kind"),
     [

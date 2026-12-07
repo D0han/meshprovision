@@ -78,6 +78,22 @@ def test_a_gateway_relying_on_it_counts() -> None:
     assert impact.level is Level.HIGH
 
 
+def test_a_gateway_relying_on_it_alone_makes_it_high_with_little_carried() -> None:
+    """rs69 T4: no origin relies on it and its carried share is tiny; only the gateway rates it."""
+    traffic = Traffic(
+        packets={"a1": 1},
+        relayed={0x03: {_G1: Radio(16)}, 0x61: {_G1: Radio(4), _G2: Radio(100_000)}},
+        last_hops={"a1": {0x03: LastHop(1)}},
+    )
+
+    impact = node_impact(traffic, _RES, _N)
+
+    assert impact.origins == ()
+    assert impact.carried_share < 0.01
+    assert impact.gateways == (Dependant(_G1, 0.8),)
+    assert impact.level is Level.HIGH
+
+
 def test_a_gateway_with_few_relayed_receptions_is_not_judged() -> None:
     traffic = Traffic(packets={"a1": 1}, relayed={0x03: {_G1: Radio(19)}})
 
