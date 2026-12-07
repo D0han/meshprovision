@@ -8,6 +8,7 @@ from datetime import UTC, datetime
 from types import SimpleNamespace
 
 import pytest
+from meshtastic.mesh_interface import MeshInterface
 from meshtastic.protobuf import admin_pb2, config_pb2, mesh_pb2
 
 from meshprovision.crypto.known_bad_keys import SMALL_ORDER_POINTS
@@ -418,15 +419,24 @@ def test_contact_url_refuses_a_contact_without_a_key() -> None:
 
 
 class _FakeLocalNode:
-    def __init__(self, *, fail_on: int | None = None, exit_on: int | None = None) -> None:
+    def __init__(
+        self,
+        *,
+        fail_on: int | None = None,
+        exit_on: int | None = None,
+        mesh_error_on: int | None = None,
+    ) -> None:
         self.calls: list[tuple[str, object]] = []
         self._fail_on = fail_on
         self._exit_on = exit_on
+        self._mesh_error_on = mesh_error_on
 
     def addContactURL(self, url: str) -> None:  # noqa: N802 -- real Node method name
         num = _decode_url(url).node_num
         if num == self._exit_on:
             raise SystemExit(1)
+        if num == self._mesh_error_on:
+            raise MeshInterface.MeshInterfaceError("Timed out waiting for connection completion")
         if num == self._fail_on:
             raise OSError("serial write failed")
         self.calls.append(("add", num))
@@ -483,6 +493,18 @@ def test_one_failed_peer_does_not_stop_the_rest() -> None:
     assert outcome.failures == ((B, "serial write failed"),)
     assert outcome.added == (C,)
     assert ("fav", int(B)) not in node.calls
+
+
+def test_a_meshtastic_interface_error_on_one_peer_does_not_stop_the_rest() -> None:
+    """rs69 T7: MeshInterfaceError is not an OSError; device_io_errors() catches it."""
+    plan = peers.plan_peers(A, [_contact(B, KEY_B), _contact(C, KEY_C)], {})
+    node = _FakeLocalNode(mesh_error_on=int(B))
+
+    outcome = peers.apply_peers(node, plan)  # type: ignore[arg-type]
+
+    assert [node_id for node_id, _ in outcome.failures] == [B]
+    assert outcome.added == (C,)
+    assert outcome.favorited == (C,)
 
 
 def test_a_library_exit_is_caught_instead_of_killing_the_process() -> None:

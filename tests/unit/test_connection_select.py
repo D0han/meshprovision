@@ -164,6 +164,20 @@ def test_forced_tcp_with_host() -> None:
     assert isinstance(backend, TCPBackend)
 
 
+def test_forced_tcp_keeps_a_non_default_port() -> None:
+    backend = select_backend(ConnectionRequest(interface="tcp", host="192.168.1.50:4404"))
+    assert isinstance(backend, TCPBackend)
+    assert (backend.host, backend.port) == ("192.168.1.50", 4404)
+
+
+@pytest.mark.parametrize("interface", ["serial", "ble", "tcp"])
+def test_a_forced_interface_with_two_explicit_targets_is_ambiguous(interface: Transport) -> None:
+    request = ConnectionRequest(interface=interface, port="/dev/ttyUSB0", host="192.168.1.50")
+    with pytest.raises(AmbiguousDeviceError) as exc_info:
+        select_backend(request)
+    assert set(exc_info.value.candidates) >= {"port", "host"}
+
+
 def test_unsupported_interface_string() -> None:
     with pytest.raises(UnsupportedTransportError):
         select_backend(ConnectionRequest(interface="carrier-pigeon"))  # type: ignore[arg-type]

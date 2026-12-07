@@ -179,6 +179,19 @@ def test_check_permissions_flags_a_group_or_world_readable_file(tmp_path: Path) 
 
 
 @pytest.mark.skipif(os.name != "posix", reason="permission bits are not meaningful on this OS")
+@pytest.mark.parametrize("mode", [0o640, 0o620, 0o604, 0o602], ids=oct)
+def test_check_permissions_flags_any_group_or_other_bit(tmp_path: Path, mode: int) -> None:
+    path = tmp_path / "nodes_db.ods"
+    path.write_bytes(b"x")
+    path.chmod(mode)
+
+    problems = _check_permissions(path)
+
+    assert [p.kind for p in problems] == [DbProblemKind.INSECURE_PERMISSIONS]
+    assert f"{mode:04o}" in problems[0].message
+
+
+@pytest.mark.skipif(os.name != "posix", reason="permission bits are not meaningful on this OS")
 def test_check_permissions_accepts_an_owner_only_file(tmp_path: Path) -> None:
     path = tmp_path / "nodes_db.ods"
     path.write_bytes(b"x")
