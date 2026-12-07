@@ -96,3 +96,32 @@ def test_non_utf8_source_is_a_usage_error_not_a_traceback(
 
     assert code == 2
     assert str(source) in capsys.readouterr().err
+
+
+def test_a_merge_names_the_file_it_wrote(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Whether mesh reads the merged keys depends on which file this was."""
+    script = _load_script()
+    target = tmp_path / "known_bad_keys.txt"
+    source = tmp_path / "candidates.txt"
+    source.write_text(f"{generate_keypair().public_b64}\n", encoding="utf-8")
+
+    code = script.main(["--source", str(source), "--target", str(target)])
+
+    assert code == 0
+    out = capsys.readouterr().out.splitlines()
+    assert out[0] == f"target {target}"
+    assert out[-1] == f"wrote 1 new key(s) to {target}"
+
+
+def test_target_help_points_an_installed_mesh_at_the_database_directory(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    script = _load_script()
+
+    with pytest.raises(SystemExit):
+        script.main(["--help"])
+
+    help_text = " ".join(capsys.readouterr().out.split())
+    assert "--target <database directory>/known_bad_keys.txt" in help_text

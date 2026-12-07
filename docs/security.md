@@ -255,7 +255,18 @@ python scripts/update_known_bad_keys.py --source new_keys.txt --comment "provena
 ```
 
 (also supports `--dry-run` and `--check`). Public keys only — never feed
-it private key material.
+it private key material. It prints the file it compares against and, after
+a merge, the file it wrote. Without `--target` it updates
+`MESHPROVISION_KNOWN_BAD_KEYS`'s file, else the checkout's
+`data/known_bad_keys.txt` (or `./data/`'s); it never looks next to the
+database. When `mesh` is installed with pipx, or the database's directory
+has its own `known_bad_keys.txt`, that is not the file `mesh` reads (see
+the search order below), so pass the one it does:
+
+```bash
+python scripts/update_known_bad_keys.py --source new_keys.txt --comment "provenance" \
+    --target <database directory>/known_bad_keys.txt
+```
 
 **Search order.** The file is looked for, in order: the path in
 `MESHPROVISION_KNOWN_BAD_KEYS` (if set — an unresolvable override path is

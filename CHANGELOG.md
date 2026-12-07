@@ -442,6 +442,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- `scripts/update_known_bad_keys.py` prints the blocklist file it compares
+  against and the file it wrote, and its `--target` help and
+  [Security](docs/security.md) say that its default never looks next to the
+  database: with `mesh` installed by pipx, or a database directory with its
+  own list, pass `--target <database directory>/known_bad_keys.txt`, or the
+  merged keys land in a file `mesh` does not read.
 - Help text: `mesh db backup --retention 0` is said to keep every
   backup; `mesh adopt --node-id` lists the id forms it takes instead of
   naming an internal function; `mesh db forget` no longer implies `mesh

@@ -88,8 +88,12 @@ def _build_parser() -> argparse.ArgumentParser:
         type=Path,
         default=None,
         help=(
-            "Blocklist file to update. Defaults to the resolved default "
-            "known_bad_keys.txt location."
+            "Blocklist file to update. Defaults to $MESHPROVISION_KNOWN_BAD_KEYS, "
+            "else the first existing data/known_bad_keys.txt of this checkout or the "
+            "current directory; the default never looks next to the database. With "
+            "mesh installed by pipx, or a database directory that has its own list, "
+            "pass --target <database directory>/known_bad_keys.txt, or mesh will not "
+            "read the merged keys."
         ),
     )
     parser.add_argument(
@@ -295,6 +299,7 @@ def main(argv: Sequence[str] | None = None) -> int:
 
             new_keys = [raw for raw in decoded if raw not in existing]
             already_present = len(decoded) - len(new_keys)
+            print(f"target {target}")
             print(f"read {len(decoded)}, new {len(new_keys)}, already present {already_present}")
 
             if args.check:
@@ -307,6 +312,7 @@ def main(argv: Sequence[str] | None = None) -> int:
                 return 0
 
             _append_block(target, new_keys, comment=args.comment, source=args.source)
+        print(f"wrote {len(new_keys)} new key(s) to {target}")
         return 0
     except MeshprovisionError as exc:
         print(exc.user_message, file=sys.stderr)
