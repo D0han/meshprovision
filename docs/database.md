@@ -21,7 +21,7 @@ LibreOffice, not a CSV dump.
 | `gps_alt` | INT | Altitude in meters (int32 range) |
 | `first_added_ts` | TIMESTAMP (ISO-8601 UTC, e.g. `2026-08-25T03:14:10Z`) | UTC timestamp this node was first added to the database |
 | `last_updated_ts` | TIMESTAMP | UTC timestamp this node's record was last updated |
-| `authorized_admin_keys` | KEY_REF_LIST (`;`-separated) | Semicolon-separated `key_ref` list of admin public keys authorized on this node's `security.adminKey`. Deliberately **not** a formula: it records what was actually written to the device — narrowed when a run revokes a live admin key it names, but never rebuilt from the device, so a live key that was never recorded stays unrecorded — which is not a function of any other cell on the row |
+| `authorized_admin_keys` | KEY_REF_LIST (`;`-separated) | Semicolon-separated `key_ref` list of admin public keys authorized on this node's `security.adminKey`. Deliberately **not** a formula: it records what was actually written to the device — `mesh provision` narrows it when a run revokes a live admin key it names, but never rebuilds it from the device, so a live key that was never recorded stays unrecorded; `mesh adopt` instead replaces it with exactly the admin keys live on the device, since an adopted row mirrors the device — which is not a function of any other cell on the row |
 | `notes` | TEXT | Free-form operator notes — yours alone, except that a node id change (`mesh db renumber`, or `mesh provision` following a firmware 2.8 renumber) appends a `; node id was !OLD until <date> ...` entry (the UTC date), and `mesh db list --json` prints the column. It exists so you have somewhere in the database itself to record whatever context matters to you (a node's physical location, why it's on a particular firmware, a reminder to revisit its key) |
 | `private_key_ref` | DERIVED, formula `=[.A{row}]&"_priv"` | Reference to this node's private key row in the `Keys` sheet |
 | `public_key_ref` | DERIVED, formula `=[.A{row}]&"_pub"` | Reference to this node's public key row in the `Keys` sheet |
@@ -115,8 +115,9 @@ otherwise reported by fingerprint only, never its raw material;
 ## Hand-editing tips
 
 - Row order is not preserved. Reordering rows by hand is harmless but
-  pointless — the next `mesh` command that loads or saves the file puts
-  both sheets back into their sorted order (see above).
+  pointless — the next `mesh` command that saves the file puts both
+  sheets back into their sorted order (see above); one that only reads
+  it shows the rows sorted but leaves the file as it is.
 
 - Format `node_id` as Text (Format > Cells > Text) before typing. This is
   why the project uses `odfpy` directly and not `pandas`: a hex node id

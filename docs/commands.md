@@ -20,8 +20,9 @@ error goes to STDERR and the exit code says which kind it was (see
 [Exit codes](#exit-codes)). A non-zero exit code that reports findings
 comes after the document: `7` from `mesh status` and `mesh health`, `3`
 (no data for any selected region; STDERR says so), `6` and `7` from
-`mesh network`, `4` from `mesh db verify`, `5` from a `mesh remote diff
---dry-run` refusal, `2` from `mesh admin list` for a template admin
+`mesh network`, `4` and `6` from `mesh db verify`, `5` from a `mesh remote
+diff --dry-run` refusal and from `mesh peers` when a change failed or did
+not survive the read-back, `2` from `mesh admin list` for a template admin
 missing from `Keys`.
 
 Node ids are 8 hex digits (`deadbe01`), the form every example here uses.
@@ -899,9 +900,12 @@ outside that range, `nan` or `inf` is a usage error (exit code `2`).
 source gives a last-seen time for (`unknown`: no source reports it, or none
 that does says when it was last seen; not an archived one, nor a `--node` that
 is not in the database), or any source failure, exits `7`. So does a node
-provisioned moments ago that no source reports yet. Pass
+provisioned moments ago that no source reports yet, and so does a source
+that answered but had an entry it could not parse (`skipped_entries` in
+`--json`) or a field it could not convert (`field_coercions`). Pass
 `--no-fail-on-offline` to suppress that for offline and unseen nodes (a
-source failure still exits `7`). The summary line counts the unseen nodes
+source failure, a skipped entry or a failed field conversion still exits
+`7`). The summary line counts the unseen nodes
 ("without a last-seen time") and `--json` gives their number as `unseen`.
 
 **Cache note:** every outbound request goes through the TTL disk cache; a
@@ -1608,7 +1612,10 @@ mesh admin list --json
   reports the outcome (including a refusal) without registering anything,
   matching `provision`/`adopt`/`admin bootstrap`'s existing `--dry-run`
   convention.
-- `list` shows each admin's ref, whether the public key is present, a
+- `list` covers the template's `admin_nodes`, plus any other admin ref an
+  active (not archived) node authorizes; a key registered with `import`
+  that neither lists is not shown (`mesh db verify` still audits it). It
+  shows each admin's ref, whether the public key is present, a
   redacted fingerprint, whether the private counterpart is on hand,
   whether it is in the template, which node it resolves to, its weak-key
   audit result (`-` when no key is present, else `clean`, `warning`, or
@@ -1685,16 +1692,18 @@ them with care:
   written in another case (`DEADBE01` for node `deadbe01`) is an
   **error**, `non_canonical_node_owner`: lookups by node id are exact, so
   `mesh provision` would never find that key as the node's own and would
-  refuse the node as a key clone. Content outside the `Nodes`/`Keys`
+  refuse the node as a key clone. `verify` exits `6` when any problem is
+  critical, else `4` for an error (or, with `--strict`, a warning), else
+  `0`. Content outside the `Nodes`/`Keys`
   columns (a sheet you added, a cell right of a sheet's last column) is
   an **error**, `extra_content`: a save would delete it, so every command
   that writes the database refuses it (see
   [Hand-editing tips](database.md#hand-editing-tips)).
 - `backup` writes only into the backup directory and never rewrites the
   database itself.
-- `restore` is the only `db` subcommand that rewrites the live database
-  directly, so unlike `backup` it holds the cross-process write lock for
-  the whole operation, excluding a concurrent `mesh provision`/`mesh
+- `restore` replaces the live database with another file, so unlike
+  `backup` it holds the cross-process write lock for the whole operation
+  (as `forget` and `renumber`, which save the database, do too), excluding a concurrent `mesh provision`/`mesh
   admin` run. The current database is itself backed up first, so a
   restore is always reversible: the command prints where that backup
   went (`pre_restore_backup` with `--json`, next to `target` and
@@ -2005,8 +2014,9 @@ adopt` and the other commands that write do not. A crontab line needs:
   No prompt can wait for an answer, as stdin is not a TTY. `--watch` is
   for a terminal; cron runs each command once.
 - **Exit codes.** cron ignores them and mails whatever a command prints.
-  `mesh status` exits `7` for an offline or unseen database node or a
-  failed source (with `--no-fail-on-offline`, only for a failed source),
+  `mesh status` exits `7` for an offline or unseen database node, a
+  failed source, or a source entry or field it could not read (with
+  `--no-fail-on-offline`, only for the source problems),
   `mesh health` for a `crit` verdict, an unseen database node, or a
   failed source or history refresh; both exit `0` otherwise. `2` (a
   configuration error, for example no `MESHPROVISION_CONTACT`) and `4`
