@@ -111,6 +111,37 @@ def decode_channel_url(url: str) -> ChannelInfo | None:
     return ChannelInfo(name=primary.name, psk=bytes(primary.psk))
 
 
+def _yaml_top_level_keys(text: str) -> frozenset[str]:
+    """Return the plain string keys of ``text``'s top-level YAML mapping.
+
+    Composes the node graph only, never constructs Python objects from
+    it: construction flattens merge keys (``<<: [*a, *a, ...]``), which
+    a few hundred bytes can nest into minutes of work on the PyYAML
+    releases the dependency floor admits, before
+    :func:`parse_profile_yaml`'s alias refusal could ever run. A file
+    whose top level names a profile key directly is still classified as
+    one even if it uses aliases, so that refusal reports it.
+
+    Args:
+        text: The file's decoded text.
+
+    Returns:
+        The top-level keys, or an empty set when ``text`` is not one YAML
+        document whose root is a mapping.
+    """
+    try:
+        root = yaml.compose(text, Loader=yaml.SafeLoader)
+    except (yaml.YAMLError, ValueError, RecursionError):
+        return frozenset()
+    if not isinstance(root, yaml.MappingNode):
+        return frozenset()
+    return frozenset(
+        key.value
+        for key, _value in root.value
+        if isinstance(key, yaml.ScalarNode) and key.tag == "tag:yaml.org,2002:str"
+    )
+
+
 def sniff_format(raw: bytes) -> BackupFormat | None:
     """Detect which of the three supported backup shapes ``raw`` is.
 
@@ -149,11 +180,7 @@ def sniff_format(raw: bytes) -> BackupFormat | None:
                 doc = None
             if isinstance(doc, dict) and _NODEDB_MARKER_KEYS & doc.keys():
                 return BackupFormat.NODEDB_JSON
-        try:
-            doc = yaml.safe_load(text)
-        except (yaml.YAMLError, ValueError, RecursionError):
-            doc = None
-        if isinstance(doc, dict) and _PROFILE_YAML_MARKER_KEYS & doc.keys():
+        if _PROFILE_YAML_MARKER_KEYS & _yaml_top_level_keys(text):
             return BackupFormat.PROFILE_YAML
 
     profile = clientonly_pb2.DeviceProfile()

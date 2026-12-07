@@ -7,7 +7,7 @@ import codecs
 import json
 import re
 import traceback
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, NoReturn
 
 import pytest
 import yaml
@@ -22,6 +22,7 @@ from meshprovision.provisioning import backup
 
 if TYPE_CHECKING:
     from collections.abc import Callable
+    from pathlib import Path
 
     from meshprovision.crypto.keys import KeyPair
 
@@ -1174,6 +1175,63 @@ def _alias_bomb(tail: str) -> str:
 def test_profile_yaml_refuses_aliases_before_expanding_them(tmp_path, tail: str) -> None:
     path = tmp_path / "profile.yaml"
     path.write_text(_alias_bomb(tail), encoding="utf-8")
+
+    with pytest.raises(BackupParseError, match="aliases are not allowed in a backup"):
+        backup.load_backup(path)
+
+
+def _merge_key_bomb(levels: int) -> str:
+    # Each level merges the one below ten times: constructing it (safe_load)
+    # flattens 10**levels mappings on the PyYAML releases the floor admits.
+    lines = ["m0: &m0 {k: v}"]
+    lines += [
+        f"m{i}: &m{i} {{<<: [" + ", ".join([f"*m{i - 1}"] * 10) + "]}" for i in range(1, levels)
+    ]
+    return "\n".join([*lines, "owner: x"]) + "\n"
+
+
+def _refuse_construction(monkeypatch: pytest.MonkeyPatch) -> None:
+    def refuse(*_args: object, **_kwargs: object) -> NoReturn:
+        raise AssertionError("sniff_format constructed the YAML document")
+
+    monkeypatch.setattr(yaml, "safe_load", refuse)
+    monkeypatch.setattr(yaml, "load", refuse)
+    monkeypatch.setattr(yaml.SafeLoader, "construct_document", refuse)
+
+
+def test_sniff_format_classifies_a_merge_key_bomb_without_constructing_it(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _refuse_construction(monkeypatch)
+
+    detected = backup.sniff_format(_merge_key_bomb(10).encode())
+
+    assert detected is backup.BackupFormat.PROFILE_YAML
+
+
+@pytest.mark.parametrize(
+    ("raw", "expected"),
+    [
+        (b"owner: Test\nowner_short: TST\n", backup.BackupFormat.PROFILE_YAML),
+        (b'{"channelUrl": "x"}', backup.BackupFormat.PROFILE_YAML),
+        (b"hello: world\n", None),
+        (b"- owner\n- config\n", None),
+        (b"1: owner\n", None),
+        (b"owner: a\n---\nowner: b\n", None),
+    ],
+    ids=["profile", "flow_json", "unrelated", "sequence", "non_string_key", "two_documents"],
+)
+def test_sniff_format_reads_yaml_top_level_keys_without_constructing(
+    monkeypatch: pytest.MonkeyPatch, raw: bytes, expected: backup.BackupFormat | None
+) -> None:
+    _refuse_construction(monkeypatch)
+
+    assert backup.sniff_format(raw) is expected
+
+
+def test_a_merge_key_bomb_is_refused_as_an_aliased_profile(tmp_path: Path) -> None:
+    path = tmp_path / "profile.yaml"
+    path.write_text(_merge_key_bomb(10), encoding="utf-8")
 
     with pytest.raises(BackupParseError, match="aliases are not allowed in a backup"):
         backup.load_backup(path)

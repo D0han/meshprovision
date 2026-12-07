@@ -2066,6 +2066,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Security
 
+- `mesh adopt --from-backup` no longer expands a YAML file's merge keys
+  (`<<: [*a, *a, ...]`) while detecting its format, before the alias
+  refusal ran. On PyYAML 6.0 a crafted file of a few hundred bytes takes a
+  very long time there; 6.0.1 to 6.0.3, which the dependency floor allows,
+  were not checked and may do the same (6.0.4 does not).
 - A backup written into an existing `--backup-dir` (which keeps its own
   mode, often 0755) is now owner-only from the moment it is created: the
   temporary copy used to be created at the umask (0644) and hold the whole
