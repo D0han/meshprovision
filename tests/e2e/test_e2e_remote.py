@@ -251,6 +251,38 @@ def test_a_full_diff_on_long_moderate_is_refused(
     assert "over_polite_share" in codes
 
 
+@pytest.mark.parametrize(
+    ("lora_overrides", "refused", "kept"),
+    [
+        ({"override_duty_cycle": True}, "override_duty_cycle", "preset_not_modelled"),
+        ({"use_preset": False}, "preset_not_modelled", "override_duty_cycle"),
+    ],
+    ids=["override_duty_cycle", "preset_off"],
+)
+def test_the_templates_lora_settings_reach_the_dry_run_rules(
+    runner: CliRunner,
+    env: dict[str, str],
+    seed_db: Callable[..., Path],
+    write_template: Callable[..., Path],
+    lora_overrides: dict[str, Any],
+    refused: str,
+    kept: str,
+) -> None:
+    # MEDIUM_FAST alone is allowed (see above); each override must refuse it.
+    _seed(seed_db)
+    lora = {**_lora("MEDIUM_FAST"), **lora_overrides}
+    env["MESHPROVISION_TEMPLATE_PATH"] = str(write_template(lora=lora))
+
+    result = invoke(
+        runner, ["remote", "diff", "deadbe01", "--dry-run", "--gateway", "deadbe0a", "--json"], env
+    )
+
+    assert result.exit_code == 5, result.output
+    codes = _codes(_json(result.stdout)["refusals"])
+    assert refused in codes
+    assert kept not in codes
+
+
 def test_the_destination_history_is_read_not_written(
     runner: CliRunner,
     env: dict[str, str],
