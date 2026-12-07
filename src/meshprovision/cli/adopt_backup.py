@@ -331,12 +331,15 @@ class BackupSource:
             has no channel, or its PSK is not the 32-byte AES256 form.
         warnings: The backup bundle's own warnings, plus the skipped-PSK
             warning when a channel PSK could not be recorded.
+        reports_admin_keys: Whether a profile was given: a node-db export
+            alone carries no admin keys.
     """
 
     live: LiveConfig
     fixed_position: backup_mod.FixedPosition | None
     channel: backup_mod.ChannelInfo | None
     warnings: tuple[str, ...]
+    reports_admin_keys: bool
 
 
 def read_backup_source(
@@ -396,5 +399,9 @@ def read_backup_source(
             )
             channel = None
     return BackupSource(
-        live=live, fixed_position=bundle.fixed_position, channel=channel, warnings=warnings
+        live=live,
+        fixed_position=bundle.fixed_position,
+        channel=channel,
+        warnings=warnings,
+        reports_admin_keys=bundle.profile is not None,
     )

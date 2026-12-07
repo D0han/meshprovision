@@ -411,6 +411,94 @@ def test_from_backup_nodedb_only_does_not_fabricate_region(
     assert node.region == ""
 
 
+def _seed_observed_with_admin_keys(
+    seed_db: Callable[..., Path], admin: KeyPair, stray: KeyPair
+) -> None:
+    """Seed an observed a0cb5cc4 authorizing ADMIN1 plus one unregistered key."""
+    seed_db(
+        nodes=[
+            NodeRecord(
+                node_id="a0cb5cc4",
+                management=ManagementMode.OBSERVED,
+                authorized_admin_keys=("ADMIN1_pub",),
+                unregistered_admin_keys=(encode_key(stray.public),),
+            )
+        ],
+        keys=[
+            KeyRecord.from_material(
+                "ADMIN1", KeyType.ADMIN_PUBLIC, admin.public, origin=KeyOrigin.CAPTURED
+            )
+        ],
+    )
+
+
+@pytest.mark.parametrize("json_output", [False, True])
+def test_from_backup_nodedb_only_re_adopt_keeps_the_recorded_admin_keys(
+    runner: CliRunner,
+    env: dict[str, str],
+    seed_db: Callable[..., Path],
+    tmp_path: Path,
+    keypair_factory: Callable[[], KeyPair],
+    json_output: bool,
+) -> None:
+    """Round 74 L3: a node-db export carries no admin keys, so it cannot say there are none."""
+    _seed_observed_with_admin_keys(seed_db, keypair_factory(), stray := keypair_factory())
+    nodedb = _write_nodedb_json(
+        tmp_path / "nodedb.json",
+        num=0xA0CB5CC4,
+        node_id="!a0cb5cc4",
+        long_name="Meshtastic MT01",
+        short_name="MT01",
+    )
+
+    result = invoke(
+        runner,
+        ["adopt", "--from-backup", str(nodedb), "--no-lookup", "--yes"]
+        + (["--json"] if json_output else []),
+        env,
+    )
+
+    assert result.exit_code == 0, result.output
+    if json_output:
+        assert json.loads(result.stdout)["admin_keys_reported"] is False
+    else:
+        assert "admin keys: not reported by this source; the recorded ones are kept" in (
+            result.stderr
+        )
+    node = NodeRecord.from_row(ods.load_database(Path(env["MESHPROVISION_DB_PATH"])).nodes[0])
+    assert node.authorized_admin_keys == ("ADMIN1_pub",)
+    assert [key.get_secret_value() for key in node.unregistered_admin_keys] == [
+        encode_key(stray.public)
+    ]
+
+
+def test_from_backup_profile_re_adopt_reporting_no_admin_keys_still_clears_them(
+    runner: CliRunner,
+    env: dict[str, str],
+    seed_db: Callable[..., Path],
+    tmp_path: Path,
+    keypair_factory: Callable[[], KeyPair],
+) -> None:
+    """The counterpart: a profile does report its (empty) admin-key list, which replaces."""
+    _seed_observed_with_admin_keys(seed_db, keypair_factory(), keypair_factory())
+    cfg = write_profile_cfg(tmp_path / "profile.cfg")
+
+    result = invoke(
+        runner,
+        [
+            *("adopt", "--from-backup", str(cfg), "--node-id", "!a0cb5cc4"),
+            *("--no-lookup", "--json", "--yes"),
+        ],
+        env,
+    )
+
+    assert result.exit_code == 0, result.output
+    assert json.loads(result.stdout)["admin_keys_reported"] is True
+    node = NodeRecord.from_row(ods.load_database(Path(env["MESHPROVISION_DB_PATH"])).nodes[0])
+    assert node.authorized_admin_keys == ()
+    assert node.unregistered_admin_keys == ()
+
+
 def test_from_backup_conflicting_node_id_refuses_without_force(
     runner: CliRunner, env: dict[str, str], tmp_path: Path
 ) -> None:

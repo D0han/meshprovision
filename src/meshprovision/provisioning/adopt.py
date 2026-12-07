@@ -307,6 +307,12 @@ class AdoptionReport:
             :meth:`describe`/:meth:`to_json_dict` only when not
             ``"device"``, so an ordinary device adopt's output is
             unchanged.
+        admin_keys_reported: Whether the source can report the node's
+            admin keys at all. ``False`` only for ``mesh adopt
+            --from-backup`` with a node-db export and no profile: such an
+            export carries no admin keys, so :attr:`admin_keys` is empty
+            for want of data, not because the node holds none, and a
+            re-adopt keeps the recorded ones (see :func:`adopted_record`).
     """
 
     node_id: NodeId
@@ -330,6 +336,7 @@ class AdoptionReport:
     own_private_key_captured: bool = False
     channel_name_to_record: str | None = None
     source: str = "device"
+    admin_keys_reported: bool = True
 
     def describe(self) -> tuple[str, ...]:
         """Render this report as ready-to-print inventory lines.
@@ -352,6 +359,9 @@ class AdoptionReport:
                 lines.append(f"admin key {key.fingerprint}: registered as {', '.join(key.refs)}")
             else:
                 lines.append(f"admin key {key.fingerprint}: not registered in the Keys sheet")
+        if not self.admin_keys_reported:
+            kept = "; the recorded ones are kept" if self.existing is not None else ""
+            lines.append(f"admin keys: not reported by this source{kept}")
 
         if self.firmware_vulnerable:
             lines.append(
@@ -433,6 +443,7 @@ class AdoptionReport:
                 self.existing.management.value if self.existing is not None else None
             ),
             "admin_keys": admin_keys,
+            "admin_keys_reported": self.admin_keys_reported,
             "firmware_vulnerable": self.firmware_vulnerable,
             "is_managed": self.is_managed,
             "ble_pin_captured": self.ble_pin is not None,
@@ -704,7 +715,12 @@ def adopted_record(
     to preserve against -- its whole purpose is to mirror live reality --
     so re-adopting a node after a key was removed from the device
     correctly drops that ref too, rather than keeping stale last-known
-    state the way a template-managed row does.
+    state the way a template-managed row does. The one exception is a
+    source that cannot report admin keys at all
+    (:attr:`AdoptionReport.admin_keys_reported` is ``False``): a re-adopt
+    then keeps both ``authorized_admin_keys`` and
+    ``unregistered_admin_keys`` as recorded, since an empty list there is
+    no evidence the node holds none.
 
     Every live admin key ends up with a real ``Keys`` sheet ref, resolved
     via ``observed_refs`` in preference to the key's own ``preferred_ref``
@@ -810,11 +826,10 @@ def adopted_record(
         except KeyMaterialError:
             continue
 
-    changes: dict[str, object] = {
-        "authorized_admin_keys": tuple(admin_key_refs),
-        "unregistered_admin_keys": tuple(unregistered_encoded),
-        "management": ManagementMode.OBSERVED,
-    }
+    changes: dict[str, object] = {"management": ManagementMode.OBSERVED}
+    if report.admin_keys_reported or report.existing is None:
+        changes["authorized_admin_keys"] = tuple(admin_key_refs)
+        changes["unregistered_admin_keys"] = tuple(unregistered_encoded)
     # hw_model/firmware_version follow the same "empty is no new information,
     # not evidence of absence" rule role/region already had below -- a
     # backup-only adopt (mesh adopt --from-backup with no paired node-db

@@ -673,6 +673,7 @@ def adopt(
         channel: backup_mod.ChannelInfo | None = None
         fixed_position: backup_mod.FixedPosition | None = None
         extra_warnings: tuple[str, ...] = ()
+        admin_keys_reported = True
 
         if backup_paths:
             source = read_backup_source(
@@ -688,6 +689,7 @@ def adopt(
             fixed_position = source.fixed_position
             channel = source.channel
             extra_warnings = source.warnings
+            admin_keys_reported = source.reports_admin_keys
         else:
             transport_opts = TransportOptions(
                 interface=connection.Transport(interface) if interface is not None else None,
@@ -748,6 +750,7 @@ def adopt(
                 gps_alt=fixed_position.altitude if fixed_position is not None else None,
                 channel_name_to_record=channel.name if channel is not None else None,
                 warnings=(*report.warnings, *extra_warnings),
+                admin_keys_reported=admin_keys_reported,
             )
         else:
             report = dataclasses.replace(report, warnings=(*report.warnings, *extra_warnings))

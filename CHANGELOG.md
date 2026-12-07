@@ -789,6 +789,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Re-adopting an observed node with `mesh adopt --from-backup` and only a
+  node-db export no longer wipes its recorded admin keys: such an export
+  carries none, so the recorded `authorized_admin_keys` and
+  `unregistered_admin_keys` are kept, the report says so, and `--json`
+  has `admin_keys_reported: false`. A profile or a live device that
+  reports no admin keys still clears them.
 - `mesh admin import --overwrite` of a ref that nodes authorize, with no
   alias still holding the old key, no longer finishes silently: it names
   those nodes and says to re-run `mesh provision` on them, since the

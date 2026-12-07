@@ -520,6 +520,9 @@ with exactly what's currently live — unlike `mesh provision`'s
 narrow-only rule for a template-managed row, an observed row has no
 desired state to preserve against, so it mirrors reality every time,
 including dropping a ref for a key that's no longer on the device.
+A node-db export adopted without a profile carries no admin keys at all,
+so it keeps the recorded ones (`admin_keys_reported: false` in `--json`);
+a profile or a live device reporting none still clears them.
 A blank short or long name (a device whose NodeDB is not yet repopulated
 after a reboot, or a backup without an owner) is no evidence and keeps the
 recorded name, and a BLE PIN already recorded is kept when the device has
