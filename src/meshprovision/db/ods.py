@@ -379,81 +379,43 @@ def _load_sheet_rows(
     return tuple(records)
 
 
-def _holds_content(cell: ods_read.CellValue) -> bool:
-    """Whether a cell holds anything a save would lose.
-
-    Args:
-        cell: The raw cell.
-
-    Returns:
-        ``True`` for non-blank text or any formula. A blank cell, including
-        LibreOffice's own trailing run of repeated blank cells, is not
-        content; nor is a comment, which no save keeps anywhere (see
-        ``docs/database.md``).
-    """
-    return bool(cell.text.strip() or cell.paragraph_text.strip() or cell.formula)
-
-
-def _content_cells(sheet_data: ods_read.SheetData, first_column: int) -> list[str]:
-    """List every cell at or right of ``first_column`` that holds content.
-
-    Args:
-        sheet_data: The sheet's raw data.
-        first_column: 0-based index of the first column to look at.
-
-    Returns:
-        Cell references (``"Nodes.R2"``), in row then column order.
-    """
-    found = [
-        f"{sheet_data.name}.{schema.column_letter(index)}1"
-        for index, text in enumerate(sheet_data.header)
-        if index >= first_column and text.strip()
-    ]
-    for offset, cells in enumerate(sheet_data.rows):
-        ods_row = sheet_data.first_data_row + offset
-        found.extend(
-            f"{sheet_data.name}.{schema.column_letter(index)}{ods_row}"
-            for index in range(first_column, len(cells))
-            if _holds_content(cells[index])
-        )
-    return found
-
-
 def _extra_content_warnings(raw: ods_read.DatabaseData) -> list[IntegrityWarning]:
     """Flag content a save would delete: an extra sheet, or cells past the last column.
 
     :func:`meshprovision.db.ods_write.build_document` writes only the
     schema's sheets and columns, so anything else in the file is gone
     after the next save. One warning per sheet, naming its first such
-    cell.
+    cell; the scan (:attr:`~meshprovision.db.ods_read.SheetData.content_outside`)
+    covers every column and row, past :data:`~meshprovision.db.ods_read.MAX_COLUMNS`
+    and below any run of blank rows.
 
     Args:
-        raw: The database's raw sheet contents.
+        raw: The database's raw sheet contents, read with ``schema_widths``.
 
     Returns:
         One :attr:`IntegrityWarningKind.EXTRA_CONTENT` warning per sheet
-        that holds such content. A sheet with no content at all (an
-        empty sheet LibreOffice added) is not flagged.
+        that holds such content. A blank cell (LibreOffice's own trailing
+        repeats included), a comment and an empty extra sheet are not
+        content.
     """
     warnings: list[IntegrityWarning] = []
     for sheet_name, sheet_data in raw.sheets.items():
-        sheet_spec = schema.SHEET_SPECS.get(sheet_name)
-        first_column = 0 if sheet_spec is None else len(sheet_spec.columns)
-        cells = _content_cells(sheet_data, first_column)
-        if not cells:
+        found = sheet_data.content_outside
+        if found is None:
             continue
+        cell = f"{sheet_name}.{schema.column_letter(found.column)}{found.row}"
         where = (
-            f"sheet {sheet_name!r}"
-            if sheet_spec is None
-            else f"the {sheet_name} sheet right of its last column"
+            f"the {sheet_name} sheet right of its last column"
+            if sheet_name in schema.SHEET_SPECS
+            else f"sheet {sheet_name!r}"
         )
         warnings.append(
             IntegrityWarning(
                 sheet=sheet_name,
-                cell=cells[0],
+                cell=cell,
                 column="",
                 kind=IntegrityWarningKind.EXTRA_CONTENT,
-                detail=f"{where}, {len(cells)} cell(s)",
+                detail=f"{where}, {found.count} cell(s)",
             )
         )
     return warnings
@@ -536,7 +498,11 @@ def parse_database(data: bytes, *, source: Path) -> LoadedDatabase:
         DbIntegrityError: If ``Keys.key_ref`` has a duplicate.
     """
     started = time.monotonic()
-    raw = ods_read.read_raw(source, data=data)
+    raw = ods_read.read_raw(
+        source,
+        data=data,
+        schema_widths={name: len(spec.columns) for name, spec in schema.SHEET_SPECS.items()},
+    )
     for sheet_name in schema.SHEET_NAMES:
         if sheet_name not in raw.sheets:
             raise SchemaError(

@@ -30,7 +30,7 @@ import xml.sax.handler
 import zipfile
 import zlib
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any, Final, NoReturn
 
@@ -52,6 +52,7 @@ __all__ = [
     "MAX_UNPACKED_BYTES",
     "MAX_XML_DEPTH",
     "CellValue",
+    "ContentScan",
     "DatabaseData",
     "SheetData",
     "read_db_file",
@@ -144,12 +145,32 @@ class SheetData:
         rows: The data rows (header excluded), each a tuple of
             :class:`CellValue` in column order.
         first_data_row: The 1-based ODS row number of ``rows[0]``.
+        content_outside: What :func:`read_raw` found at or right of the
+            sheet's ``schema_widths`` column (every cell, for a sheet not
+            named there), or ``None`` when there is none or it was not
+            asked to look.
     """
 
     name: str
     header: tuple[str, ...]
     rows: tuple[tuple[CellValue, ...], ...]
     first_data_row: int = 2
+    content_outside: ContentScan | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class ContentScan:
+    """Where a sheet holds content past a given column, counted without expanding repeats.
+
+    Attributes:
+        column: 0-based column index of the first such cell (row order).
+        row: Its 1-based ODS row number.
+        count: How many cells hold content there, repeats included.
+    """
+
+    column: int
+    row: int
+    count: int
 
 
 @dataclass(frozen=True, slots=True)
@@ -400,6 +421,57 @@ def _read_sheet(name: str, table_elem: Any) -> SheetData:
     return SheetData(name=name, header=header, rows=tuple(data_rows))
 
 
+def _holds_content(cell: CellValue) -> bool:
+    """Whether a cell holds anything: non-blank text or any formula."""
+    return bool(cell.text.strip() or cell.paragraph_text.strip() or cell.formula)
+
+
+def _scan_content(table_elem: Any, first_column: int) -> ContentScan | None:
+    """Find every cell at or right of ``first_column`` that holds content, in any row.
+
+    Unlike :func:`_read_sheet`, nothing is capped and no blank-row gap is
+    refused: row and column repeat counts are only added up, never
+    expanded, so the walk costs one step per XML element however large a
+    repeat is, and finds a value past :data:`MAX_COLUMNS` columns or below
+    any run of blank rows (LibreOffice sheets are 1024 columns wide).
+
+    Args:
+        table_elem: The odfpy ``Table`` element.
+        first_column: 0-based index of the first column to look at.
+
+    Returns:
+        The first such cell and the total count, or ``None`` when there
+        is none.
+    """
+    first: tuple[int, int] | None = None
+    count = 0
+    row_number = 1
+    for row_elem in table_elem.getElementsByType(odf_table.TableRow):
+        row_repeat = max(_int_attr(row_elem, "numberrowsrepeated", default=1), 1)
+        column = 0
+        for child in row_elem.childNodes:
+            if getattr(child, "nodeType", None) != Node.ELEMENT_NODE:
+                continue
+            if child.qname not in (_TABLE_CELL_QNAME, _COVERED_CELL_QNAME):
+                continue
+            repeat = max(_int_attr(child, "numbercolumnsrepeated", default=1), 1)
+            end = column + repeat
+            if (
+                end > first_column
+                and child.qname == _TABLE_CELL_QNAME
+                and _holds_content(_extract_cell(child))
+            ):
+                start = max(column, first_column)
+                count += (end - start) * row_repeat
+                if first is None:
+                    first = (start, row_number)
+            column = end
+        row_number += row_repeat
+    if first is None:
+        return None
+    return ContentScan(column=first[0], row=first[1], count=count)
+
+
 def read_db_file(path: Path) -> tuple[bytes, os.stat_result]:
     """Read a database file's bytes and stat in one shot, off the same fd.
 
@@ -609,7 +681,9 @@ def _preflight(path: Path, archive: zipfile.ZipFile) -> None:
             _check_well_formed(path, part, _read_part(path, archive, part))
 
 
-def read_raw(path: Path, *, data: bytes | None = None) -> DatabaseData:
+def read_raw(
+    path: Path, *, data: bytes | None = None, schema_widths: Mapping[str, int] | None = None
+) -> DatabaseData:
     """Read an ODS file's raw sheet contents, with no schema validation.
 
     Args:
@@ -620,6 +694,12 @@ def read_raw(path: Path, *, data: bytes | None = None) -> DatabaseData:
             :func:`meshprovision.db.ods.parse_database` so the bytes that
             are validated are exactly the bytes read once via
             :func:`read_db_file`.
+        schema_widths: Sheet name -> its column count, for the sheets the
+            caller keeps. When given, each sheet's
+            :attr:`SheetData.content_outside` reports content right of
+            that width; a sheet not named is not read into rows at all
+            (nor refused for a blank-row gap), only scanned for content
+            in every column. ``None`` reads every sheet into rows.
 
     Returns:
         The raw contents of every sheet found.
@@ -666,5 +746,18 @@ def read_raw(path: Path, *, data: bytes | None = None) -> DatabaseData:
         sheet_name: str | None = table_elem.getAttribute("name")
         if sheet_name is None:
             continue
-        sheets[sheet_name] = _read_sheet(sheet_name, table_elem)
+        if schema_widths is None:
+            sheets[sheet_name] = _read_sheet(sheet_name, table_elem)
+        elif sheet_name in schema_widths:
+            sheets[sheet_name] = replace(
+                _read_sheet(sheet_name, table_elem),
+                content_outside=_scan_content(table_elem, schema_widths[sheet_name]),
+            )
+        else:
+            sheets[sheet_name] = SheetData(
+                name=sheet_name,
+                header=(),
+                rows=(),
+                content_outside=_scan_content(table_elem, 0),
+            )
     return DatabaseData(path=path, sheets=sheets)

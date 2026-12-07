@@ -14,6 +14,7 @@ from typing import Any
 import pytest
 from odf import load as odf_load
 from odf import opendocument
+from odf import table as odf_table
 from odf.opendocument import OpenDocumentText
 from odf.text import P
 
@@ -2228,3 +2229,76 @@ def test_a_full_or_read_only_disk_during_save_is_an_atomic_write_error(
     monkeypatch.undo()
     assert path.read_bytes() == before
     assert not [p for p in tmp_path.iterdir() if ".tmp-" in p.name]
+
+
+def _edit_table(path: Path, sheet: str, edit: Callable[[Any], None]) -> None:
+    doc = opendocument.load(str(path))
+    tables = doc.spreadsheet.getElementsByType(odf_table.Table)
+    edit(next(t for t in tables if t.getAttribute("name") == sheet))
+    with path.open("wb") as fh:
+        doc.write(fh)
+
+
+def _text_cell(text: str) -> Any:
+    cell = odf_table.TableCell(valuetype="string", stringvalue=text)
+    cell.addElement(P(text=text))
+    return cell
+
+
+def test_a_value_past_the_read_column_cap_is_still_extra_content(tmp_path: Path, keypair) -> None:
+    """rs71 C1: rows are read to 256 columns, but a save deletes column 300 too."""
+    path = _written_sample(tmp_path, keypair)
+
+    def _far_right(table: Any) -> None:
+        row = table.getElementsByType(odf_table.TableRow)[1]
+        row.addElement(odf_table.TableCell(numbercolumnsrepeated=300))
+        row.addElement(_text_cell("far right"))
+
+    _edit_table(path, "Nodes", _far_right)
+
+    [warning] = _extra_content(ods.load_database(path))
+    letter = schema.column_letter(len(schema.NODES_SHEET_SPEC.columns) + 300)
+    assert warning.cell == f"Nodes.{letter}2"
+
+
+@pytest.mark.parametrize("blank_rows", [80, 10**9])
+def test_an_extra_sheet_with_a_long_blank_gap_loads_and_is_flagged(
+    tmp_path: Path, keypair, blank_rows: int
+) -> None:
+    """rs71 C2: the Nodes/Keys blank-gap refusal does not apply to a sheet mesh never keeps."""
+    path = _written_sample(tmp_path, keypair)
+    add_ods_sheet(path, "Inventory", [["item"]])
+
+    def _gap_then_value(table: Any) -> None:
+        gap = odf_table.TableRow(numberrowsrepeated=blank_rows)
+        gap.addElement(odf_table.TableCell(numbercolumnsrepeated=1024))
+        table.addElement(gap)
+        last = odf_table.TableRow()
+        last.addElement(_text_cell("antenna"))
+        table.addElement(last)
+
+    _edit_table(path, "Inventory", _gap_then_value)
+
+    loaded = ods.load_database(path)
+
+    assert len(loaded.nodes) == 1
+    [warning] = _extra_content(loaded)
+    assert warning.cell == "Inventory.A1"
+    assert "2 cell(s)" in warning.message()
+
+
+def test_the_nodes_sheet_blank_gap_rule_is_unchanged(tmp_path: Path, keypair) -> None:
+    path = _written_sample(tmp_path, keypair)
+
+    def _gap_then_row(table: Any) -> None:
+        gap = odf_table.TableRow(numberrowsrepeated=80)
+        gap.addElement(odf_table.TableCell(numbercolumnsrepeated=10))
+        table.addElement(gap)
+        last = odf_table.TableRow()
+        last.addElement(_text_cell("deadbe02"))
+        table.addElement(last)
+
+    _edit_table(path, "Nodes", _gap_then_row)
+
+    with pytest.raises(DbIntegrityError, match="consecutive blank rows"):
+        ods.load_database(path)
