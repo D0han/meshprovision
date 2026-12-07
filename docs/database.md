@@ -161,16 +161,23 @@ otherwise reported by fingerprint only, never its raw material;
   you want to keep into the `notes` column instead — that value round-trips
   normally, like any other cell.
 - The same rebuild keeps only the `Nodes` and `Keys` sheets and their
-  columns, so mesh will not save over anything else: a sheet you added, or
-  a value in a cell right of a sheet's last column. A command that only
-  reads the database loads it and warns, naming the sheet or cell (for
-  example `Inventory.A1`), and `mesh db verify` reports it as an
-  `extra_content` error. Every command that writes the database refuses
-  it with exit code 4 when it opens the file, before it changes anything
-  or talks to a device: move that content to another file (or into
-  `notes`), save, and run the command again. An empty sheet, blank cells
-  and comments do not count. `mesh db restore` still works, since it
-  keeps the file it replaces as a backup.
+  columns, so mesh will not save over anything else: a sheet you added; a
+  value in a cell right of a sheet's last column, however far down,
+  including a column you gave a title in row 1; a drawing, image, text
+  box or chart; or the hidden cells of a merge right of the last column. A
+  command that only reads the database loads it and warns, naming the
+  sheet or cell (for example `Inventory.A1`, or just `Nodes` for a
+  drawing), and `mesh db verify` reports it as an `extra_content` error.
+  Every command that writes the database refuses it with exit code 4 when
+  it opens the file, before it changes anything or talks to a device: move
+  that content to another file (or into `notes`), save, and run the
+  command again. An empty sheet, blank cells (formatted or not) and
+  comments do not count. `mesh db restore` still works, since it keeps the
+  file it replaces as a backup. A column inserted between mesh's own
+  columns, or one of them renamed or moved, is still a header error that
+  every command refuses. Merging cells inside mesh's own columns is not
+  flagged: mesh reads the merged cell's value and drops what the merge
+  hid, without a warning.
 
 ### Recovering from a bad hand-edit
 

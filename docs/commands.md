@@ -1695,8 +1695,8 @@ them with care:
   refuse the node as a key clone. `verify` exits `6` when any problem is
   critical, else `4` for an error (or, with `--strict`, a warning), else
   `0`. Content outside the `Nodes`/`Keys`
-  columns (a sheet you added, a cell right of a sheet's last column) is
-  an **error**, `extra_content`: a save would delete it, so every command
+  columns (a sheet you added, a cell right of a sheet's last column, a
+  drawing or image) is an **error**, `extra_content`: a save would delete it, so every command
   that writes the database refuses it (see
   [Hand-editing tips](database.md#hand-editing-tips)).
 - `backup` writes only into the backup directory and never rewrites the

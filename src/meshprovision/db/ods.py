@@ -191,7 +191,9 @@ def _check_header(sheet_data: ods_read.SheetData, sheet_spec: schema.SheetSpec) 
     trailing whitespace (an easy hand-edit slip) is not itself a
     mismatch, and trailing extra blank columns are tolerated entirely --
     order is otherwise strict, since the ODF formulas reference fixed
-    column letters. A header missing a trailing run of
+    column letters. Extra titled cells right of the full header load too:
+    the content scan reports them as extra_content. A header missing a
+    trailing run of
     ``legacy_optional`` columns (see :func:`_tolerated_headers`) is
     tolerated too, so a database written before such a column existed
     still loads.
@@ -210,6 +212,15 @@ def _check_header(sheet_data: ods_read.SheetData, sheet_spec: schema.SheetSpec) 
     while found and not found[-1]:
         found = found[:-1]
     if found in expected_variants:
+        return
+    full = expected_variants[0]
+    if found[: len(full)] == full:
+        # Every column in place, then header cells of the operator's own
+        # right of the last one: that is content a save would delete, so
+        # the load reports it as extra_content (the scan covers row 1)
+        # rather than refusing every command. Only the full header
+        # qualifies -- after a short legacy header, an added title sits
+        # where a schema column belongs.
         return
     message, hint = header_diff.describe_header_mismatch(
         sheet=sheet_spec.name, found=found, expected=expected_variants[0]
@@ -394,31 +405,49 @@ def _extra_content_warnings(raw: ods_read.DatabaseData) -> list[IntegrityWarning
 
     Returns:
         One :attr:`IntegrityWarningKind.EXTRA_CONTENT` warning per sheet
-        that holds such content. A blank cell (LibreOffice's own trailing
-        repeats included), a comment and an empty extra sheet are not
-        content.
+        that holds such content: text, a formula, a merge's hidden cell or
+        a drawing object (an image, a text box, a chart). A blank cell
+        (LibreOffice's own trailing repeats included, formatted or not), a
+        comment and an empty extra sheet are not content.
     """
     warnings: list[IntegrityWarning] = []
     for sheet_name, sheet_data in raw.sheets.items():
         found = sheet_data.content_outside
         if found is None:
             continue
-        cell = f"{sheet_name}.{schema.column_letter(found.column)}{found.row}"
-        where = (
-            f"the {sheet_name} sheet right of its last column"
-            if sheet_name in schema.SHEET_SPECS
-            else f"sheet {sheet_name!r}"
-        )
         warnings.append(
             IntegrityWarning(
                 sheet=sheet_name,
-                cell=cell,
+                cell=_extra_content_cell(sheet_name, found),
                 column="",
                 kind=IntegrityWarningKind.EXTRA_CONTENT,
-                detail=f"{where}, {found.count} cell(s)",
+                detail=_extra_content_detail(sheet_name, found),
             )
         )
     return warnings
+
+
+def _extra_content_cell(sheet_name: str, found: ods_read.ContentScan) -> str:
+    """Name the first cell holding extra content, or the sheet when only drawings were found."""
+    if found.column is None or found.row is None:
+        return sheet_name
+    return f"{sheet_name}.{schema.column_letter(found.column)}{found.row}"
+
+
+def _extra_content_detail(sheet_name: str, found: ods_read.ContentScan) -> str:
+    """Describe where a sheet's extra content sits: ``"sheet 'Inventory', 3 cell(s)"``."""
+    if sheet_name not in schema.SHEET_SPECS:
+        where = f"sheet {sheet_name!r}"
+    elif found.count:
+        where = f"the {sheet_name} sheet right of its last column"
+    else:
+        where = f"the {sheet_name} sheet"
+    parts = [where]
+    if found.count:
+        parts.append(f"{found.count} cell(s)")
+    if found.shapes:
+        parts.append(f"{found.shapes} drawing object(s)")
+    return ", ".join(parts)
 
 
 def _check_unique_node_ids(nodes: Sequence[Mapping[str, str]]) -> None:

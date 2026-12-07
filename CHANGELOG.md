@@ -806,15 +806,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   left as it was; it exited 1 with a bare `OSError` outside `mesh
   provision`.
 - Content added to the database in LibreOffice outside mesh's columns, a
-  sheet of your own or a cell right of a sheet's last column, is no longer
-  deleted without a word by the next command that saves the file. Read
-  commands still load it and warn, naming the sheet or cell; `mesh db
+  sheet of your own, a cell right of a sheet's last column (a titled
+  column of your own included, however far below the data), a drawing,
+  image, text box or chart, or the hidden cells of a merge there, is no
+  longer deleted without a word by the next command that saves the file.
+  Read commands still load it and warn, naming the sheet or cell; `mesh db
   verify` reports it as an `extra_content` error (exit 4); and every command
   that writes the database (`provision`, `adopt`, `admin`, `db forget`, `db
   renumber`) refuses at the start, exit 4, before it touches a device or
-  the file. An empty extra sheet and blank cells are not content. `mesh db
-  restore` still runs: it keeps the replaced file whole as its pre-restore
-  backup.
+  the file. An empty extra sheet, blank cells and comments are not content.
+  `mesh db restore` still runs: it keeps the replaced file whole as its
+  pre-restore backup. A header error's hint for missing trailing columns
+  now names `mesh --db-path new.ods init --yes` (an empty database with
+  the current layout) instead of a script an install does not ship.
 - A loranet uptime past 32 bits (or a negative one) is left out of the
   node's entry as a coercion failure: one past `timedelta`'s range, for a node
   lorastats also reports a `LastBoot` for, crashed the whole `mesh status`

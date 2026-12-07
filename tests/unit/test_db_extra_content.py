@@ -1,0 +1,292 @@
+"""Content a save would delete, beyond plain text right of the last column.
+
+Each case is content mesh's rebuild drops: a titled column of the
+operator's own (F1), a note far below the data (E2), a drawing, an image
+or a merge's hidden cell (L1). A read loads it and warns; a write refuses.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Callable
+from pathlib import Path
+from typing import Any
+
+import pytest
+from odf import draw as odf_draw
+from odf import office as odf_office
+from odf import opendocument
+from odf import table as odf_table
+from odf.text import P
+
+from meshprovision.db import ods, schema
+from meshprovision.errors import DbIntegrityError, SchemaError
+
+pytestmark = pytest.mark.unit
+
+_EXAMPLE = Path(__file__).resolve().parents[2] / "data" / "nodes_db.example.ods"
+_NODES_WIDTH = len(schema.NODES_SHEET_SPEC.columns)
+
+
+def _example(tmp_path: Path) -> Path:
+    # Loaded from a copy: a load refreshes a known-good copy next to the file.
+    path = tmp_path / "example.ods"
+    path.write_bytes(_EXAMPLE.read_bytes())
+    return path
+
+
+def _edit_table(path: Path, sheet: str, edit: Callable[[Any], None]) -> None:
+    doc = opendocument.load(str(path))
+    tables = doc.spreadsheet.getElementsByType(odf_table.Table)
+    edit(next(t for t in tables if t.getAttribute("name") == sheet))
+    with path.open("wb") as fh:
+        doc.write(fh)
+
+
+def _text_cell(text: str, **attrs: Any) -> Any:
+    cell = odf_table.TableCell(valuetype="string", stringvalue=text, **attrs)
+    cell.addElement(P(text=text))
+    return cell
+
+
+def _rows(table: Any) -> list[Any]:
+    return list(table.getElementsByType(odf_table.TableRow))
+
+
+def _pad_to_width(row: Any) -> None:
+    cells = len(row.getElementsByType(odf_table.TableCell))
+    if cells < _NODES_WIDTH:
+        row.addElement(odf_table.TableCell(numbercolumnsrepeated=_NODES_WIDTH - cells))
+
+
+def _extra(path: Path) -> list[ods.IntegrityWarning]:
+    loaded = ods.load_database(path)
+    return [w for w in loaded.warnings if w.kind == ods.IntegrityWarningKind.EXTRA_CONTENT]
+
+
+def _refused(path: Path) -> DbIntegrityError:
+    db = ods.OdsDatabase(path)
+    db.load()
+    with pytest.raises(DbIntegrityError) as excinfo:
+        db.refuse_if_save_would_delete_content()
+    return excinfo.value
+
+
+# ---------------------------------------------------------------------------
+# F1: a titled column right of the last one is extra content, not a bad header.
+# ---------------------------------------------------------------------------
+
+
+def test_a_titled_column_right_of_the_last_one_loads_and_is_extra_content(
+    tmp_path: Path,
+) -> None:
+    path = _example(tmp_path)
+
+    def _spare_column(table: Any) -> None:
+        header, first = _rows(table)[:2]
+        header.addElement(_text_cell("spare"))
+        _pad_to_width(first)
+        first.addElement(_text_cell("drawer 2"))
+
+    _edit_table(path, "Nodes", _spare_column)
+
+    [warning] = _extra(path)
+    letter = schema.column_letter(_NODES_WIDTH)
+    assert warning.cell == f"Nodes.{letter}1"
+    assert "the Nodes sheet right of its last column, 2 cell(s)" in warning.message()
+    assert f"Nodes.{letter}1" in _refused(path).message
+
+
+def test_a_title_after_blank_header_cells_is_extra_content_too(tmp_path: Path) -> None:
+    path = _example(tmp_path)
+
+    def _spare_column(table: Any) -> None:
+        header = _rows(table)[0]
+        header.addElement(odf_table.TableCell(numbercolumnsrepeated=2))
+        header.addElement(_text_cell("spare"))
+
+    _edit_table(path, "Nodes", _spare_column)
+
+    [warning] = _extra(path)
+    assert warning.cell == f"Nodes.{schema.column_letter(_NODES_WIDTH + 2)}1"
+
+
+def test_a_column_inserted_inside_the_header_is_still_a_schema_error(tmp_path: Path) -> None:
+    path = _example(tmp_path)
+
+    def _insert_column(table: Any) -> None:
+        header = _rows(table)[0]
+        header.insertBefore(_text_cell("spare"), header.childNodes[1])
+
+    _edit_table(path, "Nodes", _insert_column)
+
+    with pytest.raises(SchemaError) as excinfo:
+        ods.load_database(path)
+    assert excinfo.value.hint is not None
+    assert "looks inserted at B1" in excinfo.value.hint
+    assert "notes column" in excinfo.value.hint
+
+
+def test_a_renamed_last_column_with_a_title_after_it_is_still_a_schema_error(
+    tmp_path: Path,
+) -> None:
+    """A short legacy header plus a title puts that title where a schema column belongs."""
+    path = _example(tmp_path)
+    keys_width = len(schema.KEYS_SHEET_SPEC.columns)
+
+    def _rename_last(table: Any) -> None:
+        header = _rows(table)[0]
+        cells = header.getElementsByType(odf_table.TableCell)
+        header.insertBefore(_text_cell("spare"), cells[keys_width - 1])
+        header.removeChild(cells[keys_width - 1])
+
+    _edit_table(path, "Keys", _rename_last)
+
+    with pytest.raises(SchemaError, match="header row"):
+        ods.load_database(path)
+
+
+# ---------------------------------------------------------------------------
+# E2: in Nodes/Keys, the blank-row gap rule looks only at schema columns.
+# ---------------------------------------------------------------------------
+
+
+def _gap_then(row_cells: list[Any]) -> Callable[[Any], None]:
+    def _edit(table: Any) -> None:
+        gap = odf_table.TableRow(numberrowsrepeated=80)
+        gap.addElement(odf_table.TableCell(numbercolumnsrepeated=1024))
+        table.addElement(gap)
+        last = odf_table.TableRow()
+        for cell in row_cells:
+            last.addElement(cell)
+        table.addElement(last)
+
+    return _edit
+
+
+def test_a_note_right_of_the_columns_far_below_the_data_loads_and_is_extra_content(
+    tmp_path: Path,
+) -> None:
+    path = _example(tmp_path)
+    data_rows = len(ods.load_database(path).nodes)
+    blank = odf_table.TableCell(numbercolumnsrepeated=_NODES_WIDTH)
+    _edit_table(path, "Nodes", _gap_then([blank, _text_cell("van 3")]))
+
+    [warning] = _extra(path)
+
+    note_row = 1 + data_rows + 80 + 1
+    assert warning.cell == f"Nodes.{schema.column_letter(_NODES_WIDTH)}{note_row}"
+    assert "Nodes." in _refused(path).message
+
+
+def test_a_real_row_below_a_long_gap_is_still_refused(tmp_path: Path) -> None:
+    path = _example(tmp_path)
+    _edit_table(path, "Nodes", _gap_then([_text_cell("deadbe02")]))
+
+    with pytest.raises(DbIntegrityError, match="consecutive blank rows"):
+        ods.load_database(path)
+
+
+# ---------------------------------------------------------------------------
+# L1: drawings, images, text boxes and a merge's hidden cells are content.
+# ---------------------------------------------------------------------------
+
+
+def _rect(text: str) -> Any:
+    shape = odf_draw.Rect(width="2cm", height="1cm", x="3cm", y="3cm")
+    shape.addElement(P(text=text))
+    return shape
+
+
+def _text_box_frame(text: str) -> Any:
+    frame = odf_draw.Frame(width="2cm", height="1cm", x="0cm", y="0cm")
+    box = odf_draw.TextBox()
+    box.addElement(P(text=text))
+    frame.addElement(box)
+    return frame
+
+
+def test_a_drawing_on_the_sheet_itself_is_extra_content(tmp_path: Path) -> None:
+    path = _example(tmp_path)
+
+    def _add_shapes(table: Any) -> None:
+        shapes = odf_table.Shapes()
+        shapes.addElement(_rect("page note"))
+        table.insertBefore(shapes, table.getElementsByType(odf_table.TableColumn)[0])
+
+    _edit_table(path, "Nodes", _add_shapes)
+
+    [warning] = _extra(path)
+    assert warning.cell == "Nodes"
+    assert "the Nodes sheet, 1 drawing object(s)" in warning.message()
+    assert "Nodes (the Nodes sheet, 1 drawing object(s))" in _refused(path).message
+
+
+def test_a_text_box_anchored_right_of_the_columns_is_extra_content(tmp_path: Path) -> None:
+    path = _example(tmp_path)
+
+    def _anchor_frame(table: Any) -> None:
+        row = _rows(table)[1]
+        _pad_to_width(row)
+        cell = odf_table.TableCell()
+        cell.addElement(_text_box_frame("boxed"))
+        row.addElement(cell)
+
+    _edit_table(path, "Nodes", _anchor_frame)
+
+    [warning] = _extra(path)
+    assert warning.cell == f"Nodes.{schema.column_letter(_NODES_WIDTH)}2"
+    assert "1 cell(s)" in warning.message()
+
+
+def test_an_image_anchored_to_a_kept_cell_is_extra_content(tmp_path: Path) -> None:
+    path = _example(tmp_path)
+
+    def _anchor_frame(table: Any) -> None:
+        cell = _rows(table)[1].getElementsByType(odf_table.TableCell)[2]
+        cell.addElement(_text_box_frame("photo"))
+
+    _edit_table(path, "Nodes", _anchor_frame)
+
+    [warning] = _extra(path)
+    assert warning.cell == "Nodes"
+    assert "1 drawing object(s)" in warning.message()
+
+
+def test_a_merge_s_hidden_cell_right_of_the_columns_is_extra_content(tmp_path: Path) -> None:
+    path = _example(tmp_path)
+
+    def _merge(table: Any) -> None:
+        row = _rows(table)[1]
+        _pad_to_width(row)
+        row.addElement(odf_table.TableCell(numbercolumnsspanned=2))
+        hidden = odf_table.CoveredTableCell(valuetype="string")
+        hidden.addElement(P(text="hidden"))
+        row.addElement(hidden)
+
+    _edit_table(path, "Nodes", _merge)
+
+    [warning] = _extra(path)
+    assert warning.cell == f"Nodes.{schema.column_letter(_NODES_WIDTH + 1)}2"
+
+
+def test_comments_and_formatted_or_validated_empty_cells_are_not_content(
+    tmp_path: Path,
+) -> None:
+    """LibreOffice writes a shown comment as an office:annotation, never a draw:* child."""
+    path = _example(tmp_path)
+
+    def _decorate(table: Any) -> None:
+        row = _rows(table)[1]
+        _pad_to_width(row)
+        commented = odf_table.TableCell()
+        note = odf_office.Annotation(display="true")
+        note.addElement(P(text="ask Ola"))
+        commented.addElement(note)
+        row.addElement(commented)
+        row.addElement(odf_table.TableCell(stylename="Default", numbercolumnsrepeated=3))
+        row.addElement(odf_table.TableCell(contentvalidationname="val1"))
+        row.addElement(odf_table.CoveredTableCell(numbercolumnsrepeated=2))
+
+    _edit_table(path, "Nodes", _decorate)
+
+    assert _extra(path) == []

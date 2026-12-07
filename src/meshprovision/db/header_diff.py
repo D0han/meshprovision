@@ -110,9 +110,9 @@ def _diagnose(found: Sequence[str], expected: Sequence[str]) -> str:
         missing = expected[len(found) :]
         diagnosis = (
             f"Missing trailing column(s): {tuple(missing)!r}. If this file predates a "
-            f"schema update, regenerate the example and re-apply your data, or add the "
-            f"missing header cell(s) by hand: `python scripts/generate_example_db.py` "
-            f"shows the current column layout."
+            f"schema update, add the missing header cell(s) by hand, in that order: "
+            f"`mesh --db-path new.ods init --yes` writes an empty database with the "
+            f"current column layout to copy them from."
         )
         return f"{diagnosis} {_ROLLBACK_HINT}"
 
@@ -132,8 +132,8 @@ def _diagnose(found: Sequence[str], expected: Sequence[str]) -> str:
         if tag == "delete" and i2 - i1 == 1:
             diagnosis = (
                 f"An extra column ({found[i1]!r}) looks inserted at {_cell_ref(i1)} -- "
-                f"every later column shifted right by one. Remove it, or add it to the "
-                f"schema first if it's intentional."
+                f"every later column shifted right by one. Remove it, moving anything you "
+                f"need into the notes column: a save keeps only mesh's own columns."
             )
             return f"{diagnosis} {_ROLLBACK_HINT}"
         if tag == "replace" and i2 - i1 == 1 and j2 - j1 == 1:

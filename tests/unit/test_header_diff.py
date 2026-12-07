@@ -14,7 +14,8 @@ def test_missing_trailing_columns_names_them_in_the_hint() -> None:
         sheet="Nodes", found=("a", "b", "c"), expected=("a", "b", "c", "d", "e")
     )
     assert "Missing trailing column(s): ('d', 'e')" in hint
-    assert "generate_example_db.py" in hint
+    assert "`mesh --db-path new.ods init --yes`" in hint
+    assert "generate_example_db" not in hint
     assert "3 column(s) expected" not in message  # sanity: footer uses expected's count
     assert "5 column(s) expected, 3 found." in message
 
@@ -49,6 +50,8 @@ def test_single_inserted_column_names_it_and_where() -> None:
     assert "'x'" in hint
     assert "looks inserted" in hint
     assert "B1" in hint
+    assert "notes column" in hint
+    assert "schema first" not in hint
     assert "(no column)" in message
 
 

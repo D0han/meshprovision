@@ -101,6 +101,8 @@ _REPAIR_HINT: Final[str] = (
 
 _TABLE_CELL_QNAME: Final[tuple[str, str]] = (odf_table.TABLENS, "table-cell")
 _COVERED_CELL_QNAME: Final[tuple[str, str]] = (odf_table.TABLENS, "covered-table-cell")
+_SHAPES_QNAME: Final[tuple[str, str]] = (odf_table.TABLENS, "shapes")
+_DRAWNS: Final[str] = "urn:oasis:names:tc:opendocument:xmlns:drawing:1.0"
 
 
 @dataclass(frozen=True, slots=True)
@@ -163,14 +165,18 @@ class ContentScan:
     """Where a sheet holds content past a given column, counted without expanding repeats.
 
     Attributes:
-        column: 0-based column index of the first such cell (row order).
-        row: Its 1-based ODS row number.
+        column: 0-based column index of the first such cell (row order),
+            or ``None`` when only :attr:`shapes` were found.
+        row: Its 1-based ODS row number, or ``None`` likewise.
         count: How many cells hold content there, repeats included.
+        shapes: How many drawing objects (a shape, an image, a chart) sit
+            on the sheet itself or are anchored left of the given column.
     """
 
-    column: int
-    row: int
+    column: int | None
+    row: int | None
     count: int
+    shapes: int = 0
 
 
 @dataclass(frozen=True, slots=True)
@@ -309,20 +315,26 @@ def _read_row_cells(row_elem: Any) -> tuple[CellValue, ...]:
     return tuple(cells)
 
 
-def _has_data_below(row_elems: Sequence[Any], index: int) -> bool:
+def _is_blank(cells: Sequence[CellValue], width: int | None) -> bool:
+    """Whether a row's first ``width`` cells (every cell, for ``None``) are all blank."""
+    return all(not cell.text.strip() for cell in cells[:width])
+
+
+def _has_data_below(row_elems: Sequence[Any], index: int, width: int | None) -> bool:
     """Whether any row after ``row_elems[index]`` holds a non-blank cell.
 
     Args:
         row_elems: The sheet's raw ``table:table-row`` elements.
         index: Index, within ``row_elems``, of the row just processed --
             the rows checked start at ``index + 1``.
+        width: How many leading columns count (see :func:`_read_sheet`).
 
     Returns:
-        ``True`` if any remaining row has at least one non-blank cell.
+        ``True`` if any remaining row has at least one non-blank cell
+        among those columns.
     """
     return any(
-        not all(not cell.text.strip() for cell in _read_row_cells(remaining))
-        for remaining in row_elems[index + 1 :]
+        not _is_blank(_read_row_cells(remaining), width) for remaining in row_elems[index + 1 :]
     )
 
 
@@ -351,12 +363,17 @@ def _gap_error(name: str, ods_row: int) -> DbIntegrityError:
     )
 
 
-def _read_sheet(name: str, table_elem: Any) -> SheetData:
+def _read_sheet(name: str, table_elem: Any, width: int | None = None) -> SheetData:
     """Read one ``table:table`` element into a :class:`SheetData`.
 
     Args:
         name: The sheet's name.
         table_elem: The odfpy ``Table`` element.
+        width: The sheet's schema column count: a row whose first
+            ``width`` cells are blank counts as blank for the gap rule,
+            whatever lies right of them (that is extra content, which
+            :func:`_scan_content` reports instead). ``None`` looks at
+            every cell.
 
     Returns:
         The sheet's header and data rows.
@@ -381,11 +398,11 @@ def _read_sheet(name: str, table_elem: Any) -> SheetData:
     gap_start = 0  # ODS row number of the current blank run's first row
     for index, row_elem in enumerate(row_elems[1:], start=1):
         cells = _read_row_cells(row_elem)
-        is_blank = all(not cell.text.strip() for cell in cells)
+        is_blank = _is_blank(cells, width)
         repeat = _int_attr(row_elem, "numberrowsrepeated", default=1)
 
         if is_blank and repeat > MAX_ROW_REPEAT:
-            if _has_data_below(row_elems, index):
+            if _has_data_below(row_elems, index, width):
                 raise _gap_error(name, gap_start if consecutive_blank else len(data_rows) + 2)
             # LibreOffice's giant trailing filler row: treat as end-of-data.
             break
@@ -414,7 +431,7 @@ def _read_sheet(name: str, table_elem: Any) -> SheetData:
             # the front, but a hand-edit could still leave trailing) is
             # harmless to stop at, same as before -- so only refuse when
             # something non-blank is actually waiting past the gap.
-            if _has_data_below(row_elems, index):
+            if _has_data_below(row_elems, index, width):
                 raise _gap_error(name, gap_start)
             break
 
@@ -426,6 +443,40 @@ def _holds_content(cell: CellValue) -> bool:
     return bool(cell.text.strip() or cell.paragraph_text.strip() or cell.formula)
 
 
+def _is_element(node: Any) -> bool:
+    """Whether an odfpy node is an element (not text or a comment)."""
+    return bool(getattr(node, "nodeType", None) == Node.ELEMENT_NODE)
+
+
+def _cell_elem_holds_content(cell_elem: Any) -> bool:
+    """Whether a ``table-cell`` or ``covered-table-cell`` holds anything a save would drop.
+
+    Its text or formula (a covered cell keeps the contents a merge hid),
+    or a drawing object anchored to it (``draw:frame`` for an image or a
+    text box, any other ``draw:*`` shape). A comment is not content:
+    LibreOffice writes one as an ``office:annotation``, shown or not.
+    """
+    return _holds_content(_extract_cell(cell_elem)) or _count_drawings(cell_elem) > 0
+
+
+def _count_drawings(cell_elem: Any) -> int:
+    """Count the ``draw:*`` objects anchored to one cell."""
+    return sum(
+        1 for child in cell_elem.childNodes if _is_element(child) and child.qname[0] == _DRAWNS
+    )
+
+
+def _count_sheet_shapes(table_elem: Any) -> int:
+    """Count the drawing objects in a sheet's ``table:shapes`` (those not anchored to a cell)."""
+    return sum(
+        1
+        for shapes in table_elem.childNodes
+        if _is_element(shapes) and shapes.qname == _SHAPES_QNAME
+        for child in shapes.childNodes
+        if _is_element(child)
+    )
+
+
 def _scan_content(table_elem: Any, first_column: int) -> ContentScan | None:
     """Find every cell at or right of ``first_column`` that holds content, in any row.
 
@@ -434,17 +485,22 @@ def _scan_content(table_elem: Any, first_column: int) -> ContentScan | None:
     expanded, so the walk costs one step per XML element however large a
     repeat is, and finds a value past :data:`MAX_COLUMNS` columns or below
     any run of blank rows (LibreOffice sheets are 1024 columns wide).
+    Covered cells (the hidden part of a merge) count like any other, and
+    every drawing object on the sheet does too: in :attr:`ContentScan.count`
+    when anchored to a cell at or right of ``first_column``, else in
+    :attr:`ContentScan.shapes`.
 
     Args:
         table_elem: The odfpy ``Table`` element.
         first_column: 0-based index of the first column to look at.
 
     Returns:
-        The first such cell and the total count, or ``None`` when there
-        is none.
+        The first such cell, the total count and the other drawing
+        objects, or ``None`` when there is none of either.
     """
     first: tuple[int, int] | None = None
     count = 0
+    shapes = _count_sheet_shapes(table_elem)
     row_number = 1
     for row_elem in table_elem.getElementsByType(odf_table.TableRow):
         row_repeat = max(_int_attr(row_elem, "numberrowsrepeated", default=1), 1)
@@ -456,20 +512,21 @@ def _scan_content(table_elem: Any, first_column: int) -> ContentScan | None:
                 continue
             repeat = max(_int_attr(child, "numbercolumnsrepeated", default=1), 1)
             end = column + repeat
-            if (
-                end > first_column
-                and child.qname == _TABLE_CELL_QNAME
-                and _holds_content(_extract_cell(child))
-            ):
+            if end > first_column and _cell_elem_holds_content(child):
                 start = max(column, first_column)
                 count += (end - start) * row_repeat
                 if first is None:
                     first = (start, row_number)
+            elif column < first_column:
+                # A drawing anchored to a cell mesh keeps is not kept either.
+                shapes += _count_drawings(child) * repeat * row_repeat
             column = end
         row_number += row_repeat
-    if first is None:
-        return None
-    return ContentScan(column=first[0], row=first[1], count=count)
+    if first is not None:
+        return ContentScan(column=first[0], row=first[1], count=count, shapes=shapes)
+    if shapes:
+        return ContentScan(column=None, row=None, count=0, shapes=shapes)
+    return None
 
 
 def read_db_file(path: Path) -> tuple[bytes, os.stat_result]:
@@ -750,7 +807,7 @@ def read_raw(
             sheets[sheet_name] = _read_sheet(sheet_name, table_elem)
         elif sheet_name in schema_widths:
             sheets[sheet_name] = replace(
-                _read_sheet(sheet_name, table_elem),
+                _read_sheet(sheet_name, table_elem, schema_widths[sheet_name]),
                 content_outside=_scan_content(table_elem, schema_widths[sheet_name]),
             )
         else:
