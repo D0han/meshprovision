@@ -620,3 +620,36 @@ def test_a_channel_num_change_moves_the_radio_only_off_its_slot(
 
     assert plan.section("lora") is not None
     assert bool(_moved(plan)) is moves
+
+
+def test_a_template_channel_num_0_overrides_the_live_slot_for_the_name_warning() -> None:
+    """0 in the template leaves the slot to the name, though the device holds 2 (T2)."""
+    template = _template(
+        "lora:\n  region: EU_868\n  modem_preset: LONG_MODERATE\n  channel_num: 0\n"
+    )
+
+    plan = _plan(template, sections={"lora": {"channel_num": 2}}, channels=_named("Mesh"))
+
+    assert len(_slot_warnings(plan)) == 1
+
+
+def test_a_channel_num_change_without_use_preset_counts_as_moving_the_radio() -> None:
+    """Without use_preset the slot is not the preset's: 0 -> 2 counts as a move (T3)."""
+    template = _template(
+        "lora:\n  modem_preset: LONG_MODERATE\n  use_preset: false\n  channel_num: 2\n"
+    )
+
+    plan = _plan(template, sections={"lora": {"use_preset": False, "channel_num": 0, **_CUSTOM}})
+
+    (message,) = _moved(plan)
+    assert message.startswith("Changing lora.channel_num moves the radio")
+
+
+def test_a_region_newer_firmware_dropped_is_refused_on_an_unreadable_version() -> None:
+    """UA_868 with no firmware version: only a version known to keep it is safe (T4)."""
+    template = _template("lora:\n  region: UA_868\n")
+
+    with pytest.raises(PlanConflictError, match=r"firmware 2\.8\.0 and later have no") as exc_info:
+        _plan(template, sections=_WRITES_LORA, firmware="")
+
+    assert exc_info.value.field == "lora.region"

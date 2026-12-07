@@ -632,3 +632,88 @@ def test_no_reconnect_provision_syncs_peers_without_a_bogus_read_back_failure(
     assert result.exit_code == 0, result.stderr
     assert device.known_nodes[int(NodeId.parse(B_HEX))]["isFavorite"] is True
     assert "Peer sync incomplete" not in result.stderr
+
+
+def _blocklist(env: dict[str, str], tmp_path: Path, key: bytes) -> None:
+    """Point the run at a blocklist file holding only ``key``.
+
+    ``key`` is a well-formed point, so only the blocklist (never the
+    structural or duplicate checks) can refuse it.
+    """
+    path = tmp_path / "known_bad_keys.txt"
+    path.write_text(_b64(key) + "\n", encoding="utf-8")
+    env["MESHPROVISION_KNOWN_BAD_KEYS"] = str(path)
+
+
+def test_a_blocklisted_recorded_key_is_never_added_or_favorited(
+    runner: CliRunner,
+    env: dict[str, str],
+    bus: DeviceBus,
+    seed_db: Callable[..., Path],
+    tmp_path: Path,
+) -> None:
+    seed_db(
+        nodes=[_node(SELF_HEX), _node(B_HEX)], keys=[_pub(SELF_HEX, KEY_SELF), _pub(B_HEX, KEY_B)]
+    )
+    _blocklist(env, tmp_path, KEY_B)
+    device = bus.use(FakeMeshInterface(SELF_HEX))
+
+    result = invoke(runner, ["peers", *PORT_ARGS, "--apply", "--json"], env)
+
+    assert result.exit_code == 0, result.output
+    assert device.peer_calls == []
+    assert device.known_nodes == {}
+    assert f"!{B_HEX}: its recorded public key failed the weak-key audit" in result.stderr
+    assert json.loads(result.stdout)["weak_key"] == [f"!{B_HEX}"]
+
+
+def test_a_keyless_node_whose_held_key_is_blocklisted_is_never_favorited(
+    runner: CliRunner,
+    env: dict[str, str],
+    bus: DeviceBus,
+    seed_db: Callable[..., Path],
+    tmp_path: Path,
+) -> None:
+    seed_db(nodes=[_node(SELF_HEX), _node(C_HEX)], keys=[_pub(SELF_HEX, KEY_SELF)])
+    held = hashlib.sha256(b"held by the device").digest()
+    _blocklist(env, tmp_path, held)
+    device = bus.use(FakeMeshInterface(SELF_HEX))
+    c_num = int(NodeId.parse(C_HEX))
+    device.known_nodes[c_num] = {"num": c_num, "user": {"publicKey": _b64(held)}}
+
+    result = invoke(runner, ["peers", *PORT_ARGS, "--apply", "--json"], env)
+
+    assert result.exit_code == 0, result.output
+    assert device.peer_calls == []
+    assert "isFavorite" not in device.known_nodes[c_num]
+    assert f"!{C_HEX}: the database records no public key and the key the device holds" in (
+        result.stderr
+    )
+    assert json.loads(result.stdout)["weak_key"] == [f"!{C_HEX}"]
+
+
+def test_a_favorite_write_that_lands_but_raises_still_fails_the_run(
+    runner: CliRunner,
+    env: dict[str, str],
+    bus: DeviceBus,
+    fleet: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The read-back finds the node favorited; the raised write still fails the run."""
+    device = bus.use(FakeMeshInterface(SELF_HEX))
+    b_num = int(NodeId.parse(B_HEX))
+    device.known_nodes[b_num] = {"num": b_num, "user": {"publicKey": _b64(KEY_B)}}
+    landed = device.localNode.setFavorite
+
+    def favorite_then_raise(node_id: int) -> None:
+        landed(node_id)
+        raise OSError("lost the reply")
+
+    monkeypatch.setattr(device.localNode, "setFavorite", favorite_then_raise)
+
+    result = invoke(runner, ["peers", *PORT_ARGS, "--apply", "--json"], env)
+
+    assert result.exit_code == 5
+    assert device.known_nodes[b_num]["isFavorite"] is True
+    assert f"!{B_HEX}: lost the reply" in result.stderr
+    assert json.loads(result.stdout)["unconfirmed"] == []
