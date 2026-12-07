@@ -126,21 +126,32 @@ def test_a_new_id_with_a_row_is_refused_even_with_force(
     assert "already has a row" in _refused(nodes, keys, new, force=True).message
 
 
+@pytest.mark.parametrize(
+    ("key_type", "suffix"),
+    [
+        (KeyType.ADMIN_PUBLIC, "pub"),
+        (KeyType.ADMIN_PRIVATE, "priv"),
+        (KeyType.CHANNEL_PSK, "psk"),
+    ],
+)
 def test_a_new_id_with_stray_key_rows_is_refused_even_with_force(
     nodes: NodeRepository,
     keys: KeyRepository,
     keypair: KeyPair,
     keypair_factory: Callable[[], KeyPair],
+    key_type: KeyType,
+    suffix: str,
 ) -> None:
+    # Round 74 T1: a stray _priv or _psk alone (no _pub) would be overwritten.
     new = key_derived_id(keypair.public)
     _seed_node(nodes, keys, _OLD, keypair)
     keys.upsert(
         KeyRecord.from_material(
-            new.hex, KeyType.ADMIN_PUBLIC, keypair_factory().public, origin=KeyOrigin.IMPORTED
+            new.hex, key_type, keypair_factory().public, origin=KeyOrigin.IMPORTED
         )
     )
     message = _refused(nodes, keys, new, force=True).message
-    assert f"{new.hex}_pub" in message
+    assert f"{new.hex}_{suffix}" in message
     assert "is not free" in message
 
 

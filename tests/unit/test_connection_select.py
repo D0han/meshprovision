@@ -170,6 +170,27 @@ def test_forced_tcp_keeps_a_non_default_port() -> None:
     assert (backend.host, backend.port) == ("192.168.1.50", 4404)
 
 
+@pytest.mark.parametrize(
+    ("request_", "result"),
+    [
+        (ConnectionRequest(interface="tcp", host="192.168.1.50", timeout=37), None),
+        (ConnectionRequest(interface="ble", ble_address="AA:BB", timeout=37), None),
+        (
+            ConnectionRequest(interface="ble", timeout=37),
+            DiscoveryResult(ble_devices=_ble_devices("AA:BB")),
+        ),
+    ],
+    ids=["tcp", "ble-address", "ble-discovered"],
+)
+def test_a_forced_interface_keeps_the_requested_timeout(
+    request_: ConnectionRequest, result: DiscoveryResult | None
+) -> None:
+    # Round 74 T2: dropping timeout= fell back to the default silently.
+    backend = select_backend(request_, result) if result is not None else select_backend(request_)
+    assert isinstance(backend, (TCPBackend, BLEBackend))
+    assert backend.timeout == 37
+
+
 @pytest.mark.parametrize("interface", ["serial", "ble", "tcp"])
 def test_a_forced_interface_with_two_explicit_targets_is_ambiguous(interface: Transport) -> None:
     request = ConnectionRequest(interface=interface, port="/dev/ttyUSB0", host="192.168.1.50")

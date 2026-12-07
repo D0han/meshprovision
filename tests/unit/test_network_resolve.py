@@ -368,3 +368,21 @@ def test_a_node_whose_own_node_info_says_client_mute_is_no_candidate() -> None:
     traffic = Traffic(packets={"000000a1": 1, "000001a1": 1})
 
     assert relay_candidates(traffic, start=NOW, mute={"000000a1"}) == {0xA1: ("000001a1",)}
+
+
+@pytest.mark.parametrize(
+    "distance", [None, 1.0], ids=["no-distance-alone", "close-and-rivals-outclassed"]
+)
+def test_an_under_covered_best_candidate_with_rivals_stays_ambiguous(
+    distance: float | None,
+) -> None:
+    """Round 74 T3: without the coverage test, 40 % coverage was named medium or high."""
+    from meshprovision.network.resolve import RESOLVE_MIN_COVERAGE, _label
+
+    best = CandidateScore(_RELAY, RESOLVE_MIN_COVERAGE - 0.1, distance)
+    rival = CandidateScore(_OTHER, 0.01, None if distance is None else distance + 10)
+
+    assert _label((best, rival)) is Confidence.AMBIGUOUS
+    covered = CandidateScore(_RELAY, RESOLVE_MIN_COVERAGE, distance)
+    expected = Confidence.MEDIUM if distance is None else Confidence.HIGH
+    assert _label((covered, rival)) is expected

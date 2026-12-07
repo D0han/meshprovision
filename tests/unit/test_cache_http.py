@@ -626,6 +626,28 @@ def test_https_to_http_redirect_is_refused_without_retry_or_cache(tmp_path: Path
 
 
 @respx.mock
+@pytest.mark.parametrize(
+    "location",
+    ["http://example.invalid/data.json", "http://example.invalid:443/data.json"],
+    ids=["same-host", "same-host-and-port"],
+)
+def test_a_same_host_https_to_http_redirect_is_refused_unsent(
+    tmp_path: Path, location: str
+) -> None:
+    """Round 74 T4: the scheme alone decides; the host staying the same is no excuse."""
+    respx.get(URL).mock(return_value=httpx.Response(302, headers={"Location": location}))
+    downgraded = respx.route(scheme="http").mock(return_value=httpx.Response(200, json={"a": 1}))
+    client = _make_client(tmp_path, now=[0.0])
+
+    with pytest.raises(HttpError) as exc_info:
+        client.get(URL)
+    assert isinstance(exc_info.value.__cause__, http_module._InsecureRedirectError)
+    assert downgraded.call_count == 0
+    assert client.stats.network_requests == 1
+    assert client.stats.retries == 0
+
+
+@respx.mock
 def test_https_downgrade_hint_names_target_without_query(tmp_path: Path) -> None:
     respx.get(URL).mock(return_value=httpx.Response(301, headers={"Location": _DOWNGRADE_LOCATION}))
     now = [0.0]

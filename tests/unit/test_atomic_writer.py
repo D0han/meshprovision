@@ -1597,6 +1597,30 @@ def test_create_backup_with_an_explicit_earlier_now_sorts_newest_without_warning
     assert _clock_warnings(caplog) == []
 
 
+def test_create_backup_at_exactly_the_newest_backups_time_goes_one_microsecond_past_it(
+    tmp_path: Path,
+) -> None:
+    """Round 74 T6: an equal time is not later; reusing it would collide with that name."""
+    target = tmp_path / "data.txt"
+    backup_dir = tmp_path / "backups"
+    target.write_bytes(b"first")
+    when = datetime(2026, 1, 1, 12, 0, tzinfo=UTC)
+    first = create_backup(target, backup_dir=backup_dir, retention=0, now=when)
+    target.write_bytes(b"second")
+
+    second = create_backup(target, backup_dir=backup_dir, retention=0, now=when)
+
+    assert first is not None
+    assert second is not None
+    assert second.created_at == when + timedelta(microseconds=1)
+    assert first.path.read_bytes() == b"first"
+    assert second.path.read_bytes() == b"second"
+    assert [entry.path for entry in list_backups(target, backup_dir=backup_dir)] == [
+        second.path,
+        first.path,
+    ]
+
+
 def test_prune_backups_never_deletes_the_kept_backup(tmp_path: Path) -> None:
     target = tmp_path / "data.txt"
     backup_dir = tmp_path / "backups"

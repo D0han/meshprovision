@@ -310,20 +310,25 @@ def test_a_region_over_its_cap_loses_its_oldest_days(
     assert _days(store) == ["2026-10-19", "2026-10-20"]
 
 
+@pytest.mark.parametrize(
+    ("old", "new"), [("alpha", "omega"), ("omega", "alpha")], ids=["alpha-older", "omega-older"]
+)
 def test_over_the_total_cap_the_least_recently_refreshed_region_goes_first(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, old: str, new: str
 ) -> None:
+    # Round 74 T5: both name orders, so the directory listing order alone
+    # cannot pass for the sort by refresh time.
     store = _store(tmp_path)
-    _update(store, *(_bucket(_HOUR - i * _DAY) for i in range(2)), region="old")
-    state = store.path_for("old") / "state.json"
+    _update(store, *(_bucket(_HOUR - i * _DAY) for i in range(2)), region=old)
+    state = store.path_for(old) / "state.json"
     os.utime(state, (NOW - _DAY, NOW - _DAY))
-    size = _day_file(store, "2026-10-20", "old").stat().st_size
+    size = _day_file(store, "2026-10-20", old).stat().st_size
     monkeypatch.setattr(store_module, "STORE_MAX_TOTAL_BYTES", 3 * size + 10)
 
-    _update(store, *(_bucket(_HOUR - i * _DAY) for i in range(2)), region="new")
+    _update(store, *(_bucket(_HOUR - i * _DAY) for i in range(2)), region=new)
 
-    assert _days(store, "old") == ["2026-10-20"]
-    assert _days(store, "new") == ["2026-10-19", "2026-10-20"]
+    assert _days(store, old) == ["2026-10-20"]
+    assert _days(store, new) == ["2026-10-19", "2026-10-20"]
 
 
 def test_a_region_not_refreshed_for_the_retention_and_without_days_is_removed(
