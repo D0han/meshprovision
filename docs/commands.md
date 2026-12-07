@@ -1600,7 +1600,13 @@ mesh admin list --json
   that one entry is left out of the run, with a note: the node is not
   authorized for itself, and the other entries apply as usual, or, with
   none left, the device keeps the admin keys it holds (an empty
-  `admin_nodes`). With `security.is_managed: true` and no other entry, the
+  `admin_nodes`) -- for this run only. Once the label is registered, the
+  next `mesh provision` or `mesh admin bootstrap` of that node plans
+  `admin_nodes` as its whole admin key set: it authorizes the listed keys
+  and removes every other admin key the device holds
+  (`live_admin_key_revoked`). To keep an admin key the device already
+  holds, register it with `mesh admin import <REF>=<BASE64>` and list
+  `<REF>` in `admin_nodes` before that run. With `security.is_managed: true` and no other entry, the
   run is refused instead (`LockdownRefusedError`, exit `5`): locking the
   node would leave nobody able to administer it. Any other unregistered
   entry still refuses, as in `mesh provision`.

@@ -123,7 +123,13 @@ def template_for_bootstrap(
             remaining
         )
     else:
-        kept = "no other admin_nodes entry is left, so this node's current admin keys are kept"
+        kept = (
+            "no other admin_nodes entry is left, so this node's current admin keys are kept "
+            "for this run only. The next `mesh provision` or bootstrap of this node "
+            "authorizes the admin_nodes keys and removes every other admin key: register "
+            "any key you want to keep with `mesh admin import <REF>=<BASE64>` and list it "
+            "in admin_nodes"
+        )
     ctx.info(
         f"admin_nodes entry {admin_ref} has no Keys row yet: this bootstrap registers it, "
         f"so it is not authorized on this node; {kept}."

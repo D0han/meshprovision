@@ -53,9 +53,18 @@ def test_bootstrap_of_the_only_listed_ref_registers_it_and_keeps_live_admin_keys
 
     assert result.exit_code == 0, result.output
     assert _NOTE in result.stderr
-    assert "this node's current admin keys are kept" in result.stderr
+    assert "this node's current admin keys are kept for this run only" in result.stderr
+    assert "`mesh admin import <REF>=<BASE64>`" in result.stderr
     assert iface.admin_keys == (held,)
     assert {"ADMIN1_pub", "ADMIN1_priv"} <= _key_refs(env)
+
+    # The note's warning holds: the next run plans admin_nodes as authority.
+    again = invoke(runner, ["provision", "--port", "/dev/ttyFAKE0", "--yes"], env)
+
+    assert again.exit_code == 0, again.output
+    assert "not named in template.admin_nodes; it will be removed" in again.output
+    assert held not in iface.admin_keys
+    assert len(iface.admin_keys) == 1
 
 
 def test_bootstrap_dry_run_of_the_only_listed_ref_plans_the_same_and_writes_nothing(
