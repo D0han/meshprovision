@@ -357,3 +357,54 @@ def test_scan_numbers_rows_past_a_repeated_blank_run_and_counts_repeated_rows() 
     )
 
     assert ods_read._scan_content(table, 3) == ods_read.ContentScan(column=3, row=42, count=2)
+
+
+def _note_rows(count: int) -> list[Any]:
+    rows = []
+    for index in range(count):
+        row = odf_table.TableRow()
+        row.addElement(odf_table.TableCell(numbercolumnsrepeated=_NODES_WIDTH))
+        row.addElement(_text_cell(f"note {index}"))
+        rows.append(row)
+    return rows
+
+
+def _real_row(node_id: str) -> Any:
+    row = odf_table.TableRow()
+    row.addElement(_text_cell(node_id))
+    return row
+
+
+def test_many_note_only_rows_above_a_real_row_load_and_warn(tmp_path: Path) -> None:
+    """r72 check: 70 rows of notes right of the schema are not a blank-row gap."""
+    path = _example(tmp_path)
+    before = len(ods.load_database(path).nodes)
+
+    def _notes_then_node(table: Any) -> None:
+        for row in [*_note_rows(70), _real_row("deadbe7f")]:
+            table.addElement(row)
+
+    _edit_table(path, "Nodes", _notes_then_node)
+
+    loaded = ods.load_database(path)
+    assert len(loaded.nodes) == before + 1
+    assert "deadbe7f" in {row["node_id"] for row in loaded.nodes}
+    [warning] = [w for w in loaded.warnings if w.kind == ods.IntegrityWarningKind.EXTRA_CONTENT]
+    assert "70 cell(s)" in warning.message()
+    assert "Nodes." in _refused(path).message
+
+
+def test_a_hundred_truly_blank_rows_above_a_real_row_are_still_refused(tmp_path: Path) -> None:
+    path = _example(tmp_path)
+
+    def _blank_then_node(table: Any) -> None:
+        for _ in range(100):
+            blank = odf_table.TableRow()
+            blank.addElement(odf_table.TableCell(numbercolumnsrepeated=_NODES_WIDTH))
+            table.addElement(blank)
+        table.addElement(_real_row("deadbe7f"))
+
+    _edit_table(path, "Nodes", _blank_then_node)
+
+    with pytest.raises(DbIntegrityError, match="consecutive blank rows"):
+        ods.load_database(path)

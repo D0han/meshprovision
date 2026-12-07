@@ -369,10 +369,11 @@ def _read_sheet(name: str, table_elem: Any, width: int | None = None) -> SheetDa
     Args:
         name: The sheet's name.
         table_elem: The odfpy ``Table`` element.
-        width: The sheet's schema column count: a row whose first
-            ``width`` cells are blank counts as blank for the gap rule,
-            whatever lies right of them (that is extra content, which
-            :func:`_scan_content` reports instead). ``None`` looks at
+        width: The sheet's schema column count. A run of blank rows
+            longer than :data:`MAX_BLANK_ROWS` is refused only when a row
+            below it holds something in its first ``width`` cells; what
+            lies right of them is extra content, which
+            :func:`_scan_content` reports instead. ``None`` looks at
             every cell.
 
     Returns:
@@ -398,7 +399,11 @@ def _read_sheet(name: str, table_elem: Any, width: int | None = None) -> SheetDa
     gap_start = 0  # ODS row number of the current blank run's first row
     for index, row_elem in enumerate(row_elems[1:], start=1):
         cells = _read_row_cells(row_elem)
-        is_blank = _is_blank(cells, width)
+        # The run is counted over every cell, so rows holding only extra
+        # content (notes right of the schema) never form a gap that would
+        # skip a real row below them; only the "anything real below?"
+        # test is limited to the schema columns.
+        is_blank = _is_blank(cells, None)
         repeat = _int_attr(row_elem, "numberrowsrepeated", default=1)
 
         if is_blank and repeat > MAX_ROW_REPEAT:
