@@ -42,6 +42,7 @@ from meshprovision.health.rules import (
 from meshprovision.health.store import HISTORY_DIRNAME, HistoryStore
 from meshprovision.network.impact import Dependant, Level, NodeImpact
 from meshprovision.network.maintenance import StoredImpact
+from meshprovision.network.resolve import Confidence, Resolution
 from meshprovision.nodeid import NodeId
 from meshprovision.status.cadence import Cadence, CadenceSource
 from meshprovision.status.merge import Availability, MergedNode, Thresholds, merge_observations
@@ -352,7 +353,7 @@ def test_the_role_is_escaped_whichever_origin_wins() -> None:
 def test_a_stored_region_impact_maps_to_its_counts() -> None:
     impact = NodeImpact(
         node=_A.hex,
-        resolution=None,
+        resolution=Resolution(0x57, Confidence.HIGH, _A.hex),
         carried=40,
         carried_share=0.16,
         origins=(Dependant("a1", 0.9), Dependant("a2", 0.6)),
@@ -375,6 +376,40 @@ def test_a_stored_region_impact_maps_to_its_counts() -> None:
         gateways_relying=1,
         only_gateway_for=1,
     )
+
+
+@pytest.mark.parametrize(
+    ("resolution", "expected"),
+    [
+        (None, "relay byte 0x57 was not seen as a relay"),
+        (Resolution(0x57, Confidence.AMBIGUOUS, None), "relay byte 0x57 is ambiguous"),
+        (Resolution(0x57, Confidence.UNKNOWN, None), "relay byte 0x57 is unknown"),
+        (
+            Resolution(0x57, Confidence.MEDIUM, "c0ffee57"),
+            "relay byte 0x57 is attributed to c0ffee57",
+        ),
+    ],
+)
+def test_an_uncredited_relay_byte_reaches_the_region_importance(
+    resolution: Resolution | None, expected: str
+) -> None:
+    """Round 75 L1: the share is zero because of the byte, not because it relayed nothing."""
+    impact = NodeImpact(
+        node=_A.hex,
+        resolution=resolution,
+        carried=0,
+        carried_share=0.0,
+        origins=(),
+        gateways=(),
+        sole_first_hop_for=("a1",),
+        sole_path_packets=0,
+        only_gateway_for=(),
+        level=Level.HIGH,
+    )
+
+    mapped = region_importance(StoredImpact(impact, "PL", 1_760_000_000.0))
+
+    assert mapped.uncredited_byte == expected
 
 
 def test_region_importance_reaches_the_reported_nodes_importance() -> None:

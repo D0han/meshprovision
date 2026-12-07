@@ -74,6 +74,10 @@ class RegionImportance:
         gateways_relying: How many gateways did.
         only_gateway_for: How many nodes it was mostly the only MQTT
             uplink for.
+        uncredited_byte: Why no relaying is credited to it (its relay
+            byte is ambiguous, unknown or another node's), or ``None``
+            when :attr:`carried_share` is its own; see
+            :attr:`~meshprovision.network.impact.NodeImpact.uncredited_byte`.
     """
 
     region: str
@@ -84,6 +88,7 @@ class RegionImportance:
     origins_relying: int = 0
     gateways_relying: int = 0
     only_gateway_for: int = 0
+    uncredited_byte: str | None = None
 
 
 @dataclass(frozen=True, slots=True)

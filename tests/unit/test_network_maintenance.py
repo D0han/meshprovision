@@ -8,7 +8,7 @@ import pytest
 
 from meshprovision.network import maintenance
 from meshprovision.network.buckets import summarize
-from meshprovision.network.impact import Level
+from meshprovision.network.impact import Dependant, Level, NodeImpact
 from meshprovision.network.keys import KeySeen
 from meshprovision.network.keystore import KeyStore
 from meshprovision.network.maintenance import (
@@ -18,6 +18,7 @@ from meshprovision.network.maintenance import (
     stored_impacts,
 )
 from meshprovision.network.rawpackets import parse_raw
+from meshprovision.network.resolve import Confidence, Resolution
 from meshprovision.network.store import RegionStore
 from meshprovision.nodeid import NodeId
 from tests.unit.network_fixtures import NOW, packet, row
@@ -318,3 +319,51 @@ def test_between_equal_regions_the_first_is_kept(tmp_path: Path) -> None:
     _seed(tmp_path, "B")
 
     assert _impacts(tmp_path, _NODE)[_NODE].region == "A"
+
+
+def _impact(**overrides: object) -> NodeImpact:
+    fields: dict[str, object] = {
+        "node": _NODE.hex,
+        "resolution": Resolution(0x01, Confidence.HIGH, _NODE.hex),
+        "carried": 0,
+        "carried_share": 0.0,
+        "origins": (),
+        "gateways": (),
+        "sole_first_hop_for": (),
+        "sole_path_packets": 0,
+        "only_gateway_for": (),
+        "level": Level.HIGH,
+    }
+    return NodeImpact(**{**fields, **overrides})  # type: ignore[arg-type]
+
+
+def test_an_ambiguous_relay_byte_is_said_instead_of_carried_zero() -> None:
+    """Round 75 L1: the note stated "carried 0.0%" as fact for a byte it was not credited."""
+    impact = _impact(
+        resolution=Resolution(0x01, Confidence.AMBIGUOUS, None), sole_first_hop_for=("a1",)
+    )
+
+    note = maintenance._sentence(_NODE, impact, "PL", NOW, renumbers=False)
+
+    assert note.startswith(
+        "!deadbe01 is credited with none of PL's stored relayed traffic in the 24 h before "
+    )
+    assert "(its relay byte 0x01 is ambiguous); 1 node(s) used it as their only first hop" in note
+    assert "carried" not in note
+
+
+def test_the_note_names_gateway_only_reliance_and_the_only_uplink() -> None:
+    """Round 75 T7: both clauses, with no origins relying."""
+    impact = _impact(
+        carried=40,
+        carried_share=0.25,
+        gateways=(Dependant("6a000073", 0.8),),
+        only_gateway_for=(Dependant("a3000010", 0.9), Dependant("a3000011", 0.7)),
+    )
+
+    note = maintenance._sentence(_NODE, impact, "PL", NOW, renumbers=False)
+
+    assert (
+        "; 0 node(s) and 1 gateway(s) got at least half of their relayed receptions through "
+        "it; it was the only MQTT uplink of 2 node(s). Applying"
+    ) in note

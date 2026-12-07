@@ -443,7 +443,11 @@ def _refresh_json(refresh: RefreshOutcome) -> dict[str, object]:
 def _region_reason(network: RegionImportance) -> str:
     """Say how much the region relied on a node, as one reason line."""
     as_of = timefmt.format_local(datetime.fromtimestamp(network.as_of, tz=UTC))
-    parts = [f"carried {100 * network.carried_share:.1f}% of relayed traffic"]
+    parts = [
+        f"carried {100 * network.carried_share:.1f}% of relayed traffic"
+        if network.uncredited_byte is None
+        else f"credited with no relayed traffic (its {network.uncredited_byte})"
+    ]
     if network.sole_first_hop_for:
         parts.append(f"only first hop of {network.sole_first_hop_for} nodes")
     if network.origins_relying or network.gateways_relying:

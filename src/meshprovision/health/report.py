@@ -494,6 +494,7 @@ def region_importance(stored: StoredImpact) -> RegionImportance:
         origins_relying=len(impact.origins),
         gateways_relying=len(impact.gateways),
         only_gateway_for=len(impact.only_gateway_for),
+        uncredited_byte=impact.uncredited_byte,
     )
 
 

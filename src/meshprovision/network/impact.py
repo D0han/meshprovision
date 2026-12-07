@@ -48,6 +48,7 @@ from meshprovision.network.relays import (
     MIN_RELAYED,
     RELYING_SHARE,
     SOLE_FIRST_HOP_MIN_EVENTS,
+    byte_label,
     first_hops,
     gateway_relayed,
 )
@@ -142,6 +143,27 @@ class NodeImpact:
     def credited(self) -> bool:
         """Whether its relay byte resolves to it (else it is credited with no relaying)."""
         return self.resolution is not None and self.resolution.node == self.node
+
+    @property
+    def uncredited_byte(self) -> str | None:
+        """Say why no relaying is credited to it, or ``None`` when its byte resolves to it.
+
+        A sentence must not state "carried 0.0%" as fact when the share
+        is only zero because the byte is ambiguous, unknown or another
+        node's (as :mod:`~meshprovision.network.render_impact` shows it).
+
+        Returns:
+            For example ``"relay byte 0x3c is ambiguous"``.
+        """
+        if self.credited:
+            return None
+        byte = byte_label(relay_byte(self.node))
+        resolution = self.resolution
+        if resolution is None:
+            return f"relay byte {byte} was not seen as a relay"
+        if resolution.node is not None:
+            return f"relay byte {byte} is attributed to {resolution.node}"
+        return f"relay byte {byte} is {resolution.confidence.value}"
 
 
 @dataclass(frozen=True, slots=True)

@@ -175,9 +175,12 @@ def _sentence(
 ) -> str:
     """Describe the impact in one sentence, ending with where to look."""
     as_of = time.strftime("%Y-%m-%d %H:%M", time.localtime(fetched_at))
+    window = f"{region}'s stored relayed traffic in the 24 h before {as_of}"
+    uncredited = impact.uncredited_byte
     parts = [
-        f"{node.display} carried {100 * impact.carried_share:.1f}% of {region}'s stored "
-        f"relayed traffic in the 24 h before {as_of}"
+        f"{node.display} carried {100 * impact.carried_share:.1f}% of {window}"
+        if uncredited is None
+        else f"{node.display} is credited with none of {window} (its {uncredited})"
     ]
     if impact.sole_first_hop_for:
         parts.append(f"{len(impact.sole_first_hop_for)} node(s) used it as their only first hop")

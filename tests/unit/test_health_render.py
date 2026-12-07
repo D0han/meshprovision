@@ -732,6 +732,26 @@ def test_the_region_line_leaves_out_what_is_zero() -> None:
     assert "MQTT uplink" not in text
 
 
+def test_an_uncredited_byte_is_said_instead_of_a_zero_share() -> None:
+    """Round 75 L1: "carried 0.0%" was stated as fact for an ambiguous byte."""
+    network = RegionImportance(
+        region="PL",
+        as_of=_T,
+        level="high",
+        carried_share=0.0,
+        sole_first_hop_for=3,
+        uncredited_byte="relay byte 0x57 is ambiguous",
+    )
+
+    text = _detail(_health(importance=Importance("high", 0, network=network)))
+
+    assert (
+        "): credited with no relayed traffic (its relay byte 0x57 is ambiguous); "
+        "only first hop of 3 nodes"
+    ) in text
+    assert "carried" not in text
+
+
 def test_a_hostile_region_name_cannot_reach_the_terminal() -> None:
     network = RegionImportance(
         region="Za\x1b[31mch\x9bód\nInjected line", as_of=_T, level="high", carried_share=0.5
