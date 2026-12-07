@@ -386,9 +386,17 @@ def _monotonic_backup_time(
     Returns:
         ``when``, unless it is not later than the newest existing
         backup's timestamp; then that timestamp plus one microsecond.
+        ``when`` too, with a warning, when the backup directory cannot be
+        listed (as before :func:`list_backups` reported that).
     """
     global _warned_clock_behind
-    existing = list_backups(target, backup_dir=directory)
+    try:
+        existing = list_backups(target, backup_dir=directory)
+    except AtomicWriteError as exc:
+        # A save must not fail over this: it runs after device writes.
+        # Without the listing, the clock's own time names the backup.
+        _logger.warning("Could not check the existing backups' names: %s", exc)
+        return when
     if not existing or when > existing[0].created_at:
         return when
     newest = existing[0].created_at
