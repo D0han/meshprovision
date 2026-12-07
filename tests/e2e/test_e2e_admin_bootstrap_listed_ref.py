@@ -176,7 +176,7 @@ def test_bootstrap_note_says_a_known_bad_live_admin_key_is_still_removed(
     result = invoke(runner, _BOOTSTRAP, env)
 
     assert result.exit_code == 0, result.output
-    assert "a known-bad key, which fails the weak-key audit" in result.stderr
+    assert "any key that fails the weak-key audit is still removed" in result.stderr
     assert iface.admin_keys == (held,)
 
 

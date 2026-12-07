@@ -846,7 +846,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `security.is_managed: true` is refused instead. When another listed
   entry is unregistered too, the bootstrap no longer refuses naming it
   (whose own bootstrap refused naming this one): it plans no admin keys,
-  so the device keeps the ones it holds (but a known-bad one), and the note
+  so the device keeps the ones it holds (any key that fails the weak-key
+  audit is still removed), and the note
   names the
   unregistered labels and says to run `mesh provision` on the node once
   all are registered. The note now prints only after every refusal has

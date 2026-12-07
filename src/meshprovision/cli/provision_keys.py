@@ -167,7 +167,7 @@ def _bootstrap_lockdown_refusal(
     )
 
 
-_WEAK_KEY_REMOVED: Final = "a known-bad key, which fails the weak-key audit"
+_WEAK_KEY_REMOVED: Final = "any key that fails the weak-key audit"
 """What a bootstrap that plans no admin keys still removes (see :func:`_bootstrap_note`)."""
 
 
@@ -189,8 +189,9 @@ def _bootstrap_note(admin_ref: str, remaining: Sequence[str], unregistered: Sequ
     elif unregistered:
         kept = (
             f"admin_nodes entries {', '.join(unregistered)} have no Keys row yet either, so "
-            "this node's current admin keys are left as they are (none authorized, none "
-            f"removed but {_WEAK_KEY_REMOVED}). Once every admin_nodes entry is registered, "
+            "this node's current admin keys are left as they are (none authorized; "
+            f"{_WEAK_KEY_REMOVED} is still removed, and no other). Once every admin_nodes "
+            "entry is registered, "
             f"run `mesh provision` on this node: it {_NEXT_RUN_REPLACES}"
         )
     else:
