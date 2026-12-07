@@ -338,6 +338,38 @@ def test_zero_port_fallback_interactive_declining_ble_then_giving_tcp_host(
     assert bus.connections == [("tcp", "10.0.0.9:4403")]
 
 
+@pytest.mark.parametrize("flag", ["--ble-address", "--port"])
+@pytest.mark.parametrize(
+    "command",
+    [["provision"], ["admin", "bootstrap"], ["peers"], ["adopt"]],
+    ids=["provision", "admin-bootstrap", "peers", "adopt"],
+)
+@pytest.mark.parametrize("blank", ["", "  "])
+def test_a_blank_explicit_target_is_refused_before_discovery(
+    runner: CliRunner,
+    env: dict[str, str],
+    bus: DeviceBus,
+    monkeypatch: pytest.MonkeyPatch,
+    command: list[str],
+    flag: str,
+    blank: str,
+) -> None:
+    """``--ble-address "$UNSET"`` must not reach any node in range (round 75 S1)."""
+
+    def _no_discovery(**_kw: object) -> tuple[object, ...]:
+        raise AssertionError("discovery ran")
+
+    monkeypatch.setattr(discovery, "discover_ble_devices", _no_discovery)
+    monkeypatch.setattr(discovery, "discover_serial_ports", _no_discovery)
+    bus.use(FakeMeshInterface("deadbe01"))
+
+    result = invoke(runner, [*command, flag, blank], env)
+
+    assert result.exit_code == 2
+    assert f"Invalid value for '{flag}': must not be empty." in result.stderr
+    assert bus.connections == []
+
+
 def test_two_explicit_targets_is_an_error(
     runner: CliRunner, env: dict[str, str], bus: DeviceBus
 ) -> None:

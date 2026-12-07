@@ -13,6 +13,7 @@ import pytest
 
 from meshprovision.errors import (
     AmbiguousDeviceError,
+    ConnectionBackendError,
     ConnectionFailedError,
     DeviceNotFoundError,
     NonInteractiveError,
@@ -50,6 +51,27 @@ def test_explicit_port_wins() -> None:
     backend = select_backend(ConnectionRequest(port="/dev/ttyUSB0"))
     assert isinstance(backend, SerialBackend)
     assert backend.port == "/dev/ttyUSB0"
+
+
+@pytest.mark.parametrize("blank", ["", "   ", "\t"])
+@pytest.mark.parametrize("interface", [None, "ble", "serial", "tcp"])
+@pytest.mark.parametrize("field", ["ble_address", "port"])
+def test_a_blank_explicit_target_is_refused_before_any_backend(
+    field: str, interface: str | None, blank: str
+) -> None:
+    """An unset shell variable must never mean "any device" (round 75 S1).
+
+    The meshtastic library connects to whichever single BLE peripheral is
+    in range when the address is empty. Discovery found a device, so a
+    fall-through to it would be visible here.
+    """
+    request = ConnectionRequest(interface=interface, **{field: blank})  # type: ignore[arg-type]
+    found = DiscoveryResult(
+        serial_ports=_serial_ports("/dev/ttyUSB0"), ble_devices=_ble_devices("AA:BB")
+    )
+    flag = "--ble-address" if field == "ble_address" else "--port"
+    with pytest.raises(ConnectionBackendError, match=f"^{flag} is empty"):
+        select_backend(request, found)
 
 
 def test_explicit_ble_address() -> None:

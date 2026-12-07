@@ -105,13 +105,40 @@ class TransportOptions:
     ble_scan_timeout: float = discovery.DEFAULT_BLE_SCAN_TIMEOUT
 
 
+def _refuse_blank(_ctx: click.Context, param: click.Parameter, value: str | None) -> str | None:
+    """Refuse an empty or whitespace-only explicit target, before any I/O.
+
+    An unset shell variable (``--ble-address "$ADDR"``) expands to
+    ``""``, which the meshtastic library reads as "any BLE peripheral".
+
+    Args:
+        _ctx: The click context (unused).
+        param: The option being validated.
+        value: The value given, or ``None`` when the flag was left out.
+
+    Returns:
+        ``value`` unchanged.
+
+    Raises:
+        click.BadParameter: If ``value`` is given but blank.
+    """
+    if value is not None and not value.strip():
+        raise click.BadParameter("must not be empty.", param=param)
+    return value
+
+
 _TRANSPORT_OPTIONS: Final = (
     click.option(
-        "--port", default=None, metavar="PATH", help="Explicit serial port, e.g. /dev/ttyUSB0."
+        "--port",
+        default=None,
+        metavar="PATH",
+        callback=_refuse_blank,
+        help="Explicit serial port, e.g. /dev/ttyUSB0.",
     ),
     click.option(
         "--ble-address",
         default=None,
+        callback=_refuse_blank,
         metavar="ADDR",
         help="Explicit BLE address, or advertised name (reconnects use its address).",
     ),

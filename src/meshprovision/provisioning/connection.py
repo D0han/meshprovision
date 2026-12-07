@@ -33,6 +33,7 @@ from typing import TYPE_CHECKING, Final, Protocol, TypeAlias
 
 from meshprovision.errors import (
     AmbiguousDeviceError,
+    ConnectionBackendError,
     ConnectionFailedError,
     DeviceNotFoundError,
     NonInteractiveError,
@@ -489,6 +490,34 @@ def _count_explicit_targets(request: ConnectionRequest) -> tuple[str, ...]:
     )
 
 
+def _refuse_blank_targets(request: ConnectionRequest) -> None:
+    """Refuse an explicit ``--port`` or ``--ble-address`` that is blank.
+
+    An unset shell variable expands to ``""``, and the meshtastic
+    library treats an empty BLE address as "any peripheral": it would
+    connect to whichever single node is in range and, with ``--yes``,
+    write to it. A blank serial path cannot name a device either.
+    (``--host`` is refused by :func:`discovery.parse_tcp_target`.)
+
+    Args:
+        request: The connection request to check.
+
+    Raises:
+        ConnectionBackendError: If ``port`` or ``ble_address`` is set
+            but empty or whitespace only.
+    """
+    for flag, transport, value in (
+        ("--port", "serial", request.port),
+        ("--ble-address", "ble", request.ble_address),
+    ):
+        if value is not None and not value.strip():
+            raise ConnectionBackendError(
+                f"{flag} is empty.",
+                transport=transport,
+                hint=f"Pass a value to {flag}, or leave the flag out to discover devices.",
+            )
+
+
 def _select_forced_serial(
     request: ConnectionRequest, discovery_result: DiscoveryResult
 ) -> ConnectionBackend:
@@ -720,8 +749,9 @@ def select_backend(
     consuming only whatever ``discovery_result`` already holds. Selection
     priority:
 
-    0. If more than one of ``port``/``ble_address``/``host`` is set,
-       that is always an error, regardless of ``interface``.
+    0. A blank ``port`` or ``ble_address`` is refused, and more than
+       one of ``port``/``ble_address``/``host`` set is always an error,
+       regardless of ``interface``.
     1. ``request.interface`` set: it forces the transport and turns
        every ambiguity into a hard error rather than a prompt.
     2. No ``interface``, but an explicit target flag is set: honoured in
@@ -750,6 +780,7 @@ def select_backend(
             none is available.
         UnsupportedTransportError: If ``request.interface`` names a
             transport outside :data:`TRANSPORTS`.
+        ConnectionBackendError: If ``port`` or ``ble_address`` is blank.
     """
     _logger.debug(
         "Selecting a backend: interface=%s explicit=%s serial_ports=%d ble_devices=%d",
@@ -758,6 +789,7 @@ def select_backend(
         len(discovery_result.serial_ports),
         len(discovery_result.ble_devices),
     )
+    _refuse_blank_targets(request)
     explicit = _count_explicit_targets(request)
     if len(explicit) > 1:
         raise AmbiguousDeviceError(
