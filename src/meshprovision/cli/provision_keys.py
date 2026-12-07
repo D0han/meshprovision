@@ -22,7 +22,7 @@ from __future__ import annotations
 
 from collections.abc import Callable, Collection, Sequence
 from datetime import UTC, datetime
-from typing import TYPE_CHECKING, Final
+from typing import TYPE_CHECKING, Final, NamedTuple
 
 from meshprovision.crypto import keys as crypto_keys
 from meshprovision.crypto.redact import SecretBytes, fingerprint
@@ -52,6 +52,7 @@ if TYPE_CHECKING:
 
 __all__ = [
     "KEYGEN_ATTEMPTS",
+    "BootstrapTemplate",
     "admin_key_mismatch_hint",
     "capture_proven_private_key",
     "finalize_admin_key_rotation_error",
@@ -67,9 +68,16 @@ KEYGEN_ATTEMPTS: Final[int] = 16
 """How many keypairs :func:`fresh_node_keypair` draws before giving up."""
 
 
+class BootstrapTemplate(NamedTuple):
+    """What :func:`template_for_bootstrap` hands the plan, and the note it owes the operator."""
+
+    template: TemplateConfig
+    note: str | None
+
+
 def template_for_bootstrap(
-    ctx: CliContext, template: TemplateConfig, keys: KeyRepository, admin_ref: str | None
-) -> TemplateConfig:
+    template: TemplateConfig, keys: KeyRepository, admin_ref: str | None
+) -> BootstrapTemplate:
     """Leave out the ``admin_nodes`` entry a ``mesh admin bootstrap --ref`` registers.
 
     The quick start lists ``ADMIN1`` in ``admin_nodes`` and then runs
@@ -77,64 +85,120 @@ def template_for_bootstrap(
     ``ADMIN1_pub`` row. Resolving the template first refused that run
     (:class:`~meshprovision.errors.AdminRefUnresolvedError`), naming the
     bootstrap itself as the fix. Only the entry equal to ``admin_ref`` is
-    left out, and only while it has no ``Keys`` row; any other unresolved
-    entry still refuses. When nothing is left, ``admin_nodes`` is empty,
-    which the admin-key rule reads as "no opinion": the device's current
-    admin keys are kept, never cleared (see
-    :mod:`meshprovision.provisioning.plan_admin_keys`). A template asking
-    for ``security.is_managed`` with nothing left is refused here, before
-    the lockdown gate would refuse it less clearly.
+    left out, and only while it has no ``Keys`` row. When another entry
+    has no ``Keys`` row either, every entry is left out: refusing would
+    send the operator to bootstrap that one, which refused the same way,
+    and a partial list would revoke the keys of the admins not yet
+    registered. An empty ``admin_nodes`` is what the admin-key rule reads
+    as "no opinion": the device's current admin keys are kept, never
+    cleared (see :mod:`meshprovision.provisioning.plan_admin_keys`). A
+    template asking for ``security.is_managed`` with nothing left is
+    refused here, before the lockdown gate would refuse it less clearly.
+
+    Nothing is printed: the caller prints :attr:`BootstrapTemplate.note`
+    only once every refusal before the plan is shown has passed.
 
     Args:
-        ctx: The shared CLI context, for the note to the operator.
         template: The validated provisioning template.
         keys: The key repository.
         admin_ref: ``mesh admin bootstrap``'s ``--ref``; ``None`` for
             ``mesh provision`` and a bootstrap without ``--ref``.
 
     Returns:
-        ``template`` itself, or a copy whose ``admin_nodes`` lacks
-        ``admin_ref``.
+        ``template`` itself and no note, or a copy whose ``admin_nodes``
+        lacks ``admin_ref`` (or is empty, see above) and the note saying so.
 
     Raises:
-        LockdownRefusedError: If ``admin_ref`` is the only ``admin_nodes``
-            entry and the template sets ``security.is_managed``.
+        LockdownRefusedError: If no ``admin_nodes`` entry is left and the
+            template sets ``security.is_managed``.
     """
     if (
         admin_ref is None
         or admin_ref not in template.admin_nodes
         or keys.find(schema.ref_for(admin_ref, KeyType.ADMIN_PUBLIC)) is not None
     ):
-        return template
-    remaining = tuple(ref for ref in template.admin_nodes if ref != admin_ref)
+        return BootstrapTemplate(template, None)
+    others = tuple(ref for ref in template.admin_nodes if ref != admin_ref)
+    unregistered = tuple(
+        ref for ref in others if keys.find(schema.ref_for(ref, KeyType.ADMIN_PUBLIC)) is None
+    )
+    remaining = () if unregistered else others
     if not remaining and template.security.is_managed:
-        raise LockdownRefusedError(
-            f"is_managed=true, and admin_nodes names only {admin_ref}, which this bootstrap "
-            "is about to register: locking this node now would leave nobody able to "
-            "administer it.",
-            reason="no_admin_keys",
-            hint=(
-                "Bootstrap it with security.is_managed set to false, then lock nodes down "
-                "with `mesh provision --allow-lockdown`."
-            ),
+        raise _bootstrap_lockdown_refusal(admin_ref, unregistered)
+    return BootstrapTemplate(
+        template.model_copy(update={"admin_nodes": remaining}),
+        _bootstrap_note(admin_ref, remaining, unregistered),
+    )
+
+
+_NEXT_RUN_REPLACES: Final[str] = (
+    "authorizes the admin_nodes keys and removes every other admin key: register any key "
+    "you want to keep with `mesh admin import <REF>=<BASE64>` and list it in admin_nodes"
+)
+
+
+def _bootstrap_lockdown_refusal(
+    admin_ref: str, unregistered: Sequence[str]
+) -> LockdownRefusedError:
+    """Build the refusal of an ``is_managed`` bootstrap that would authorize no admin key.
+
+    Args:
+        admin_ref: The ``--ref`` this bootstrap registers.
+        unregistered: The other ``admin_nodes`` entries with no ``Keys`` row.
+
+    Returns:
+        The refusal to raise.
+    """
+    if unregistered:
+        why = (
+            f"admin_nodes entries {', '.join(unregistered)} have no Keys row yet either, so "
+            "this bootstrap authorizes no admin key"
         )
+    else:
+        why = f"admin_nodes names only {admin_ref}, which this bootstrap is about to register"
+    return LockdownRefusedError(
+        f"is_managed=true, and {why}: locking this node now would leave nobody able to "
+        "administer it.",
+        reason="no_admin_keys",
+        hint=(
+            "Bootstrap it with security.is_managed set to false, then lock nodes down "
+            "with `mesh provision --allow-lockdown`."
+        ),
+    )
+
+
+def _bootstrap_note(admin_ref: str, remaining: Sequence[str], unregistered: Sequence[str]) -> str:
+    """Build the note telling the operator which admin keys a bootstrap leaves as they are.
+
+    Args:
+        admin_ref: The ``--ref`` this bootstrap registers.
+        remaining: The ``admin_nodes`` entries the plan still authorizes.
+        unregistered: The other ``admin_nodes`` entries with no ``Keys`` row.
+
+    Returns:
+        The note.
+    """
     if remaining:
         kept = "this node's admin keys follow the other admin_nodes entries: " + ", ".join(
             remaining
+        )
+    elif unregistered:
+        kept = (
+            f"admin_nodes entries {', '.join(unregistered)} have no Keys row yet either, so "
+            "this node's current admin keys are left as they are (none authorized, none "
+            "removed). Once every admin_nodes entry is registered, run `mesh provision` on "
+            f"this node: it {_NEXT_RUN_REPLACES}"
         )
     else:
         kept = (
             "no other admin_nodes entry is left, so this node's current admin keys are kept "
             "for this run only. The next `mesh provision` or bootstrap of this node "
-            "authorizes the admin_nodes keys and removes every other admin key: register "
-            "any key you want to keep with `mesh admin import <REF>=<BASE64>` and list it "
-            "in admin_nodes"
+            f"{_NEXT_RUN_REPLACES}"
         )
-    ctx.info(
+    return (
         f"admin_nodes entry {admin_ref} has no Keys row yet: this bootstrap registers it, "
         f"so it is not authorized on this node; {kept}."
     )
-    return template.model_copy(update={"admin_nodes": remaining})
 
 
 def taken_node_ids(nodes: NodeRepository, keys: KeyRepository, *, own: NodeId) -> frozenset[NodeId]:

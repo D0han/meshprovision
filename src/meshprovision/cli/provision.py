@@ -245,7 +245,9 @@ class _GatheredPlanInputs(NamedTuple):
     ``db_public_key`` and ``pending_keypair_recovered`` fields).
     ``pending_owner`` is the id the pending keypair's file is named after,
     cleared after the save: the node's own id, or the id it had when
-    firmware 2.8 renumbered it after the key write.
+    firmware 2.8 renumbered it after the key write. ``bootstrap_note`` is
+    :func:`~meshprovision.cli.provision_keys.template_for_bootstrap`'s
+    note, printed only once every refusal before the plan has passed.
     """
 
     inputs: plan_mod.PlanInputs
@@ -253,6 +255,7 @@ class _GatheredPlanInputs(NamedTuple):
     drifts: tuple[repair.Drift, ...]
     pending_path: Path
     pending_owner: NodeId | None
+    bootstrap_note: str | None
 
 
 def _load_pending(
@@ -321,9 +324,10 @@ def _gather_plan_inputs(
     Raises:
         AdminKeyCapacityError: If the resolved admin-key set exceeds the
             firmware's capacity.
-        LockdownRefusedError: If a bootstrap's ``--ref`` is the template's
-            only, still unregistered, admin and it sets ``is_managed``
-            (see :func:`~meshprovision.cli.provision_keys.template_for_bootstrap`).
+        LockdownRefusedError: If a bootstrap's ``--ref`` is a still
+            unregistered ``admin_nodes`` entry, no entry is left to
+            authorize and the template sets ``is_managed`` (see
+            :func:`~meshprovision.cli.provision_keys.template_for_bootstrap`).
         NamespaceExhaustedError: If a name pattern's namespace is
             exhausted while allocating a new name.
         NodeArchivedError: If the node's database record was archived
@@ -371,7 +375,7 @@ def _gather_plan_inputs(
         drifts = ()
         removed_admin_key_refs = ()
 
-    plan_template = template_for_bootstrap(ctx, template, db.keys, opts.admin_ref)
+    plan_template, bootstrap_note = template_for_bootstrap(template, db.keys, opts.admin_ref)
     admin_keys = resolve_admin_keys(db.keys, plan_template, known_bad=known_bad)
 
     db_public_key: bytes | None = None
@@ -491,6 +495,7 @@ def _gather_plan_inputs(
         drifts=drifts,
         pending_path=pending_path,
         pending_owner=pending.node_id if pending is not None else None,
+        bootstrap_note=bootstrap_note,
     )
 
 
@@ -602,7 +607,7 @@ def run_provision(
             anything is written, ``--dry-run`` included.
         click.Abort: If the operator declines the confirmation prompt.
     """
-    inputs, detection, drifts, pending_path, pending_owner = _gather_plan_inputs(
+    inputs, detection, drifts, pending_path, pending_owner, bootstrap_note = _gather_plan_inputs(
         ctx, session, db, template, opts
     )
     live = inputs.live
@@ -652,6 +657,8 @@ def run_provision(
                 pending_path=pending_path,
             )
 
+    if bootstrap_note is not None:
+        ctx.info(bootstrap_note)
     render_plan(ctx, change_plan, drifts=drifts, json_output=opts.json_output)
 
     if opts.dry_run:

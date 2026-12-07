@@ -106,7 +106,10 @@ covered in [Installation](docs/installation.md).
    `admin_nodes` label, with that admin's own device connected: provisions
    it and records its key as `ADMIN1_pub` (`mesh admin import
    ADMIN1=<BASE64>` registers a key you already hold instead). Skip it with
-   an empty `admin_nodes`.
+   an empty `admin_nodes`. While other labels are still unregistered, a
+   bootstrap leaves the device's admin keys as they are; once all are
+   registered, run `mesh provision` on the admin nodes bootstrapped before
+   then to apply `admin_nodes`.
 5. `mesh db verify` — confirms the database loads, the schema validates,
    every `admin_nodes` label has its `Keys` row, and the key rows pass the
    weak-key audit (an unregistered label fails it: step 4 fixes that). Run

@@ -794,8 +794,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   telling you to run `mesh admin bootstrap`. That one entry is now left
   out of the run while it has no `Keys` row, with a note; with no other
   entry the device keeps the admin keys it holds, and a template with
-  `security.is_managed: true` is refused instead. Any other unregistered
-  entry still refuses, and its hint now names `--ref` and the label. The
+  `security.is_managed: true` is refused instead. When another listed
+  entry is unregistered too, the bootstrap no longer refuses naming it
+  (whose own bootstrap refused naming this one): it plans no admin keys,
+  so the device keeps the ones it holds, and the note names the
+  unregistered labels and says to run `mesh provision` on the node once
+  all are registered. The note now prints only after every refusal has
+  passed. `mesh provision` still refuses an unregistered entry, and its
+  hint now names `--ref` and the label. The
   README and `mesh init`'s next steps register admins before `mesh db
   verify`, and no longer say `mesh db restore --known-good` undoes a
   template edit.

@@ -1608,8 +1608,13 @@ mesh admin list --json
   holds, register it with `mesh admin import <REF>=<BASE64>` and list
   `<REF>` in `admin_nodes` before that run. With `security.is_managed: true` and no other entry, the
   run is refused instead (`LockdownRefusedError`, exit `5`): locking the
-  node would leave nobody able to administer it. Any other unregistered
-  entry still refuses, as in `mesh provision`.
+  node would leave nobody able to administer it. When another listed
+  entry has no `Keys` row either, the run plans no admin keys at all: the
+  device keeps the ones it holds (none authorized, none removed), the
+  note names the unregistered labels, and once every label is registered
+  `mesh provision` on that node applies `admin_nodes`. With
+  `security.is_managed: true` that run is refused too. `mesh provision`
+  itself still refuses any unregistered entry.
 - `import` registers a public key you already hold, without touching a
   device. It validates length and canonical base64 (malformed key
   material exits `6`, naming the `REF` whose key it is; a missing `=`
