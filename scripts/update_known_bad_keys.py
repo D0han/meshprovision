@@ -190,7 +190,11 @@ def _read_candidate_tokens(source: str) -> list[str]:
             or is not UTF-8 text.
     """
     try:
-        text = sys.stdin.read() if source == "-" else Path(source).read_text(encoding="utf-8-sig")
+        text = (
+            sys.stdin.read().removeprefix("\ufeff")
+            if source == "-"
+            else Path(source).read_text(encoding="utf-8-sig")
+        )
     except OSError as exc:
         raise MeshprovisionError(f"could not read source file: {source}") from exc
     except UnicodeDecodeError as exc:

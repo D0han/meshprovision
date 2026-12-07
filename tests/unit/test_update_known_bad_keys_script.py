@@ -8,6 +8,7 @@ the module is loaded directly from its file, as
 from __future__ import annotations
 
 import importlib.util
+import io
 import sys
 from pathlib import Path
 from typing import TYPE_CHECKING
@@ -51,6 +52,21 @@ def test_bom_prefixed_source_and_target_merge_cleanly(tmp_path: Path) -> None:
 
     assert code == 0
     assert load_known_bad_keys(target) >= {old.public, new.public}
+
+
+def test_bom_prefixed_stdin_source_merges_cleanly(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    script = _load_script()
+    new = generate_keypair()
+    target = tmp_path / "known_bad_keys.txt"
+    target.write_text("# curated header\n", encoding="utf-8")
+    monkeypatch.setattr(sys, "stdin", io.StringIO(f"{_BOM}# from a scan\n{new.public_b64}\n"))
+
+    code = script.main(["--source", "-", "--target", str(target), "--comment", "test"])
+
+    assert code == 0
+    assert new.public in load_known_bad_keys(target)
 
 
 def test_non_utf8_target_is_a_usage_error_not_a_traceback(

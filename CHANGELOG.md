@@ -776,8 +776,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
-- A loranet entry reporting an uptime past 32 bits (or a negative one) is
-  dropped as a coercion failure: one past `timedelta`'s range, for a node
+- A loranet uptime past 32 bits (or a negative one) is left out of the
+  node's entry as a coercion failure: one past `timedelta`'s range, for a node
   lorastats also reports a `LastBoot` for, crashed the whole `mesh status`
   table (and `--watch`) with a traceback.
 - A known-bad-keys blocklist saved with a UTF-8 byte-order mark loads (the
