@@ -35,6 +35,7 @@ __all__ = [
     "NEIGHBOR_INFO_UPDATE_MIN_SECS",
     "NODE_INFO_BROADCAST_MIN_SECS",
     "ON_BATTERY_SHUTDOWN_MIN_SECS",
+    "TZDEF_MAX_BYTES",
     "DefaultChannelSection",
     "DeviceSection",
     "LoraSection",
@@ -55,6 +56,14 @@ _POSITION_FIXED_KEYS: Final[frozenset[str]] = frozenset(
 
 NODE_INFO_BROADCAST_MIN_SECS: Final[int] = 3600
 """Firmware's ``min_node_info_broadcast_secs``: AdminModule raises a lower value to this."""
+
+TZDEF_MAX_BYTES: Final[int] = 64
+"""Longest ``device.tzdef`` the firmware accepts, in UTF-8 bytes.
+
+Its protobuf options give ``*DeviceConfig.tzdef max_size:65`` (nanopb
+counts the NUL), generated as ``char tzdef[65]`` in ``config.pb.h``.
+A longer string fails to decode on the device, which drops the whole
+device config write in the middle of ``mesh provision``."""
 
 NEIGHBOR_INFO_UPDATE_MIN_SECS: Final[int] = 14400
 """Firmware's ``min_neighbor_info_broadcast_secs``: a lower value is reset to its default."""
@@ -210,6 +219,32 @@ class DeviceSection(BaseModel):
         return _canonicalize_enum_field(
             value, table=rebroadcast_mode_table(), field="device.rebroadcast_mode"
         )
+
+    @field_validator("tzdef", mode="after")
+    @classmethod
+    def _check_tzdef_length(cls, value: str | None) -> str | None:
+        """Refuse a ``tzdef`` longer than :data:`TZDEF_MAX_BYTES` UTF-8 bytes.
+
+        Args:
+            value: The parsed field value.
+
+        Returns:
+            The value, unchanged.
+
+        Raises:
+            TemplateValidationError: If it is longer than the firmware
+                field holds.
+        """
+        if value is not None:
+            size = len(value.encode("utf-8"))
+            if size > TZDEF_MAX_BYTES:
+                raise TemplateValidationError(
+                    f"device.tzdef is {size} bytes; the firmware holds at most "
+                    f"{TZDEF_MAX_BYTES} (UTF-8).",
+                    field="device.tzdef",
+                    hint="Use a shorter POSIX TZ string, such as CET-1CEST,M3.5.0,M10.5.0/3.",
+                )
+        return value
 
     @model_validator(mode="after")
     def _reject_silent_router(self) -> DeviceSection:

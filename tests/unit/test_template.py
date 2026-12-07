@@ -1019,6 +1019,23 @@ def test_region_unset_is_refused_because_it_switches_the_transmitter_off() -> No
     assert "tx_enabled false" in str(exc_info.value)
 
 
+def test_a_tzdef_at_the_firmware_limit_loads() -> None:
+    tzdef = "X" * 62 + "\u00e9"  # 64 UTF-8 bytes in 63 characters
+    cfg = load_template_text(f'version: 1\ndevice:\n  tzdef: "{tzdef}"\n')
+
+    assert cfg.device.tzdef == tzdef
+
+
+@pytest.mark.parametrize("tzdef", ["X" * 65, "X" * 63 + "\u00e9"])
+def test_a_tzdef_past_the_firmware_limit_is_refused_at_load(tzdef: str) -> None:
+    # 65 bytes either way; the second is only 64 characters long.
+    with pytest.raises(TemplateValidationError) as exc_info:
+        load_template_text(f'version: 1\ndevice:\n  tzdef: "{tzdef}"\n')
+
+    assert exc_info.value.field == "device.tzdef"
+    assert str(exc_info.value) == "device.tzdef is 65 bytes; the firmware holds at most 64 (UTF-8)."
+
+
 def test_router_client_is_refused_as_a_role_the_firmware_replaces() -> None:
     with pytest.raises(TemplateValidationError) as exc_info:
         TemplateConfig(device={"role": "ROUTER_CLIENT"})

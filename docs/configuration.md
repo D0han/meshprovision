@@ -444,7 +444,7 @@ unless a range is given.
 | `double_tap_as_button_press` | `true`/`false` | An accelerometer double tap counts as a button press |
 | `disable_triple_click` | `true`/`false` | Disables the triple-click gesture |
 | `led_heartbeat_disabled` | `true`/`false` | Disables the heartbeat LED |
-| `tzdef` | POSIX TZ string | Time zone |
+| `tzdef` | POSIX TZ string, at most 64 bytes (UTF-8) | Time zone |
 
 #### `lora`
 

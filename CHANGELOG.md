@@ -789,6 +789,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- A template `device.tzdef` longer than 64 UTF-8 bytes is refused when the
+  template loads. The firmware's field holds 64 bytes, and a longer string
+  dropped the whole device config write in the middle of `mesh provision`.
 - `mesh network` with no active nodes in the database (and no `--region`)
   says so and suggests adopting or provisioning a node, instead of telling
   you to run `mesh status`, which finds no region either.
