@@ -17,6 +17,8 @@ from meshprovision.provisioning.plan import (
     PlanWarningCode,
     build_plan,
 )
+from meshprovision.provisioning.plan_security import switches_serial_api_off
+from meshprovision.provisioning.plan_types import FieldChange, SectionChange
 from tests.unit.conftest import make_security, with_admin_and_lockdown
 
 pytestmark = pytest.mark.unit
@@ -730,3 +732,25 @@ def test_a_read_without_any_key_material_of_a_known_node_is_refused(
             build_plan(inputs)
     else:
         assert build_plan(inputs).key_plan.regenerate_reason == outcome
+
+
+@pytest.mark.parametrize(
+    ("current", "desired", "expected"),
+    [(True, False, True), (False, True, False)],
+    ids=["disabling", "enabling"],
+)
+def test_switches_serial_api_off_only_when_serial_is_turned_off(
+    current: bool, desired: bool, expected: bool
+) -> None:
+    section = SectionChange(
+        section="security",
+        kind=detect.SectionKind.CONFIG,
+        changes=(
+            FieldChange(
+                section="security", field="serial_enabled", current=current, desired=desired
+            ),
+        ),
+        reboots_device=True,
+    )
+
+    assert switches_serial_api_off(section) is expected
