@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import dataclasses
+
 import pytest
 
 from meshprovision.db.nodes import NodeRecord
@@ -702,19 +704,33 @@ def test_packet_signature_policy_omitted_from_diff_when_template_leaves_it_none(
 
 
 @pytest.mark.parametrize(
-    ("force", "region", "outcome"),
+    ("force", "region", "public_only", "outcome"),
     [
-        pytest.param(False, None, "refused", id="known-node-region-set"),
-        pytest.param(True, None, "forced", id="force-regenerate-key"),
-        pytest.param(False, "UNSET", "missing_key_material", id="factory-reset-region-unset"),
+        pytest.param(False, None, False, "refused", id="known-node-region-set"),
+        pytest.param(True, None, False, "forced", id="force-regenerate-key"),
+        pytest.param(
+            False, "UNSET", False, "missing_key_material", id="factory-reset-region-unset"
+        ),
+        # rs72 T6: a public key alone is key material; the read is not refused.
+        pytest.param(False, None, True, "not_refused", id="public-key-only"),
     ],
 )
 def test_a_read_without_any_key_material_of_a_known_node_is_refused(
-    make_live, template, keypair, force: bool, region: str | None, outcome: str
+    make_live,
+    template,
+    keypair,
+    keypair_factory,
+    force: bool,
+    region: str | None,
+    public_only: bool,
+    outcome: str,
 ) -> None:
+    security = make_security(empty=True)
+    if public_only:
+        security = dataclasses.replace(security, public_key=keypair_factory().public)
     live = make_live(
         template,
-        security=make_security(empty=True),
+        security=security,
         section_overrides={"lora": {"region": region}} if region else None,
     )
     record = NodeRecord(node_id="deadbe01", short_name=live.short_name, long_name=live.long_name)
@@ -730,6 +746,8 @@ def test_a_read_without_any_key_material_of_a_known_node_is_refused(
     if outcome == "refused":
         with pytest.raises(DetectionError, match="reported no key material"):
             build_plan(inputs)
+    elif outcome == "not_refused":
+        build_plan(inputs)
     else:
         assert build_plan(inputs).key_plan.regenerate_reason == outcome
 

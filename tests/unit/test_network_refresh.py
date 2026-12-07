@@ -25,6 +25,7 @@ from meshprovision.errors import (
 )
 from meshprovision.health.history import HOUR_SECONDS, floor_hour
 from meshprovision.health.refresh import SINCE_MARGIN_SECONDS
+from meshprovision.network import store as store_module
 from meshprovision.network.keystore import KeyStore
 from meshprovision.network.refresh import (
     NETWORK_DEFAULT_MAX_REGIONS,
@@ -442,6 +443,28 @@ def test_a_fetch_that_could_not_be_recorded_is_logged(
     with caplog.at_level("WARNING"):
         refresher.refresh(["Zachód"])
 
+    assert "could not record the Zachód fetch" in caplog.text
+
+
+def test_a_state_file_that_cannot_be_written_is_reported_as_not_recorded(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    """rs72 T4: the day files and the probe are written; only state.json fails."""
+    refresher, _, store, _ = _setup(tmp_path)
+    real_write_json = store_module.write_json
+
+    def _fail_state(path: Path, document: object, *, what: str) -> bool:
+        if path.name == "state.json":
+            return False
+        return real_write_json(path, document, what=what)
+
+    monkeypatch.setattr(store_module, "write_json", _fail_state)
+
+    with caplog.at_level("WARNING"):
+        outcome = refresher.refresh(["Zachód"])
+
+    assert outcome.refreshed == ("Zachód",)
+    assert store.state("Zachód").fetched_at is None
     assert "could not record the Zachód fetch" in caplog.text
 
 
