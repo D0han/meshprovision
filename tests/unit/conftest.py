@@ -15,7 +15,7 @@ from __future__ import annotations
 import ast
 import os
 import stat
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
 from types import MappingProxyType
 
@@ -306,6 +306,54 @@ def edit_ods_cell(
         cell.setAttribute("stringvalue", new_text)
     cell.addElement(odf_text.P(text=new_text))
 
+    with path.open("wb") as fh:
+        doc.write(fh)
+
+
+def _string_cell(text: str) -> odf_table.TableCell:
+    """Build one string-typed ODS cell holding ``text``."""
+    cell = odf_table.TableCell(valuetype="string", stringvalue=text)
+    cell.addElement(odf_text.P(text=text))
+    return cell
+
+
+def add_ods_sheet(path: Path, name: str, rows: Sequence[Sequence[str]]) -> None:
+    """Add a sheet to an ``.ods`` in place, as an operator would in LibreOffice.
+
+    Args:
+        path: Path to the ``.ods`` file to edit in place.
+        name: The new sheet's name.
+        rows: Its rows of cell text, from row 1; ``""`` is a blank cell.
+    """
+    doc = opendocument.load(str(path))
+    table_elem = odf_table.Table(name=name)
+    for texts in rows:
+        row = odf_table.TableRow()
+        for text in texts:
+            row.addElement(_string_cell(text) if text else odf_table.TableCell())
+        table_elem.addElement(row)
+    doc.spreadsheet.addElement(table_elem)
+    with path.open("wb") as fh:
+        doc.write(fh)
+
+
+def append_ods_cells(path: Path, sheet: str, ods_row: int, texts: Sequence[str]) -> None:
+    """Append cells after a row's last cell, right of the sheet's schema columns.
+
+    Args:
+        path: Path to the ``.ods`` file to edit in place.
+        sheet: The sheet name (``"Nodes"`` or ``"Keys"``).
+        ods_row: 1-based row number, with the header at row 1.
+        texts: The new cells' text, left to right; ``""`` is a blank cell.
+    """
+    doc = opendocument.load(str(path))
+    tables = doc.spreadsheet.getElementsByType(odf_table.Table)
+    table_elem = next(t for t in tables if t.getAttribute("name") == sheet)
+    row = table_elem.getElementsByType(odf_table.TableRow)[ods_row - 1]
+    if len(row.getElementsByType(odf_table.TableCell)) != len(schema.SHEET_SPECS[sheet].columns):
+        raise AssertionError(f"{sheet} row {ods_row} is not exactly the schema's width")
+    for text in texts:
+        row.addElement(_string_cell(text) if text else odf_table.TableCell())
     with path.open("wb") as fh:
         doc.write(fh)
 

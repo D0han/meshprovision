@@ -915,7 +915,11 @@ class CliContext:
             DbValidationError: If any cell fails validation on load.
             DuplicateNodeError: If ``Nodes.node_id`` has a duplicate.
             DbIntegrityError: If a derived value disagrees with its
-                recomputed value on load.
+                recomputed value on load, or ``for_write`` is true and
+                the file holds content a save would delete (an extra
+                sheet, a cell right of a sheet's last column; see
+                :meth:`~meshprovision.db.ods.OdsDatabase.refuse_if_save_would_delete_content`).
+                Read-only sessions load such a file and only warn.
             DatabaseLockedError: If ``for_write`` is true or
                 ``must_exist`` is false, and another process holds the
                 write lock past its timeout.
@@ -997,6 +1001,14 @@ class CliContext:
 
         for warning in db.warnings:
             self.warn(warning.message())
+        if for_write:
+            # Before the command does anything else (a device write in
+            # particular): its save would delete content mesh does not keep.
+            try:
+                db.refuse_if_save_would_delete_content()
+            except BaseException:
+                db.unlock()
+                raise
 
         return DbSession(db=db, nodes=NodeRepository(db), keys=KeyRepository(db))
 

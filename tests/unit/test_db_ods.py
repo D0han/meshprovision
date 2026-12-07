@@ -32,7 +32,12 @@ from meshprovision.errors import (
     SchemaError,
 )
 from tests.conftest import new_database, rezip_ods
-from tests.unit.conftest import edit_ods_cell, libreoffice_round_trip
+from tests.unit.conftest import (
+    add_ods_sheet,
+    append_ods_cells,
+    edit_ods_cell,
+    libreoffice_round_trip,
+)
 
 pytestmark = pytest.mark.unit
 
@@ -2103,3 +2108,95 @@ def test_odfpy_print_sites_raise_instead_of_printing(capsys: pytest.CaptureFixtu
         assert "secret-part" not in str(exc_info.value)
         assert exc_info.value.args == ()
     assert capsys.readouterr().out == ""
+
+
+# ---------------------------------------------------------------------------
+# Content a save would delete: an extra sheet, a cell past the last column.
+# ---------------------------------------------------------------------------
+
+
+def _written_sample(tmp_path: Path, keypair) -> Path:
+    node, pub, priv = _sample_records(keypair)
+    path = tmp_path / "db.ods"
+    ods_write.write_database(
+        path, nodes=[node.to_row()], keys=[pub.to_row(), priv.to_row()], backup=False
+    )
+    return path
+
+
+def _extra_content(loaded: ods.LoadedDatabase) -> list[ods.IntegrityWarning]:
+    return [w for w in loaded.warnings if w.kind == ods.IntegrityWarningKind.EXTRA_CONTENT]
+
+
+def test_extra_sheet_with_content_loads_with_a_warning_naming_it(tmp_path: Path, keypair) -> None:
+    path = _written_sample(tmp_path, keypair)
+    add_ods_sheet(path, "Inventory", [["item", "count"], ["antenna", "4"]])
+
+    loaded = ods.load_database(path)
+
+    assert len(loaded.nodes) == 1
+    [warning] = _extra_content(loaded)
+    assert warning.sheet == "Inventory"
+    assert warning.cell == "Inventory.A1"
+    assert "sheet 'Inventory', 4 cell(s)" in warning.message()
+    assert "would delete it" in warning.message()
+
+
+def test_cell_right_of_the_last_column_loads_with_a_warning_naming_it(
+    tmp_path: Path, keypair
+) -> None:
+    path = _written_sample(tmp_path, keypair)
+    # A blank cell first, so the content sits one column further right.
+    append_ods_cells(path, "Keys", 3, ["", "spare in drawer 2"])
+
+    loaded = ods.load_database(path)
+
+    [warning] = _extra_content(loaded)
+    letter = schema.column_letter(len(schema.KEYS_SHEET_SPEC.columns) + 1)
+    assert warning.cell == f"Keys.{letter}3"
+    assert "the Keys sheet right of its last column, 1 cell(s)" in warning.message()
+
+
+def test_empty_extra_sheet_and_blank_trailing_cells_are_not_extra_content(
+    tmp_path: Path, keypair
+) -> None:
+    path = _written_sample(tmp_path, keypair)
+    add_ods_sheet(path, "Sheet3", [["", ""], ["", " "]])
+    append_ods_cells(path, "Nodes", 2, ["", "  "])
+
+    loaded = ods.load_database(path)
+
+    assert _extra_content(loaded) == []
+
+
+def test_shipped_example_and_its_libreoffice_save_hold_no_extra_content(tmp_path: Path) -> None:
+    example = Path(__file__).resolve().parents[2] / "data" / "nodes_db.example.ods"
+    copy = tmp_path / "example.ods"
+    copy.write_bytes(example.read_bytes())
+
+    # Loaded from the copy: a load refreshes a known-good copy next to the file.
+    assert _extra_content(ods.load_database(copy)) == []
+    libreoffice_round_trip(copy)
+    assert _extra_content(ods.load_database(copy)) == []
+
+
+def test_write_session_refuses_extra_content_before_any_change(tmp_path: Path, keypair) -> None:
+    path = _written_sample(tmp_path, keypair)
+    add_ods_sheet(path, "Inventory", [["antenna"]])
+    before = path.read_bytes()
+    db = ods.OdsDatabase(path)
+    db.load()
+
+    with pytest.raises(DbIntegrityError, match=r"Inventory\.A1") as excinfo:
+        db.refuse_if_save_would_delete_content()
+
+    assert excinfo.value.hint is not None
+    assert "another file" in excinfo.value.hint
+    assert path.read_bytes() == before
+
+
+def test_write_session_over_a_clean_database_is_not_refused(tmp_path: Path, keypair) -> None:
+    db = ods.OdsDatabase(_written_sample(tmp_path, keypair))
+    db.load()
+
+    db.refuse_if_save_would_delete_content()

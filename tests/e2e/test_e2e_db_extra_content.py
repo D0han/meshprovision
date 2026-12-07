@@ -1,0 +1,142 @@
+"""Content a mesh save would delete: read commands warn, write commands refuse at open.
+
+mesh rebuilds the database from its ``Nodes`` and ``Keys`` columns on
+every save, so a sheet an operator added in LibreOffice, or a cell right
+of a sheet's last column, would be gone after the next write.
+"""
+
+from __future__ import annotations
+
+import json
+from pathlib import Path
+from typing import TYPE_CHECKING
+
+import pytest
+
+from meshprovision.db import backups, ods
+from meshprovision.db.nodes import NodeRecord
+from tests.e2e.conftest import FakeMeshInterface, invoke
+from tests.unit.conftest import add_ods_sheet, append_ods_cells
+
+if TYPE_CHECKING:
+    from collections.abc import Callable
+
+    from click.testing import CliRunner
+
+    from tests.e2e.conftest import DeviceBus
+
+pytestmark = pytest.mark.e2e
+
+
+def _seed_with_inventory(seed_db: Callable[..., Path]) -> Path:
+    path = seed_db(nodes=[NodeRecord(node_id="deadbe01", short_name="MT00", region="EU_868")])
+    add_ods_sheet(path, "Inventory", [["item", "count"], ["antenna", "4"]])
+    return path
+
+
+def test_db_verify_reports_an_extra_sheet_as_an_error(
+    runner: CliRunner, env: dict[str, str], seed_db: Callable[..., Path]
+) -> None:
+    _seed_with_inventory(seed_db)
+
+    result = invoke(runner, ["db", "verify", "--json"], env)
+
+    assert result.exit_code == 4
+    [problem] = [p for p in json.loads(result.stdout)["problems"] if p["kind"] == "extra_content"]
+    assert problem["severity"] == "error"
+    assert problem["sheet"] == "Inventory"
+    assert problem["ref"] == "Inventory.A1"
+
+
+def test_read_commands_still_load_and_warn(
+    runner: CliRunner, env: dict[str, str], seed_db: Callable[..., Path]
+) -> None:
+    path = seed_db(nodes=[NodeRecord(node_id="deadbe01", short_name="MT00", region="EU_868")])
+    append_ods_cells(path, "Nodes", 2, ["kept in van"])
+
+    result = invoke(runner, ["db", "list", "--json"], env)
+
+    assert result.exit_code == 0
+    assert json.loads(result.stdout)["nodes"][0]["node_id"] == "deadbe01"
+    assert "Nodes." in result.stderr
+    assert "would delete it" in result.stderr
+
+
+def test_db_forget_refuses_and_leaves_the_file_unchanged(
+    runner: CliRunner, env: dict[str, str], seed_db: Callable[..., Path]
+) -> None:
+    path = _seed_with_inventory(seed_db)
+    before = path.read_bytes()
+
+    result = invoke(runner, ["db", "forget", "deadbe01", "--yes"], env)
+
+    assert result.exit_code == 4
+    assert "Inventory.A1" in result.stderr
+    assert "nothing was changed" in result.stderr
+    assert "another file" in result.stderr
+    assert path.read_bytes() == before
+
+
+def test_provision_refuses_before_touching_the_device(
+    runner: CliRunner, env: dict[str, str], seed_db: Callable[..., Path], bus: DeviceBus
+) -> None:
+    path = seed_db()
+    add_ods_sheet(path, "Inventory", [["antenna"]])
+    before = path.read_bytes()
+    iface = bus.use(FakeMeshInterface("deadbe01"))
+
+    result = invoke(runner, ["provision", "--port", "/dev/ttyFAKE0", "--yes"], env)
+
+    assert result.exit_code == 4
+    assert "Inventory.A1" in result.stderr
+    assert iface.localNode.written_sections == []
+    assert path.read_bytes() == before
+
+
+def test_provision_dry_run_still_plans_with_a_warning(
+    runner: CliRunner, env: dict[str, str], seed_db: Callable[..., Path], bus: DeviceBus
+) -> None:
+    add_ods_sheet(seed_db(), "Inventory", [["antenna"]])
+    bus.use(FakeMeshInterface("deadbe01"))
+
+    result = invoke(runner, ["provision", "--port", "/dev/ttyFAKE0", "--dry-run"], env)
+
+    assert result.exit_code == 0
+    assert "Inventory.A1" in result.stderr
+
+
+def test_db_restore_proceeds_and_its_pre_restore_backup_keeps_the_content(
+    runner: CliRunner, env: dict[str, str], seed_db: Callable[..., Path], tmp_path: Path
+) -> None:
+    """Restore replaces the file whole, after copying it byte for byte: nothing is lost."""
+    db_path = Path(env["MESHPROVISION_DB_PATH"])
+    backup_dir = tmp_path / "backups"
+    seed_db(nodes=[NodeRecord(node_id="deadbe02", short_name="OLD2", region="EU_868")])
+    invoke(runner, ["db", "backup", "--backup-dir", str(backup_dir)], env)
+    old_backup = next(backup_dir.glob("*.ods"))
+    with_inventory = _seed_with_inventory(seed_db).read_bytes()
+
+    result = invoke(
+        runner, ["db", "restore", str(old_backup), "--yes", "--backup-dir", str(backup_dir)], env
+    )
+
+    assert result.exit_code == 0
+    pre_restore = [
+        info.path
+        for info in backups.list_backups(db_path, backup_dir=backup_dir)
+        if info.path != old_backup
+    ]
+    assert [p.read_bytes() for p in pre_restore] == [with_inventory]
+    kinds = {w.kind for w in ods.parse_database(with_inventory, source=db_path).warnings}
+    assert ods.IntegrityWarningKind.EXTRA_CONTENT in kinds
+
+
+def test_init_over_an_existing_database_with_extra_content_writes_nothing(
+    runner: CliRunner, env: dict[str, str], seed_db: Callable[..., Path]
+) -> None:
+    path = _seed_with_inventory(seed_db)
+    before = path.read_bytes()
+
+    invoke(runner, ["init", "--yes"], env)
+
+    assert path.read_bytes() == before

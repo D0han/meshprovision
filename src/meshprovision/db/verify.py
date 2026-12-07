@@ -58,6 +58,7 @@ class DbProblemKind(StrEnum):
 
     INTEGRITY_WARNING = "integrity_warning"
     COERCED_CELL = "coerced_cell"
+    EXTRA_CONTENT = "extra_content"
     UNRESOLVED_ADMIN_REF = "unresolved_admin_ref"
     UNRESOLVED_TEMPLATE_REF = "unresolved_template_ref"
     DUPLICATE_PUBLIC_KEY = "duplicate_public_key"
@@ -351,16 +352,25 @@ def _check_permissions(path: Path) -> list[DbProblem]:
     ]
 
 
+_WARNING_PROBLEM_KINDS: dict[IntegrityWarningKind, tuple[DbProblemKind, ProblemSeverity]] = {
+    IntegrityWarningKind.RECOMPUTE: (DbProblemKind.INTEGRITY_WARNING, ProblemSeverity.WARNING),
+    IntegrityWarningKind.COERCED_CELL: (DbProblemKind.COERCED_CELL, ProblemSeverity.WARNING),
+    # An error: every write command refuses this database until it is moved
+    # (see OdsDatabase.refuse_if_save_would_delete_content).
+    IntegrityWarningKind.EXTRA_CONTENT: (DbProblemKind.EXTRA_CONTENT, ProblemSeverity.ERROR),
+}
+
+
 def _check_integrity_warnings(warnings: Sequence[IntegrityWarning]) -> list[DbProblem]:
-    """Translate load-time integrity warnings (stale formulas, coerced cells) into problems."""
+    """Translate load-time integrity warnings into problems.
+
+    Stale formulas and coerced cells are warnings; content a save would
+    delete (an extra sheet, a cell past the last column) is an error.
+    """
     return [
         DbProblem(
-            kind=(
-                DbProblemKind.COERCED_CELL
-                if warning.kind == IntegrityWarningKind.COERCED_CELL
-                else DbProblemKind.INTEGRITY_WARNING
-            ),
-            severity=ProblemSeverity.WARNING,
+            kind=_WARNING_PROBLEM_KINDS[warning.kind][0],
+            severity=_WARNING_PROBLEM_KINDS[warning.kind][1],
             message=warning.message(),
             sheet=warning.sheet,
             ref=warning.cell,

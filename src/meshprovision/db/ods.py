@@ -89,6 +89,11 @@ class IntegrityWarningKind(StrEnum):
     """A text-kind cell was not stored as text, so LibreOffice may have
     coerced its content."""
 
+    EXTRA_CONTENT = "extra_content"
+    """A sheet other than ``Nodes``/``Keys``, or a cell right of a sheet's
+    last column, holds content. Every save rebuilds the file from the two
+    schema sheets alone, so that save would delete it."""
+
 
 @dataclass(frozen=True, slots=True)
 class IntegrityWarning:
@@ -102,6 +107,8 @@ class IntegrityWarning:
         recomputed: The value recomputed from the row's source columns
             (and the value actually used).
         kind: See :class:`IntegrityWarningKind`.
+        detail: For :attr:`IntegrityWarningKind.EXTRA_CONTENT`, where the
+            content sits, for example ``"sheet 'Inventory', 3 cell(s)"``.
     """
 
     sheet: str
@@ -110,6 +117,7 @@ class IntegrityWarning:
     cached: str = ""
     recomputed: str = ""
     kind: IntegrityWarningKind = IntegrityWarningKind.RECOMPUTE
+    detail: str = ""
 
     def message(self) -> str:
         """Render a human-readable summary of this warning.
@@ -121,6 +129,11 @@ class IntegrityWarning:
             return (
                 f"{self.cell}: {self.column} is not formatted as text "
                 f"(value type {self.cached!r}); LibreOffice may have coerced its content"
+            )
+        if self.kind == IntegrityWarningKind.EXTRA_CONTENT:
+            return (
+                f"{self.cell}: content in {self.detail}, which mesh does not keep; "
+                "the next mesh command that saves this database would delete it"
             )
         return (
             f"{self.cell}: cached {self.column} value {self.cached!r} disagrees with "
@@ -366,6 +379,86 @@ def _load_sheet_rows(
     return tuple(records)
 
 
+def _holds_content(cell: ods_read.CellValue) -> bool:
+    """Whether a cell holds anything a save would lose.
+
+    Args:
+        cell: The raw cell.
+
+    Returns:
+        ``True`` for non-blank text or any formula. A blank cell, including
+        LibreOffice's own trailing run of repeated blank cells, is not
+        content; nor is a comment, which no save keeps anywhere (see
+        ``docs/database.md``).
+    """
+    return bool(cell.text.strip() or cell.paragraph_text.strip() or cell.formula)
+
+
+def _content_cells(sheet_data: ods_read.SheetData, first_column: int) -> list[str]:
+    """List every cell at or right of ``first_column`` that holds content.
+
+    Args:
+        sheet_data: The sheet's raw data.
+        first_column: 0-based index of the first column to look at.
+
+    Returns:
+        Cell references (``"Nodes.R2"``), in row then column order.
+    """
+    found = [
+        f"{sheet_data.name}.{schema.column_letter(index)}1"
+        for index, text in enumerate(sheet_data.header)
+        if index >= first_column and text.strip()
+    ]
+    for offset, cells in enumerate(sheet_data.rows):
+        ods_row = sheet_data.first_data_row + offset
+        found.extend(
+            f"{sheet_data.name}.{schema.column_letter(index)}{ods_row}"
+            for index in range(first_column, len(cells))
+            if _holds_content(cells[index])
+        )
+    return found
+
+
+def _extra_content_warnings(raw: ods_read.DatabaseData) -> list[IntegrityWarning]:
+    """Flag content a save would delete: an extra sheet, or cells past the last column.
+
+    :func:`meshprovision.db.ods_write.build_document` writes only the
+    schema's sheets and columns, so anything else in the file is gone
+    after the next save. One warning per sheet, naming its first such
+    cell.
+
+    Args:
+        raw: The database's raw sheet contents.
+
+    Returns:
+        One :attr:`IntegrityWarningKind.EXTRA_CONTENT` warning per sheet
+        that holds such content. A sheet with no content at all (an
+        empty sheet LibreOffice added) is not flagged.
+    """
+    warnings: list[IntegrityWarning] = []
+    for sheet_name, sheet_data in raw.sheets.items():
+        sheet_spec = schema.SHEET_SPECS.get(sheet_name)
+        first_column = 0 if sheet_spec is None else len(sheet_spec.columns)
+        cells = _content_cells(sheet_data, first_column)
+        if not cells:
+            continue
+        where = (
+            f"sheet {sheet_name!r}"
+            if sheet_spec is None
+            else f"the {sheet_name} sheet right of its last column"
+        )
+        warnings.append(
+            IntegrityWarning(
+                sheet=sheet_name,
+                cell=cells[0],
+                column="",
+                kind=IntegrityWarningKind.EXTRA_CONTENT,
+                detail=f"{where}, {len(cells)} cell(s)",
+            )
+        )
+    return warnings
+
+
 def _check_unique_node_ids(nodes: Sequence[Mapping[str, str]]) -> None:
     """Confirm no ``node_id`` value repeats across the ``Nodes`` sheet.
 
@@ -454,6 +547,9 @@ def parse_database(data: bytes, *, source: Path) -> LoadedDatabase:
     warnings: list[IntegrityWarning] = []
     nodes = _load_sheet_rows(raw.sheets[schema.NODES_SHEET], schema.NODES_SHEET_SPEC, warnings)
     keys = _load_sheet_rows(raw.sheets[schema.KEYS_SHEET], schema.KEYS_SHEET_SPEC, warnings)
+    for extra in _extra_content_warnings(raw):
+        warnings.append(extra)
+        _logger.warning("%s", extra.message())
 
     # Sorted after warnings are collected (they cite the original ods_row
     # numbers) but before the uniqueness checks below, which don't care
@@ -793,6 +889,37 @@ class OdsDatabase:
             load or save.
         """
         return self._is_dirty
+
+    def refuse_if_save_would_delete_content(self) -> None:
+        """Refuse a write session over a file a save would lose content from.
+
+        :meth:`save` rebuilds the file from the ``Nodes`` and ``Keys``
+        columns alone, so an extra sheet or a cell right of a sheet's last
+        column (an :attr:`IntegrityWarningKind.EXTRA_CONTENT` warning from
+        the load) would be deleted. A write command calls this right after
+        loading, before it does anything else -- never at :meth:`save`,
+        which ``mesh provision`` reaches only after it has written a
+        device.
+
+        Raises:
+            DbIntegrityError: If the last load found such content, naming
+                every place it sits.
+        """
+        extra = [w for w in self._warnings if w.kind == IntegrityWarningKind.EXTRA_CONTENT]
+        if not extra:
+            return
+        places = "; ".join(f"{w.cell} ({w.detail})" for w in extra)
+        raise DbIntegrityError(
+            f"{self._path} holds content mesh does not keep: {places}. Saving would delete "
+            "it, so nothing was changed.",
+            sheet=extra[0].sheet,
+            cell=extra[0].cell,
+            hint=(
+                "Move that content to another file (or into the notes column), delete it "
+                "from the database in LibreOffice, save, and re-run. Read-only commands "
+                "(mesh status, mesh db list, mesh db verify) still work meanwhile."
+            ),
+        )
 
     def _raise_concurrent_modification(self) -> NoReturn:
         """Raise :class:`DbConcurrentModificationError` for :attr:`_path`.

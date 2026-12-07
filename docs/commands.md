@@ -1677,7 +1677,11 @@ them with care:
   written in another case (`DEADBE01` for node `deadbe01`) is an
   **error**, `non_canonical_node_owner`: lookups by node id are exact, so
   `mesh provision` would never find that key as the node's own and would
-  refuse the node as a key clone.
+  refuse the node as a key clone. Content outside the `Nodes`/`Keys`
+  columns (a sheet you added, a cell right of a sheet's last column) is
+  an **error**, `extra_content`: a save would delete it, so every command
+  that writes the database refuses it (see
+  [Hand-editing tips](database.md#hand-editing-tips)).
 - `backup` writes only into the backup directory and never rewrites the
   database itself.
 - `restore` is the only `db` subcommand that rewrites the live database

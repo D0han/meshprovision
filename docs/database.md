@@ -159,6 +159,17 @@ otherwise reported by fingerprint only, never its raw material;
   rebuilds every cell from scratch, silently dropping it. Write anything
   you want to keep into the `notes` column instead — that value round-trips
   normally, like any other cell.
+- The same rebuild keeps only the `Nodes` and `Keys` sheets and their
+  columns, so mesh will not save over anything else: a sheet you added, or
+  a value in a cell right of a sheet's last column. A command that only
+  reads the database loads it and warns, naming the sheet or cell (for
+  example `Inventory.A1`), and `mesh db verify` reports it as an
+  `extra_content` error. Every command that writes the database refuses
+  it with exit code 4 when it opens the file, before it changes anything
+  or talks to a device: move that content to another file (or into
+  `notes`), save, and run the command again. An empty sheet, blank cells
+  and comments do not count. `mesh db restore` still works, since it
+  keeps the file it replaces as a backup.
 
 ### Recovering from a bad hand-edit
 
