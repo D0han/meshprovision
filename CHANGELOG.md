@@ -774,6 +774,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- The "Another mesh command is using the node database" hint no longer
+  blames only `mesh provision` or `mesh admin`: `mesh adopt`, `mesh db
+  forget`/`renumber`/`restore` and `mesh init` take the same lock (`mesh
+  adopt` can hold it at its confirmation prompt), and the docs now list
+  them all.
 - `mesh adopt --json` reports `"firmware_vulnerable": null`, not `false`,
   when the firmware version is missing (always so for a `.cfg` backup) or
   cannot be parsed: whether it is inside the CVE-2025-52464 window is then

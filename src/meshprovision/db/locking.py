@@ -317,11 +317,12 @@ def exclusive_lock(target: Path, *, timeout: float | None = None) -> Iterator[No
                         path=str(target),
                         holder_pid=holder_pid,
                         hint=(
-                            "A concurrent `mesh provision` or `mesh admin` run"
+                            "Another mesh write command"
                             f"{f' (pid {holder_pid})' if holder_pid else ''} holds "
-                            "the write lock; it may be waiting at a confirmation "
-                            "prompt, or simply still mid-provision on a different "
-                            "device. Wait for it to finish, or check for a stale "
+                            "the write lock (provision, adopt, admin bootstrap or "
+                            "import, db forget, renumber or restore, init); it may "
+                            "be waiting at a confirmation prompt, or simply still "
+                            "talking to a device. Wait for it to finish, or check for a stale "
                             "process. If this happens routinely with normal "
                             "concurrent fleet use, raise MESHPROVISION_LOCK_TIMEOUT "
                             f"(currently resolves to {resolved_timeout}s). Read-only "

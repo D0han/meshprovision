@@ -389,12 +389,13 @@ ours. Whenever a `security`
 section that sets `is_managed` was sent but never confirmed, the run
 warns that the node may now be locked to its admin keys.
 
-**Concurrent-write guarantee:** writers (`mesh provision`, `mesh admin
-bootstrap`/`import`) hold an exclusive lock on `<db>.lock` for the whole
+**Concurrent-write guarantee:** writers (`mesh provision`, `mesh adopt`,
+`mesh admin bootstrap`/`import`, `mesh db forget`/`renumber`/`restore` and
+`mesh init`) hold an exclusive lock on `<db>.lock` for the whole
 load-modify-save cycle, including the device conversation and any
 confirmation prompt. `mesh db backup` takes no lock — it copies the raw
-file with `shutil.copy2`, which follows the inode it opened through to
-completion even if a concurrent writer replaces the path mid-copy, so a
+file, reading the inode it opened through to completion even if a
+concurrent writer replaces the path mid-copy, so a
 backup is always a complete snapshot of one version of the database. A
 second write command that can't acquire the lock within
 `MESHPROVISION_LOCK_TIMEOUT` seconds (default 60, sized for a full

@@ -426,3 +426,22 @@ def test_a_lock_path_hard_linked_to_another_file_is_locked_without_writing_into_
     assert [record.getMessage() for record in caplog.records] == [
         f"{locking.lock_path_for(target)} has 2 hard links; not writing the holder pid into it"
     ]
+
+
+@_POSIX_ONLY
+def test_locked_error_hint_blames_any_mesh_write_command_not_only_provision(
+    tmp_path: Path,
+) -> None:
+    # adopt, db forget/renumber/restore and init take the same lock, and
+    # adopt can hold it at its confirmation prompt.
+    target = tmp_path / "nodes_db.ods"
+    with (
+        locking.exclusive_lock(target, timeout=1.0),
+        pytest.raises(DatabaseLockedError) as excinfo,
+        locking.exclusive_lock(target, timeout=0.1),
+    ):
+        pass
+    hint = excinfo.value.hint or ""
+    assert f"Another mesh write command (pid {os.getpid()}) holds the write lock" in hint
+    for holder in ("provision", "adopt", "admin bootstrap", "db forget", "renumber", "restore"):
+        assert holder in hint
