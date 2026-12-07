@@ -20,7 +20,7 @@ from meshprovision.provisioning.apply_session import (
     WriteResult,
     WriteStatus,
 )
-from meshprovision.provisioning.connection import BLEBackend
+from meshprovision.provisioning.connection import BLEBackend, ConnectionRequest, select_backend
 from tests.unit.apply_fakes import (
     FakeIfaceForApply,
     fake_node_id,
@@ -255,6 +255,14 @@ def test_a_ble_session_reconnects_by_the_address_a_name_resolved_to(
 
     assert asked == ["Meshtastic_ab3c", "AA:BB:CC:DD:AB:3C"]
     assert session.describe() == "ble AA:BB:CC:DD:AB:3C"
+
+
+def test_a_lower_case_mac_stays_pinned_after_upper_casing() -> None:
+    """Round 75 S3 keeps the R71 pin: the upper-cased MAC equals bleak's own."""
+    backend = select_backend(ConnectionRequest(ble_address="aa:bb:cc:dd:ab:3c"))
+    assert isinstance(backend, BLEBackend)
+
+    assert backend.pinned_to(_ble_iface("AA:BB:CC:DD:AB:3C")) is backend
 
 
 @pytest.mark.parametrize("iface", [object(), _ble_iface(None), _ble_iface("")])

@@ -65,13 +65,40 @@ def test_a_blank_explicit_target_is_refused_before_any_backend(
     in range when the address is empty. Discovery found a device, so a
     fall-through to it would be visible here.
     """
-    request = ConnectionRequest(interface=interface, **{field: blank})  # type: ignore[arg-type]
+    request = ConnectionRequest(interface=interface, **{field: blank})
     found = DiscoveryResult(
         serial_ports=_serial_ports("/dev/ttyUSB0"), ble_devices=_ble_devices("AA:BB")
     )
     flag = "--ble-address" if field == "ble_address" else "--port"
     with pytest.raises(ConnectionBackendError, match=f"^{flag} is empty"):
         select_backend(request, found)
+
+
+@pytest.mark.parametrize("interface", [None, "ble"])
+@pytest.mark.parametrize(
+    ("given", "expected"),
+    [
+        ("aa:bb:cc:dd:ee:0f", "AA:BB:CC:DD:EE:0F"),
+        (" aA:bB:cc:dd:ee:0f ", "AA:BB:CC:DD:EE:0F"),
+        ("Meshtastic_ab3c", "Meshtastic_ab3c"),
+        ("aa:bb:cc:dd:ee", "aa:bb:cc:dd:ee"),
+        ("aa:bb:cc:dd:ee:ff:00", "aa:bb:cc:dd:ee:ff:00"),
+        ("aa-bb-cc-dd-ee-ff", "aa-bb-cc-dd-ee-ff"),
+        ("0a1b2c3d-4e5f-6789-abcd-ef0123456789", "0a1b2c3d-4e5f-6789-abcd-ef0123456789"),
+    ],
+)
+def test_only_a_mac_shaped_ble_address_is_upper_cased(
+    interface: str | None, given: str, expected: str
+) -> None:
+    """The library matches name/address exactly and bleak reports upper case (round 75 S3).
+
+    An advertised name is case-sensitive, so anything not MAC-shaped
+    passes through untouched.
+    """
+    backend = select_backend(ConnectionRequest(interface=interface, ble_address=given))
+
+    assert isinstance(backend, BLEBackend)
+    assert backend.address == expected
 
 
 def test_explicit_ble_address() -> None:
@@ -223,7 +250,7 @@ def test_a_forced_interface_with_two_explicit_targets_is_ambiguous(interface: Tr
 
 def test_unsupported_interface_string() -> None:
     with pytest.raises(UnsupportedTransportError):
-        select_backend(ConnectionRequest(interface="carrier-pigeon"))  # type: ignore[arg-type]
+        select_backend(ConnectionRequest(interface="carrier-pigeon"))
 
 
 # ---------------------------------------------------------------------------

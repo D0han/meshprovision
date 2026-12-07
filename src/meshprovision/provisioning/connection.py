@@ -24,6 +24,7 @@ import dataclasses
 import errno
 import functools
 import logging
+import re
 import sys
 import threading
 from collections.abc import Callable, Sequence
@@ -61,6 +62,32 @@ __all__ = [
 ]
 
 _logger = logging.getLogger(__name__)
+
+_MAC_ADDRESS: Final = re.compile(r"[0-9A-Fa-f]{2}(?::[0-9A-Fa-f]{2}){5}")
+"""A colon-separated 48-bit MAC address, as ``--ble-address`` takes one."""
+
+
+def _explicit_ble_backend(address: str, timeout: int) -> BLEBackend:
+    """Build the backend for an explicit ``--ble-address``.
+
+    The meshtastic library matches the value against each scanned
+    peripheral's name and address exactly, and bleak reports MACs in
+    upper case, so a lower-case MAC never matched. A MAC-shaped value is
+    upper-cased; anything else (an advertised name, a macOS
+    CoreBluetooth UUID) is passed through untouched, since names are
+    case-sensitive.
+
+    Args:
+        address: The operator's ``--ble-address`` value.
+        timeout: Connect timeout, in seconds.
+
+    Returns:
+        The BLE backend.
+    """
+    stripped = address.strip()
+    if _MAC_ADDRESS.fullmatch(stripped):
+        address = stripped.upper()
+    return BLEBackend(address, timeout=timeout)
 
 
 @functools.cache
@@ -572,7 +599,7 @@ def _select_forced_ble(
             than one was found.
     """
     if request.ble_address is not None:
-        return BLEBackend(request.ble_address, timeout=request.timeout)
+        return _explicit_ble_backend(request.ble_address, request.timeout)
     devices = discovery_result.ble_devices
     if len(devices) == 0:
         raise DeviceNotFoundError(
@@ -802,7 +829,7 @@ def select_backend(
     if request.port is not None:
         return SerialBackend(request.port, timeout=request.timeout)
     if request.ble_address is not None:
-        return BLEBackend(request.ble_address, timeout=request.timeout)
+        return _explicit_ble_backend(request.ble_address, request.timeout)
     if request.host is not None:
         target = discovery.parse_tcp_target(request.host)
         return TCPBackend(target.host, port=target.port, timeout=request.timeout)
