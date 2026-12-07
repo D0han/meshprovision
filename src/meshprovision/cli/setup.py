@@ -195,6 +195,26 @@ class SetupStatus:
         return not self.missing
 
 
+def _is_file(path: Path) -> bool:
+    """Return whether ``path`` is a file, counting an unexaminable one as present.
+
+    A parent directory the user cannot search makes :meth:`Path.is_file`
+    raise ``PermissionError``, which escaped as a bare exit 1 before the
+    command ran. Calling it present leaves the command itself to report
+    the database or template error, with its own exit code.
+
+    Args:
+        path: The configured file.
+
+    Returns:
+        ``True`` for a file, or when ``path`` cannot be examined.
+    """
+    try:
+        return path.is_file()
+    except OSError:
+        return True
+
+
 def inspect_setup(
     settings: Settings, *, env_file: Path | None, cwd: Path | None = None
 ) -> SetupStatus:
@@ -240,7 +260,7 @@ def inspect_setup(
         )
     elif settings.contact is not None:
         env_item = SetupItem(kind="env", path=env_path, present=True)
-    elif env_path.is_file():
+    elif _is_file(env_path):
         env_item = SetupItem(
             kind="env",
             path=env_path,
@@ -251,10 +271,10 @@ def inspect_setup(
         env_item = SetupItem(kind="env", path=env_path, present=False)
 
     template_item = SetupItem(
-        kind="template", path=settings.template_path, present=settings.template_path.is_file()
+        kind="template", path=settings.template_path, present=_is_file(settings.template_path)
     )
     database_item = SetupItem(
-        kind="database", path=settings.db_path, present=settings.db_path.is_file()
+        kind="database", path=settings.db_path, present=_is_file(settings.db_path)
     )
     return SetupStatus(env=env_item, template=template_item, database=database_item)
 
@@ -393,10 +413,14 @@ def write_new_file(path: Path, text: str, *, mode: int = 0o644) -> None:
         mode: The file's permission bits, passed to ``os.open``.
 
     Raises:
-        ConfigError: If ``path`` already exists, or the write fails for
-            any other OS-level reason.
+        ConfigError: If ``path`` already exists, its parent directory
+            cannot be created (a file stands in its way, permissions), or
+            the write fails for any other OS-level reason.
     """
-    path.parent.mkdir(parents=True, exist_ok=True)
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+    except OSError as exc:
+        raise ConfigError(f"Could not create the directory for {path}: {exc}") from exc
     tmp_path = fs_primitives.temp_sibling(path.parent, path.name)
     try:
         fd = os.open(tmp_path, os.O_CREAT | os.O_EXCL | os.O_WRONLY, mode)

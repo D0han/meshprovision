@@ -299,6 +299,25 @@ class TestRenderEnvText:
         assert loaded.keys() == dotenv.dotenv_values(stream=io.StringIO(example)).keys()
 
 
+def test_inspect_setup_counts_an_unexaminable_database_as_present(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Round 75 S6: a PermissionError here escaped before the command could report it."""
+    db_path = tmp_path / "db.ods"
+    real_is_file = Path.is_file
+
+    def _is_file(self: Path) -> bool:
+        if self == db_path:
+            raise PermissionError(13, "Permission denied", str(self))
+        return real_is_file(self)
+
+    monkeypatch.setattr(Path, "is_file", _is_file)
+
+    status = inspect_setup(Settings(db_path=db_path), env_file=None, cwd=tmp_path)
+
+    assert status.database.present
+
+
 class TestWriteNewFile:
     def test_creates_the_file_with_the_given_text(self, tmp_path: Path) -> None:
         target = tmp_path / "out.txt"
@@ -309,6 +328,16 @@ class TestWriteNewFile:
         target = tmp_path / "a" / "b" / "c.txt"
         write_new_file(target, "hello")
         assert target.read_text(encoding="utf-8") == "hello"
+
+    def test_a_file_where_the_parent_should_be_is_a_config_error_naming_the_path(
+        self, tmp_path: Path
+    ) -> None:
+        """Round 75 S2: not a bare FileExistsError (exit 1) after .env was written."""
+        (tmp_path / "a").write_text("", encoding="utf-8")
+        target = tmp_path / "a" / "b" / "c.txt"
+
+        with pytest.raises(ConfigError, match=r"Could not create the directory for .*c\.txt"):
+            write_new_file(target, "hello")
 
     def test_refuses_to_overwrite_an_existing_file(self, tmp_path: Path) -> None:
         target = tmp_path / "out.txt"

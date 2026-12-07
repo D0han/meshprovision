@@ -1426,3 +1426,35 @@ def test_db_list_keeps_node_ids_whole_on_a_narrow_terminal(
 
     assert result.exit_code == 0
     assert "deadbe01" in result.stderr
+
+
+@pytest.mark.skipif(os.geteuid() == 0, reason="root searches any directory")
+@pytest.mark.parametrize("args", [["db", "list"], ["admin", "list"], ["db", "backup", "--list"]])
+def test_a_database_under_an_unsearchable_directory_is_a_database_error(
+    runner: CliRunner, env: dict[str, str], tmp_path: Path, args: list[str]
+) -> None:
+    """Round 75 S6: setup inspection's is_file() escaped as a bare PermissionError, exit 1."""
+    locked = tmp_path / "locked"
+    locked.mkdir()
+    locked_db = locked / "nodes.ods"
+    locked_db.write_bytes(b"")
+    locked.chmod(0o600)
+    try:
+        result = invoke(runner, args, {**env, "MESHPROVISION_DB_PATH": str(locked_db)})
+    finally:
+        locked.chmod(0o700)
+
+    assert result.exit_code == ExitCode.DB
+    assert "PermissionError" not in result.stderr
+    assert "Permission denied" in result.stderr
+
+
+def test_a_directory_at_the_database_path_is_named_as_one(
+    runner: CliRunner, env: dict[str, str], tmp_path: Path
+) -> None:
+    """Round 75 S4: it said "Node database not found ... run mesh init"."""
+    result = invoke(runner, ["db", "list"], {**env, "MESHPROVISION_DB_PATH": str(tmp_path)})
+
+    assert result.exit_code == ExitCode.DB
+    assert f"Node database path is a directory, not a file: {tmp_path}" in result.stderr
+    assert "mesh init" not in result.stderr

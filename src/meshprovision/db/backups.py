@@ -671,10 +671,23 @@ def list_backups(target: Path, *, backup_dir: Path | None = None) -> tuple[Backu
         database's backups (``fleet-west-<ts>.ods`` for target
         ``fleet.ods``) and a hand-named file (``nodes_db-old.ods``) are
         both excluded, even though a looser glob would catch them.
+
+    Raises:
+        AtomicWriteError: If the backup directory exists but cannot be
+            listed (permissions, I/O).
     """
     resolved_dir = backup_dir_for(target, backup_dir)
     if not resolved_dir.is_dir():
         return ()
+    # Globbing swallows a permission error and would list nothing, which
+    # reads as "No backups found" for a directory full of them.
+    try:
+        with os.scandir(resolved_dir):
+            pass
+    except OSError as exc:
+        raise AtomicWriteError(
+            f"Could not read backup directory {resolved_dir}: {exc}", path=str(target)
+        ) from exc
 
     keyed: list[tuple[Path, tuple[datetime, float], int]] = []
     seen: set[Path] = set()

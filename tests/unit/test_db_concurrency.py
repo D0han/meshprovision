@@ -36,7 +36,12 @@ from meshprovision.db.keys import KeyRecord, KeyRepository
 from meshprovision.db.nodes import NodeRecord, NodeRepository
 from meshprovision.db.ods import OdsDatabase
 from meshprovision.db.schema import KeyOrigin
-from meshprovision.errors import DatabaseLockedError, DbConcurrentModificationError
+from meshprovision.errors import (
+    DatabaseLockedError,
+    DbConcurrentModificationError,
+    DbReadError,
+    SchemaError,
+)
 
 pytestmark = pytest.mark.unit
 
@@ -178,3 +183,27 @@ def test_open_database_must_exist_false_observes_a_concurrent_restore(
 
     # The create-if-missing path must not have run while the lock was held.
     assert not db_path.exists()
+
+
+def _open(db_path: Path, **kwargs: bool) -> None:
+    ctx = CliContext.build(
+        settings=Settings(db_path=db_path), non_interactive=True, force_refresh=False
+    )
+    with ctx.open_database(**kwargs):
+        pass
+
+
+@pytest.mark.parametrize("kwargs", [{}, {"for_write": True}, {"must_exist": False}])
+def test_a_directory_at_the_database_path_says_so(tmp_path: Path, kwargs: dict[str, bool]) -> None:
+    """Round 75 S4: it said "not found, run mesh init" (or failed to create)."""
+    with pytest.raises(DbReadError, match="is a directory, not a file") as info:
+        _open(tmp_path, **kwargs)
+    assert info.value.hint is not None
+    assert "MESHPROVISION_DB_PATH" in info.value.hint
+
+
+def test_a_missing_database_still_says_run_mesh_init(tmp_path: Path) -> None:
+    with pytest.raises(SchemaError, match="Node database not found") as info:
+        _open(tmp_path / "absent" / "nodes.ods")
+    assert info.value.hint is not None
+    assert "mesh init" in info.value.hint

@@ -229,6 +229,20 @@ def test_prune_backups_retention_non_positive_prunes_nothing(tmp_path: Path) -> 
     assert len(list_backups(target, backup_dir=backup_dir)) == 2
 
 
+@pytest.mark.skipif(os.geteuid() == 0, reason="root reads any directory")
+def test_list_backups_reports_an_unreadable_directory_rather_than_none(tmp_path: Path) -> None:
+    """Round 75 S5: globbing swallowed EACCES, so this read as "No backups found"."""
+    target = tmp_path / "db.ods"
+    backup_dir = tmp_path / "backups"
+    backup_dir.mkdir()
+    backup_dir.chmod(0o300)
+    try:
+        with pytest.raises(AtomicWriteError, match="Could not read backup directory"):
+            list_backups(target, backup_dir=backup_dir)
+    finally:
+        backup_dir.chmod(0o700)
+
+
 def test_list_backups_newest_first_and_empty_when_absent(tmp_path: Path) -> None:
     target = tmp_path / "data.txt"
     backup_dir = tmp_path / "backups"

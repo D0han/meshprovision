@@ -24,6 +24,7 @@ import contextlib
 import hashlib
 import logging
 import os
+import stat
 import time
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
@@ -57,6 +58,7 @@ __all__ = [
     "IntegrityWarningKind",
     "LoadedDatabase",
     "OdsDatabase",
+    "database_file_present",
     "database_not_found",
     "load_database",
     "parse_database",
@@ -586,6 +588,38 @@ def database_not_found(path: Path) -> SchemaError:
             "--db-path or MESHPROVISION_DB_PATH at your database."
         ),
     )
+
+
+def database_file_present(path: Path) -> bool:
+    """Report whether the node database file exists, refusing what cannot be one.
+
+    Unlike :meth:`Path.is_file`, a directory at ``path`` or a parent the
+    user cannot search is reported as such, rather than as "not found,
+    run mesh init" or a bare :class:`PermissionError`.
+
+    Args:
+        path: The database path, as configured.
+
+    Returns:
+        ``True`` for a regular file; ``False`` when nothing is there (or
+        something that is neither a file nor a directory, as before).
+
+    Raises:
+        DbReadError: If ``path`` is a directory, or cannot be examined
+            for any reason other than being absent.
+    """
+    try:
+        mode = path.stat().st_mode
+    except (FileNotFoundError, NotADirectoryError):
+        return False
+    except OSError as exc:
+        raise DbReadError(f"Could not read the node database {path}: {exc}") from exc
+    if stat.S_ISDIR(mode):
+        raise DbReadError(
+            f"Node database path is a directory, not a file: {path}",
+            hint="Point --db-path or MESHPROVISION_DB_PATH at the .ods file itself.",
+        )
+    return stat.S_ISREG(mode)
 
 
 def _read_and_parse(path: Path) -> tuple[LoadedDatabase, bytes, os.stat_result]:

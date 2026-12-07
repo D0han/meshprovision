@@ -911,7 +911,8 @@ class CliContext:
                 does not exist, or if the file loads but is not valid
                 ODF content or does not match its schema.
             DbReadError: If the database file exists but could not be
-                opened or read (permissions, I/O).
+                opened or read (permissions, I/O), its path is a
+                directory, or a parent directory cannot be searched.
             DbValidationError: If any cell fails validation on load.
             DuplicateNodeError: If ``Nodes.node_id`` has a duplicate.
             DbIntegrityError: If a derived value disagrees with its
@@ -955,7 +956,7 @@ class CliContext:
         from meshprovision.db.keys import KeyRepository
         from meshprovision.db.known_good import known_good_remediation
         from meshprovision.db.nodes import NodeRepository
-        from meshprovision.db.ods import OdsDatabase, database_not_found
+        from meshprovision.db.ods import OdsDatabase, database_file_present, database_not_found
 
         path = self.settings.db_path
         # First, before any lock or load: a symlink loop is then the one
@@ -980,7 +981,7 @@ class CliContext:
             if for_write:
                 self._warn_if_libreoffice_lock_marker_present(path)
         try:
-            if path.is_file():
+            if database_file_present(path):
                 db.load()
             elif must_exist:
                 raise database_not_found(path)
