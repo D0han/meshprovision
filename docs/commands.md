@@ -1616,7 +1616,8 @@ mesh admin list --json
   run is refused instead (`LockdownRefusedError`, exit `5`): locking the
   node would leave nobody able to administer it. When another listed
   entry has no `Keys` row either, the run plans no admin keys at all: the
-  device keeps the ones it holds (none authorized, none removed), the
+  device keeps the ones it holds (none authorized, none removed but a
+  known-bad key, which fails the weak-key audit), the
   note names the unregistered labels, and once every label is registered
   `mesh provision` on that node applies `admin_nodes`. With
   `security.is_managed: true` that run is refused too. `mesh provision`

@@ -790,6 +790,26 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- `--ble-address` with a lower-case MAC (`aa:bb:cc:dd:ee:ff`) found no
+  device, since the library matches exactly and reports MACs in upper
+  case; a MAC-shaped value is now upper-cased (names are left as given).
+- A directory at the database path is reported as one (exit 4) instead of
+  "Node database not found, run `mesh init`"; a database under a directory
+  you cannot search is a database error (exit 4) instead of a bare
+  `PermissionError` (exit 1); an unreadable backup directory is an error
+  instead of "No backups found"; and `mesh init` reports a file standing
+  where a directory should be created as a configuration error naming the
+  path instead of a bare `FileExistsError`.
+- The provision maintenance note and `mesh health`'s region reason no
+  longer say "carried 0.0% of relayed traffic" for a node whose relay
+  byte is ambiguous, unknown or another node's: they say it is credited
+  with none and give the byte's resolution, as `mesh network impact` does.
+- With a single lorastats region (`--region` or the environment), `mesh
+  status` and `mesh health` now remember the region each node was found
+  in, so `mesh network` no longer stops with exit 2 asking for a `mesh
+  status` run; the request count is unchanged.
+- `mesh network` exiting 3 after a failed fetch now says why on STDERR,
+  as it already did with `--no-fetch`.
 - `mesh adopt --from-backup` that cannot tell the node id no longer has
   its refusal and `--node-id` advice replaced by an error from the
   advisory loranet lookup (an untrusted cache directory or a placeholder
@@ -826,7 +846,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `security.is_managed: true` is refused instead. When another listed
   entry is unregistered too, the bootstrap no longer refuses naming it
   (whose own bootstrap refused naming this one): it plans no admin keys,
-  so the device keeps the ones it holds, and the note names the
+  so the device keeps the ones it holds (but a known-bad one), and the note
+  names the
   unregistered labels and says to run `mesh provision` on the node once
   all are registered. The note now prints only after every refusal has
   passed. `mesh provision` still refuses an unregistered entry, and its
@@ -2210,6 +2231,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Security
 
+- An empty or whitespace-only `--ble-address` or `--port` (for example an
+  unset shell variable) is refused with exit 2 before any discovery, in
+  `mesh provision`, `mesh admin bootstrap`, `mesh adopt` and `mesh peers`.
+  An empty BLE address made the library connect to whichever Meshtastic
+  node was in range, which `--yes` would then write to.
 - `mesh adopt --from-backup` no longer prints a profile's Wi-Fi password,
   MQTT password or fixed Bluetooth PIN when it refuses the file: a section
   written as a list (`network:` followed by `- wifiPsk: ...`) or a value of

@@ -16,6 +16,7 @@ from typing import TYPE_CHECKING
 
 import pytest
 
+from meshprovision.crypto import known_bad_keys
 from meshprovision.crypto.keys import generate_keypair
 from meshprovision.db import ods
 from meshprovision.errors import ExitCode
@@ -155,6 +156,28 @@ def test_bootstrap_with_another_unregistered_listed_ref_leaves_admin_keys_alone(
     assert refused.exit_code == int(ExitCode.PROVISIONING)
     assert "'PHONE' does not resolve" in refused.stderr
     assert db_fingerprint(Path(env["MESHPROVISION_DB_PATH"])) == before
+
+
+@pytest.mark.parametrize("others", [["LAPTOP"], []], ids=["unregistered-other", "only-entry"])
+def test_bootstrap_note_says_a_known_bad_live_admin_key_is_still_removed(
+    runner: CliRunner,
+    env: dict[str, str],
+    bus: DeviceBus,
+    write_template: Callable[..., Path],
+    others: list[str],
+) -> None:
+    """Round 75 (r74-check): the note said "none removed" while the audit dropped this one."""
+    env["MESHPROVISION_TEMPLATE_PATH"] = str(write_template(admin_nodes=["ADMIN1", *others]))
+    held = generate_keypair().public
+    iface = bus.use(FakeMeshInterface("aaaa0001"))
+    security = iface.localNode.localConfig.security
+    security.admin_key.extend([held, known_bad_keys.SMALL_ORDER_POINTS[0]])
+
+    result = invoke(runner, _BOOTSTRAP, env)
+
+    assert result.exit_code == 0, result.output
+    assert "a known-bad key, which fails the weak-key audit" in result.stderr
+    assert iface.admin_keys == (held,)
 
 
 def test_bootstrap_refuses_a_lockdown_while_another_listed_ref_is_unregistered(
