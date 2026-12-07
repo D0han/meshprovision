@@ -98,8 +98,14 @@ CONTEXT_SETTINGS: Final[dict[str, Any]] = {
 DEFAULT_JSON_INDENT: Final[int] = 2
 """Indent width of :func:`echo_json`."""
 
-_ERR_CONSOLE: Final[Console] = Console(stderr=True)
-"""Module-level stderr console used by :func:`_emit_error`."""
+_ERR_CONSOLE: Final[Console] = Console(stderr=True, emoji=False)
+"""Module-level stderr console used by :func:`_emit_error`.
+
+Every ``Console`` mesh builds passes ``emoji=False``: ``markup=False``
+does not stop Rich from replacing ``:name:`` codes, so a path such as
+``site:ab:1.ods`` or a BLE address such as ``C0:AB:CD:...`` would print
+with an emoji in it (a unit test walks ``src`` for this).
+"""
 
 
 def resolve_non_interactive(flag: bool | None) -> bool:
@@ -536,8 +542,8 @@ class CliContext:
             non_interactive=non_interactive,
             force_refresh=force_refresh,
             assume_yes=False,
-            out=Console(),
-            err=Console(stderr=True),
+            out=Console(emoji=False),
+            err=Console(stderr=True, emoji=False),
             env_file=env_file,
             verbosity=verbosity,
         )

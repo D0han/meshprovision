@@ -774,6 +774,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Text with a `:name:` run in it (a database path such as `site:ab:1.ods`,
+  a BLE address such as `C0:AB:CD:12:34:56`, a node name in a table) now
+  prints as given: Rich used to replace the run with an emoji, also inside
+  the commands the hints ask you to copy.
 - `mesh db backup --list` with only the known-good copy says "No
   timestamped backups found." under its line, not "No backups found.".
 - `mesh db backup` of a database that does not load still copies it, but

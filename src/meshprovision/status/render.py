@@ -722,7 +722,7 @@ def render_console(
         trends: See :func:`build_table`.
         hidden: See :func:`build_table`.
     """
-    active_console = console if console is not None else Console()
+    active_console = console if console is not None else Console(emoji=False)
     table = build_table(report, brief=brief, extra=extra, trends=trends, hidden=hidden)
     active_console.print(table, markup=False, highlight=False)
 

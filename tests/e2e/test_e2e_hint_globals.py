@@ -119,3 +119,17 @@ def test_a_missing_env_file_hint_quotes_its_path(
 
     assert result.exit_code == 2
     assert f"`mesh --env-file '{missing}' init`" in result.stderr
+
+
+def test_a_missing_database_path_with_a_colon_code_prints_verbatim(
+    runner: CliRunner, env: dict[str, str], tmp_path: Path
+) -> None:
+    # Rich would print `site:ab:1` as `site` + an emoji + `1`, in the error
+    # and in the command the hint asks the operator to copy.
+    missing = tmp_path / "site:ab:1.ods"
+
+    result = invoke(runner, ["--db-path", str(missing), "db", "verify"], _without_db_path(env))
+
+    assert result.exit_code == 4
+    assert f"Node database not found: {missing}" in result.stderr
+    assert f"`mesh --db-path {missing} init`" in result.stderr

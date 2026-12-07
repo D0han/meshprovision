@@ -349,3 +349,25 @@ def test_two_explicit_targets_is_an_error(
     )
     assert result.exit_code == 5
     assert "Pass only one of --port, --ble-address, --host." in result.stderr
+
+
+def test_a_ble_address_with_a_colon_code_byte_is_listed_verbatim_in_the_chooser(
+    runner: CliRunner,
+    env: dict[str, str],
+    bus: DeviceBus,
+    fake_ble_devices: Callable[..., None],
+) -> None:
+    # `:AB:` and `:CD:` are Rich emoji codes; the operator copies this
+    # address into --ble-address, so it must not print as one.
+    fake_ble_devices("C0:AB:CD:12:34:56", "AA:BB:CC:DD:EE:02")
+    bus.use(FakeMeshInterface("deadbe01"))
+
+    result = invoke(
+        runner,
+        ["--interactive", "provision", "--ble-scan", "--yes", "--dry-run"],
+        env,
+        input="2\n",
+    )
+
+    assert result.exit_code == 0
+    assert "C0:AB:CD:12:34:56" in result.stderr
