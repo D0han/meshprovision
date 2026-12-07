@@ -1790,6 +1790,36 @@ def test_admin_import_overwrite_with_no_alias_does_not_warn(
     assert overwrite.exit_code == 0
     assert "still holds the previous key" not in overwrite.stderr
     assert "still hold the previous key" not in overwrite.stderr
+    assert "Re-run `mesh provision` on" not in overwrite.stderr
+
+
+def test_admin_import_overwrite_with_no_alias_still_names_stale_devices(
+    runner: CliRunner, env: dict[str, str], bus: DeviceBus, write_template: Callable[..., Path]
+) -> None:
+    """Round 74 L2: a ref authorized on nodes but with no alias still needs those nodes redone.
+
+    ``mesh remote`` trusts the new key as authorized from here on, while
+    the devices hold only the old one until ``mesh provision`` rewrites it.
+    """
+    env["MESHPROVISION_TEMPLATE_PATH"] = str(write_template(admin_nodes=[]))
+    bus.use(FakeMeshInterface("aaaa0001"))
+    bootstrap = invoke(runner, ["admin", "bootstrap", "--port", "/dev/ttyFAKE0", "--yes"], env)
+    assert bootstrap.exit_code == 0
+
+    env["MESHPROVISION_TEMPLATE_PATH"] = str(write_template(admin_nodes=["aaaa0001"]))
+    bus.use(FakeMeshInterface("bbbb0001"))
+    provision_fleet = invoke(runner, ["provision", "--port", "/dev/ttyFAKE0", "--yes"], env)
+    assert provision_fleet.exit_code == 0
+
+    new_kp = generate_keypair()
+    overwrite = invoke(
+        runner, ["admin", "import", f"aaaa0001={new_kp.public_b64}", "--overwrite"], env
+    )
+    assert overwrite.exit_code == 0
+    assert "still holds the previous key" not in overwrite.stderr
+    assert "authorized the previous key for aaaa0001_pub" in overwrite.stderr
+    assert "Re-run `mesh provision` on: !bbbb0001." in overwrite.stderr
+    assert not BASE64_KEY_RE.search(overwrite.stderr)
 
 
 def test_force_regenerate_key_on_a_legitimate_admin_bearing_node_is_refused(

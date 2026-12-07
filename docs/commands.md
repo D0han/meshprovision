@@ -1629,7 +1629,10 @@ mesh admin list --json
   allows registering a key already authorized under another ref, and
   `--allow-weak` allows a key that fails the weak-key audit to be
   registered anyway -- except an all-zero or small-order key, which no
-  flag ever authorizes. `--dry-run` runs every one of those checks and
+  flag ever authorizes. After an `--overwrite`, it warns about any other
+  ref still holding the replaced key and names every active node that
+  authorizes it: those devices keep the old key until `mesh provision`
+  runs on them again. `--dry-run` runs every one of those checks and
   reports the outcome (including a refusal) without registering anything,
   matching `provision`/`adopt`/`admin bootstrap`'s existing `--dry-run`
   convention.

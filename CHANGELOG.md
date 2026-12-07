@@ -789,6 +789,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- `mesh admin import --overwrite` of a ref that nodes authorize, with no
+  alias still holding the old key, no longer finishes silently: it names
+  those nodes and says to re-run `mesh provision` on them, since the
+  devices keep the old key until then.
 - The quick start no longer dead-ends: with `ADMIN1` listed in
   `admin_nodes`, `mesh admin bootstrap --ref ADMIN1` refused (exit 5),
   telling you to run `mesh admin bootstrap`. That one entry is now left

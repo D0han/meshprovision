@@ -204,6 +204,13 @@ def _warn_stale_admin_alias(
         if stale_nodes:
             message = f"{message} Then re-run `mesh provision` on: {', '.join(stale_nodes)}."
         ctx.warn(message)
+    elif stale_nodes:
+        # No alias to re-import, but the devices that authorized the old key
+        # still hold it until re-provisioned: this command never touches one.
+        ctx.warn(
+            f"{', '.join(stale_nodes)} authorized the previous key for {key_ref}, and keep "
+            f"it until re-provisioned. Re-run `mesh provision` on: {', '.join(stale_nodes)}."
+        )
 
     if keys.private_key_mismatch(ref):
         ctx.warn(
