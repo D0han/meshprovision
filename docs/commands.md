@@ -583,7 +583,9 @@ describe the export's node, and `mesh adopt` refuses even with `--force`
 rather than file that node's key under another id. If none of them resolve anything,
 and `--no-lookup` wasn't passed, `mesh adopt` searches loranet's dump for
 a `long_name` match and prints it as a `--node-id` hint — **this is
-advisory only**; a name match is never enough on its own to adopt a
+advisory only**: when the cache directory is untrusted or the contact is
+a placeholder, the search is skipped with a warning (nothing is sent)
+and the refusal and its `--node-id` advice stand; a name match is never enough on its own to adopt a
 node, since names collide and a `.cfg`'s `long_name` is exactly the kind
 of thing an attacker crafting a lookalike backup could set. See
 [Firmware 2.8 and beyond](firmware-compatibility.md) for the broader

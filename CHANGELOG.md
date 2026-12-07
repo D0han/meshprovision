@@ -148,9 +148,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   Status, Last seen, Batt, Seen By and Uptime; `full` adds each node's health
   over 7 days (verdict, packets per hour, gateways, direct share, hops,
   SNR, top relay), refreshing its `mesh health` history at most once every 10
-  minutes (two lorastats requests per node). `default` is the table as before,
-  and `--json` is unchanged except that `full` adds `health` keys and judges
-  each node by its refreshed history.
+  minutes (two lorastats requests per node). `default` is the full table,
+  and the `--json` levels differ only in that `full` adds `health` keys and
+  judges each node by its refreshed history.
 - `mesh health [NODE]...`: per-node health from lorastats.pl's packet reports
   -- a verdict (`ok`/`warn`/`crit`/`unknown`) with its reasons, an importance
   (`high`/`medium`/`low`: MQTT gateway, only gateway or busiest relay of our
@@ -649,10 +649,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `mesh status` now colors by how long ago the node was last seen:
   green within 24 hours, yellow within 2 days, orange within a week, red
   beyond that, and dim when it was never seen (per cell, not per row:
-  see the `Added` entry on colored cells). Previously the
-  color followed the online/stale/offline label (2 and 24 hour
-  defaults). The `Status` label, `--stale-after`/`--offline-after` and
-  the exit code are unchanged.
+  see the `Added` entry on colored cells), stretched to each node's own
+  stale and offline thresholds (see the expected-interval entry above,
+  which also changes the `Status` label, what `--stale-after`/
+  `--offline-after` mean and the exit code). Previously the color
+  followed the online/stale/offline label (2 and 24 hour defaults).
 - Database writes are now flushed to disk (`fsync`) before they take
   their final name: the database itself, each timestamped backup, the
   known-good copy and its provenance file, and the pending-key file
@@ -789,6 +790,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- `mesh adopt --from-backup` that cannot tell the node id no longer has
+  its refusal and `--node-id` advice replaced by an error from the
+  advisory loranet lookup (an untrusted cache directory or a placeholder
+  contact): the lookup is skipped with a warning and nothing is sent.
 - Network fetches refuse a response naming more than one
   `Content-Encoding` (`gzip, gzip` decoded to hundreds of MB before the
   size cap could stop it), and a redirect to a malformed IDNA host such

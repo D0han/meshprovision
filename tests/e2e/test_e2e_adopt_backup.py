@@ -283,6 +283,28 @@ def test_from_backup_without_any_identity_evidence_refuses(
     assert "e.g. --node-id a0cb5cc4." in result.stderr
 
 
+def test_from_backup_with_an_untrusted_cache_keeps_the_node_id_refusal(
+    runner: CliRunner,
+    env: dict[str, str],
+    tmp_path: Path,
+    mock_sources: Callable[..., respx.MockRouter],
+) -> None:
+    """Round 74 F1: the advisory lookup's ConfigError replaced the real refusal."""
+    cache = Path(env["MESHPROVISION_CACHE_DIR"])
+    cache.mkdir(parents=True, exist_ok=True)
+    cache.chmod(0o777)
+    cfg = write_profile_cfg(tmp_path / "profile.cfg", long_name="Meshtastic Rooftop")
+
+    with mock_sources(nodes={"a0cb5cc4": {"longName": "Meshtastic Rooftop"}}) as router:
+        result = invoke(runner, ["adopt", "--from-backup", str(cfg)], env)
+
+    assert result.exit_code == int(ExitCode.PROVISIONING), result.output
+    assert "suggestion skipped (nothing sent, cache unused)" in result.stderr
+    assert "Could not determine this node's id" in result.stderr
+    assert "e.g. --node-id a0cb5cc4." in result.stderr
+    assert not router.calls
+
+
 def test_from_backup_suggests_a_node_id_via_loranet_long_name_match(
     runner: CliRunner,
     env: dict[str, str],

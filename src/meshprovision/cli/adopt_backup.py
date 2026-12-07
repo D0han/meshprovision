@@ -19,7 +19,7 @@ import click
 from meshprovision.datasources.loranet import LoranetSource
 from meshprovision.db import schema
 from meshprovision.db.schema import KeyType
-from meshprovision.errors import DataSourceError, NodeIdentityError
+from meshprovision.errors import ConfigError, DataSourceError, NodeIdentityError
 from meshprovision.nodeid import NodeId
 from meshprovision.provisioning import backup as backup_mod
 
@@ -46,7 +46,8 @@ def _suggest_node_ids(ctx: CliContext, long_name: str) -> tuple[NodeId, ...]:
 
     loranet is the only name-searchable source (see
     :mod:`meshprovision.provisioning.backup`'s module docstring for why
-    lorastats cannot be); a dead or unreachable source degrades to "no
+    lorastats cannot be); a dead or unreachable source, an untrusted
+    cache directory or a placeholder contact degrades to "no
     suggestion" with a warning, never an error -- this hint is a
     convenience on top of an already-failing resolution, not something
     worth failing harder over. Never bypasses the HTTP cache
@@ -66,6 +67,15 @@ def _suggest_node_ids(ctx: CliContext, long_name: str) -> tuple[NodeId, ...]:
     try:
         with ctx.http_client(require_contact=False) as client:
             observations = LoranetSource(client).fetch_all()
+    except ConfigError as exc:
+        # An untrusted cache directory or a placeholder contact: this
+        # advisory lookup must not replace the real "could not determine
+        # the node id" refusal and its --node-id advice.
+        ctx.warn(
+            f"loranet lookup for a --node-id suggestion skipped (nothing sent, cache "
+            f"unused): {exc.message}"
+        )
+        return ()
     except DataSourceError as exc:
         ctx.warn(f"loranet lookup for a --node-id suggestion failed, skipping: {exc.message}")
         return ()
