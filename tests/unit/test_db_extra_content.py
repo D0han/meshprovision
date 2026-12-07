@@ -3,6 +3,7 @@
 Each case is content mesh's rebuild drops: a titled column of the
 operator's own (F1), a note far below the data (E2), a drawing, an image
 or a merge's hidden cell (L1). A read loads it and warns; a write refuses.
+The scanner's column and row arithmetic is pinned here too (T1, T3, T5).
 """
 
 from __future__ import annotations
@@ -18,7 +19,7 @@ from odf import opendocument
 from odf import table as odf_table
 from odf.text import P
 
-from meshprovision.db import ods, schema
+from meshprovision.db import ods, ods_read, schema
 from meshprovision.errors import DbIntegrityError, SchemaError
 
 pytestmark = pytest.mark.unit
@@ -290,3 +291,69 @@ def test_comments_and_formatted_or_validated_empty_cells_are_not_content(
     _edit_table(path, "Nodes", _decorate)
 
     assert _extra(path) == []
+
+
+# ---------------------------------------------------------------------------
+# _scan_content arithmetic (T1, T3, T5).
+# ---------------------------------------------------------------------------
+
+
+def _table(*rows: Any) -> Any:
+    table = odf_table.Table(name="Scan")
+    for row in rows:
+        table.addElement(row)
+    return table
+
+
+def _row(*cells: Any, **attrs: Any) -> Any:
+    row = odf_table.TableRow(**attrs)
+    for cell in cells:
+        row.addElement(cell)
+    return row
+
+
+def test_scan_counts_only_the_part_of_a_repeat_at_or_right_of_the_first_column() -> None:
+    """T1: a repeated cell straddling the boundary counts from the boundary on."""
+    table = _table(
+        _row(
+            odf_table.TableCell(numbercolumnsrepeated=2),
+            _text_cell("x", numbercolumnsrepeated=2),
+        )
+    )
+
+    assert ods_read._scan_content(table, 3) == ods_read.ContentScan(column=3, row=1, count=1)
+
+
+def test_scan_counts_covered_cells_as_columns() -> None:
+    """T3a: two covered cells push "x" to column 3."""
+    table = _table(
+        _row(
+            _text_cell("title", numbercolumnsspanned=3),
+            odf_table.CoveredTableCell(numbercolumnsrepeated=2),
+            _text_cell("x"),
+        )
+    )
+
+    assert ods_read._scan_content(table, 3) == ods_read.ContentScan(column=3, row=1, count=1)
+
+
+def test_scan_counts_a_formula_with_no_cached_text() -> None:
+    """T3b: a formula cell is content even when its cached result is empty."""
+    table = _table(_row(odf_table.TableCell(numbercolumnsrepeated=3), _formula_cell()))
+
+    assert ods_read._scan_content(table, 3) == ods_read.ContentScan(column=3, row=1, count=1)
+
+
+def _formula_cell() -> Any:
+    return odf_table.TableCell(formula='of:=""')
+
+
+def test_scan_numbers_rows_past_a_repeated_blank_run_and_counts_repeated_rows() -> None:
+    """T5: the row number adds the repeat count; a repeated content row counts each row."""
+    table = _table(
+        _row(odf_table.TableCell()),
+        _row(odf_table.TableCell(numbercolumnsrepeated=5), numberrowsrepeated=40),
+        _row(odf_table.TableCell(numbercolumnsrepeated=3), _text_cell("x"), numberrowsrepeated=2),
+    )
+
+    assert ods_read._scan_content(table, 3) == ods_read.ContentScan(column=3, row=42, count=2)
