@@ -235,7 +235,7 @@ runs, and before
 plan preview it didn't ask for. `mesh admin bootstrap` inherits the same
 gate, since it drives this same pipeline. `--enroll` graduates the row to
 `management=template` on a successful apply; it is a one-time flag —
-once enrolled, ordinary `mesh provision` runs need it again.
+once enrolled, ordinary `mesh provision` runs do not need it again.
 
 A node archived via `mesh db forget` is refused outright, checked before
 the enrollment gate (exit code 5, no bypass flag) — `mesh admin
