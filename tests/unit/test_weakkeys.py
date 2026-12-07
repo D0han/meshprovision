@@ -9,7 +9,7 @@ from pathlib import Path
 import pytest
 
 from meshprovision.crypto import weakkeys
-from meshprovision.crypto.keys import KeyPair, generate_keypair
+from meshprovision.crypto.keys import KeyPair, generate_keypair, public_from_private
 from meshprovision.crypto.known_bad_keys import (
     KNOWN_BAD_KEYS_ENV,
     SMALL_ORDER_POINTS,
@@ -1025,3 +1025,24 @@ def test_raise_if_compromised_attaches_the_given_hint() -> None:
     with pytest.raises(Exception) as exc_info:
         result.raise_if_compromised(hint="no flag can override this")
     assert exc_info.value.hint == "no flag can override this"
+
+
+def test_audit_node_keypair_reports_a_degenerate_private_key() -> None:
+    """rs71 T1: the private half's own findings are kept, not just the public half's."""
+    private = bytes(range(1, 33))
+    public = public_from_private(private)
+
+    result = audit_node(private=private, public=public, known_bad=frozenset())
+
+    assert WeakKeyCheck.MONOTONIC in {f.check for f in result.findings}
+    assert result.compromised
+
+
+def test_audit_node_public_only_checks_the_blocklist_it_was_given(keypair_factory) -> None:
+    """rs71 T3: a blocklisted public key with no private half is compromised."""
+    public = keypair_factory().public
+
+    result = audit_node(public=public, known_bad=frozenset({public}))
+
+    assert WeakKeyCheck.BLOCKLIST in {f.check for f in result.findings}
+    assert result.compromised
