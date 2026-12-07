@@ -789,6 +789,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- `--ble-address` given a device's advertised name (`Meshtastic_ab3c`) no
+  longer loses the node after provision renames it: the firmware builds
+  that name from the short name, so the reconnect that verifies the writes
+  found nothing and the run stopped mid-plan. Reconnects now go to the
+  address the name first resolved to.
 - `mesh network` no longer downloads a region's whole day of raw packets on
   every run when its cache directory cannot be written: the 15-minute
   budget is recorded only there, and that write failed silently. The raw

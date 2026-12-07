@@ -20,6 +20,7 @@ in. That separation is an invariant the unit tests assert.
 
 from __future__ import annotations
 
+import dataclasses
 import errno
 import functools
 import logging
@@ -286,6 +287,31 @@ class BLEBackend:
             For example ``"ble AA:BB:CC:DD:EE:FF"``.
         """
         return f"ble {self.address}"
+
+    def pinned_to(self, iface: object) -> BLEBackend:
+        """Return this backend aimed at the peripheral ``iface`` is connected to.
+
+        ``--ble-address`` also matches a device's advertised name, and
+        firmware builds that name from the short name, so after provision
+        renames a node a reconnect by the old name finds nothing. The
+        meshtastic library connects through
+        ``BLEInterface.client.bleak_client``, whose ``address`` is the
+        scanned device's own address (a MAC, or a CoreBluetooth UUID on
+        macOS), which ``find_device`` matches exactly on a reconnect.
+
+        Args:
+            iface: The interface :meth:`connect` returned.
+
+        Returns:
+            A copy with :attr:`address` set to that address, or this
+            backend unchanged when the interface does not expose one.
+        """
+        client = getattr(iface, "client", None)
+        address = getattr(getattr(client, "bleak_client", None), "address", None)
+        if not isinstance(address, str) or not address or address == self.address:
+            return self
+        _logger.debug("BLE %s resolved to %s; reconnecting by that address.", self.address, address)
+        return dataclasses.replace(self, address=address)
 
     def connect(self) -> MeshInterface:
         """Open a BLE connection.

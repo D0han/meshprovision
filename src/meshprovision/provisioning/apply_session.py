@@ -39,7 +39,11 @@ from meshprovision.errors import (
     ProvisioningError,
 )
 from meshprovision.nodeid import NodeId
-from meshprovision.provisioning.connection import ConnectionBackend, close_interface
+from meshprovision.provisioning.connection import (
+    BLEBackend,
+    ConnectionBackend,
+    close_interface,
+)
 
 if TYPE_CHECKING:
     from meshtastic.mesh_interface import MeshInterface
@@ -309,6 +313,10 @@ class ReconnectingSession:
             ConnectionFailedError: If the connection attempt fails.
         """
         self._iface = self.backend.connect()
+        if isinstance(self.backend, BLEBackend):
+            # Reconnect to the same peripheral by its address: a name given
+            # to --ble-address stops matching once provision renames it.
+            self.backend = self.backend.pinned_to(self._iface)
         return self._iface
 
     @property

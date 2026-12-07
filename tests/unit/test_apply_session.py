@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from types import SimpleNamespace
+
 import pytest
 
 from meshprovision.errors import (
@@ -18,6 +20,7 @@ from meshprovision.provisioning.apply_session import (
     WriteResult,
     WriteStatus,
 )
+from meshprovision.provisioning.connection import BLEBackend
 from tests.unit.apply_fakes import (
     FakeIfaceForApply,
     fake_node_id,
@@ -227,3 +230,35 @@ def test_a_reconnect_waits_out_the_firmwares_reboot_delay() -> None:
         2 * apply_session_module.DEFAULT_SETTLE_SECONDS
         > apply_session_module.FIRMWARE_REBOOT_DELAY_SECONDS
     )
+
+
+def _ble_iface(address: object) -> SimpleNamespace:
+    return SimpleNamespace(client=SimpleNamespace(bleak_client=SimpleNamespace(address=address)))
+
+
+def test_a_ble_session_reconnects_by_the_address_a_name_resolved_to(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """rs71 L1: after provision renames a node, its old advertised name no longer matches."""
+    asked: list[str] = []
+
+    def _connect(self: BLEBackend) -> object:
+        asked.append(self.address)
+        return _ble_iface("AA:BB:CC:DD:AB:3C")
+
+    monkeypatch.setattr(BLEBackend, "connect", _connect)
+    monkeypatch.setattr("meshprovision.provisioning.apply_session.close_interface", lambda _i: None)
+    session = ReconnectingSession(backend=BLEBackend("Meshtastic_ab3c"), sleep=lambda _: None)
+
+    session.open()
+    session.refresh()
+
+    assert asked == ["Meshtastic_ab3c", "AA:BB:CC:DD:AB:3C"]
+    assert session.describe() == "ble AA:BB:CC:DD:AB:3C"
+
+
+@pytest.mark.parametrize("iface", [object(), _ble_iface(None), _ble_iface("")])
+def test_a_ble_interface_without_an_address_keeps_the_backend(iface: object) -> None:
+    backend = BLEBackend("AA:BB:CC:DD:AB:3C")
+
+    assert backend.pinned_to(iface) is backend

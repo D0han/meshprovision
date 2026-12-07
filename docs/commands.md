@@ -184,7 +184,10 @@ only; it has not been tried on a device or in the simulator.
 > `--host` > auto (serial first; exactly one port is auto-used, zero
 ports offers BLE then a TCP host prompt, several ports prompts).
 `--interface {serial,ble,tcp}` forces a mode and makes ambiguity a hard
-error instead of a prompt.
+error instead of a prompt. `--ble-address` also takes a device's
+advertised name (`Meshtastic_ab3c`); the firmware builds that name from
+the short name, so the reconnects after a write go to the address the name
+first resolved to, and still find a node that provision renamed.
 
 ```bash
 mesh provision --dry-run --port /dev/ttyUSB0

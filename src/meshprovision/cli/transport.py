@@ -109,7 +109,12 @@ _TRANSPORT_OPTIONS: Final = (
     click.option(
         "--port", default=None, metavar="PATH", help="Explicit serial port, e.g. /dev/ttyUSB0."
     ),
-    click.option("--ble-address", default=None, metavar="ADDR", help="Explicit BLE address."),
+    click.option(
+        "--ble-address",
+        default=None,
+        metavar="ADDR",
+        help="Explicit BLE address, or advertised name (reconnects use its address).",
+    ),
     click.option("--ble-scan", is_flag=True, default=False, help="Force BLE and scan for devices."),
     click.option(
         "--host", default=None, metavar="HOST[:PORT]", help="Explicit TCP host to connect to."
