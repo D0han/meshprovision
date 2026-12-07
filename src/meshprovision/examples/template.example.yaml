@@ -51,9 +51,11 @@ sync_peers: true
 
 # 0 to 3 admin node references (3 is the firmware's admin_key capacity
 # -- config.security.admin_key is a `repeated bytes` field limited to
-# three entries). Zero, or fewer than three, is a perfectly valid and
-# deliberate choice -- meshprovision never "repairs" this list toward
-# three admins on its own.
+# three entries). meshprovision never "repairs" this list toward three.
+# A non-empty list is the whole admin key set: any other admin key on the
+# device is removed. An empty list keeps whatever admin keys the device
+# already holds (only one failing the weak-key audit is removed), so
+# emptying it does not retire the last admin; name the admins that stay.
 #
 # Each ref here is just a short label (e.g. a node's short_name or any
 # name you choose) -- NOT a key. At provisioning time it must resolve to

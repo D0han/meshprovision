@@ -26,6 +26,11 @@ write leaves the ODS untouched and exits non-zero.
 Inbound only. The template's `admin_nodes` public keys are resolved from
 the `Keys` sheet and written into the target's `config.security.admin_key`
 (Python API: `security.adminKey`) — a `repeated bytes` field, capacity 3.
+A non-empty `admin_nodes` is the node's whole admin key set: any other
+admin key on the device is removed. An empty `admin_nodes` keeps every
+admin key the device already holds (only one that fails the weak-key
+audit, below, is removed), so emptying the list never retires an admin:
+name the admins that stay instead.
 
 `admin_channel_enabled` is forced to `false`; the legacy admin channel is
 never used anywhere in this project.

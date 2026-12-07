@@ -263,8 +263,16 @@ appends `_pub`/`_priv`/`_psk` itself, so a ref must not already end in one
 of those, and `observed-` is reserved for the synthetic refs `mesh
 adopt` mints on its own — see [the database docs](database.md#observed--rows). An
 unresolvable ref is an error naming the ref and pointing at
-`mesh admin bootstrap` / `mesh admin import`. Zero admins is a legitimate,
-deliberate configuration and is never "repaired" toward three.
+`mesh admin bootstrap` / `mesh admin import`. meshprovision never
+"repairs" the list toward three.
+
+A non-empty list is the device's whole admin key set: the keys it names
+are authorized and every other admin key on the device is removed
+(`live_admin_key_revoked`). An empty list means no opinion, not zero
+admins: the device keeps every admin key it already holds (only one that
+fails the weak-key audit is removed), so clearing the list to retire the
+last admin revokes nothing. To retire an admin, name the ones that stay
+(see [Security](security.md#the-admin-key-model)).
 
 `device` (role: `CLIENT`), `lora`, `position`, `power`, `default_channel`,
 `telemetry`, and `neighbor_info` blocks follow. Fields omitted from any of

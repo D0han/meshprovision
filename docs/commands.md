@@ -439,7 +439,7 @@ warning has none).
 | `name_matches_active_row` | A FOREIGN node has the short or long name of an active database row (factory-default names are not compared). On firmware 2.8 and later it may be that node, renumbered after it lost its key: the warning names the `mesh db renumber OLD NEW --force` to run before re-running, instead of enrolling it as another node (see [Security](security.md#rotating-an-admin-nodes-key)) |
 | `resolved_admin_key_forced` | An admin key that failed the weak-key audit is authorized anyway (`--allow-weak-admin-key`) |
 | `resolved_admin_key_rejected` | An admin key failed the weak-key audit, or is all-zero or a small-order point, and is not authorized |
-| `live_admin_key_revoked` | An admin key on the device that `admin_nodes` does not name is removed |
+| `live_admin_key_revoked` | An admin key on the device that a non-empty `admin_nodes` does not name is removed (an empty `admin_nodes` keeps the device's admin keys) |
 | `live_admin_key_rejected` | An admin key on the device that failed the weak-key audit is removed |
 | `duplicate_admin_key_ref` | Two `admin_nodes` entries name the same key: it is authorized once |
 | `pending_key_recovered` | The keypair an interrupted run generated is recorded from its pending-keypair file |
