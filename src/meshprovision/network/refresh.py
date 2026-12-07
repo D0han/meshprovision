@@ -131,8 +131,9 @@ def select_regions(asked: Sequence[str], fleet: Iterable[str | None]) -> tuple[s
 
     Args:
         asked: The regions asked for (``--region``), possibly none.
-        fleet: The lorastats region each of our nodes was last found in,
-            ``None`` where none is known.
+        fleet: The lorastats region each of our active nodes was last
+            found in, ``None`` where none is known; empty when there are
+            no active nodes.
 
     Returns:
         The validated regions asked for, else our nodes' valid regions,
@@ -141,12 +142,18 @@ def select_regions(asked: Sequence[str], fleet: Iterable[str | None]) -> tuple[s
 
     Raises:
         meshprovision.errors.SettingsError: If a region asked for is
-            malformed or there are too many, or none is asked for and none
-            is known for any of our nodes.
+            malformed or there are too many, or none is asked for and
+            there are no active nodes or none of their regions is known.
     """
     if asked:
         return validate_regions(asked)
-    counts = Counter(region for region in fleet if region is not None and _valid(region))
+    remembered = tuple(fleet)
+    if not remembered:
+        raise SettingsError(
+            "There are no active nodes in the database, so there is no region to look at.",
+            hint="Adopt or provision a node first, or pass --region.",
+        )
+    counts = Counter(region for region in remembered if region is not None and _valid(region))
     if not counts:
         raise SettingsError(
             "No lorastats region is known for any of our nodes.",

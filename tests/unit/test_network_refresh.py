@@ -341,6 +341,21 @@ def test_without_any_region_known_the_hint_says_how_to_get_one() -> None:
     assert "--region" in error.value.hint
 
 
+def test_without_active_nodes_the_error_says_so_instead_of_sending_to_status() -> None:
+    with pytest.raises(SettingsError, match=r"^There are no active nodes in the database") as error:
+        select_regions([], iter(()))
+
+    assert error.value.hint == "Adopt or provision a node first, or pass --region."
+
+
+def test_active_nodes_without_a_known_region_still_point_at_status() -> None:
+    with pytest.raises(SettingsError, match=r"^No lorastats region is known") as error:
+        select_regions([], iter([None]))
+
+    assert error.value.hint is not None
+    assert "`mesh status`" in error.value.hint
+
+
 def _too_large() -> ResponseTooLargeError:
     return ResponseTooLargeError("the response body is larger than 5 bytes", url="u")
 

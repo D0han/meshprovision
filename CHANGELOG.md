@@ -789,6 +789,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- `mesh network` with no active nodes in the database (and no `--region`)
+  says so and suggests adopting or provisioning a node, instead of telling
+  you to run `mesh status`, which finds no region either.
 - A `.env` file that is not UTF-8 (saved as cp1250 or latin-1, found by
   the upward search or given with `--env-file`) is refused with an error
   naming the file, instead of a traceback on every command. A path in
