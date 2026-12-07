@@ -28,6 +28,7 @@ from meshprovision.datasources.base import SOURCE_LORANET, BaseHTTPDataSource, r
 from meshprovision.datasources.models import (
     LAST_SEEN_FUTURE_SKEW,
     MAX_SEEN_BY_TOPICS,
+    MAX_UPTIME_SECONDS,
     CoercionTracker,
     NodeObservation,
     coerce_float,
@@ -599,6 +600,21 @@ def _not_after(time: datetime | None, latest: datetime) -> datetime | None:
     return time if time is not None and time <= latest else None
 
 
+def _coerce_uptime(value: object) -> int | None:
+    """Coerce a reported uptime to seconds within ``0..MAX_UPTIME_SECONDS``.
+
+    The device sends a 32-bit count; a larger figure is a corrupt dump,
+    and one past ``timedelta``'s range would crash ``mesh status``'s
+    table where it is compared against the node's ``LastBoot``.
+
+    Returns:
+        The uptime, or ``None`` (a coercion failure) when it is not an
+        integer in range.
+    """
+    seconds = coerce_int(value)
+    return seconds if seconds is not None and 0 <= seconds <= MAX_UPTIME_SECONDS else None
+
+
 def parse_node(
     node_id: NodeId,
     payload: Mapping[str, Any],
@@ -688,7 +704,7 @@ def parse_node(
         voltage=tracker.coerce(payload.get("voltage"), coerce_float),
         channel_utilization=tracker.coerce(payload.get("chUtil"), coerce_float),
         air_util_tx=tracker.coerce(payload.get("airUtilTx"), coerce_float),
-        uptime_seconds=tracker.coerce(payload.get("uptime"), coerce_int),
+        uptime_seconds=tracker.coerce(payload.get("uptime"), _coerce_uptime),
         online_local_nodes=tracker.coerce(payload.get("onlineLocalNodes"), coerce_int),
         neighbor_count=neighbor_count,
         seen_by=seen_by,

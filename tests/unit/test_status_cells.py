@@ -7,8 +7,9 @@ from datetime import UTC, datetime, timedelta
 import pytest
 from rich.text import Text
 
+from meshprovision.datasources import loranet
 from meshprovision.datasources.base import SOURCE_LORANET, SOURCE_LORASTATS
-from meshprovision.datasources.models import NodeObservation
+from meshprovision.datasources.models import CoercionTracker, NodeObservation
 from meshprovision.nodeid import NodeId
 from meshprovision.status import render
 from meshprovision.status.merge import (
@@ -217,6 +218,39 @@ def test_uptime_never_falls_back_to_the_uptime_a_device_reported_with_its_metric
     cell = render._uptime_cell(node, NOW)
 
     assert (cell.plain, cell.style) == ("-", "grey50")
+
+
+@pytest.mark.parametrize(
+    ("uptime", "kept"),
+    [
+        (0xFFFFFFFF, 0xFFFFFFFF),
+        (0xFFFFFFFF + 1, None),
+        (10**15, None),
+        (str(10**15), None),
+        (-1, None),
+    ],
+    ids=["uint32-max", "past-uint32", "past-timedelta", "digit-string", "negative"],
+)
+def test_a_loranet_uptime_out_of_uint32_range_is_dropped_and_the_table_still_renders(
+    uptime: object, kept: int | None
+) -> None:
+    # Unbounded, 10**15 overflowed timedelta in _last_boot_contradicted and
+    # crashed the whole table.
+    tracker = CoercionTracker()
+    from_loranet = loranet.parse_node(
+        NID,
+        {"uptime": uptime, "lastDeviceMetrics": int((NOW - timedelta(hours=1)).timestamp())},
+        observed_at=NOW,
+        coercion_tracker=tracker,
+    )
+    from_lorastats = _obs(SOURCE_LORASTATS, last_boot=NOW - timedelta(days=2))
+    merged = merge_observations(NID, [from_loranet, from_lorastats], now=NOW)
+
+    cells = _cells(merged)
+
+    assert from_loranet.uptime_seconds == kept
+    assert tracker.failures == (kept is None)
+    assert cells["Uptime"].plain == "2d 0h"
 
 
 def test_uptime_is_a_gray_dash_when_nothing_is_known() -> None:

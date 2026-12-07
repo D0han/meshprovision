@@ -46,7 +46,11 @@ from types import MappingProxyType
 from typing import TYPE_CHECKING, Final
 
 from meshprovision.battery import EXTERNAL_POWER_BATTERY_LEVEL, is_external_power
-from meshprovision.datasources.models import epoch_seconds, without_future_times
+from meshprovision.datasources.models import (
+    MAX_UPTIME_SECONDS,
+    epoch_seconds,
+    without_future_times,
+)
 from meshprovision.health.rules import BATTERY_WARN_PERCENT
 
 if TYPE_CHECKING:
@@ -101,9 +105,6 @@ RECENT_REBOOT_SECONDS: Final[float] = 3600.0
 
 MAX_PLAUSIBLE_VOLTAGE: Final[float] = 100.0
 """A reported voltage above this is not a device's (left out)."""
-
-MAX_UPTIME_SECONDS: Final[int] = 0xFFFFFFFF
-"""Uptime is a 32-bit count of seconds; anything larger is left out."""
 
 NOT_IN_LORANET: Final[str] = "not in loranet"
 """The identity gap of a relay node loranet's node dump does not hold."""

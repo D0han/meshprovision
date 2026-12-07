@@ -37,6 +37,7 @@ __all__ = [
     "LATEST_RENDERABLE_EPOCH",
     "LORASTATS_NAIVE_TZ",
     "MAX_SEEN_BY_TOPICS",
+    "MAX_UPTIME_SECONDS",
     "CoercionTracker",
     "NodeObservation",
     "coerce_float",
@@ -113,6 +114,9 @@ the same endpoint returns both naive and offset-aware forms.
 
 MAX_SEEN_BY_TOPICS: Final[int] = 32
 """Cap on the number of loranet MQTT gateway topics kept in ``seen_by``."""
+
+MAX_UPTIME_SECONDS: Final[int] = 0xFFFFFFFF
+"""Uptime is a 32-bit count of seconds; anything larger is left out."""
 
 LAST_SEEN_FUTURE_SKEW: Final[timedelta] = timedelta(minutes=5)
 """How far ahead of the clock a ``last_seen`` or ``last_device_metrics`` may
