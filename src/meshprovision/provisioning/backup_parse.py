@@ -308,6 +308,13 @@ def _strip_base64_prefix(value: object) -> object:
     return value
 
 
+def _field_named(descriptor: Any, key: str) -> Any:
+    """Find a message field by its proto name or its JSON (camelCase) name, or ``None``."""
+    return descriptor.fields_by_name.get(key) or next(
+        (candidate for candidate in descriptor.fields if candidate.json_name == key), None
+    )
+
+
 def _fractional_enum(value: Mapping[str, object], descriptor: Any) -> str | None:
     """Return the dotted name of an enum field given a fractional number, if any.
 
@@ -315,9 +322,7 @@ def _fractional_enum(value: Mapping[str, object], descriptor: Any) -> str | None
     where an integer field refuses it.
     """
     for key, item in value.items():
-        field = descriptor.fields_by_name.get(key) or next(
-            (candidate for candidate in descriptor.fields if candidate.json_name == key), None
-        )
+        field = _field_named(descriptor, key)
         if field is None:
             continue
         items = item if isinstance(item, list) else [item]
@@ -347,29 +352,55 @@ def _apply_yaml_section(section: object, target: Any, *, source: str, name: str)
             ``"module_config"``).
 
     Raises:
-        BackupParseError: If ``section`` is not a mapping, or its
-            contents do not match the target message's shape (a value of
-            the wrong type, a number the field cannot hold, a fractional
-            number for an enum, or a ``base64:`` value that is not
-            base64).
+        BackupParseError: If ``section`` or one of its subsections is not
+            a mapping, or its contents do not match the target message's
+            shape (a value of the wrong type, a number the field cannot
+            hold, a fractional number for an enum, or a ``base64:`` value
+            that is not base64). The message names the section only:
+            protobuf's own error quotes the offending value, which can be
+            a Wi-Fi password, an MQTT password or a fixed PIN.
     """
     if not isinstance(section, dict):
         raise BackupParseError(f"{source}: {name!r} must be a mapping.", source=source)
+    for key, item in section.items():
+        field = _field_named(target.DESCRIPTOR, key)
+        is_message = field is not None and field.message_type is not None
+        if is_message and not isinstance(item, dict | None):
+            raise BackupParseError(f"{source}: '{name}.{key}' must be a mapping.", source=source)
     try:
         cleaned = {key: _strip_base64_prefix(item) for key, item in section.items()}
         fractional = _fractional_enum(cleaned, target.DESCRIPTOR)
         if fractional is not None:
             raise ValueError(f"{fractional} is an enum, given a fractional number")
     except ValueError as exc:
+        # Both messages are this module's own, naming a field, never a value.
         raise BackupParseError(
             f"{source}: invalid {name!r} section: {exc}.", source=source
-        ) from exc
+        ) from None
     try:
         json_format.ParseDict(cleaned, target, ignore_unknown_fields=True)
-    except (json_format.ParseError, OverflowError) as exc:
+    except (json_format.ParseError, OverflowError):
         # OverflowError: ParseDict lets one through for an integer too large
         # for a float field, or an infinite number given for an enum.
-        raise BackupParseError(f"{source}: invalid {name!r} section: {exc}", source=source) from exc
+        raise BackupParseError(
+            f"{source}: invalid {_failing_section(cleaned, target, name)!r} section: a value "
+            "does not fit its field (the wrong type, or a number out of range).",
+            source=source,
+        ) from None
+
+
+def _failing_section(cleaned: Mapping[str, object], target: Any, name: str) -> str:
+    """Name the subsection ``ParseDict`` refuses, for example ``"config.bluetooth"``.
+
+    Each subsection is parsed alone into a scratch message; ``name`` itself
+    when none fails that way.
+    """
+    for key, item in cleaned.items():
+        try:
+            json_format.ParseDict({key: item}, type(target)(), ignore_unknown_fields=True)
+        except (json_format.ParseError, OverflowError):
+            return f"{name}.{key}"
+    return name
 
 
 class _NoAliasSafeLoader(yaml.SafeLoader):

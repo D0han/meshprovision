@@ -1327,5 +1327,5 @@ def test_parse_nodedb_json_refuses_an_integer_with_too_many_digits() -> None:
     ids=["int_too_large_for_a_float_field", "infinity_for_an_enum"],
 )
 def test_parse_profile_yaml_refuses_a_number_its_field_cannot_hold(section: str) -> None:
-    with pytest.raises(BackupParseError, match="invalid 'config' section"):
+    with pytest.raises(BackupParseError, match=r"invalid 'config(\.power)?' section"):
         backup.parse_profile_yaml(f"owner: x\nconfig: {{{section}}}\n", source="p.yaml")

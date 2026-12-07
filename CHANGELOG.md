@@ -2142,6 +2142,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Security
 
+- `mesh adopt --from-backup` no longer prints a profile's Wi-Fi password,
+  MQTT password or fixed Bluetooth PIN when it refuses the file: a section
+  written as a list (`network:` followed by `- wifiPsk: ...`) or a value of
+  the wrong type is reported by section name only (`'config.network' must
+  be a mapping`, `invalid 'config.bluetooth' section`), with no protobuf
+  error text or chained exception.
 - A backup interrupted with Ctrl-C no longer leaves its temp copy (the
   whole database, private keys included) in the backup directory, where
   only a later backup into the same directory would remove it.
