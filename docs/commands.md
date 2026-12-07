@@ -14,7 +14,12 @@ the `mesh remote diff --dry-run` report, `--dry-run` change lines and the
 `mesh db backup --list` listing. Logging, prompts, warnings and errors go
 to STDERR, and so does the human-readable result of `mesh init`, `mesh db list`, `mesh admin list`, `mesh db verify`
 and `mesh template validate` (with `--json`, their document goes to
-STDOUT). So `mesh status --json | jq .` never needs filtering. A command
+STDOUT). So `mesh status --json | jq .` never needs filtering. A STDERR
+that closes mid-run (`mesh provision --yes 2>&1 | head`) never stops a
+command: its remaining messages are dropped and the run, device writes and
+database save included, finishes. A STDOUT that cannot be written fails the
+command with exit code `1`; `mesh provision` checks it before any device
+write, when it prints the plan. A command
 that stops on an error prints nothing on STDOUT, `--json` or not; the
 error goes to STDERR and the exit code says which kind it was (see
 [Exit codes](#exit-codes)). A non-zero exit code that reports findings

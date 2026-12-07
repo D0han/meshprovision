@@ -41,6 +41,7 @@ import click
 from rich.console import Console
 
 from meshprovision.cli.command_text import with_invocation_globals
+from meshprovision.cli.streams import OperatorConsole, print_operator_line, silence_stream
 from meshprovision.config import template as template_module
 from meshprovision.config.settings import Settings, load_settings
 from meshprovision.crypto import known_bad_keys, redact
@@ -98,7 +99,7 @@ CONTEXT_SETTINGS: Final[dict[str, Any]] = {
 DEFAULT_JSON_INDENT: Final[int] = 2
 """Indent width of :func:`echo_json`."""
 
-_ERR_CONSOLE: Final[Console] = Console(stderr=True, emoji=False)
+_ERR_CONSOLE: Final[Console] = OperatorConsole(stderr=True, emoji=False)
 """Module-level stderr console used by :func:`_emit_error`.
 
 Every ``Console`` mesh builds passes ``emoji=False``: ``markup=False``
@@ -181,7 +182,13 @@ def echo_json(payload: object) -> None:
             via ``str()`` rather than raising. Indented by
             :data:`DEFAULT_JSON_INDENT`.
     """
-    click.echo(json_dumps_safe(payload, indent=DEFAULT_JSON_INDENT, default=str))
+    try:
+        click.echo(json_dumps_safe(payload, indent=DEFAULT_JSON_INDENT, default=str))
+    except OSError:
+        # Still fails the command (handle_cli_errors reports it); silencing
+        # only stops the interpreter's flush at exit failing a second time.
+        silence_stream(sys.stdout)
+        raise
 
 
 def _parse_node_id_param(value: str, param: click.Parameter) -> NodeId:
@@ -298,8 +305,13 @@ def _emit_error(text: str) -> None:
             :func:`~meshprovision.cli.command_text.with_invocation_globals`).
     """
     safe_text = terminal_safe(with_invocation_globals(text), allow_newlines=True)
-    _ERR_CONSOLE.print(
-        redact.scrub_text(safe_text), style="red", markup=False, highlight=False, soft_wrap=True
+    print_operator_line(
+        _ERR_CONSOLE,
+        redact.scrub_text(safe_text),
+        style="red",
+        markup=False,
+        highlight=False,
+        soft_wrap=True,
     )
 
 
@@ -543,7 +555,7 @@ class CliContext:
             force_refresh=force_refresh,
             assume_yes=False,
             out=Console(emoji=False),
-            err=Console(stderr=True, emoji=False),
+            err=OperatorConsole(stderr=True, emoji=False),
             env_file=env_file,
             verbosity=verbosity,
         )
@@ -588,7 +600,8 @@ class CliContext:
                 them at the console width, so a path or command stays whole
                 (the default).
         """
-        self.err.print(
+        print_operator_line(
+            self.err,
             terminal_safe(with_invocation_globals(message), allow_newlines=True),
             markup=False,
             highlight=False,
@@ -603,7 +616,8 @@ class CliContext:
                 :func:`~meshprovision.termsafe.terminal_safe` first --
                 this may echo a device- or datasource-reported string.
         """
-        self.err.print(
+        print_operator_line(
+            self.err,
             f"warning: {terminal_safe(with_invocation_globals(message), allow_newlines=True)}",
             style="yellow",
             markup=False,
@@ -619,7 +633,8 @@ class CliContext:
                 :func:`~meshprovision.termsafe.terminal_safe` first --
                 this may echo a device- or datasource-reported string.
         """
-        self.err.print(
+        print_operator_line(
+            self.err,
             f"error: {terminal_safe(with_invocation_globals(message), allow_newlines=True)}",
             style="red",
             markup=False,
@@ -638,7 +653,8 @@ class CliContext:
                 them at the console width, so a path or command stays whole
                 (the default).
         """
-        self.err.print(
+        print_operator_line(
+            self.err,
             terminal_safe(message, allow_newlines=True),
             style="green",
             markup=False,

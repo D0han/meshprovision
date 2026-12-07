@@ -32,7 +32,8 @@ def _console_calls_without_emoji_off(path: Path) -> list[int]:
             continue
         func = node.func
         name = func.id if isinstance(func, ast.Name) else getattr(func, "attr", None)
-        if name != "Console":
+        # OperatorConsole (cli/streams.py) included: any *Console a module builds.
+        if not (isinstance(name, str) and name.endswith("Console")):
             continue
         emoji = next((kw.value for kw in node.keywords if kw.arg == "emoji"), None)
         if not (isinstance(emoji, ast.Constant) and emoji.value is False):
@@ -51,6 +52,7 @@ def test_every_console_mesh_builds_turns_emoji_codes_off() -> None:
     # The walk must actually see the consoles it guards.
     assert not _console_calls_without_emoji_off(_SRC / "cli" / "common.py")
     assert "Console(" in (_SRC / "cli" / "common.py").read_text(encoding="utf-8")
+    assert "OperatorConsole(stderr=True" in (_SRC / "cli" / "common.py").read_text(encoding="utf-8")
 
 
 def test_a_status_table_text_cell_keeps_a_colon_code_on_the_default_console(
