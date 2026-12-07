@@ -15,6 +15,7 @@ import pytest
 
 from meshprovision.db import backups, ods
 from meshprovision.db.nodes import NodeRecord
+from tests.conftest import WIDE_TERMINAL_COLUMNS
 from tests.e2e.conftest import FakeMeshInterface, invoke
 from tests.unit.conftest import add_ods_sheet, append_ods_cells
 
@@ -140,3 +141,34 @@ def test_init_over_an_existing_database_with_extra_content_writes_nothing(
     invoke(runner, ["init", "--yes"], env)
 
     assert path.read_bytes() == before
+
+
+def test_the_refusal_names_read_commands_with_this_db_path(
+    runner: CliRunner, env: dict[str, str], seed_db: Callable[..., Path]
+) -> None:
+    """rs72 F2: run as printed, each read command must check the same database."""
+    path = _seed_with_inventory(seed_db)
+    other = {key: value for key, value in env.items() if key != "MESHPROVISION_DB_PATH"}
+    other["COLUMNS"] = WIDE_TERMINAL_COLUMNS
+
+    result = invoke(runner, ["--db-path", str(path), "db", "forget", "deadbe01", "--yes"], other)
+
+    assert result.exit_code == 4
+    flat = " ".join(result.stderr.split())
+    for command in ("status", "db list", "db verify"):
+        assert f"`mesh --db-path {path} {command}`" in flat
+
+
+def test_db_verify_names_the_cell_once(
+    runner: CliRunner, env: dict[str, str], seed_db: Callable[..., Path]
+) -> None:
+    """rs72 F4: not "Inventory.Inventory.A1: Inventory.A1: ..."."""
+    _seed_with_inventory(seed_db)
+
+    result = invoke(runner, ["db", "verify"], {**env, "COLUMNS": WIDE_TERMINAL_COLUMNS})
+
+    assert result.exit_code == 4
+    output = result.stdout + result.stderr
+    assert "  Inventory.A1: content in sheet 'Inventory'" in output
+    assert "Inventory.Inventory" not in output
+    assert "A1: Inventory.A1" not in output

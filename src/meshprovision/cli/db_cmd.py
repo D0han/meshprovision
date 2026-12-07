@@ -70,7 +70,7 @@ from meshprovision.db.known_good import (
     known_good_status,
     provenance_reason,
 )
-from meshprovision.db.verify import ProblemSeverity, verify_database
+from meshprovision.db.verify import DbProblem, ProblemSeverity, verify_database
 from meshprovision.errors import (
     AdminKeyCapacityError,
     AtomicWriteError,
@@ -172,15 +172,28 @@ def db_verify(ctx: CliContext, *, strict: bool, json_output: bool) -> None:
                 continue
             emit(f"{len(items)} {severity} problem(s):")
             for problem in items:
-                location = (
-                    f"{problem.sheet}.{problem.ref}" if problem.sheet else (problem.ref or "")
-                )
-                prefix = f"{location}: " if location else ""
-                emit(f"  {prefix}{problem.message}")
+                emit(f"  {_problem_line(problem)}")
 
     code = report.exit_code(strict=strict)
     if code:
         raise SystemExit(code)
+
+
+def _problem_line(problem: DbProblem) -> str:
+    """Render one verify problem as ``"<sheet>.<ref>: <message>"``.
+
+    A load warning's ref is already a full cell (``"Nodes.E2"``) or the
+    sheet itself, and its message already starts with it, so neither is
+    repeated.
+    """
+    ref = problem.ref or ""
+    if not problem.sheet or ref == problem.sheet or ref.startswith(f"{problem.sheet}."):
+        location = ref or (problem.sheet or "")
+    else:
+        location = f"{problem.sheet}.{ref}"
+    if not location or problem.message.startswith(f"{location}: "):
+        return problem.message
+    return f"{location}: {problem.message}"
 
 
 def _backup_info_json(info: backups.BackupInfo) -> dict[str, object]:

@@ -912,7 +912,7 @@ class OdsDatabase:
             hint=(
                 "Move that content to another file (or into the notes column), delete it "
                 "from the database in LibreOffice, save, and re-run. Read-only commands "
-                "(mesh status, mesh db list, mesh db verify) still work meanwhile."
+                "(`mesh status`, `mesh db list`, `mesh db verify`) still work meanwhile."
             ),
         )
 

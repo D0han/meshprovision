@@ -789,6 +789,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- `mesh db verify` names a stale formula, a coerced cell or extra content
+  once (`Nodes.E2: cached ...`), not as `Nodes.Nodes.E2: Nodes.E2: ...`.
 - `--ble-address` given a device's advertised name (`Meshtastic_ab3c`) no
   longer loses the node after provision renames it: the firmware builds
   that name from the short name, so the reconnect that verifies the writes
@@ -816,7 +818,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   renumber`) refuses at the start, exit 4, before it touches a device or
   the file. An empty extra sheet, blank cells and comments are not content.
   `mesh db restore` still runs: it keeps the replaced file whole as its
-  pre-restore backup. A header error's hint for missing trailing columns
+  pre-restore backup. Its refusal names those read commands with the
+  invocation's `--db-path`, so running them as printed checks the same
+  file. A header error's hint for missing trailing columns
   now names `mesh --db-path new.ods init --yes` (an empty database with
   the current layout) instead of a script an install does not ship.
 - A loranet uptime past 32 bits (or a negative one) is left out of the
