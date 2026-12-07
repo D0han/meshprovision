@@ -534,3 +534,34 @@ def test_stderr_messages_keep_a_long_path_on_one_line(tmp_path: Path, method: st
 
     assert f"chmod 600 {path} now." in buf.getvalue()
     assert "\n" not in buf.getvalue().rstrip("\n")
+
+
+def test_http_client_takes_the_ttl_and_force_refresh_from_the_context(tmp_path: Path) -> None:
+    cache = tmp_path / "cache"
+    cache.mkdir(mode=0o700)
+    ctx = CliContext(
+        settings=Settings(cache_dir=cache, cache_ttl=1234.0),
+        non_interactive=True,
+        force_refresh=True,
+        assume_yes=False,
+        out=Console(file=io.StringIO()),
+        err=Console(file=io.StringIO()),
+    )
+
+    client = ctx.http_client(require_contact=False, sends=False)
+
+    assert client.ttl == 1234.0
+    assert client._force_refresh is True  # no public accessor; --refresh must reach it
+
+
+def test_an_error_line_never_prints_a_key(capsys: pytest.CaptureFixture[str]) -> None:
+    from meshprovision.cli.common import _emit_error
+    from meshprovision.crypto.keys import generate_keypair
+
+    keypair = generate_keypair()
+
+    _emit_error(f"device refused key {keypair.public_b64}")
+
+    err = capsys.readouterr().err
+    assert "device refused key" in err
+    assert keypair.public_b64 not in err

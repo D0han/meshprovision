@@ -173,3 +173,11 @@ def test_loranet_is_asked_about_every_resolved_relay_node_of_every_region() -> N
         NodeId.from_hex("c0ffee61"),
         NodeId.from_hex("aa000001"),
     }
+
+
+def test_the_keys_json_carries_the_crypto_exit_code() -> None:
+    """The JSON must say 6 when the process exits 6."""
+    from meshprovision.network.render import keys_to_json_dict
+
+    assert keys_to_json_dict(_report(NOW, critical_ours=True))["exit_code"] == 6
+    assert keys_to_json_dict(_report(NOW))["exit_code"] == 0

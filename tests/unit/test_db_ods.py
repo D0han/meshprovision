@@ -1137,6 +1137,33 @@ def test_ods_database_save_raises_on_concurrent_external_edit(tmp_path: Path) ->
     assert backups.list_backups(path) == ()
 
 
+def test_ods_database_save_raises_on_an_in_place_rewrite_keeping_the_inode(
+    tmp_path: Path,
+) -> None:
+    """An editor that rewrites the file in place keeps its inode: that is still an edit.
+
+    The inode alone cannot tell this apart from no change at all; the
+    mtime and size (then the content hash) must.
+    """
+    path = tmp_path / "db.ods"
+    db = new_database(path)
+    db.replace("Nodes", [NodeRecord(node_id="deadbe01").to_row()])
+    other = ods_write.write_database(
+        tmp_path / "other.ods",
+        nodes=[NodeRecord(node_id="ffff0002").to_row(), NodeRecord(node_id="ffff0003").to_row()],
+        keys=[],
+        backup=False,
+    )
+    inode = path.stat().st_ino
+
+    path.write_bytes(other.data)
+
+    assert path.stat().st_ino == inode
+    with pytest.raises(DbConcurrentModificationError):
+        db.save()
+    assert path.read_bytes() == other.data
+
+
 def test_ods_database_save_succeeds_after_a_touch_only_external_change(tmp_path: Path) -> None:
     """A bare `touch` (same content, new mtime) between `load()` and `save()` is not a conflict."""
     path = tmp_path / "db.ods"

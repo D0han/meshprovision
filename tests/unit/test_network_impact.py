@@ -231,3 +231,61 @@ def test_the_fleet_summary() -> None:
     )
     assert [n.node for n in fleet.nodes] == [_N, "d00000e4"]
     assert fleet.nodes[0].level is Level.HIGH
+
+
+def test_the_rendered_impact_of_one_of_ours_leaves_our_other_nodes_out() -> None:
+    """Console and JSON pass our nodes to node_impact, as the dependants rule needs."""
+    import io
+
+    from rich.console import Console
+
+    from meshprovision.network.keys import FleetKey, KeyScan
+    from meshprovision.network.render_impact import impact_to_json_dict, render_impact_console
+    from meshprovision.network.report import FleetNode, NetworkReport, RegionReport
+    from tests.unit.network_fixtures import NOW
+
+    region = RegionReport(
+        "R",
+        NOW,
+        KeyScan(seen=(), findings=(), fleet_seen=(), derived=()),
+        traffic=_traffic(20, 0, first_hop=20),
+        resolutions=_RES,
+    )
+    fleet = tuple(FleetNode(n, n[-2:], FleetKey(n)) for n in (_N, "a3000013"))
+    report = NetworkReport(NOW, 1, fleet, (region,), None)
+
+    document = impact_to_json_dict(report, nodes=[_N])
+    buf = io.StringIO()
+    render_impact_console(report, console=Console(file=buf, width=300), nodes=[_N])
+
+    regions = document["regions"]
+    assert isinstance(regions, list)
+    assert regions[0]["nodes"][0]["origins_relying"] == []
+    assert "Origins getting >= 50% of their relayed receptions via it: -\n" in buf.getvalue()
+
+
+def test_the_impact_console_lists_every_region_that_failed_to_refresh() -> None:
+    import io
+
+    from rich.console import Console
+
+    from meshprovision.network.keys import KeyScan
+    from meshprovision.network.refresh import NetworkRefresh, RegionFailure
+    from meshprovision.network.render_impact import render_impact_console
+    from meshprovision.network.report import NetworkReport, RegionReport
+    from tests.unit.network_fixtures import NOW
+
+    region = RegionReport("R", NOW, KeyScan(seen=(), findings=(), fleet_seen=(), derived=()))
+    refresh = NetworkRefresh(
+        failures=(RegionFailure("Mazowsze", "timed out"), RegionFailure("Pomorze", "HTTP 503"))
+    )
+    buf = io.StringIO()
+
+    render_impact_console(
+        NetworkReport(NOW, 1, (), (region,), refresh),
+        console=Console(file=buf, width=300),
+        nodes=(),
+    )
+
+    assert "Mazowsze: timed out" in buf.getvalue()
+    assert "Pomorze: HTTP 503" in buf.getvalue()

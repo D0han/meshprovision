@@ -390,6 +390,22 @@ def test_our_id_with_another_key(derived: bool, severity: str) -> None:
     assert found == [("our-id-other-key", severity, ("a",), True)]
 
 
+@pytest.mark.parametrize(
+    ("severity", "says"),
+    [
+        (Severity.CRITICAL, "its id derives from the database key, so this is another device"),
+        (
+            Severity.WARNING,
+            "the database is out of date, the node was re-flashed, or it is a spoof",
+        ),
+    ],
+)
+def test_our_id_with_another_key_says_why_it_is_critical(severity: Severity, says: str) -> None:
+    finding = KeyFinding(FindingKind.OUR_ID_OTHER_KEY, severity, _DIGEST, ("a",), True)
+
+    assert says in render._finding_text(finding, {})
+
+
 def test_a_weak_key_has_the_audits_severity_and_checks() -> None:
     audit = KeyAudit(Severity.WARNING, ("monotonic",))
     entry = KeySeen("a", _DIGEST, NOW, NOW, (_H,), audit=audit)
