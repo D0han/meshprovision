@@ -9,9 +9,11 @@ from __future__ import annotations
 import dataclasses
 from pathlib import Path
 from types import SimpleNamespace
+from typing import TYPE_CHECKING
 
 import pytest
 
+from meshprovision.cli import provision_keys
 from meshprovision.cli.provision_apply import ProvisionOptions, apply_and_persist
 from meshprovision.cli.provision_keys import finalize_admin_key_rotation_error
 from meshprovision.config.template import load_template_text
@@ -26,6 +28,9 @@ from meshprovision.provisioning.plan import (
     build_plan,
 )
 from tests.unit.conftest import live_config_from_template, make_security
+
+if TYPE_CHECKING:
+    from meshprovision.crypto.keys import KeyPair
 
 pytestmark = pytest.mark.unit
 
@@ -69,6 +74,44 @@ def test_finalize_adopt_reason_hint_lists_the_other_admin_refs(keypair) -> None:
 
     assert finalized.hint is not None
     assert finalized.hint.endswith("re-run `mesh provision`. Also re-import: alice, bob_pub.")
+
+
+@pytest.mark.parametrize(
+    ("reason", "admin_refs", "expected_start"),
+    [
+        ("alias", ("ADMIN1_pub",), "'ADMIN1' already names a different admin key."),
+        ("alias", (), "'<ref>' already names a different admin key."),
+        (
+            "firmware 2.6.0 is inside the CVE-2025-52464 window",
+            ("ADMIN1_pub",),
+            "Upgrade the node's firmware to >= 2.6.11 and re-run",
+        ),
+        (
+            "pending_key_recovered",
+            ("ADMIN1_pub",),
+            "The connected device's key matches a keypair saved locally by an earlier "
+            "interrupted `mesh provision` run (at /data/fleet.pending.json), but this node "
+            "now backs authorized admin key(s): ADMIN1_pub. It was not recorded.",
+        ),
+        ("something_else", ("ADMIN1_pub",), provision_keys._ADMIN_KEY_ROTATION_DOC_HINT),
+    ],
+    ids=["alias", "alias_without_refs", "cve_firmware", "pending_key_recovered", "other"],
+)
+def test_finalize_names_the_hint_of_each_fingerprint_free_reason(
+    keypair: KeyPair, reason: str, admin_refs: tuple[str, ...], expected_start: str
+) -> None:
+    template = load_template_text("version: 1\n")
+    live = live_config_from_template(template, security=make_security(keypair=keypair))
+    exc = AdminKeyRotationRefusedError("refused", reason=reason, admin_refs=admin_refs)
+
+    finalized = finalize_admin_key_rotation_error(
+        exc, live, pending_path=Path("/data/fleet.pending.json")
+    )
+
+    assert finalized.hint is not None
+    assert finalized.hint.startswith(expected_start)
+    assert finalized.reported_fingerprint is None
+    assert (finalized.reason, finalized.admin_refs) == (reason, admin_refs)
 
 
 # ---------------------------------------------------------------------------
