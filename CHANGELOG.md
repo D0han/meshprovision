@@ -789,6 +789,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- `mesh network` no longer downloads a region's whole day of raw packets on
+  every run when its cache directory cannot be written: the 15-minute
+  budget is recorded only there, and that write failed silently. The raw
+  fetch is now skipped and reported as a failure naming the directory
+  (exit 7). `mesh health` warns once when it cannot keep the histories it
+  fetched.
 - A full disk or a read-only filesystem while saving the database is the
   database error, exit 4, naming the file, in every command (`mesh admin
   import`, `mesh db forget`, `mesh adopt` and the rest), with the file

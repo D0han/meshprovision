@@ -126,6 +126,7 @@ class HistoryStore:
         """
         self._directory = directory
         self._clock = clock
+        self._warned_unwritable = False
 
     @property
     def directory(self) -> Path:
@@ -189,7 +190,15 @@ class HistoryStore:
         while len(_encoded(document)) > HISTORY_MAX_FILE_BYTES and history.hours:
             history = _drop_oldest_day(history)
             document = history_to_json(history)
-        write_json(self.path_for(node), document, what=_WHAT)
+        written = write_json(self.path_for(node), document, what=_WHAT)
+        if not written and not self._warned_unwritable:
+            # Once per store: a refresh writes one file per node.
+            self._warned_unwritable = True
+            _logger.warning(
+                "could not write the %s in %s; what was fetched is not kept for the next run",
+                _WHAT,
+                self._directory,
+            )
         self._sweep(keep={self.path_for(other) for other in (node, *keep)}, now=now)
         return history
 

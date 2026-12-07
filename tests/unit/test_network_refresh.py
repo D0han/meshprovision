@@ -410,3 +410,44 @@ def test_a_plain_request_failure_is_not_retried_with_a_shorter_window(tmp_path: 
 
     assert [call for call in feed.calls if call[0] == "raw"] == [("raw", "Zachód", None)]
     assert [f.region for f in outcome.failures] == ["Zachód"]
+
+
+def test_an_unwritable_store_is_not_fetched_and_says_why(tmp_path: Path) -> None:
+    """rs71 E2: without a recorded fetch every run would download the whole day again."""
+    refresher, feed, store, _ = _setup(tmp_path)
+    network = tmp_path / "network"
+    network.mkdir()
+    network.chmod(0o500)
+    try:
+        outcome = refresher.refresh(["Zachód"])
+    finally:
+        network.chmod(0o700)
+
+    assert ("raw", "Zachód", None) not in feed.calls
+    assert feed.calls == [("nodes", "Zachód", None)]
+    assert outcome.refreshed == ()
+    [failure] = outcome.failures
+    assert failure.region == "Zachód"
+    assert str(store.path_for("Zachód")) in failure.message
+    assert "whole day" in failure.message
+    assert not list(network.rglob("*.probe"))
+
+
+def test_a_fetch_that_could_not_be_recorded_is_logged(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    refresher, _, store, _ = _setup(tmp_path)
+    monkeypatch.setattr(store, "update", lambda *_a, **_k: False)
+
+    with caplog.at_level("WARNING"):
+        refresher.refresh(["Zachód"])
+
+    assert "could not record the Zachód fetch" in caplog.text
+
+
+def test_a_writable_store_leaves_no_probe_behind(tmp_path: Path) -> None:
+    refresher, _, _, _ = _setup(tmp_path)
+
+    refresher.refresh(["Zachód"])
+
+    assert not list((tmp_path / "network").rglob("*.probe"))

@@ -3,7 +3,8 @@
 The lorastats region memo and the cached lorastats region list are hints
 that can always be rebuilt, so neither may ever stop a run: a file that is
 missing, unreadable, oversized or not JSON reads as ``None``, and a failed
-write is skipped. Both are logged at DEBUG, never raised. A write goes to a
+write is skipped (:func:`write_json` returns ``False``). Both are logged at
+DEBUG, never raised. A write goes to a
 temp file created owner-only (the cache directory holds node data) and
 replaces the target in one ``os.replace``, so a reader never sees half a
 file.
@@ -59,7 +60,7 @@ def read_json(path: Path, *, max_bytes: int, what: str) -> Any:
         return None
 
 
-def write_json(path: Path, document: object, *, what: str) -> None:
+def write_json(path: Path, document: object, *, what: str) -> bool:
     """Replace ``path`` with ``document`` as JSON, atomically; never raises.
 
     The parent directory is created owner-only when missing, the file
@@ -69,6 +70,11 @@ def write_json(path: Path, document: object, *, what: str) -> None:
         path: The file.
         document: A JSON-serializable value.
         what: What the file is, for the DEBUG log.
+
+    Returns:
+        Whether the file was written. A failure (an unwritable directory,
+        a full disk) is logged at DEBUG only; a caller that depends on the
+        file says so itself.
     """
     tmp = path.with_name(f"{path.name}.tmp-{os.getpid()}-{uuid.uuid4().hex}")
     try:
@@ -79,6 +85,8 @@ def write_json(path: Path, document: object, *, what: str) -> None:
         tmp.replace(path)
     except OSError as exc:
         _logger.debug("could not write the %s %s: %s", what, path, exc)
+        return False
     finally:
         with contextlib.suppress(OSError):
             tmp.unlink(missing_ok=True)
+    return True

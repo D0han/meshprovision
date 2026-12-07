@@ -380,6 +380,22 @@ def test_a_failed_write_is_skipped_and_the_history_still_returned(tmp_path: Path
     assert store.update(_NODE, lambda _old: _rich()) == _rich()
 
 
+def test_a_failed_write_is_warned_about_once_per_store(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    """rs71 E2: a cache that cannot be written is said once, not once per node."""
+    store = HistoryStore(tmp_path / "blocker" / HISTORY_DIRNAME, clock=lambda: _NOW)
+    (tmp_path / "blocker").write_text("a file, not a directory")
+
+    with caplog.at_level("WARNING"):
+        store.update(_NODE, lambda _old: _rich())
+        store.update(_NODE, lambda _old: _rich())
+
+    warnings = [r for r in caplog.records if r.levelname == "WARNING"]
+    assert len(warnings) == 1
+    assert "could not write the health history" in warnings[0].getMessage()
+
+
 def test_an_oversized_history_loses_its_oldest_days_until_it_fits(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

@@ -216,6 +216,9 @@ class RegionRefresher:
                 if down is not None:
                     failures.append(RegionFailure(region, down.message))
                     continue
+                if step == "raw" and not self._store.can_record(region):
+                    failures.append(self._unrecordable(region))
+                    continue
                 try:
                     if step == "raw":
                         skipped += self._fetch(region)
@@ -230,6 +233,21 @@ class RegionRefresher:
             failures=tuple(failures),
             nodes=MappingProxyType(nodes),
             skipped_rows=skipped,
+        )
+
+    def _unrecordable(self, region: str) -> RegionFailure:
+        """Report a region whose raw packets were not fetched: its fetch could not be recorded.
+
+        Fetching anyway would leave no record for the request budget, so
+        every later run would ask lorastats for the whole day (about
+        25 MB) again; the stored data is used instead.
+        """
+        return RegionFailure(
+            region,
+            f"Could not write to {self._store.path_for(region)}; raw packets were not fetched, "
+            "since without a recorded fetch every run would download the whole day again.",
+            hint="Check that the cache directory (MESHPROVISION_CACHE_DIR) is writable "
+            "and has free space.",
         )
 
     def _due(self, state: RegionState) -> bool:
@@ -271,7 +289,12 @@ class RegionRefresher:
                 )
         parsed = parse_raw(rows, now=now)
         hours = summarize(parsed, since=since, fetched_at=now)
-        self._store.update(region, hours, fetched_at=now)
+        if not self._store.update(region, hours, fetched_at=now):
+            _logger.warning(
+                "could not record the %s fetch in %s; the next run will fetch it again",
+                region,
+                self._store.path_for(region),
+            )
         self._keys.update(region, observe(parsed.keys, self._known_bad))
         _logger.info(
             "lorastats: %d reception(s) in %s, %d row(s) skipped",

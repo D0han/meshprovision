@@ -1239,6 +1239,11 @@ a transport error (after the client's retries) stops the run's requests:
 every later one is reported as "not asked: lorastats failed for ..." instead
 of costing its own retries, and after a 429 no `mesh` process asks
 lorastats.pl again for the cool-down `mesh status` documents.
+The 15 minutes count from the fetch recorded in the region's store, so when
+that cannot be written (a read-only or full cache directory) the raw
+packets are not fetched at all: the region is reported as a failure naming
+the directory (exit code 7) and its stored data is used, rather than every
+run downloading the whole day again.
 
 **The store.** `network/r-<digest>/` in the cache directory, one directory
 per region (the digest is of the region's name, so `Zachód` and `zachód` stay

@@ -233,7 +233,7 @@ class RegionStore:
         hours: Iterable[RegionHour],
         *,
         fetched_at: float,
-    ) -> None:
+    ) -> bool:
         """Merge a refresh's hours into ``region``'s day files, record it, and sweep.
 
         Args:
@@ -245,6 +245,10 @@ class RegionStore:
                 one lies more than :data:`FUTURE_SKEW_SECONDS` ahead of the
                 clock (written while the clock was set ahead): that one is
                 replaced, so it cannot void the request budget.
+
+        Returns:
+            Whether the fetch was recorded: ``False`` when the state file
+            could not be written, so the request budget does not see it.
         """
         now = self._clock()
         by_day: defaultdict[str, list[RegionHour]] = defaultdict(list)
@@ -261,8 +265,28 @@ class RegionStore:
             "region": region,
             "fetched_at": fetched_at,
         }
-        write_json(self.path_for(region) / _STATE_FILENAME, state, what=_WHAT)
+        recorded = write_json(self.path_for(region) / _STATE_FILENAME, state, what=_WHAT)
         self._sweep(now)
+        return recorded
+
+    def can_record(self, region: str) -> bool:
+        """Tell whether a fetch of ``region`` could be recorded, by writing a probe file.
+
+        The request budget lives only in the state file, so a fetch that
+        cannot be recorded would be repeated in full on every run.
+
+        Args:
+            region: The region.
+
+        Returns:
+            Whether a file could be written in ``region``'s directory (the
+            probe is removed again).
+        """
+        probe = self.path_for(region) / f"{_STATE_FILENAME}.probe"
+        written = write_json(probe, {}, what=_WHAT)
+        with contextlib.suppress(OSError):
+            probe.unlink(missing_ok=True)
+        return written
 
     def learned_relays(self, region: str) -> Mapping[int, LearnedRelay]:
         """Read the nodes ``region``'s relay bytes were last resolved ``high`` to.
