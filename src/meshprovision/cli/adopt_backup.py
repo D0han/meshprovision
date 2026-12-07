@@ -195,7 +195,7 @@ def resolve_node_id(
                 f"has {len(suggestions)} node(s) named {bundle.long_name!r}: {names}.",
                 candidates=tuple(node_id.display for node_id in suggestions),
                 hint=(
-                    f"Re-run with --node-id {suggestions[0].display} once you've confirmed "
+                    f"Re-run with --node-id {suggestions[0].hex} once you've confirmed "
                     "it's this node."
                 ),
             )
@@ -204,7 +204,7 @@ def resolve_node_id(
         "Could not determine this node's id from the backup file(s): no --node-id was given, "
         "no public key in the backup matched a node already in the database, and no paired "
         "node-db export provided myNodeNum.",
-        hint="Pass --node-id explicitly, e.g. --node-id !a0cb5cc4.",
+        hint="Pass --node-id explicitly, e.g. --node-id a0cb5cc4.",
     )
 
 
@@ -302,7 +302,7 @@ def _load_backup_bundle(
                     f"Pass only backup files that belong to {node_id.display}. If "
                     f"{node_id.display} really carries this key (for example a profile "
                     f"restored onto a second device), adopt {profile.source} alone with "
-                    f"--node-id {node_id.display}."
+                    f"--node-id {node_id.hex}."
                 ),
             )
         bundle = dataclasses.replace(

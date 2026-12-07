@@ -774,6 +774,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- `mesh adopt --from-backup`'s `--node-id` hints print the bare hex id
+  (`--node-id a0cb5cc4`): the `!a0cb5cc4` they printed triggers bash history
+  expansion when pasted unquoted.
 - More commands that messages name now repeat the `--db-path` (and
   `--template-path`, `--env-file`) given on the command line, as the
   others do: restoring an unconfirmed known-good copy by path (now also

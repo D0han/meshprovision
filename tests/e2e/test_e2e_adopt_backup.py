@@ -279,6 +279,8 @@ def test_from_backup_without_any_identity_evidence_refuses(
 
     assert result.exit_code == int(ExitCode.PROVISIONING)
     assert "Could not determine this node's id" in result.stderr
+    # A bare `!` would trigger bash history expansion when the hint is pasted.
+    assert "e.g. --node-id a0cb5cc4." in result.stderr
 
 
 def test_from_backup_suggests_a_node_id_via_loranet_long_name_match(
@@ -294,7 +296,8 @@ def test_from_backup_suggests_a_node_id_via_loranet_long_name_match(
 
     assert result.exit_code == int(ExitCode.PROVISIONING)
     assert "!a0cb5cc4" in result.stderr
-    assert "--node-id !a0cb5cc4" in result.stderr
+    assert "--node-id a0cb5cc4 once" in result.stderr
+    assert "--node-id !" not in result.stderr
 
 
 def test_from_backup_no_lookup_skips_the_suggestion_and_never_calls_out(
@@ -592,7 +595,7 @@ def test_from_backup_force_refuses_a_paired_profile_carrying_the_dropped_exports
     assert "carries the same public key as the node-db export's own node !aaaa1111" in (
         result.stderr
     )
-    assert "alone with --node-id !bbbb2222" in result.stderr
+    assert "alone with --node-id bbbb2222." in result.stderr
     assert db_fingerprint(db_path) == before
 
 
