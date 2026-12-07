@@ -19,8 +19,10 @@ from typing import TYPE_CHECKING, Final
 
 import pytest
 
-from meshprovision.cli.provision_keys import capture_proven_private_key
+from meshprovision.cli.provision_keys import capture_proven_private_key, register_admin_alias
+from meshprovision.db import observed_keys, schema
 from meshprovision.db.keys import KeyRecord, KeyRepository
+from meshprovision.db.nodes import NodeRecord, NodeRepository
 from meshprovision.db.ods import OdsDatabase
 from meshprovision.db.schema import KeyOrigin, KeyType
 from meshprovision.nodeid import NodeId
@@ -92,3 +94,72 @@ def test_capture_proven_private_key_never_fills_an_alias_holding_different_publi
     assert not any(_ALIAS in line for line in lines)
     assert len(lines) == 1
     assert "Recorded the device's private key for !deadbe01" in lines[0]
+
+
+# --- register_admin_alias ------------------------------------------------
+
+
+class _WarnRecorder:
+    def __init__(self) -> None:
+        self.warnings: list[str] = []
+
+    def warn(self, message: str) -> None:
+        self.warnings.append(message)
+
+
+@pytest.fixture
+def alias_db(empty_ods: Path) -> SimpleNamespace:
+    """A stand-in for the CLI's ``DbSession`` with both repositories on one session."""
+    session = OdsDatabase(empty_ods)
+    session.load()
+    return SimpleNamespace(nodes=NodeRepository(session), keys=KeyRepository(session))
+
+
+def test_register_admin_alias_collapses_an_observed_ref_holding_the_same_key(
+    alias_db: SimpleNamespace, keypair: KeyPair
+) -> None:
+    observed_owner = observed_keys.observed_owner(keypair.public)
+    observed_ref = schema.ref_for(observed_owner, KeyType.ADMIN_PUBLIC)
+    _seed(alias_db.keys, observed_owner, KeyType.ADMIN_PUBLIC, keypair.public)
+    alias_db.nodes.upsert(NodeRecord(node_id="cafe0002", authorized_admin_keys=(observed_ref,)))
+
+    register_admin_alias(
+        _WarnRecorder(),  # type: ignore[arg-type]
+        alias_db,  # type: ignore[arg-type]
+        admin_ref=_ALIAS,
+        node_id=_NODE,
+        keypair=keypair,
+        node_origin=KeyOrigin.GENERATED,
+    )
+
+    assert alias_db.keys.find(observed_ref) is None
+    assert alias_db.nodes.get(NodeId.from_hex("cafe0002")).authorized_admin_keys == (
+        f"{_ALIAS}_pub",
+    )
+
+
+@pytest.mark.parametrize("recorded", [KeyOrigin.IMPORTED, None], ids=["imported", "unknown"])
+def test_register_admin_alias_without_a_key_change_copies_the_recorded_origin(
+    alias_db: SimpleNamespace, keypair: KeyPair, recorded: KeyOrigin | None
+) -> None:
+    # No key change this run: the alias takes the node's own rows' recorded
+    # origin (blank included), never node_origin, which was computed for a
+    # key plan that did not apply.
+    for record in KeyRecord.for_keypair(_NODE.hex, keypair, origin=KeyOrigin.CAPTURED):
+        alias_db.keys.upsert(record.with_origin(recorded))
+
+    register_admin_alias(
+        _WarnRecorder(),  # type: ignore[arg-type]
+        alias_db,  # type: ignore[arg-type]
+        admin_ref=_ALIAS,
+        node_id=_NODE,
+        keypair=None,
+        node_origin=KeyOrigin.GENERATED,
+    )
+
+    public = alias_db.keys.find(f"{_ALIAS}_pub")
+    private = alias_db.keys.find(f"{_ALIAS}_priv")
+    assert public is not None
+    assert private is not None
+    assert (public.origin, private.origin) == (recorded, recorded)
+    assert alias_db.keys.public_key_map()[f"{_ALIAS}_pub"] == keypair.public
