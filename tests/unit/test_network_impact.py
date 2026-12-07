@@ -289,3 +289,30 @@ def test_the_impact_console_lists_every_region_that_failed_to_refresh() -> None:
 
     assert "Mazowsze: timed out" in buf.getvalue()
     assert "Pomorze: HTTP 503" in buf.getvalue()
+
+
+def test_a_sole_first_hop_alone_makes_it_high() -> None:
+    """Round 75 T3: no reliance, little carried, no only-gateway: the sole first hop rates it."""
+    traffic = Traffic(
+        packets={"a3000013": 100},
+        relayed={0x03: {_G1: Radio(20)}, 0x61: {_G1: Radio(80), _G2: Radio(1000)}},
+        last_hops={"a3000013": {0x03: LastHop(20, 20), 0x61: LastHop(80)}},
+    )
+
+    impact = node_impact(traffic, _RES, _N)
+
+    assert impact.sole_first_hop_for == ("a3000013",)
+    assert (impact.origins, impact.gateways, impact.only_gateway_for) == ((), (), ())
+    assert impact.carried_share < 0.03
+    assert impact.level is Level.HIGH
+
+
+def test_the_fleet_counts_an_origin_only_our_nodes_together_uplinked() -> None:
+    """Round 75 T4: 3 + 3 of 10 packets via our two gateways is over half; neither alone is."""
+    ours = ("d0000c0a", "d0000c0b")
+    traffic = Traffic(packets={"o1": 10}, only_gateway={"o1": {ours[0]: 3, ours[1]: 3, _G1: 1}})
+
+    fleet = fleet_impact(traffic, {}, ours)
+
+    assert fleet.only_gateway_origins == 1
+    assert [n.only_gateway_for for n in fleet.nodes] == [(), ()]

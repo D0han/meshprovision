@@ -22,6 +22,7 @@ from meshprovision.network.graph import (
     OurRedundancy,
     RelayGraph,
     SoleFirstHop,
+    _disjoint_paths,
     build_graph,
 )
 from meshprovision.network.keys import FleetKey, KeyScan
@@ -223,6 +224,27 @@ def test_a_shared_middle_node_allows_one_path() -> None:
     (ours,) = build_graph(traffic, {}, (_OURS,)).ours
 
     assert ours.paths == 1
+
+
+def test_a_second_path_reroutes_the_first_through_the_residual_graph() -> None:
+    """Round 75 T5: the shortest path s-a-b-MQTT blocks both others unless it is rerouted."""
+    edges = [
+        ("s", "a"),
+        ("a", "b"),
+        ("b", MQTT),
+        ("s", "c"),
+        ("c", "d"),
+        ("d", "b"),
+        ("a", "e"),
+        ("e", "f"),
+        ("f", MQTT),
+    ]
+    adjacency: dict[str, set[str]] = {}
+    for x, y in edges:
+        adjacency.setdefault(x, set()).add(y)
+        adjacency.setdefault(y, set()).add(x)
+
+    assert _disjoint_paths(adjacency, "s") == 2
 
 
 def test_paths_are_counted_up_to_four() -> None:

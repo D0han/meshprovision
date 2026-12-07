@@ -283,6 +283,26 @@ def test_the_templates_lora_settings_reach_the_dry_run_rules(
     assert kept not in codes
 
 
+def test_the_templates_hop_limit_reaches_the_estimate(
+    runner: CliRunner,
+    env: dict[str, str],
+    seed_db: Callable[..., Path],
+    write_template: Callable[..., Path],
+) -> None:
+    """Round 75 T6: a hard-coded 3 (the example's own value) passed every other test."""
+    _seed(seed_db)
+    env["MESHPROVISION_TEMPLATE_PATH"] = str(
+        write_template(lora={**_lora("MEDIUM_FAST"), "hop_limit": 5})
+    )
+
+    result = invoke(
+        runner, ["remote", "diff", "deadbe01", "--dry-run", "--gateway", "deadbe0a"], env
+    )
+
+    assert result.exit_code == 0, result.output
+    assert "the template's hop limit 5 allows 6" in " ".join(result.stdout.split())
+
+
 def test_the_destination_history_is_read_not_written(
     runner: CliRunner,
     env: dict[str, str],

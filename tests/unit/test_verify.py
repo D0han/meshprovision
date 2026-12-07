@@ -734,3 +734,127 @@ def test_verify_database_reports_node_count_and_key_count(
 
     assert report.node_count == 1
     assert report.key_count == 2
+
+
+# ---------------------------------------------------------------------------
+# Round 75 T1/T2: every check reports every finding, past a skipped row.
+# ---------------------------------------------------------------------------
+
+
+def test_check_weak_keys_keeps_auditing_after_a_malformed_row() -> None:
+    malformed = KeyRecord.model_construct(
+        key_ref="ADMIN1_pub",
+        owner_node_id="ADMIN1",
+        key_type=KeyType.ADMIN_PUBLIC,
+        key_value=SecretStr("not-valid-base64!!!"),
+        created_ts=None,
+    )
+    weak = KeyRecord.from_material(
+        "ADMIN2", KeyType.ADMIN_PUBLIC, _SMALL_ORDER, origin=KeyOrigin.IMPORTED
+    )
+
+    problems = _check_weak_keys(_KeysAllOnly([malformed, weak]), known_bad=frozenset())
+
+    assert {p.ref for p in problems} == {"ADMIN1_pub", "ADMIN2_pub"}
+
+
+def test_check_admin_key_mismatch_reports_every_pair_past_a_lone_private_row(
+    keys: KeyRepository, keypair_factory: Callable[[], KeyPair]
+) -> None:
+    keys.upsert(
+        KeyRecord.from_material(
+            "ADMIN0", KeyType.ADMIN_PRIVATE, keypair_factory().private, origin=KeyOrigin.IMPORTED
+        )
+    )
+    for ref in ("ADMIN1", "ADMIN2"):
+        for key_type, material in (
+            (KeyType.ADMIN_PUBLIC, keypair_factory().public),
+            (KeyType.ADMIN_PRIVATE, keypair_factory().private),
+        ):
+            keys.upsert(KeyRecord.from_material(ref, key_type, material, origin=KeyOrigin.IMPORTED))
+
+    problems = _check_admin_key_mismatch(keys)
+
+    assert sorted(p.ref for p in problems) == ["ADMIN1_priv", "ADMIN2_priv"]
+
+
+def test_check_non_canonical_node_owners_reports_every_row_past_a_canonical_one(
+    nodes: NodeRepository, keys: KeyRepository, keypair_factory: Callable[[], KeyPair]
+) -> None:
+    nodes.upsert(NodeRecord(node_id="deadbe01"))
+    nodes.upsert(NodeRecord(node_id="deadbe02"))
+    for owner in ("00000001", "DEADBE01", "DEADBE02"):
+        keys.upsert(
+            KeyRecord.from_material(
+                owner, KeyType.ADMIN_PUBLIC, keypair_factory().public, origin=KeyOrigin.CAPTURED
+            )
+        )
+
+    problems = _check_non_canonical_node_owners(nodes, keys)
+
+    assert sorted(p.ref for p in problems) == ["DEADBE01_pub", "DEADBE02_pub"]
+
+
+def test_check_duplicate_keys_reports_every_group(
+    keys: KeyRepository, keypair_factory: Callable[[], KeyPair]
+) -> None:
+    first, second = keypair_factory(), keypair_factory()
+    for owner, pair in (
+        ("deadbe01", first),
+        ("deadbe02", first),
+        ("deadbe03", second),
+        ("deadbe04", second),
+    ):
+        keys.upsert(
+            KeyRecord.from_material(
+                owner, KeyType.ADMIN_PUBLIC, pair.public, origin=KeyOrigin.CAPTURED
+            )
+        )
+
+    problems = _check_duplicate_keys(keys)
+
+    assert sorted(p.ref for p in problems) == [
+        "deadbe01_pub,deadbe02_pub",
+        "deadbe03_pub,deadbe04_pub",
+    ]
+
+
+def test_check_duplicate_observed_refs_reports_every_ref_past_a_single_node_one(
+    nodes: NodeRepository, keypair_factory: Callable[[], KeyPair]
+) -> None:
+    lone, shared_a, shared_b = (observed_key_ref(keypair_factory().public) for _ in range(3))
+    nodes.upsert(NodeRecord(node_id="deadbe01", authorized_admin_keys=(lone,)))
+    nodes.upsert(NodeRecord(node_id="deadbe02", authorized_admin_keys=(shared_a,)))
+    nodes.upsert(NodeRecord(node_id="deadbe03", authorized_admin_keys=(shared_a, shared_b)))
+    nodes.upsert(NodeRecord(node_id="deadbe04", authorized_admin_keys=(shared_b,)))
+
+    problems = _check_duplicate_observed_refs(nodes)
+
+    assert sorted(p.ref for p in problems) == ["deadbe02,deadbe03", "deadbe03,deadbe04"]
+
+
+def test_check_unregistered_duplicate_keys_reports_every_share_past_a_lone_key(
+    nodes: NodeRepository, keys: KeyRepository, keypair_factory: Callable[[], KeyPair]
+) -> None:
+    lone, shared_a, shared_b = (encode_key(keypair_factory().public) for _ in range(3))
+    nodes.upsert(NodeRecord(node_id="deadbe01", unregistered_admin_keys=(lone,)))
+    nodes.upsert(NodeRecord(node_id="deadbe02", unregistered_admin_keys=(shared_a,)))
+    nodes.upsert(NodeRecord(node_id="deadbe03", unregistered_admin_keys=(shared_a, shared_b)))
+    nodes.upsert(NodeRecord(node_id="deadbe04", unregistered_admin_keys=(shared_b,)))
+
+    problems = _check_unregistered_duplicate_keys(nodes, keys)
+
+    assert sorted(p.ref for p in problems) == ["deadbe02,deadbe03", "deadbe03,deadbe04"]
+
+
+def test_check_template_refs_reports_a_missing_entry_after_a_registered_one(
+    keys: KeyRepository, template, keypair: KeyPair
+) -> None:
+    for record in KeyRecord.for_keypair("ADMIN1", keypair, origin=KeyOrigin.IMPORTED):
+        keys.upsert(record)
+
+    problems = _check_template_refs(
+        keys, template.model_copy(update={"admin_nodes": ("ADMIN1", "ADMIN2")})
+    )
+
+    assert [p.ref for p in problems] == ["ADMIN2"]

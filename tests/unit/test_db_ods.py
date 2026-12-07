@@ -231,6 +231,20 @@ def test_structural_assertions_formulas_validations_freeze(tmp_path: Path, keypa
     assert "MPText" in content
 
 
+def test_both_cell_styles_force_text_through_the_text_data_style(tmp_path: Path) -> None:
+    """Round 75 T8: without data-style-name a typed "0001" becomes the number 1."""
+    path = tmp_path / "db.ods"
+    ods_write.create_empty(path)
+
+    with zipfile.ZipFile(path) as zf:
+        styles = zf.read("styles.xml").decode("utf-8")
+
+    for name in (ods_write.TEXT_CELL_STYLE_NAME, ods_write.HEADER_CELL_STYLE_NAME):
+        start = styles.index(f'style:name="{name}"')
+        tag = styles[styles.rindex("<", 0, start) : styles.index(">", start)]
+        assert f'style:data-style-name="{ods_write.TEXT_DATA_STYLE_NAME}"' in tag, tag
+
+
 # ---------------------------------------------------------------------------
 # Operator hand-edit.
 # ---------------------------------------------------------------------------

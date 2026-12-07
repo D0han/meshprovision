@@ -71,6 +71,22 @@ def test_parse_tcp_target_invalid_port_raises(value: str) -> None:
         parse_tcp_target(value)
 
 
+@pytest.mark.parametrize(
+    ("value", "message"),
+    [
+        ("h:\u00b2", "Invalid TCP port"),
+        ("[::1]junk:5", "unexpected trailing text"),
+    ],
+    ids=["superscript-digit-port", "text-after-bracket"],
+)
+def test_parse_tcp_target_rejects_a_non_ascii_port_and_trailing_text(
+    value: str, message: str
+) -> None:
+    """Round 75 T9: "²".isdigit() is true, and int() of it raises a bare ValueError."""
+    with pytest.raises(ConnectionBackendError, match=message):
+        parse_tcp_target(value)
+
+
 def test_parse_tcp_target_empty_host_raises() -> None:
     with pytest.raises(ConnectionBackendError):
         parse_tcp_target("")
