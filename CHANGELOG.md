@@ -789,6 +789,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Reading the database is bounded against two more crafted files: a zip
+  member that declares a small size is read in 64 KiB pieces, so it no
+  longer inflates in full (hundreds of MB) before failing its CRC check;
+  a member compressed with anything but stored or deflated is refused;
+  and a `<text:s text:c="N"/>` run of more than 4096 spaces (or more than
+  1 MiB of them in one part) is refused instead of exhausting memory.
+  Each is a "not a readable ODF spreadsheet" error (exit 4).
 - Re-adopting an observed node with `mesh adopt --from-backup` and only a
   node-db export no longer wipes its recorded admin keys: such an export
   carries none, so the recorded `authorized_admin_keys` and

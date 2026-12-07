@@ -1855,7 +1855,8 @@ def _halve(part: str) -> Callable[[dict[str, bytes], bytes], dict[str, bytes | N
 
 def _unbound_prefix(parts: dict[str, bytes], secret: bytes) -> dict[str, bytes | None]:
     # Well-formed XML, but `foo:` is never declared: only a namespace-aware
-    # parse (odfpy's own) fails, so this exercises the print guard.
+    # parse fails. The preflight parses with namespaces on (to find text:s
+    # under any prefix), so it is refused there, before odfpy prints.
     content = parts["content.xml"]
     keys_sheet = content.index(b'table:name="Keys"')
     row = content.index(b"<table:table-row", keys_sheet)
@@ -1913,7 +1914,7 @@ _DAMAGE: dict[str, tuple[Callable[[dict[str, bytes], bytes], dict[str, bytes | N
     "meta_truncated": (_halve("meta.xml"), "meta.xml is not well-formed XML"),
     "settings_truncated": (_halve("settings.xml"), "settings.xml is not well-formed XML"),
     "manifest_truncated": (_halve(_MANIFEST), f"{_MANIFEST} is not well-formed XML"),
-    "unbound_prefix": (_unbound_prefix, "odfpy could not parse one of its XML parts"),
+    "unbound_prefix": (_unbound_prefix, "content.xml is not well-formed XML at line"),
     "entity_declaration": (_entity_declaration, "content.xml uses a forbidden XML construct"),
     "no_content_member": (_no_content_member, "it has no content.xml"),
     "content_not_in_manifest": (_content_not_in_manifest, "it has no content.xml"),
@@ -2060,6 +2061,101 @@ def test_a_member_that_inflates_past_its_declared_size_is_refused(
     bomb[entry + 24 : entry + 28] = len(content).to_bytes(4, "little")
 
     _assert_refused_quietly(bytes(bomb), secret, "content.xml could not be decompressed", capsys)
+
+
+def test_preflight_reads_members_in_bounded_pieces(
+    monkeypatch: pytest.MonkeyPatch, db_with_private_key: tuple[bytes, bytes]
+) -> None:
+    # Round 74 S1: read whole, a member declaring 100 bytes inflated
+    # completely (hundreds of MB) before zipfile cut it off at its CRC check.
+    data, _secret = db_with_private_key
+    sizes: list[int] = []
+    real_read = zipfile.ZipExtFile.read
+
+    def spy(self: zipfile.ZipExtFile, n: int = -1) -> bytes:
+        sizes.append(n)
+        return real_read(self, n)
+
+    monkeypatch.setattr(zipfile.ZipExtFile, "read", spy)
+    with zipfile.ZipFile(io.BytesIO(data)) as archive:
+        ods_read._preflight(Path("db.ods"), archive)
+
+    assert sizes
+    assert set(sizes) == {ods_read._READ_CHUNK}
+
+
+def test_read_raw_refuses_a_member_with_another_compression_method(
+    db_with_private_key: tuple[bytes, bytes], capsys: pytest.CaptureFixture[str]
+) -> None:
+    data, secret = db_with_private_key
+    out = io.BytesIO()
+    with zipfile.ZipFile(io.BytesIO(data)) as source, zipfile.ZipFile(out, "w") as target:
+        for info in source.infolist():
+            member = source.read(info.filename)
+            if info.filename == "styles.xml":
+                info.compress_type = zipfile.ZIP_BZIP2
+            target.writestr(info, member)
+
+    _assert_refused_quietly(
+        out.getvalue(), secret, "styles.xml uses zip compression method 12", capsys
+    )
+
+
+def _content_with_spaces(data: bytes, runs: str) -> bytes:
+    with zipfile.ZipFile(io.BytesIO(data)) as archive:
+        content = archive.read("content.xml")
+    keys_sheet = content.index(b'table:name="Keys"')
+    row = content.index(b"<table:table-row", keys_sheet)
+    cell = f"<table:table-row><table:table-cell><text:p>{runs}</text:p></table:table-cell>"
+    return rezip_ods(
+        data, {"content.xml": content[:row] + cell.encode() + b"</table:table-row>" + content[row:]}
+    )
+
+
+@pytest.mark.parametrize(
+    "runs",
+    [
+        f'<text:s text:c="{ods_read.MAX_SPACE_RUN + 1}"/>',
+        '<text:s text:c="50000000"/>',
+        '<text:s text:c="many"/>',
+        f'<text:s text:c="{ods_read.MAX_SPACE_RUN}"/>'
+        * (ods_read.MAX_DOCUMENT_SPACES // ods_read.MAX_SPACE_RUN + 1),
+    ],
+    ids=["one_run_past_the_cap", "millions", "not_a_number", "runs_past_the_total"],
+)
+def test_read_raw_refuses_an_oversized_run_of_spaces(
+    runs: str, db_with_private_key: tuple[bytes, bytes], capsys: pytest.CaptureFixture[str]
+) -> None:
+    # Round 74 S2: odfpy expands <text:s text:c="N"/> to N spaces in memory.
+    data, secret = db_with_private_key
+
+    _assert_refused_quietly(
+        _content_with_spaces(data, runs), secret, "content.xml has a text:s run of spaces", capsys
+    )
+
+
+def test_a_run_of_spaces_at_the_cap_reads_under_any_prefix(
+    db_with_private_key: tuple[bytes, bytes],
+) -> None:
+    data, _secret = db_with_private_key
+    at_cap = _content_with_spaces(data, f'<text:s text:c="{ods_read.MAX_SPACE_RUN}"/>')
+    assert "Keys" in ods_read.read_raw(Path("db.ods"), data=at_cap).sheets
+
+    with zipfile.ZipFile(io.BytesIO(data)) as archive:
+        content = archive.read("content.xml")
+    other_prefix = content.replace(
+        b"<office:document-content ",
+        b'<office:document-content xmlns:t2="urn:oasis:names:tc:opendocument:xmlns:text:1.0" ',
+        1,
+    )
+    keys_sheet = other_prefix.index(b'table:name="Keys"')
+    row = other_prefix.index(b"<table:table-row", keys_sheet)
+    big = f'<table:table-row><table:table-cell><text:p><t2:s t2:c="{ods_read.MAX_SPACE_RUN + 1}"/>'
+    bomb = other_prefix[:row] + big.encode() + b"</text:p></table:table-cell></table:table-row>"
+    with pytest.raises(SchemaError, match="text:s run of spaces"):
+        ods_read.read_raw(
+            Path("db.ods"), data=rezip_ods(data, {"content.xml": bomb + other_prefix[row:]})
+        )
 
 
 @pytest.mark.parametrize("extra", [0, 1], ids=["at_the_limit", "one_past_it"])

@@ -27,6 +27,7 @@ import os
 import xml.parsers.expat
 import xml.sax
 import xml.sax.handler
+import xml.sax.xmlreader
 import zipfile
 import zlib
 from collections.abc import Mapping, Sequence
@@ -48,7 +49,9 @@ from meshprovision.errors import DbIntegrityError, DbReadError, SchemaError
 __all__ = [
     "MAX_BLANK_ROWS",
     "MAX_COLUMNS",
+    "MAX_DOCUMENT_SPACES",
     "MAX_ROW_REPEAT",
+    "MAX_SPACE_RUN",
     "MAX_UNPACKED_BYTES",
     "MAX_XML_DEPTH",
     "CellValue",
@@ -75,8 +78,25 @@ MAX_UNPACKED_BYTES: Final[int] = 64 * 1024 * 1024
 A real fleet database unpacks to well under a megabyte; the cap keeps a
 small crafted file from inflating to gigabytes in memory (a zip bomb).
 The sizes are the ones the zip's central directory declares, which
-:mod:`zipfile` enforces: a member that inflates past its declared size
-fails its CRC check instead of growing."""
+:mod:`zipfile` enforces by cutting a member off there. The members are
+read in :data:`_READ_CHUNK`-byte pieces (see :func:`_read_members`): read
+whole, a member declaring 100 bytes would first inflate completely in
+memory, and only then be cut off and fail its CRC check."""
+
+MAX_SPACE_RUN: Final[int] = 4096
+"""Upper bound on one ``<text:s text:c="N"/>`` run of spaces.
+
+odfpy's text extraction expands the run to ``N`` spaces in memory; a cell
+in this database never holds more than a few."""
+
+MAX_DOCUMENT_SPACES: Final[int] = 1024 * 1024
+"""Upper bound on the spaces all ``<text:s>`` runs in one XML part expand to."""
+
+_READ_CHUNK: Final[int] = 64 * 1024
+"""How many decompressed bytes :func:`_read_members` reads from a member at a time."""
+
+_ZIP_METHODS: Final[frozenset[int]] = frozenset({zipfile.ZIP_STORED, zipfile.ZIP_DEFLATED})
+"""The compression methods an ODF file uses; any other is refused unread."""
 
 MAX_XML_DEPTH: Final[int] = 256
 """Upper bound on element nesting in an ODF XML part.
@@ -618,50 +638,113 @@ def _unreadable(path: Path, reason: str, *, hint: str | None = _REPAIR_HINT) -> 
     return SchemaError(f"{path} is not a readable ODF spreadsheet: {reason}", hint=hint)
 
 
-def _read_part(path: Path, archive: zipfile.ZipFile, part: str) -> bytes:
-    """Read one member of the ODF zip, mapping a damaged member to :class:`SchemaError`.
+def _keeps_bytes(part: str) -> bool:
+    """Whether :func:`_preflight` checks ``part`` as XML, so its bytes are kept."""
+    return part == _MANIFEST_PART or part.rsplit("/", 1)[-1] in _ODFPY_XML_PARTS
+
+
+def _read_members(path: Path, archive: zipfile.ZipFile) -> dict[str, bytes]:
+    """Read every member of the ODF zip in bounded pieces.
+
+    Each piece inflates at most :data:`_READ_CHUNK` bytes, and :mod:`zipfile`
+    stops a member at its declared size, which :func:`_preflight` has
+    already capped: a member lying about its size fails its CRC check
+    without first inflating past what it declared.
 
     Args:
         path: The database file, named in any error.
         archive: The opened ODF zip.
-        part: The member's name.
 
     Returns:
-        The member's decompressed bytes.
+        The decompressed bytes of the members :func:`_preflight` checks
+        as XML (the manifest and odfpy's parts), by name.
 
     Raises:
-        SchemaError: If the member is missing or cannot be decompressed.
+        SchemaError: If a member uses a compression method other than
+            stored or deflated, or cannot be decompressed.
     """
-    try:
-        return archive.read(part)
-    except KeyError as exc:
-        raise _unreadable(path, f"it has no {part}") from exc
-    except (zipfile.BadZipFile, zlib.error, EOFError, NotImplementedError) as exc:
-        raise _unreadable(path, f"{part} could not be decompressed ({exc})") from exc
+    kept: dict[str, bytes] = {}
+    for info in archive.infolist():
+        if info.compress_type not in _ZIP_METHODS:
+            raise _unreadable(
+                path,
+                f"{info.filename} uses zip compression method {info.compress_type}, "
+                "which an ODF file never does",
+            )
+        chunks: list[bytes] = []
+        try:
+            with archive.open(info) as member:
+                while chunk := member.read(_READ_CHUNK):
+                    chunks.append(chunk)
+        except (zipfile.BadZipFile, zlib.error, EOFError, NotImplementedError, RuntimeError) as exc:
+            raise _unreadable(path, f"{info.filename} could not be decompressed ({exc})") from exc
+        if _keeps_bytes(info.filename):
+            kept[info.filename] = b"".join(chunks)
+    return kept
 
 
 class _TooDeepError(Exception):
     """An XML part nests elements deeper than :data:`MAX_XML_DEPTH`."""
 
 
+class _TooManySpacesError(Exception):
+    """A ``<text:s>`` run, or all of them in one part, would expand past its bound."""
+
+
+_TEXT_SPACE: Final[tuple[str, str]] = (odf_text.TEXTNS, "s")
+_TEXT_SPACE_COUNT: Final[tuple[str, str]] = (odf_text.TEXTNS, "c")
+
+
 class _DepthLimitedHandler(xml.sax.handler.ContentHandler):
-    """A no-op SAX handler that refuses nesting deeper than :data:`MAX_XML_DEPTH`."""
+    """A no-op SAX handler that refuses deep nesting and oversized space runs.
+
+    Run with namespaces on, so ``text:s`` is recognized under any prefix.
+    """
 
     def __init__(self) -> None:
         super().__init__()
         self._depth = 0
+        self._spaces = 0
 
-    def startElement(self, name: str, attrs: Any) -> None:  # noqa: N802, ARG002 -- SAX API
-        """Count one level down.
+    def startElementNS(  # noqa: N802 -- SAX API
+        self,
+        name: tuple[str | None, str],
+        qname: str | None,  # noqa: ARG002
+        attrs: Any,
+    ) -> None:
+        """Count one level down, and the spaces a ``text:s`` expands to.
 
         Raises:
             _TooDeepError: If the element is nested too deep.
+            _TooManySpacesError: If a ``text:s`` count is not a number, is
+                over :data:`MAX_SPACE_RUN`, or brings the part's total
+                over :data:`MAX_DOCUMENT_SPACES`.
         """
         self._depth += 1
         if self._depth > MAX_XML_DEPTH:
             raise _TooDeepError
+        if name == _TEXT_SPACE:
+            self._count_spaces(attrs.get(_TEXT_SPACE_COUNT))
 
-    def endElement(self, name: str) -> None:  # noqa: N802, ARG002 -- SAX API
+    def _count_spaces(self, count: str | None) -> None:
+        """Add one ``text:s`` run, read the way odfpy reads it, to the part's total.
+
+        Raises:
+            _TooManySpacesError: See :meth:`startElementNS`.
+        """
+        try:
+            run = int(count) if count else 1
+        except ValueError:
+            raise _TooManySpacesError from None
+        self._spaces += max(run, 0)
+        if run > MAX_SPACE_RUN or self._spaces > MAX_DOCUMENT_SPACES:
+            raise _TooManySpacesError
+
+    def endElementNS(  # noqa: N802 -- SAX API
+        self,
+        name: tuple[str | None, str],  # noqa: ARG002
+        qname: str | None,  # noqa: ARG002
+    ) -> None:
         """Count one level up."""
         self._depth -= 1
 
@@ -676,15 +759,28 @@ def _check_well_formed(path: Path, part: str, xml_bytes: bytes) -> None:
 
     Raises:
         SchemaError: If the part is not well-formed XML, uses a
-            construct defusedxml forbids (an entity declaration), or nests
-            elements deeper than :data:`MAX_XML_DEPTH`. The message
-            carries the position, never the part's text.
+            construct defusedxml forbids (an entity declaration), nests
+            elements deeper than :data:`MAX_XML_DEPTH`, or has a
+            ``text:s`` run of spaces over :data:`MAX_SPACE_RUN` (or runs
+            over :data:`MAX_DOCUMENT_SPACES` in all). The message carries
+            the position, never the part's text.
     """
+    parser = defusedxml.sax.make_parser()
+    parser.setFeature(xml.sax.handler.feature_namespaces, True)
+    parser.setContentHandler(_DepthLimitedHandler())
+    source = xml.sax.xmlreader.InputSource()
+    source.setByteStream(io.BytesIO(xml_bytes))
     try:
-        defusedxml.sax.parseString(xml_bytes, _DepthLimitedHandler())
+        parser.parse(source)
     except _TooDeepError:
         raise _unreadable(
             path, f"{part} nests elements more than {MAX_XML_DEPTH} levels deep"
+        ) from None
+    except _TooManySpacesError:
+        raise _unreadable(
+            path,
+            f"{part} has a text:s run of spaces that is not a number or over "
+            f"{MAX_SPACE_RUN}, or runs over {MAX_DOCUMENT_SPACES} spaces in all",
         ) from None
     except xml.sax.SAXParseException as exc:
         raise _unreadable(
@@ -707,10 +803,12 @@ def _preflight(path: Path, archive: zipfile.ZipFile) -> None:
 
     Raises:
         SchemaError: If the file would unpack to more than
-            :data:`MAX_UNPACKED_BYTES`, is password-protected, has no
-            ``content.xml``, or any XML part odfpy would parse is
-            damaged, not well-formed, or nested deeper than
-            :data:`MAX_XML_DEPTH`.
+            :data:`MAX_UNPACKED_BYTES`, uses a compression method other
+            than stored or deflated, has a member that cannot be
+            decompressed, is password-protected, has no ``content.xml``,
+            or any XML part odfpy would parse is not well-formed, nested
+            deeper than :data:`MAX_XML_DEPTH`, or has an oversized
+            ``text:s`` run (see :func:`_check_well_formed`).
     """
     unpacked = sum(info.file_size for info in archive.infolist())
     if unpacked > MAX_UNPACKED_BYTES:
@@ -719,7 +817,10 @@ def _preflight(path: Path, archive: zipfile.ZipFile) -> None:
             f"it would unpack to {unpacked} bytes, more than the "
             f"{MAX_UNPACKED_BYTES // (1024 * 1024)} MiB a database can hold",
         )
-    manifest_bytes = _read_part(path, archive, _MANIFEST_PART)
+    parts = _read_members(path, archive)
+    if _MANIFEST_PART not in parts:
+        raise _unreadable(path, f"it has no {_MANIFEST_PART}")
+    manifest_bytes = parts[_MANIFEST_PART]
     _check_well_formed(path, _MANIFEST_PART, manifest_bytes)
     manifest = defusedxml.ElementTree.fromstring(manifest_bytes)
     if manifest.find(f".//{{{_MANIFEST_NS}}}encryption-data") is not None:
@@ -740,7 +841,7 @@ def _preflight(path: Path, archive: zipfile.ZipFile) -> None:
         raise _unreadable(path, f"it has no {_CONTENT_PART} (the part that holds the sheets)")
     for part in sorted(listed & members):
         if part.rsplit("/", 1)[-1] in _ODFPY_XML_PARTS:
-            _check_well_formed(path, part, _read_part(path, archive, part))
+            _check_well_formed(path, part, parts[part])
 
 
 def read_raw(
