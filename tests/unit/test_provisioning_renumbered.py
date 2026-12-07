@@ -82,7 +82,7 @@ def test_renumbered_error_says_who_it_is_and_hints_the_command() -> None:
         "the node id from the key."
     )
     assert error.hint is not None
-    assert error.hint.endswith("mesh db renumber deadbe01 3a7c19e2")
+    assert error.hint.endswith("`mesh db renumber deadbe01 3a7c19e2`")
     assert (error.old, error.new) == ("!deadbe01", "!3a7c19e2")
     assert error.exit_code == 5
 
@@ -229,7 +229,7 @@ def test_a_pending_keypair_of_a_live_row_refuses_until_the_row_is_moved(
 
     assert PENDING_KEY_EVIDENCE in caught.value.message
     assert caught.value.hint is not None
-    assert caught.value.hint.endswith(renumber_command(_OLD, new))
+    assert caught.value.hint.endswith(f"`{renumber_command(_OLD, new)}`")
 
 
 def test_a_pending_keypair_of_an_archived_row_is_not_used(

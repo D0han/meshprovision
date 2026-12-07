@@ -332,7 +332,7 @@ def _render_admin_key_lines(
             observed_ref = observed_keys.observed_key_ref(key.material)
             lines.append(
                 f"admin key {key.fingerprint} will be filed under {observed_ref!r}; "
-                f"rename it once its owner is known: mesh admin import <REF>={encoded}"
+                f"rename it once its owner is known: `mesh admin import <REF>={encoded}`"
             )
         return (*self_admin_lines, *lines)
     # A malformed key is not filed (see above), so it is not counted either.

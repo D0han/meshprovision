@@ -121,11 +121,11 @@ checked against what [`mesh network`](#mesh-network) last stored: when, in
 the 24 hours before a region's last fetch (at most 48 hours ago), the
 node's [impact level](#mesh-network-impact) was `medium` or `high` -- every
 other node counting, ours included -- one warning goes to stderr, for
-example `warning: !deadbe01 carried 100.0% of Zachód's stored relayed
+example ``warning: !deadbe01 carried 100.0% of Zachód's stored relayed
 traffic in the 24 h before 2026-11-01 01:30; 1 node(s) used it as their
 only first hop; 1 node(s) and 1 gateway(s) got at least half of their
-relayed receptions through it. Applying this plan reboots it. See: mesh
-network impact deadbe01`. It judges the stored traffic alone: the
+relayed receptions through it. Applying this plan reboots it. See:
+`mesh network impact deadbe01` ``. It judges the stored traffic alone: the
 region's node list is not stored, so a relay byte can resolve differently
 than in `mesh network impact`, which asks for it (and has its own
 `--days`). It asks nothing (no request, no contact), changes

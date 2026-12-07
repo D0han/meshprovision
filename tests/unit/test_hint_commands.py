@@ -109,3 +109,43 @@ def test_command_checker_handles_option_values_and_rejects_unknowns() -> None:
     assert _problems("mesh admin import --ref <NAME>") == ["--ref is not an option of `import`"]
     assert _problems("mesh db restor") == ["'restor' is not a subcommand of `db`"]
     assert _problems("mesh -v X status") == ["'X' is not a subcommand of `mesh`"]
+
+
+_COLON_INTRODUCED_BARE_RE = re.compile(r":\s+mesh (?=[a-z])")
+"""``See: mesh ...``, ``by path: mesh ...``: a command the reader is meant to run."""
+
+_COLON_INTRODUCED_EXEMPT: frozenset[str] = frozenset(
+    {
+        # The `mesh health` table caption, printed by the renderer rather than
+        # as a message, points at the per-node view with a NODE placeholder.
+        "health/render.py",
+    }
+)
+
+
+def test_no_command_introduced_by_a_colon_is_left_bare() -> None:
+    # Only a backticked command (or one after "Run: ") gets this
+    # invocation's --db-path/--template-path/--env-file; a bare one would
+    # act on the default files when copied.
+    offenders = [
+        f"{path.relative_to(SRC_ROOT)}:{lineno}: {text!r}"
+        for path in sorted(SRC_ROOT.rglob("*.py"))
+        if path.relative_to(SRC_ROOT).as_posix() not in _COLON_INTRODUCED_EXEMPT
+        for lineno, text in _string_literals(ast.parse(path.read_text(encoding="utf-8")))
+        for match in _COLON_INTRODUCED_BARE_RE.finditer(text)
+        if not text[: match.start() + 1].endswith("Run:")
+    ]
+
+    assert offenders == []
+
+
+def test_the_blank_row_gap_hint_names_verify_with_this_invocations_db_path() -> None:
+    from meshprovision.cli.command_text import with_invocation_globals
+    from meshprovision.db.ods_read import _gap_error
+
+    hint = _gap_error("Nodes", 12).hint
+    assert hint is not None
+    with cli.make_context("mesh", ["--db-path", "my fleet.ods", "db", "verify"]):
+        shown = with_invocation_globals(hint)
+
+    assert "`mesh --db-path 'my fleet.ods' db verify`" in shown

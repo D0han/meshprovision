@@ -325,7 +325,7 @@ def _gap_error(name: str, ods_row: int) -> DbIntegrityError:
         hint=(
             "Open the file in LibreOffice Calc and delete the blank row "
             "block (Select rows -> Delete Rows, not just Delete Contents), "
-            "then re-run mesh db verify."
+            "then re-run `mesh db verify`."
         ),
     )
 

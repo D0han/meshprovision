@@ -77,7 +77,7 @@ def test_a_sole_first_hop_gives_a_note(tmp_path: Path) -> None:
         "!deadbe01 carried 100.0% of PL's stored relayed traffic in the 24 h before "
     )
     assert "; 1 node(s) used it as their only first hop; 1 node(s) and 1 gateway(s) got" in note
-    assert note.endswith("Applying this plan reboots it. See: mesh network impact deadbe01")
+    assert note.endswith("Applying this plan reboots it. See: `mesh network impact deadbe01`")
 
 
 def test_a_low_node_gets_none(tmp_path: Path) -> None:
@@ -203,7 +203,7 @@ def test_a_plan_that_renumbers_the_node_says_so(tmp_path: Path) -> None:
     assert note is not None
     assert note.endswith(
         "Applying this plan reboots it and changes its node id (firmware >= 2.8 derives it "
-        "from the new key). See: mesh network impact deadbe01"
+        "from the new key). See: `mesh network impact deadbe01`"
     )
 
 

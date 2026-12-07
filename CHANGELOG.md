@@ -774,6 +774,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- More commands that messages name now repeat the `--db-path` (and
+  `--template-path`, `--env-file`) given on the command line, as the
+  others do: restoring an unconfirmed known-good copy by path (now also
+  shell-quoted), `mesh adopt --show-admin-keys`'s `mesh admin import`
+  lines, the `mesh db renumber` refusal, `mesh provision`'s `mesh network
+  impact` note, the blank-row database error's `mesh db verify` and `mesh
+  admin import`'s usage example. Copied as printed, they acted on the
+  default database.
 - Text with a `:name:` run in it (a database path such as `site:ab:1.ods`,
   a BLE address such as `C0:AB:CD:12:34:56`, a node name in a table) now
   prints as given: Rich used to replace the run with an emoji, also inside

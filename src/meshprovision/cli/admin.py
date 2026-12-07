@@ -136,7 +136,7 @@ def parse_assignment(raw: str) -> tuple[str, str]:
     if not sep:
         raise SettingsError(
             f"Expected REF=BASE64, got {raw!r}.",
-            hint="Example: mesh admin import ADMIN1=<base64 public key>",
+            hint="Example: `mesh admin import ADMIN1=<base64 public key>`",
         )
     ref = ref.strip()
     b64 = b64.strip()

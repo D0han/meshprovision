@@ -66,7 +66,7 @@ def test_a_node_others_depend_on_is_warned_about_before_applying(
     assert _WARNING in result.stderr
     assert "of Zachód's stored relayed traffic in the 24 h before " in result.stderr
     assert "1 node(s) used it as their only first hop" in result.stderr
-    assert f"Applying this plan reboots it. See: mesh network impact {_NODE}" in result.stderr
+    assert f"Applying this plan reboots it. See: `mesh network impact {_NODE}`" in result.stderr
     assert _WARNING not in result.stdout
     assert iface.localNode.written_sections
 
@@ -218,3 +218,19 @@ def test_a_cache_dir_others_can_write_skips_the_note_but_not_the_run(
     assert "warning: Maintenance note skipped: Refusing to use the cache directory" in result.stderr
     assert _WARNING not in result.stderr
     assert iface.localNode.written_sections
+
+
+def test_the_maintenance_note_names_impact_with_this_runs_db_path(
+    runner: CliRunner, env: dict[str, str], bus: DeviceBus
+) -> None:
+    bus.use(FakeMeshInterface(_NODE))
+    _seed_store(env)
+    db_path = env["MESHPROVISION_DB_PATH"]
+    without = {key: value for key, value in env.items() if key != "MESHPROVISION_DB_PATH"}
+
+    result = invoke(
+        runner, ["--db-path", db_path, "provision", "--port", "/dev/ttyFAKE0", "--yes"], without
+    )
+
+    assert result.exit_code == 0, result.output
+    assert f"See: `mesh --db-path {db_path} network impact {_NODE}`" in result.stderr

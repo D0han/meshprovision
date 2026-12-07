@@ -103,7 +103,7 @@ def renumbered_error(old: NodeId, new: NodeId, *, evidence: str) -> NodeRenumber
         "derives the node id from the key.",
         old=old.display,
         new=new.display,
-        hint=f"Move its database row to the new id, then re-run: {renumber_command(old, new)}",
+        hint=f"Move its database row to the new id, then re-run: `{renumber_command(old, new)}`",
     )
 
 

@@ -194,5 +194,5 @@ def _sentence(
         else "reboots it"
     )
     return (
-        "; ".join(parts) + f". Applying this plan {applying}. See: mesh network impact {node.hex}"
+        "; ".join(parts) + f". Applying this plan {applying}. See: `mesh network impact {node.hex}`"
     )

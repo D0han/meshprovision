@@ -263,6 +263,28 @@ def _device(node: NodeId, keypair: KeyPair, **kwargs: object) -> FakeMeshInterfa
     return iface
 
 
+def test_the_renumber_command_in_the_refusal_names_this_runs_db_path(
+    runner: CliRunner,
+    env: dict[str, str],
+    bus: DeviceBus,
+    seed_db: Callable[..., Path],
+    keypair: KeyPair,
+) -> None:
+    db_path = _seed_keyed(seed_db, keypair)
+    new = key_derived_id(keypair.public)
+    bus.use(_device(new, keypair))
+    without = {key: value for key, value in env.items() if key != "MESHPROVISION_DB_PATH"}
+
+    result = invoke(
+        runner,
+        ["--db-path", str(db_path), "provision", "--port", "/dev/ttyFAKE0", "--yes"],
+        without,
+    )
+
+    assert result.exit_code == ExitCode.PROVISIONING
+    assert f"`mesh --db-path {db_path} db renumber {_OLD.hex} {new.hex}`" in result.stderr
+
+
 @pytest.mark.parametrize("command", ["provision", "adopt"])
 def test_a_node_reporting_the_id_derived_from_a_rows_key_is_refused_with_the_command(
     runner: CliRunner,

@@ -44,6 +44,7 @@ single CWD-relative location shared by every same-named database.
 
 from __future__ import annotations
 
+import shlex
 from collections.abc import Callable
 from datetime import UTC, datetime
 from pathlib import Path
@@ -507,7 +508,8 @@ def db_restore(
             raise AtomicWriteError(
                 f"The known-good copy at {status.info.path} could not be confirmed as this "
                 f"database's ({provenance_reason(status)}). If you have checked it really is "
-                f"this database's, restore it by path: mesh db restore {status.info.path}",
+                f"this database's, restore it by path: "
+                f"`mesh db restore {shlex.quote(str(status.info.path))}`",
                 path=str(path),
             )
         resolved_backup = status.info.path
@@ -524,7 +526,7 @@ def db_restore(
         raise click.Abort()
 
     list_hint = (
-        f"mesh db backup --list --backup-dir {backup_dir}"
+        f"mesh db backup --list --backup-dir {shlex.quote(str(backup_dir))}"
         if backup_dir is not None
         else "mesh db backup --list"
     )

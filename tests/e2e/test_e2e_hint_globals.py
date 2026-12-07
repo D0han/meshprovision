@@ -7,19 +7,24 @@ hint below must name the same ``--db-path``/``--template-path``.
 
 from __future__ import annotations
 
+import shlex
 from pathlib import Path
 from typing import TYPE_CHECKING
 
 import pytest
 
+from meshprovision.db import backups
 from meshprovision.db.nodes import NodeRecord
 from tests.conftest import WIDE_TERMINAL_COLUMNS
-from tests.e2e.conftest import invoke
+from tests.e2e.conftest import FakeMeshInterface, invoke
 
 if TYPE_CHECKING:
     from collections.abc import Callable
 
     from click.testing import CliRunner
+
+    from meshprovision.crypto.keys import KeyPair
+    from tests.e2e.conftest import DeviceBus
 
 pytestmark = pytest.mark.e2e
 
@@ -133,3 +138,63 @@ def test_a_missing_database_path_with_a_colon_code_prints_verbatim(
     assert result.exit_code == 4
     assert f"Node database not found: {missing}" in result.stderr
     assert f"`mesh --db-path {missing} init`" in result.stderr
+
+
+def test_an_unverified_known_good_hint_names_its_db_path_and_quotes_the_copy(
+    runner: CliRunner, env: dict[str, str], seed_db: Callable[..., Path], tmp_path: Path
+) -> None:
+    seeded = seed_db(nodes=[NodeRecord(node_id="deadbe01", short_name="MT00", region="EU_868")])
+    db_path = tmp_path / "my fleet" / "fleet2.ods"
+    db_path.parent.mkdir()
+    db_path.write_bytes(seeded.read_bytes())
+    other = _without_db_path(env)
+    assert invoke(runner, ["--db-path", str(db_path), "db", "verify"], other).exit_code == 0
+    copy = backups.backup_dir_for(db_path) / "fleet2.known-good.ods"
+    copy.with_suffix(".json").unlink()  # a copy left by an older version: unverified
+    db_path.write_bytes(b"not a zip file at all")
+
+    result = invoke(
+        runner, ["--db-path", str(db_path), "db", "restore", "--known-good", "--yes"], other
+    )
+
+    assert result.exit_code == 4
+    assert (
+        f"`mesh --db-path {shlex.quote(str(db_path))} db restore {shlex.quote(str(copy))}`"
+        in result.stderr
+    )
+
+
+def test_an_admin_key_import_line_names_its_db_path(
+    runner: CliRunner,
+    env: dict[str, str],
+    bus: DeviceBus,
+    keypair_factory: Callable[[], KeyPair],
+) -> None:
+    db_path = Path(env["MESHPROVISION_DB_PATH"])
+    iface = bus.use(FakeMeshInterface("deadbe01"))
+    iface.localNode.localConfig.security.admin_key.append(keypair_factory().public)
+
+    result = invoke(
+        runner,
+        [
+            *("--db-path", str(db_path), "adopt", "--port", "/dev/ttyFAKE0"),
+            *("--dry-run", "--show-admin-keys"),
+        ],
+        _without_db_path(env),
+    )
+
+    assert result.exit_code == 0
+    assert f"`mesh --db-path {db_path} admin import <REF>=" in result.stderr
+
+
+def test_an_admin_import_usage_hint_names_its_db_path(
+    runner: CliRunner, env: dict[str, str], seed_db: Callable[..., Path]
+) -> None:
+    db_path = seed_db(nodes=[])
+
+    result = invoke(
+        runner, ["--db-path", str(db_path), "admin", "import", "ADMIN1"], _without_db_path(env)
+    )
+
+    assert result.exit_code != 0
+    assert f"`mesh --db-path {db_path} admin import ADMIN1=<base64 public key>`" in result.stderr
