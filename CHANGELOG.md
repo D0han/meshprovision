@@ -33,6 +33,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   status --json --detail full`). It ignores values heard more than 7 days
   ago or not more than 5 minutes after the row's last update, and rows
   `mesh adopt` records. It never changes the verdict or the exit code.
+- `mesh provision` warns (`name_matches_active_row`) when a node it does
+  not know (FOREIGN) has the short or long name of an active database row,
+  naming the row; factory-default names are not compared. On firmware 2.8 a
+  node that lost its key comes back under a new id with a new key, so only
+  its names tie it to its row: the warning names the `mesh db renumber OLD
+  NEW --force` to run instead of enrolling it as a second node, which left
+  the old row, and any admin reference to its key, in place.
 - `mesh provision` warns (`primary_name_moves_slot`) when the device's
   primary channel name puts a preset with two frequency slots
   (`LONG_MODERATE` or `LONG_SLOW` in `EU_868`) on the other slot than an

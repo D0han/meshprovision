@@ -89,6 +89,7 @@ from meshprovision.provisioning.renumbered import (
     refuse_renumbered,
     region_first_refusal,
     renumbered_pending,
+    same_name_rows,
 )
 
 if TYPE_CHECKING:
@@ -468,6 +469,11 @@ def _gather_plan_inputs(
         allow_weak_admin_key=opts.allow_weak_admin_key,
         node_key_admin_refs=admin_refs,
         pending_keypair_recovered=pending_matches,
+        same_name_rows=(
+            same_name_rows(live, nodes=db.nodes)
+            if detection.state is detect.NodeState.FOREIGN
+            else ()
+        ),
     )
     # The recovered file's own path, which may carry an older spelling of
     # the database's name (see pending_keys.load_pending).

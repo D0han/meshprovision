@@ -38,6 +38,7 @@ class PlanWarningCode(StrEnum):
     DEVICE_KEY_DIFFERS_FROM_DB = "device_key_differs_from_db"
     LOCKDOWN_NOT_AUTHORIZED = "lockdown_not_authorized"
     FOREIGN_NODE = "foreign_node"
+    NAME_MATCHES_ACTIVE_ROW = "name_matches_active_row"
     RESOLVED_ADMIN_KEY_FORCED = "resolved_admin_key_forced"
     RESOLVED_ADMIN_KEY_REJECTED = "resolved_admin_key_rejected"
     LIVE_ADMIN_KEY_REVOKED = "live_admin_key_revoked"

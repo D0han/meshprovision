@@ -120,6 +120,20 @@ refusal prints against the one the device itself shows), then re-run
 `mesh provision` on it. The refusal's own stderr message names the exact
 command to run.
 
+On firmware 2.8 and later, a device that lost its key also comes back
+under a new node id, the one derived from its new key, so `mesh provision`
+sees a node it does not know (FOREIGN), not a key change, and only the
+device's names still tie it to its row. The plan warns
+(`name_matches_active_row`) when its short or long name is an active
+row's. Decline, run the `mesh db renumber OLD NEW --force` the warning
+names (`--force` because no recorded key proves the new id), and re-run
+`mesh provision`: the row, its keys and every admin key reference to them
+move to the new id, and the re-run records the device's new key, or, when
+the old key is an authorized admin key, refuses as above and names the
+`mesh admin import --overwrite` to run. Accepting the plan instead enrolls
+the device as another node and leaves the old row, with the key the
+device no longer holds, authorized wherever it was.
+
 ## CVE-2025-52464 and the weak-key audit
 
 **"Repeated Public/Private Keypairs"**, CVSS 9.5, affects firmware

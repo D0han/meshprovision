@@ -41,6 +41,7 @@ __all__ = [
     "LockdownDecision",
     "LockdownReason",
     "NameChange",
+    "NameMatch",
     "PlanInputs",
     "SectionChange",
 ]
@@ -185,6 +186,22 @@ class SectionChange:
             :attr:`ChangePlan.sections` -- see :attr:`changes`.
         """
         return len(self.changes) == 0
+
+
+@dataclass(frozen=True, slots=True)
+class NameMatch:
+    """An active database row that has a FOREIGN device's live name.
+
+    Found by the caller (see :func:`meshprovision.provisioning.renumbered.same_name_rows`).
+
+    Attributes:
+        node: The row's node id.
+        fields: Which live names it shares, ``"short_name"`` and/or
+            ``"long_name"``, in that order.
+    """
+
+    node: NodeId
+    fields: tuple[str, ...]
 
 
 @dataclass(frozen=True, slots=True)
@@ -369,6 +386,11 @@ class PlanInputs:
             ``bool`` call argument, not a :class:`~meshprovision.
             provisioning.plan_admin_keys.KeyPlan` field (see that class's
             module docstring).
+        same_name_rows: For a FOREIGN device, the active database rows
+            whose short or long name equals the device's live one (factory
+            default names excluded), found by the caller: on firmware
+            >= 2.8 such a device may be one of them, renumbered after it
+            lost its key.
     """
 
     live: detect.LiveConfig
@@ -389,6 +411,7 @@ class PlanInputs:
     allow_weak_admin_key: bool = False
     node_key_admin_refs: tuple[str, ...] = ()
     pending_keypair_recovered: bool = False
+    same_name_rows: tuple[NameMatch, ...] = ()
 
     def __repr__(self) -> str:
         """Return a repr that never exposes :attr:`ble_pin` or :attr:`db_public_key`.
@@ -414,7 +437,8 @@ class PlanInputs:
             f"allow_lockdown={self.allow_lockdown!r}, "
             f"allow_weak_admin_key={self.allow_weak_admin_key!r}, "
             f"node_key_admin_refs={self.node_key_admin_refs!r}, "
-            f"pending_keypair_recovered={self.pending_keypair_recovered!r})"
+            f"pending_keypair_recovered={self.pending_keypair_recovered!r}, "
+            f"same_name_rows={self.same_name_rows!r})"
         )
 
 

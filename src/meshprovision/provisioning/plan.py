@@ -95,6 +95,7 @@ from meshprovision.provisioning.plan_types import (
     LockdownDecision,
     LockdownReason,
     NameChange,
+    NameMatch,
     PlanInputs,
     SectionChange,
 )
@@ -108,6 +109,7 @@ __all__ = [
     "LockdownDecision",
     "LockdownReason",
     "NameChange",
+    "NameMatch",
     "PlanInputs",
     "PlanWarning",
     "PlanWarningCode",
@@ -579,6 +581,42 @@ def _peers_keep_old_key_warning(node: str) -> PlanWarning:
     )
 
 
+def _same_name_warnings(inputs: PlanInputs) -> tuple[PlanWarning, ...]:
+    """Name each active row whose name a FOREIGN device has (see ``same_name_rows``).
+
+    On firmware >= 2.8 such a device may be that row's node, renumbered
+    after it lost its key: nothing else ties it to the row, since its key
+    is new. ``mesh db renumber --force`` moves the row (its notes, its
+    keys and every admin reference to them) to the new id; the re-run
+    then adopts the device's new key, or refuses with the admin-key
+    rotation steps when the old key was an authorized admin key.
+
+    Args:
+        inputs: The plan inputs.
+
+    Returns:
+        One warning per row in :attr:`PlanInputs.same_name_rows`.
+    """
+    live = inputs.live
+    live_names = {"short_name": live.short_name, "long_name": live.long_name}
+    renumbers = derives_node_id_from_key(live.firmware_version)
+    warnings: list[PlanWarning] = []
+    for match in inputs.same_name_rows:
+        names = " and ".join(f"{field} {live_names[field]!r}" for field in match.fields)
+        message = (
+            f"{live.node_id.display} has the {names} of active database node "
+            f"{match.node.display}; applying this plan enrolls it as another node."
+        )
+        if renumbers:
+            message += (
+                " If it is that node, renumbered by firmware >= 2.8 after it lost its key, "
+                f"decline, run `mesh db renumber {match.node.hex} {live.node_id.hex} --force` "
+                "and re-run."
+            )
+        warnings.append(PlanWarning(PlanWarningCode.NAME_MATCHES_ACTIVE_ROW, message))
+    return tuple(warnings)
+
+
 def build_plan(inputs: PlanInputs) -> ChangePlan:
     """Build an exact, deterministic :class:`ChangePlan` from resolved inputs.
 
@@ -732,6 +770,7 @@ def build_plan(inputs: PlanInputs) -> ChangePlan:
                 "like a factory-default node; it may belong to someone else.",
             )
         )
+        warnings.extend(_same_name_warnings(inputs))
 
     sections = _assemble_sections(
         config_sections,

@@ -16,7 +16,7 @@ from meshprovision.db.schema import KeyOrigin, KeyType, ManagementMode
 from meshprovision.errors import NodeRenumberedError
 from meshprovision.nodeid import NodeId, key_derived_id
 from meshprovision.provisioning import detect
-from meshprovision.provisioning.plan import ChangePlan, PlanInputs, build_plan
+from meshprovision.provisioning.plan import ChangePlan, NameMatch, PlanInputs, build_plan
 from meshprovision.provisioning.renumbered import (
     PENDING_KEY_EVIDENCE,
     SAME_KEY_EVIDENCE,
@@ -27,6 +27,7 @@ from meshprovision.provisioning.renumbered import (
     renumbered_error,
     renumbered_pending,
     renumbered_row,
+    same_name_rows,
 )
 from tests.unit.apply_fakes import minimal_template
 from tests.unit.conftest import make_security
@@ -352,3 +353,84 @@ def test_a_keyed_device_is_still_refused_unless_it_surely_keeps_its_id(
         plan, live = _keyed_region_plan(make_live, mixed)
 
     assert region_first_refusal(plan, live) is not None
+
+
+_NEW: Final = NodeId.from_hex("3a7c19e2")
+
+
+def _named_live(
+    make_live: Callable[..., LiveConfig], *, short: str, long: str, firmware: str = "2.8.3"
+) -> LiveConfig:
+    return make_live(
+        minimal_template(),
+        node_id=_NEW.hex,
+        short_name=short,
+        long_name=long,
+        firmware_version=firmware,
+    )
+
+
+def test_same_name_rows_names_each_active_row_and_which_names_match(
+    make_live: Callable[..., LiveConfig], nodes: NodeRepository
+) -> None:
+    _row(nodes, _OLD.hex, short_name="MT01", long_name="Roof MT01")
+    _row(nodes, "cafe0002", short_name="MT02", long_name="roof mt01")
+    _row(nodes, "cafe0003", short_name="MT03", long_name="Mast MT03")
+    live = _named_live(make_live, short="mt01", long="Roof MT01")
+
+    assert same_name_rows(live, nodes=nodes) == (
+        NameMatch(node=NodeId.from_hex("cafe0002"), fields=("long_name",)),
+        NameMatch(node=_OLD, fields=("short_name", "long_name")),
+    )
+
+
+def test_same_name_rows_skips_archived_rows_its_own_row_and_factory_names(
+    make_live: Callable[..., LiveConfig], nodes: NodeRepository
+) -> None:
+    """A retired row's names are free; every unnamed device has a factory name."""
+    _row(nodes, _OLD.hex, short_name="MT01", long_name="Roof MT01", archived_at=_EARLIER)
+    _row(nodes, _NEW.hex, short_name="MT01", long_name="Roof MT01")
+    _row(nodes, "cafe0003", short_name="19e2", long_name="Meshtastic 19e2")
+
+    assert same_name_rows(_named_live(make_live, short="MT01", long="Roof MT01"), nodes=nodes) == ()
+    assert (
+        same_name_rows(_named_live(make_live, short="19e2", long="Meshtastic 19e2"), nodes=nodes)
+        == ()
+    )
+
+
+@pytest.mark.parametrize(("firmware", "renumbers"), [("2.8.3", True), ("2.7.11", False)])
+def test_a_foreign_plan_warns_about_each_same_name_row(
+    make_live: Callable[..., LiveConfig], firmware: str, renumbers: bool
+) -> None:
+    live = _named_live(make_live, short="MT01", long="Roof MT01", firmware=firmware)
+    inputs = PlanInputs(
+        live=live,
+        template=minimal_template(),
+        state=detect.NodeState.FOREIGN,
+        same_name_rows=(NameMatch(node=_OLD, fields=("short_name", "long_name")),),
+    )
+
+    warnings = [w for w in build_plan(inputs).warnings if w.code == "name_matches_active_row"]
+
+    assert len(warnings) == 1
+    assert warnings[0].message.startswith(
+        "!3a7c19e2 has the short_name 'MT01' and long_name 'Roof MT01' of active database "
+        "node !deadbe01; applying this plan enrolls it as another node."
+    )
+    command = "`mesh db renumber deadbe01 3a7c19e2 --force`"
+    assert (command in warnings[0].message) is renumbers
+
+
+def test_only_a_foreign_plan_warns_about_same_name_rows(
+    make_live: Callable[..., LiveConfig],
+) -> None:
+    live = _named_live(make_live, short="MT01", long="Roof MT01")
+    inputs = PlanInputs(
+        live=live,
+        template=minimal_template(),
+        state=detect.NodeState.FACTORY,
+        same_name_rows=(NameMatch(node=_OLD, fields=("short_name",)),),
+    )
+
+    assert all(w.code != "name_matches_active_row" for w in build_plan(inputs).warnings)

@@ -36,6 +36,8 @@ from meshprovision.db.schema import KeyType, is_canonical_node_owner
 from meshprovision.errors import NodeRenumberedError, PlanConflictError
 from meshprovision.firmware import derives_node_id_from_key
 from meshprovision.nodeid import NodeId, key_derived_id
+from meshprovision.provisioning.detect import is_factory_long_name, is_factory_short_name
+from meshprovision.provisioning.plan_types import NameMatch
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -58,6 +60,7 @@ __all__ = [
     "renumbered_error",
     "renumbered_pending",
     "renumbered_row",
+    "same_name_rows",
 ]
 
 SAME_KEY_EVIDENCE: Final[str] = "same public key"
@@ -140,6 +143,43 @@ def renumbered_row(
     if record is None or record.is_archived:
         return None
     return record
+
+
+def same_name_rows(live: LiveConfig, *, nodes: NodeRepository) -> tuple[NameMatch, ...]:
+    """Find the active rows that have a device's live short or long name.
+
+    For a device whose id has no row, to say which node it may be when
+    :func:`renumbered_row` cannot tell: one that lost its key comes back
+    under a new id with a new key, so only its names still match. Names
+    are compared by ``casefold()``, as name allocation does; archived rows
+    are skipped (their names are free) and a factory-default name is
+    never compared (every unnamed device has one).
+
+    Args:
+        live: The device's live configuration.
+        nodes: The node repository.
+
+    Returns:
+        One :class:`~meshprovision.provisioning.plan_types.NameMatch` per
+        matching row, in the ``Nodes`` sheet's order.
+    """
+    short = "" if is_factory_short_name(live.short_name, live.node_id) else live.short_name
+    long = "" if is_factory_long_name(live.long_name, live.node_id) else live.long_name
+    matches = []
+    for record in nodes.all():
+        if record.is_archived or record.node_id == live.node_id.hex:
+            continue
+        fields = tuple(
+            field
+            for field, live_name, row_name in (
+                ("short_name", short, record.short_name),
+                ("long_name", long, record.long_name),
+            )
+            if live_name and live_name.casefold() == row_name.casefold()
+        )
+        if fields:
+            matches.append(NameMatch(node=record.node, fields=fields))
+    return tuple(matches)
 
 
 def refuse_renumbered(live: LiveConfig, *, nodes: NodeRepository, keys: KeyRepository) -> None:

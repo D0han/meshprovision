@@ -436,6 +436,7 @@ warning has none).
 | `device_key_differs_from_db` | The device's public key differs from the Keys sheet: the device's key is adopted, not overwritten |
 | `lockdown_not_authorized` | The safety gates for `security.is_managed` pass but `--allow-lockdown` was not given: it stays false |
 | `foreign_node` | The node is not in the database and does not look like a factory-default node |
+| `name_matches_active_row` | A FOREIGN node has the short or long name of an active database row (factory-default names are not compared). On firmware 2.8 and later it may be that node, renumbered after it lost its key: the warning names the `mesh db renumber OLD NEW --force` to run before re-running, instead of enrolling it as another node (see [Security](security.md#rotating-an-admin-nodes-key)) |
 | `resolved_admin_key_forced` | An admin key that failed the weak-key audit is authorized anyway (`--allow-weak-admin-key`) |
 | `resolved_admin_key_rejected` | An admin key failed the weak-key audit, or is all-zero or a small-order point, and is not authorized |
 | `live_admin_key_revoked` | An admin key on the device that `admin_nodes` does not name is removed |

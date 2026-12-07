@@ -846,3 +846,120 @@ def test_adopt_ignores_a_pending_keypair_whose_id_has_no_row(
 
     assert result.exit_code == 0, result.stderr
     assert [row["node_id"] for row in ods.load_database(db_path).nodes] == [new.hex]
+
+
+def test_a_2_8_node_that_lost_its_key_is_named_by_its_old_names_and_renumbered(
+    runner: CliRunner,
+    env: dict[str, str],
+    bus: DeviceBus,
+    seed_db: Callable[..., Path],
+    keypair: KeyPair,
+) -> None:
+    """Its new key ties it to no row: only its names say which node it is.
+
+    The warning's command is then run as named, and the re-run adopts the
+    device's new key on the moved row: one row, not a second enrolment.
+    """
+    pub, priv = KeyRecord.for_keypair(_OLD.hex, keypair, origin=KeyOrigin.GENERATED)
+    db_path = seed_db(
+        nodes=[
+            NodeRecord(
+                node_id=_OLD.hex,
+                management=ManagementMode.TEMPLATE,
+                short_name="MT01",
+                long_name="Roof MT01",
+            )
+        ],
+        keys=[pub, priv],
+    )
+    lost = generate_keypair()
+    new = key_derived_id(lost.public)
+    iface = _device(new, lost, short_name="MT01", long_name="Roof MT01", firmware_version=_FW_28)
+    iface.localNode.localConfig.lora.region = 3  # EU_868, as the example template wants
+    bus.use(iface)
+    command = f"mesh db renumber {_OLD.hex} {new.hex} --force"
+
+    preview = invoke(runner, ["provision", "--port", "/dev/ttyFAKE0", "--dry-run", "--json"], env)
+
+    assert preview.exit_code == 0, preview.stderr
+    warnings = [
+        w["message"]
+        for w in json.loads(preview.stdout)["plan"]["warnings"]
+        if w["code"] == "name_matches_active_row"
+    ]
+    assert len(warnings) == 1
+    assert f"of active database node {_OLD.display}" in warnings[0]
+    assert f"`{command}`" in warnings[0]
+
+    moved = invoke(runner, [*command.split()[1:], "--yes"], env)
+    assert moved.exit_code == 0, moved.stderr
+
+    result = invoke(runner, ["provision", "--port", "/dev/ttyFAKE0", "--yes"], env)
+
+    assert result.exit_code == 0, result.stderr
+    assert "name_matches_active_row" not in result.stdout
+    loaded = ods.load_database(db_path)
+    assert [(row["node_id"], row["short_name"]) for row in loaded.nodes] == [(new.hex, "MT01")]
+    records = {row["key_ref"]: KeyRecord.from_row(row) for row in loaded.keys}
+    assert records[f"{new.hex}_pub"].material() == lost.public
+    assert records[f"{new.hex}_pub"].origin is KeyOrigin.CAPTURED
+
+
+def test_a_factory_named_foreign_node_is_not_tied_to_a_row_by_its_name(
+    runner: CliRunner,
+    env: dict[str, str],
+    bus: DeviceBus,
+    seed_db: Callable[..., Path],
+    keypair: KeyPair,
+) -> None:
+    """Every unnamed device has the factory short name form: no false match."""
+    seed_db(
+        nodes=[
+            NodeRecord(
+                node_id=_OLD.hex,
+                management=ManagementMode.TEMPLATE,
+                short_name="19e2",
+                long_name="Roof MT01",
+            )
+        ]
+    )
+    iface = _device(
+        NodeId.from_hex("3a7c19e2"), keypair, short_name="19e2", long_name="Somebody's radio"
+    )
+    bus.use(iface)
+
+    result = invoke(runner, ["provision", "--port", "/dev/ttyFAKE0", "--dry-run"], env)
+
+    assert result.exit_code == 0, result.stderr
+    assert "FOREIGN" in result.stderr
+    assert "of active database node" not in result.output
+
+
+def test_a_renumbered_node_whose_lost_key_was_an_admin_key_is_refused_after_the_move(
+    runner: CliRunner,
+    env: dict[str, str],
+    bus: DeviceBus,
+    seed_db: Callable[..., Path],
+    keypair: KeyPair,
+) -> None:
+    """The move keeps the admin references; the re-run then refuses the new key."""
+    db_path = _seed_keyed(seed_db, keypair, short_name="MT01", long_name="Roof MT01")
+    lost = generate_keypair()
+    new = key_derived_id(lost.public)
+    iface = _device(new, lost, short_name="MT01", long_name="Roof MT01", firmware_version=_FW_28)
+    iface.localNode.localConfig.lora.region = 3  # EU_868, as the example template wants
+    bus.use(iface)
+
+    moved = invoke(runner, ["db", "renumber", _OLD.hex, new.hex, "--force", "--yes"], env)
+    assert moved.exit_code == 0, moved.stderr
+    before = db_fingerprint(db_path)
+
+    result = invoke(runner, ["provision", "--port", "/dev/ttyFAKE0", "--yes"], env)
+
+    assert result.exit_code == ExitCode.PROVISIONING
+    assert f"key would change while it backs authorized admin key(s): {new.hex}_pub" in (
+        result.stderr
+    )
+    assert f"mesh admin import --overwrite {new.hex}=" in result.stderr
+    assert db_fingerprint(db_path) == before
+    assert iface.localNode.written_sections == []
