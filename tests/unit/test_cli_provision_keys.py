@@ -96,6 +96,26 @@ def test_capture_proven_private_key_never_fills_an_alias_holding_different_publi
     assert "Recorded the device's private key for !deadbe01" in lines[0]
 
 
+def test_capture_proven_private_key_leaves_an_alias_whose_private_key_already_derives(
+    capture_db: SimpleNamespace, keypair: KeyPair
+) -> None:
+    _seed(capture_db.keys, _NODE.hex, KeyType.ADMIN_PUBLIC, keypair.public)
+    _seed(capture_db.keys, _ALIAS, KeyType.ADMIN_PUBLIC, keypair.public)
+    _seed(capture_db.keys, _ALIAS, KeyType.ADMIN_PRIVATE, keypair.private)
+
+    lines = capture_proven_private_key(
+        capture_db,  # type: ignore[arg-type]
+        node_id=_NODE,
+        live_private_key=keypair.private,
+        now=_NOW,
+    )
+
+    alias_private = capture_db.keys.find(f"{_ALIAS}_priv")
+    assert alias_private is not None
+    assert alias_private.origin is KeyOrigin.IMPORTED
+    assert not any(_ALIAS in line for line in lines)
+
+
 # --- register_admin_alias ------------------------------------------------
 
 

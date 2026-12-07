@@ -538,6 +538,17 @@ def test_a_known_only_mode_already_on_older_firmware_is_not_written_but_warned()
     assert _known_only_warned(plan)
 
 
+def test_a_known_only_mode_already_on_dropping_firmware_is_not_refused() -> None:
+    # Nothing is written to the device section, so nothing can lock the
+    # client out: the refusal applies only to a plan that writes it.
+    template = _template("device:\n  rebroadcast_mode: KNOWN_ONLY\n")
+    live = live_config_from_template(template, firmware_version="2.8.3.51ac6ea")
+
+    plan = build_plan(PlanInputs(live=live, template=template, state=detect.NodeState.PROVISIONED))
+
+    assert plan.section("device") is None
+
+
 def test_another_rebroadcast_mode_gets_no_known_only_warning() -> None:
     template = _template("device:\n  rebroadcast_mode: LOCAL_ONLY\n")
     live = live_config_from_template(
