@@ -26,6 +26,7 @@ __all__ = [
     "default_known_bad_keys_path",
     "load_known_bad_keys",
     "parse_known_bad_keys",
+    "read_known_bad_keys_text",
 ]
 
 _logger = logging.getLogger(__name__)
@@ -203,6 +204,35 @@ def parse_known_bad_keys(text: str, *, source: str = "<string>") -> tuple[bytes,
     return tuple(seen)
 
 
+def read_known_bad_keys_text(path: Path) -> str:
+    """Read a blocklist file as UTF-8 text, tolerating a leading BOM.
+
+    An editor's UTF-8 byte-order mark would otherwise glue itself onto
+    the first line, so a first-line ``#`` comment stops being one.
+
+    Args:
+        path: The blocklist file.
+
+    Returns:
+        The file's text, without any leading BOM.
+
+    Raises:
+        KeyMaterialError: If the file cannot be read or is not UTF-8.
+    """
+    try:
+        return path.read_text(encoding="utf-8-sig")
+    except OSError as exc:
+        raise KeyMaterialError(
+            f"blocklist file could not be read: {path}",
+            reason="blocklist file could not be read",
+        ) from exc
+    except UnicodeDecodeError as exc:
+        raise KeyMaterialError(
+            f"blocklist file is not UTF-8 text: {path}",
+            reason="blocklist file is not UTF-8 text",
+        ) from exc
+
+
 def load_known_bad_keys(
     path: Path | None = None, *, db_path: Path | None = None
 ) -> frozenset[bytes]:
@@ -259,14 +289,7 @@ def load_known_bad_keys(
     if cached is not None:
         return cached
 
-    try:
-        text = resolved.read_text(encoding="utf-8")
-    except OSError as exc:
-        raise KeyMaterialError(
-            f"blocklist file could not be read: {resolved}",
-            reason="blocklist file could not be read",
-        ) from exc
-
+    text = read_known_bad_keys_text(resolved)
     parsed = parse_known_bad_keys(text, source=str(resolved))
     result = frozenset(parsed) | frozenset(SMALL_ORDER_POINTS)
     _blocklist_cache[cache_key] = result

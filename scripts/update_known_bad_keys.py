@@ -186,12 +186,15 @@ def _read_candidate_tokens(source: str) -> list[str]:
         The non-blank, comment-stripped tokens, in file order.
 
     Raises:
-        MeshprovisionError: If ``source`` names a file that cannot be read.
+        MeshprovisionError: If ``source`` names a file that cannot be read
+            or is not UTF-8 text.
     """
     try:
-        text = sys.stdin.read() if source == "-" else Path(source).read_text(encoding="utf-8")
+        text = sys.stdin.read() if source == "-" else Path(source).read_text(encoding="utf-8-sig")
     except OSError as exc:
         raise MeshprovisionError(f"could not read source file: {source}") from exc
+    except UnicodeDecodeError as exc:
+        raise MeshprovisionError(f"source file is not UTF-8 text: {source}") from exc
 
     tokens: list[str] = []
     for raw_line in text.splitlines():
@@ -219,9 +222,9 @@ def _append_block(target: Path, new_keys: list[bytes], *, comment: str | None, s
             the merged-block header.
 
     Raises:
-        MeshprovisionError: If the file cannot be written.
+        MeshprovisionError: If the file cannot be read or written.
     """
-    existing_text = target.read_text(encoding="utf-8") if target.exists() else ""
+    existing_text = known_bad_keys.read_known_bad_keys_text(target) if target.exists() else ""
     today = dt.datetime.now(dt.UTC).date().isoformat()
 
     block_lines = [
@@ -281,7 +284,9 @@ def main(argv: Sequence[str] | None = None) -> int:
         except OSError as exc:
             raise MeshprovisionError(f"could not create directory for: {target}") from exc
         with locking.exclusive_lock(target):
-            existing_text = target.read_text(encoding="utf-8") if target.exists() else ""
+            existing_text = (
+                known_bad_keys.read_known_bad_keys_text(target) if target.exists() else ""
+            )
             existing = set(known_bad_keys.parse_known_bad_keys(existing_text, source=str(target)))
 
             new_keys = [raw for raw in decoded if raw not in existing]

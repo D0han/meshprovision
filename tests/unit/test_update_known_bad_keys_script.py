@@ -1,0 +1,82 @@
+"""Tests for ``scripts/update_known_bad_keys.py``'s file reading.
+
+``scripts/`` is not a package on ``sys.path`` (it is not shipped), so
+the module is loaded directly from its file, as
+``test_generate_example_db.py`` does.
+"""
+
+from __future__ import annotations
+
+import importlib.util
+import sys
+from pathlib import Path
+from typing import TYPE_CHECKING
+
+import pytest
+
+from meshprovision.crypto.keys import generate_keypair
+from meshprovision.crypto.known_bad_keys import load_known_bad_keys
+
+if TYPE_CHECKING:
+    from types import ModuleType
+
+pytestmark = pytest.mark.unit
+
+_SCRIPT_PATH = Path(__file__).resolve().parents[2] / "scripts" / "update_known_bad_keys.py"
+
+
+def _load_script() -> ModuleType:
+    spec = importlib.util.spec_from_file_location("update_known_bad_keys", _SCRIPT_PATH)
+    assert spec is not None
+    assert spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[spec.name] = module
+    spec.loader.exec_module(module)
+    return module
+
+
+_BOM = "﻿"
+
+
+def test_bom_prefixed_source_and_target_merge_cleanly(tmp_path: Path) -> None:
+    script = _load_script()
+    old = generate_keypair()
+    new = generate_keypair()
+    target = tmp_path / "known_bad_keys.txt"
+    target.write_bytes(f"{_BOM}# curated header\n{old.public_b64}\n".encode())
+    source = tmp_path / "candidates.txt"
+    source.write_bytes(f"{_BOM}# from a scan\n{new.public_b64}\n".encode())
+
+    code = script.main(["--source", str(source), "--target", str(target), "--comment", "test"])
+
+    assert code == 0
+    assert load_known_bad_keys(target) >= {old.public, new.public}
+
+
+def test_non_utf8_target_is_a_usage_error_not_a_traceback(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    script = _load_script()
+    target = tmp_path / "known_bad_keys.txt"
+    target.write_bytes("# Blokováno\n".encode("cp1250"))
+    source = tmp_path / "candidates.txt"
+    source.write_text(f"{generate_keypair().public_b64}\n")
+
+    code = script.main(["--source", str(source), "--target", str(target)])
+
+    assert code == 2
+    assert str(target) in capsys.readouterr().err
+
+
+def test_non_utf8_source_is_a_usage_error_not_a_traceback(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    script = _load_script()
+    target = tmp_path / "known_bad_keys.txt"
+    source = tmp_path / "candidates.txt"
+    source.write_bytes("# Blokováno\n".encode("cp1250"))
+
+    code = script.main(["--source", str(source), "--target", str(target)])
+
+    assert code == 2
+    assert str(source) in capsys.readouterr().err

@@ -734,6 +734,27 @@ def test_load_known_bad_keys_read_failure_raises_key_material_error(
         load_known_bad_keys(path)
 
 
+def test_load_known_bad_keys_accepts_a_utf8_bom_before_a_first_line_comment(
+    tmp_path: Path,
+) -> None:
+    kp = generate_keypair()
+    path = tmp_path / "known_bad_keys.txt"
+    path.write_bytes(f"\ufeff# saved by an editor that adds a BOM\n{kp.public_b64}\n".encode())
+
+    assert kp.public in load_known_bad_keys(path)
+
+
+def test_load_known_bad_keys_non_utf8_file_raises_key_material_error_naming_it(
+    tmp_path: Path,
+) -> None:
+    path = tmp_path / "known_bad_keys.txt"
+    path.write_bytes("# Blokov\u00e1no \u017dlu\u0165ou\u010dk\u00fd\n".encode("cp1250"))
+
+    with pytest.raises(KeyMaterialError, match="not UTF-8") as excinfo:
+        load_known_bad_keys(path)
+    assert str(path) in str(excinfo.value)
+
+
 def test_default_known_bad_keys_path_env_nonexistent_raises(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
