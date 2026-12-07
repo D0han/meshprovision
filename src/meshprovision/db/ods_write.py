@@ -58,6 +58,7 @@ from odf.opendocument import OpenDocumentSpreadsheet
 from meshprovision.db import cell_validation, schema, sorting
 from meshprovision.db.atomic_writer import atomic_write
 from meshprovision.db.backups import DEFAULT_RETENTION
+from meshprovision.errors import AtomicWriteError
 
 __all__ = [
     "HEADER_CELL_STYLE_NAME",
@@ -406,8 +407,16 @@ def write_database(
     if check is not None:
         check(data)
     with atomic_write(path, backup=backup, backup_dir=backup_dir, retention=retention) as tmp:
-        tmp.write_bytes(data)
-        tmp_stat = tmp.stat()
+        try:
+            tmp.write_bytes(data)
+            tmp_stat = tmp.stat()
+        except OSError as exc:
+            # A full disk (ENOSPC) or a read-only remount (EROFS) is the
+            # normal database error (exit 4); atomic_write removes the
+            # temp file and leaves `path` as it was.
+            raise AtomicWriteError(
+                f"Failed to write temporary file {tmp}: {exc}", path=str(path)
+            ) from exc
     return WrittenFile(data=data, stat=tmp_stat)
 
 

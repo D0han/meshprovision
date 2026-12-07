@@ -740,6 +740,33 @@ def test_db_forget_archives_a_node_without_deleting_its_row(
     assert row["notes"] == "a note"
 
 
+def test_db_forget_on_a_full_disk_exits_4_and_keeps_the_database(
+    runner: CliRunner,
+    env: dict[str, str],
+    seed_db: Callable[..., Path],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """rs71 E3: ENOSPC while saving is the database error, not "OSError" with exit 1."""
+    path = seed_db(nodes=[NodeRecord(node_id="deadbe01", short_name="MT00")])
+    before = path.read_bytes()
+    real_write_bytes = Path.write_bytes
+
+    def _disk_full_on_temp(self: Path, data: bytes) -> int:
+        if ".tmp-" in self.name:
+            raise OSError(errno.ENOSPC, "No space left on device", str(self))
+        return real_write_bytes(self, data)
+
+    monkeypatch.setattr(Path, "write_bytes", _disk_full_on_temp)
+
+    result = invoke(runner, ["db", "forget", "deadbe01", "--yes"], env)
+
+    assert result.exit_code == ExitCode.DB
+    assert "No space left on device" in result.stderr
+    assert "OSError" not in result.stderr
+    monkeypatch.undo()
+    assert path.read_bytes() == before
+
+
 def test_db_forget_is_idempotent(
     runner: CliRunner, env: dict[str, str], seed_db: Callable[..., Path]
 ) -> None:

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import errno
 import io
 import os
 import zipfile
@@ -2200,3 +2201,30 @@ def test_write_session_over_a_clean_database_is_not_refused(tmp_path: Path, keyp
     db.load()
 
     db.refuse_if_save_would_delete_content()
+
+
+@pytest.mark.parametrize("err", [errno.ENOSPC, errno.EROFS])
+def test_a_full_or_read_only_disk_during_save_is_an_atomic_write_error(
+    tmp_path: Path, keypair, monkeypatch: pytest.MonkeyPatch, err: int
+) -> None:
+    """rs71 E3: the database error (exit 4), not a bare OSError (exit 1); the file is intact."""
+    path = _written_sample(tmp_path, keypair)
+    before = path.read_bytes()
+    db = ods.OdsDatabase(path, backup_dir=tmp_path / "backups")
+    db.load()
+    db.replace(schema.NODES_SHEET, ())
+    real_write_bytes = Path.write_bytes
+
+    def _fail_on_temp(self: Path, data: bytes) -> int:
+        if ".tmp-" in self.name:
+            raise OSError(err, os.strerror(err), str(self))
+        return real_write_bytes(self, data)
+
+    monkeypatch.setattr(Path, "write_bytes", _fail_on_temp)
+
+    with pytest.raises(AtomicWriteError, match=os.strerror(err)):
+        db.save()
+
+    monkeypatch.undo()
+    assert path.read_bytes() == before
+    assert not [p for p in tmp_path.iterdir() if ".tmp-" in p.name]

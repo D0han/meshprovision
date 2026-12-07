@@ -789,6 +789,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- A full disk or a read-only filesystem while saving the database is the
+  database error, exit 4, naming the file, in every command (`mesh admin
+  import`, `mesh db forget`, `mesh adopt` and the rest), with the file
+  left as it was; it exited 1 with a bare `OSError` outside `mesh
+  provision`.
 - Content added to the database in LibreOffice outside mesh's columns, a
   sheet of your own or a cell right of a sheet's last column, is no longer
   deleted without a word by the next command that saves the file. Read
