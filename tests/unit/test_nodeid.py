@@ -163,3 +163,15 @@ def test_is_reserved_id_matches_the_firmware_reserved_and_broadcast_ids(
 def test_reserved_constants_match_the_firmware_values() -> None:
     assert RESERVED_NODE_NUMS_BELOW == 4
     assert BROADCAST_NODE_NUM == 0xFFFFFFFF
+
+
+@pytest.mark.parametrize("digits", [11, 4301, 5000])
+def test_from_decimal_refuses_too_many_digits_as_a_node_id_error(digits: int) -> None:
+    # Past 4300 digits int() itself raises a bare ValueError; a loranet dump
+    # key that long must be skipped like any other unparsable key.
+    with pytest.raises(NodeIdError, match=rf"^Decimal node id out of range: {digits} digits"):
+        NodeId.from_decimal("1" * digits)
+
+
+def test_from_decimal_still_accepts_leading_zeros_past_ten_digits() -> None:
+    assert NodeId.from_decimal("000" + str(NODE_ID_MAX)) == NodeId(NODE_ID_MAX)

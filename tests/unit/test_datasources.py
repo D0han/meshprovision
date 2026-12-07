@@ -1777,10 +1777,12 @@ def test_loranet_fetch_all_skipped_counts_every_skip_not_just_the_first(tmp_path
     good_nid = NodeId.from_hex("deadbe01")
     payload = {
         good_nid.decimal: {"shortName": "good"},
-        # Two unparsable keys: "not a decimal at all", and a decimal too
-        # large to be a node id. Both fail at _parse_key.
+        # Three unparsable keys: "not a decimal at all", and two decimals
+        # too large to be a node id. All fail at _parse_key.
         "not-a-decimal-key": {"shortName": "bad key"},
         "9999999999": {"shortName": "out-of-range key"},
+        # Longer than int() will parse at all (4300 digits).
+        "7" * 5000: {"shortName": "huge key"},
         # Two well-formed keys whose *payload* is not a JSON object.
         # Both fail one step later, at _parse_entry.
         NodeId.from_hex("deadbe02").decimal: "not-a-dict",
@@ -1795,7 +1797,7 @@ def test_loranet_fetch_all_skipped_counts_every_skip_not_just_the_first(tmp_path
     result = source.fetch_all()
 
     assert set(result) == {good_nid}
-    assert source.last_fetch_skipped == 4
+    assert source.last_fetch_skipped == 5
 
 
 @respx.mock

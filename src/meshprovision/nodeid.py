@@ -48,6 +48,9 @@ NodeIdLike: TypeAlias = "str | int | NodeId"
 NODE_ID_MAX: Final[int] = 0xFFFFFFFF
 """Largest value a 32-bit Meshtastic node id can hold."""
 
+_NODE_ID_MAX_DIGITS: Final[int] = len(str(NODE_ID_MAX))
+"""Decimal digits in :data:`NODE_ID_MAX` (10); more can never be in range."""
+
 NODE_ID_HEX_WIDTH: Final[int] = 8
 """Width, in hex digits, of the zero-padded hex form of a node id."""
 
@@ -234,6 +237,15 @@ class NodeId:
         if not token or not token.isascii() or not token.isdigit():
             raise NodeIdError(
                 f"Invalid decimal node id: {value!r}", raw=value, hint=_FOUR_FORMS_HINT
+            )
+        significant = len(token.lstrip("0"))
+        if significant > _NODE_ID_MAX_DIGITS:
+            # Checked before int(): past 4300 digits int() raises a bare
+            # ValueError (CPython's int_max_str_digits), not a NodeIdError.
+            raise NodeIdError(
+                f"Decimal node id out of range: {significant} digits, at most "
+                f"{_NODE_ID_MAX_DIGITS} allowed",
+                raw=value[:32],
             )
         num = int(token, 10)
         if not (0 <= num <= NODE_ID_MAX):
