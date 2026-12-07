@@ -316,7 +316,7 @@ def test_build_adoption_report_unparseable_firmware_warns_not_silently_safe(
         live, existing=None, public_keys={}, template=template, known_bad=frozenset()
     )
 
-    assert report.firmware_vulnerable is False
+    assert report.firmware_vulnerable is None
     assert any(
         "could not be parsed" in w and "CVE-2025-52464" in w and "unknown" in w
         for w in report.warnings
@@ -332,7 +332,7 @@ def test_build_adoption_report_missing_firmware_warns_not_silently_safe(
         live, existing=None, public_keys={}, template=template, known_bad=frozenset()
     )
 
-    assert report.firmware_vulnerable is False
+    assert report.firmware_vulnerable is None
     assert any(
         "no firmware version reported" in w and "CVE-2025-52464" in w and "unknown" in w
         for w in report.warnings

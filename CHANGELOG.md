@@ -774,6 +774,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- `mesh adopt --json` reports `"firmware_vulnerable": null`, not `false`,
+  when the firmware version is missing (always so for a `.cfg` backup) or
+  cannot be parsed: whether it is inside the CVE-2025-52464 window is then
+  unknown, as the report's own warning says.
 - `mesh adopt --from-backup`'s `--node-id` hints print the bare hex id
   (`--node-id a0cb5cc4`): the `!a0cb5cc4` they printed triggers bash history
   expansion when pasted unquoted.

@@ -999,3 +999,25 @@ def test_from_backup_nodedb_with_a_lone_surrogate_name_adopts_without_it(
     loaded = ods.load_database(Path(env["MESHPROVISION_DB_PATH"]))
     node = NodeRecord.from_row(loaded.nodes[0])
     assert (node.long_name, node.short_name) == ("", "MT01")
+
+
+def test_from_backup_json_reports_an_unknown_firmware_as_null_not_safe(
+    runner: CliRunner, env: dict[str, str], tmp_path: Path
+) -> None:
+    # A .cfg profile carries no firmware version: CVE-2025-52464 status is
+    # unknown, which `false` (confirmed outside the window) would misstate.
+    cfg = write_profile_cfg(tmp_path / "profile.cfg")
+
+    result = invoke(
+        runner,
+        [
+            *("adopt", "--from-backup", str(cfg), "--node-id", "a0cb5cc4"),
+            *("--no-lookup", "--dry-run", "--json"),
+        ],
+        env,
+    )
+
+    assert result.exit_code == 0, result.output
+    payload = json.loads(result.stdout)
+    assert payload["firmware_vulnerable"] is None
+    assert any("CVE-2025-52464 status is unknown" in w for w in payload["warnings"])

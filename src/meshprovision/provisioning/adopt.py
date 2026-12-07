@@ -260,9 +260,9 @@ class AdoptionReport:
         firmware_vulnerable: Whether the live firmware version falls
             inside the CVE-2025-52464 window (see
             :func:`meshprovision.crypto.weakkeys.is_vulnerable_firmware`).
-            ``False`` when the version is missing or unparseable too --
-            that is NOT the same as confirmed-safe; see :attr:`warnings`
-            for the distinction.
+            ``None`` when the version is missing or unparseable: the
+            status is unknown, not confirmed safe (:attr:`warnings` says
+            which), and ``--json`` reports it as ``null``.
         is_managed: Whether the device is locked into admin-managed mode
             (``security.is_managed``).
         ble_pin: The captured fixed BLE PIN, or ``None``. Never rendered
@@ -319,7 +319,7 @@ class AdoptionReport:
     region: str
     role: str
     admin_keys: tuple[LiveAdminKey, ...]
-    firmware_vulnerable: bool
+    firmware_vulnerable: bool | None
     is_managed: bool
     ble_pin: str | None = field(repr=False)
     warnings: tuple[str, ...]
@@ -604,15 +604,16 @@ def build_adoption_report(
         if audit.findings:
             warnings.append(f"admin key {label} failed the weak-key audit: {audit.summary()}")
 
+    firmware_vulnerable: bool | None
     if not live.firmware_version.strip():
-        firmware_vulnerable = False
+        firmware_vulnerable = None
         warnings.append(
             "no firmware version reported; CVE-2025-52464 status is unknown, not confirmed safe."
         )
     else:
         parsed_firmware = weakkeys.parse_firmware_version(live.firmware_version)
         if parsed_firmware is None:
-            firmware_vulnerable = False
+            firmware_vulnerable = None
             warnings.append(
                 f"firmware version {live.firmware_version!r} could not be parsed; "
                 "CVE-2025-52464 status is unknown, not confirmed safe."
