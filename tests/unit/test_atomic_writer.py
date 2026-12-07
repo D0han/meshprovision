@@ -564,6 +564,25 @@ def test_failed_backup_copy_leaves_no_stray_temp_file(
     assert stray == []
 
 
+def test_interrupted_backup_copy_leaves_no_stray_temp_file(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # The temp is a full copy of the database, private keys included.
+    target = tmp_path / "data.txt"
+    backup_dir = tmp_path / "backups"
+    target.write_bytes(b"v1")
+
+    def interrupted_fsync(path: Path) -> None:
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr(fs_primitives, "fsync_file", interrupted_fsync)
+
+    with pytest.raises(KeyboardInterrupt):
+        create_backup(target, backup_dir=backup_dir)
+
+    assert list(backup_dir.iterdir()) == []
+
+
 def test_prune_tolerates_a_backup_that_vanished(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

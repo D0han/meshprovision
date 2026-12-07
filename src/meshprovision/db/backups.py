@@ -528,12 +528,18 @@ def create_backup(
         destination = _claim_backup_path(
             resolved_dir, name, tmp_destination, suffix=name_targets[0].suffix
         )
-    except OSError as exc:
+    except BaseException as exc:
+        # Also on Ctrl-C: the temp is a full copy of the database, keys
+        # included, and nothing but a later backup into this directory
+        # would sweep it.
         with contextlib.suppress(OSError):
             tmp_destination.unlink()
-        raise AtomicWriteError(
-            f"Failed to back up {target} into {resolved_dir} as {name}: {exc}", path=str(target)
-        ) from exc
+        if isinstance(exc, OSError):
+            raise AtomicWriteError(
+                f"Failed to back up {target} into {resolved_dir} as {name}: {exc}",
+                path=str(target),
+            ) from exc
+        raise
 
     fs_primitives.fsync_dir(resolved_dir)
 
