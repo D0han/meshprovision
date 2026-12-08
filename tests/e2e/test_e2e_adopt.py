@@ -858,6 +858,26 @@ def test_adopt_recognizes_a_pre_imported_friends_admin_key(
     assert NodeRecord.from_row(loaded.nodes[0]).authorized_admin_keys == ("FRIEND_pub",)
 
 
+def test_adopt_json_without_show_admin_keys_carries_no_key_material(
+    runner: CliRunner,
+    env: dict[str, str],
+    bus: DeviceBus,
+    keypair_factory: Callable[[], KeyPair],
+) -> None:
+    """Round 76 T8: an unrecognized admin key's material needs ``--show-admin-keys``."""
+    friend_kp = keypair_factory()
+    iface = bus.use(FakeMeshInterface("deadbe01"))
+    iface.localNode.localConfig.security.admin_key.append(friend_kp.public)
+
+    result = invoke(runner, ["adopt", "--port", "/dev/ttyFAKE0", "--yes", "--json"], env)
+
+    assert result.exit_code == 0
+    entry = json.loads(result.stdout)["admin_keys"][0]
+    assert entry["refs"] == []
+    assert "material" not in entry
+    assert base64.b64encode(friend_kp.public).decode() not in result.stdout + result.stderr
+
+
 def test_adopt_discover_then_import_then_reconcile_a_friends_admin_key(
     runner: CliRunner,
     env: dict[str, str],

@@ -1066,6 +1066,38 @@ def test_verify_plan_admin_keys_mismatch_is_unconfirmed(make_live, make_admin_ke
     assert admin_result.actual == "<none>"
 
 
+def test_verify_plan_admin_keys_with_an_extra_key_left_on_the_device_is_unconfirmed(
+    make_live, make_admin_key
+) -> None:
+    """Round 76 T3: the desired keys plus a revoked one still on the device is no match."""
+    admin1 = make_admin_key("ADMIN1")
+    revoked = generate_keypair().public
+    template = _template().model_copy(update={"admin_nodes": ("ADMIN1",)})
+    live = make_live(template, security=make_security(empty=True))
+    plan = build_plan(
+        PlanInputs(
+            live=live,
+            template=template,
+            db_entry=None,
+            state=detect.NodeState.FACTORY,
+            admin_keys=(admin1,),
+        )
+    )
+
+    live_after = make_live(
+        template,
+        short_name=plan.name_change.desired_short_name,
+        long_name=plan.name_change.desired_long_name,
+        security=make_security(admin_keys=(admin1.public, revoked)),
+    )
+    results = verify_plan(plan, live_after, keypair=None)
+
+    admin_result = next(r for r in results if r.field == "admin_key")
+    assert admin_result.status == WriteStatus.UNCONFIRMED
+    assert admin_result.actual is not None
+    assert redact.fingerprint(revoked) in admin_result.actual
+
+
 def _role_change_plan_and_stale_after(
     make_live, *, security: detect.LiveSecurity
 ) -> tuple[ChangePlan, detect.LiveConfig]:

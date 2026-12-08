@@ -6,7 +6,7 @@ import base64
 import hashlib
 import json
 from datetime import UTC, datetime
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, NoReturn
 
 import pytest
 
@@ -373,6 +373,33 @@ def test_a_failed_reconnect_after_a_provision_peer_sync_is_a_warning(
     assert "could not reconnect to confirm them" in result.stderr
     assert "Peer sync incomplete" in result.stderr
     assert "Database updated" in result.stderr
+
+
+def test_a_mesh_interface_error_in_a_provision_peer_sync_is_a_warning(
+    runner: CliRunner,
+    env: dict[str, str],
+    bus: DeviceBus,
+    fleet: Path,
+    write_template: Callable[..., Path],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Round 76 T7: the library's own error type is caught too, after the row is saved."""
+    from meshtastic.mesh_interface import MeshInterface
+
+    def fail(*_args: object, **_kwargs: object) -> NoReturn:
+        raise MeshInterface.MeshInterfaceError("simulated mesh interface failure")
+
+    monkeypatch.setattr(peers_sync, "run_peers", fail)
+    bus.use(FakeMeshInterface("a1b2c3d4"))
+
+    result = invoke(
+        runner, ["provision", *PORT_ARGS, "--yes"], _with_sync_peers(env, write_template)
+    )
+
+    assert result.exit_code == 0
+    assert "Database updated" in result.stderr
+    assert "Peer sync failed (simulated mesh interface failure)" in result.stderr
+    assert "Run `mesh peers --apply`." in result.stderr
 
 
 def test_json_output_names_nodes_but_carries_no_key_material(
