@@ -30,7 +30,7 @@ from urllib.parse import quote
 
 from meshprovision.datasources.base import SOURCE_LORASTATS, require_json_list
 from meshprovision.datasources.lorastats import LORASTATS_BASE_URL, validate_regions
-from meshprovision.datasources.models import LORASTATS_NAIVE_TZ
+from meshprovision.datasources.models import lorastats_naive_tz
 
 if TYPE_CHECKING:
     from meshprovision.cache.http import CachedHTTPClient
@@ -62,8 +62,11 @@ def since_param(epoch: float) -> str:
 
     Returns:
         For example ``"2026-10-20T08:48:30"``.
+
+    Raises:
+        ConfigError: If the system has no time zone data for Europe/Warsaw.
     """
-    local = datetime.fromtimestamp(int(epoch), tz=LORASTATS_NAIVE_TZ)
+    local = datetime.fromtimestamp(int(epoch), tz=lorastats_naive_tz())
     return local.strftime("%Y-%m-%dT%H:%M:%S")
 
 

@@ -12,6 +12,11 @@ Part of the meshprovision docs — see the [README](../README.md).
   `bleak`, so BLE needs no extra package.
 - Linux is the tested platform (developed against Linux Mint). Serial
   access needs `dialout`/`plugdev` group membership; BLE needs BlueZ.
+- The system's time zone data (the OS `tzdata` package; most desktop
+  installs have it, a minimal container may not): lorastats.pl reports
+  times in Europe/Warsaw. Without it, a command that reads those times
+  (`mesh status`, `mesh health`, `mesh network`) exits 2 naming the
+  package; `--help` and the other commands work.
 - A contact address for `MESHPROVISION_CONTACT` — mandatory, see
   [Configuration](configuration.md).
 

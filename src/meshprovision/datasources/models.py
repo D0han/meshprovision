@@ -20,14 +20,16 @@ a malformed field in one node's payload must never fail the whole batch.
 
 from __future__ import annotations
 
+import functools
 import math
 from collections.abc import Callable
 from datetime import UTC, datetime, timedelta, tzinfo
 from typing import Final, TypeVar
-from zoneinfo import ZoneInfo
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from pydantic import BaseModel, ConfigDict, field_validator
 
+from meshprovision.errors import ConfigError
 from meshprovision.nodeid import NodeId
 from meshprovision.termsafe import terminal_safe
 
@@ -35,7 +37,7 @@ __all__ = [
     "E7_SCALE",
     "LAST_SEEN_FUTURE_SKEW",
     "LATEST_RENDERABLE_EPOCH",
-    "LORASTATS_NAIVE_TZ",
+    "LORASTATS_TIMEZONE",
     "MAX_SEEN_BY_TOPICS",
     "MAX_UPTIME_SECONDS",
     "CoercionTracker",
@@ -46,6 +48,7 @@ __all__ = [
     "e7_to_degrees",
     "epoch_seconds",
     "json_number",
+    "lorastats_naive_tz",
     "parse_epoch",
     "parse_iso8601",
     "without_future_times",
@@ -102,15 +105,39 @@ class CoercionTracker:
 E7_SCALE: Final[float] = 1e7
 """Divisor converting a Meshtastic E7 fixed-point coordinate to degrees."""
 
-LORASTATS_NAIVE_TZ: Final[ZoneInfo] = ZoneInfo("Europe/Warsaw")
+LORASTATS_TIMEZONE: Final[str] = "Europe/Warsaw"
 """Timezone assumed for a naive (offset-less) lorastats.pl timestamp.
 
 lorastats.pl's own server is in Poland; :func:`parse_iso8601` attaches
 this zone to any timestamp that arrives without a UTC offset, then
 normalizes the result to UTC. This is a documented assumption, not a
 guarantee -- see :func:`parse_iso8601` for the verified evidence that
-the same endpoint returns both naive and offset-aware forms.
+the same endpoint returns both naive and offset-aware forms. Loaded only
+when needed (see :func:`lorastats_naive_tz`).
 """
+
+
+@functools.cache
+def lorastats_naive_tz() -> ZoneInfo:
+    """Load :data:`LORASTATS_TIMEZONE` from the system's time zone data.
+
+    Lazily, so ``--help`` and every command that never reads a lorastats
+    time works without it.
+
+    Returns:
+        The zone.
+
+    Raises:
+        ConfigError: If the system has no time zone data for it.
+    """
+    try:
+        return ZoneInfo(LORASTATS_TIMEZONE)
+    except (ZoneInfoNotFoundError, ValueError) as exc:
+        raise ConfigError(
+            f"No time zone data for {LORASTATS_TIMEZONE}, needed to read lorastats.pl times.",
+            hint="Install your OS's tzdata package (for example `sudo apt install tzdata`).",
+        ) from exc
+
 
 MAX_SEEN_BY_TOPICS: Final[int] = 32
 """Cap on the number of loranet MQTT gateway topics kept in ``seen_by``."""
@@ -412,7 +439,7 @@ def epoch_seconds(value: datetime | None) -> float | None:
     return None if value is None else value.timestamp()
 
 
-def parse_iso8601(value: object, *, assume_tz: tzinfo = LORASTATS_NAIVE_TZ) -> datetime | None:
+def parse_iso8601(value: object, *, assume_tz: tzinfo | None = None) -> datetime | None:
     """Parse an ISO 8601 string, assuming a timezone when none is given.
 
     lorastats.pl's ``LastSeen``/``LastBoot`` fields have been verified to
@@ -428,7 +455,8 @@ def parse_iso8601(value: object, *, assume_tz: tzinfo = LORASTATS_NAIVE_TZ) -> d
     Args:
         value: The raw timestamp string.
         assume_tz: Timezone to attach to a naive parse result before
-            converting to UTC. Defaults to :data:`LORASTATS_NAIVE_TZ`.
+            converting to UTC. ``None`` (the default) is
+            :data:`LORASTATS_TIMEZONE`, loaded only for a naive value.
 
     Returns:
         A timezone-aware UTC datetime, or ``None`` when ``value`` is not
@@ -436,6 +464,10 @@ def parse_iso8601(value: object, *, assume_tz: tzinfo = LORASTATS_NAIVE_TZ) -> d
         (an instant at the very edge of the representable range, such as
         a naive ``"0001-01-01T00:00:00"``), or falls within a day of
         either end of that range (see :data:`_RENDERABLE_MIN`).
+
+    Raises:
+        ConfigError: If a naive value needs :data:`LORASTATS_TIMEZONE` and
+            the system has no time zone data for it.
     """
     if not isinstance(value, str):
         return None
@@ -449,7 +481,7 @@ def parse_iso8601(value: object, *, assume_tz: tzinfo = LORASTATS_NAIVE_TZ) -> d
     except ValueError:
         return None
     if parsed.tzinfo is None:
-        parsed = parsed.replace(tzinfo=assume_tz)
+        parsed = parsed.replace(tzinfo=assume_tz or lorastats_naive_tz())
     try:
         utc = parsed.astimezone(UTC)
     except OverflowError:

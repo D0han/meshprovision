@@ -790,6 +790,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Without the system's time zone data every command, `--help` included,
+  died at import looking up Europe/Warsaw. The zone is now loaded only when
+  a lorastats.pl time needs it, and its absence is a clear error (exit 2)
+  naming the OS `tzdata` package; no dependency was added.
 - On a STDOUT whose encoding cannot hold every character, a name such as
   `Łódź` or the `…` in `mesh status` ended the command with a
   `UnicodeEncodeError` traceback (`mesh adopt --json` before the database
