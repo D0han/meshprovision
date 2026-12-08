@@ -62,7 +62,7 @@ def test_finalize_capture_reason_hint_names_cve_and_ref_flag(keypair) -> None:
 
 
 def test_finalize_adopt_reason_hint_lists_the_other_admin_refs(keypair) -> None:
-    """An ``"adopt"`` refusal's hint ends with the other refs to re-import."""
+    """An ``"adopt"`` refusal's import command overwrites every ref holding the old key."""
     template = load_template_text("version: 1\n")
     live = live_config_from_template(template, security=make_security(keypair=keypair))
     own = f"{live.node_id.hex}_pub"
@@ -73,7 +73,13 @@ def test_finalize_adopt_reason_hint_lists_the_other_admin_refs(keypair) -> None:
     finalized = finalize_admin_key_rotation_error(exc, live)
 
     assert finalized.hint is not None
-    assert finalized.hint.endswith("re-run `mesh provision`. Also re-import: alice, bob_pub.")
+    own_hex = live.node_id.hex
+    assert (
+        f"`mesh admin import --overwrite --allow-alias {own_hex}=<public key> "
+        "alice=<public key> bob=<public key>`, re-run `mesh provision` on this node"
+        in finalized.hint
+    )
+    assert f"authorizes {own_hex}_pub, alice_pub, bob_pub" in finalized.hint
 
 
 @pytest.mark.parametrize(

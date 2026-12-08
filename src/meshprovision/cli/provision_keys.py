@@ -551,23 +551,30 @@ def admin_key_mismatch_hint(
         rerun: The command to re-run once the key is re-imported.
 
     Returns:
-        The hint text, naming any other ref that needs re-importing.
+        The hint text. Its ``mesh admin import`` command overwrites every
+        ref holding the old key in one go (``--allow-alias`` when there is
+        more than one), and it ends by naming the nodes to re-provision, so
+        the lost key ends up authorized nowhere.
     """
-    hint = (
+    own_ref = schema.ref_for(node_hex, KeyType.ADMIN_PUBLIC)
+    labels = [node_hex] + [
+        ref.removesuffix("_pub") for ref in admin_refs if ref not in (own_ref, node_hex)
+    ]
+    flags = "--overwrite --allow-alias" if len(labels) > 1 else "--overwrite"
+    assignments = " ".join(f"{label}=<public key>" for label in labels)
+    held_by = ", ".join(schema.ref_for(label, KeyType.ADMIN_PUBLIC) for label in labels)
+    return (
         f"The connected device reports a different key (fingerprint "
         f"{reported_fingerprint}) than the one recorded for this admin node. It is "
         "either a different device claiming its node id, or a genuine key loss "
-        "(firmware #7449). Verify the physical device, and compare the fingerprint "
-        "with the one the device itself shows. If it is genuine, register its key "
-        f"with `mesh admin import --overwrite {node_hex}=<public key>` and "
-        f"re-run `{rerun}`."
+        "(firmware #7449). Verify the physical device: the fingerprint is "
+        "`sha256:` and the first 8 hex digits of `printf %s '<public key>' | base64 -d "
+        "| sha256sum`, for the base64 public key the device itself shows. If it is "
+        "genuine, register its key under every ref that holds the old one with "
+        f"`mesh admin import {flags} {assignments}`, re-run `{rerun}` on this node, "
+        f"then run `mesh provision` on every node that authorizes {held_by} (the import "
+        "names them) so none of them keeps the lost key."
     )
-    others = ", ".join(
-        ref for ref in admin_refs if ref != schema.ref_for(node_hex, KeyType.ADMIN_PUBLIC)
-    )
-    if others:
-        hint = f"{hint} Also re-import: {others}."
-    return hint
 
 
 _ADMIN_KEY_ROTATION_DOC_HINT: Final[str] = (

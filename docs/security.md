@@ -106,25 +106,45 @@ multi-step flow:
    too. Skip this step if a second admin is already in place.
 2. **Remove the affected node's ref(s) from `admin_nodes`**, and
    re-point or overwrite every alias row that still holds its key (for
-   example `ADMIN1_pub`, or an `observed-*` row from `mesh adopt`) —
-   `mesh admin list` shows every ref currently backed by that material.
+   example `ADMIN1_pub`, or an `observed-*` row from `mesh adopt`).
+   `mesh admin list` shows only the configured and authorized admins, not
+   every ref holding that material: `mesh db verify`'s warning
+   `<ref> shares its public key with <refs> (alias for the same node)`
+   names them all.
 3. **Re-provision the fleet** so no node authorizes the old key any
    longer.
 4. **Provision the affected node itself.** It is no longer admin-bearing
    at this point, so the regenerate/adopt it needed all along now
-   proceeds normally.
+   proceeds normally. One exception: when `admin_nodes` named the node by
+   its hex id, its own row still lists `<hex>_pub` in
+   `authorized_admin_keys` (step 3 cannot rewrite the row of the node that
+   is being refused), and that keeps it admin-bearing. Open the database
+   in LibreOffice, delete `<hex>_pub` from that one cell of the node's own
+   row in the `Nodes` sheet (keep the other `;`-separated refs), save, run
+   `mesh db verify`, then provision it. The refusal itself has no override.
 5. **Re-bootstrap it as an admin again**, if it should remain one, once
    its key is settled — this re-authorizes its *new* key, not the old
    one.
 
 When the loss is on the *same* device (its old private key is gone, but
 the device itself is still trusted and physically verified), steps 1–4
-collapse to one: register the device's newly reported public key
-directly with `mesh admin import --overwrite <hex>=<public key>` (after
-verifying the device in hand — compare the fingerprint `mesh provision`'s
-refusal prints against the one the device itself shows), then re-run
-`mesh provision` on it. The refusal's own stderr message names the exact
-command to run.
+collapse to this:
+
+1. **Verify the device in hand.** The fingerprint `mesh provision`'s
+   refusal prints is `sha256:` followed by the first 8 hex digits of the
+   SHA-256 of the raw 32-byte public key. Devices do not show it, so
+   derive it from the base64 public key the device itself shows (without
+   any `base64:` prefix):
+   `printf %s '<public key>' | base64 -d | sha256sum | cut -c1-8`.
+2. **Overwrite every label that holds the old key**, the node's own and
+   every alias, in one command:
+   `mesh admin import --overwrite --allow-alias <hex>=<public key> ADMIN1=<public key>`
+   (just `--overwrite <hex>=<public key>` when no alias holds it). The
+   refusal's own stderr message names the exact command, labels included.
+3. **Re-run `mesh provision` on the device**, which then records its new
+   key.
+4. **Re-provision every node that lists any of those refs** (the import
+   names them): until then they still authorize the lost key.
 
 On firmware 2.8 and later, a device that lost its key also comes back
 under a new node id, the one derived from its new key, so `mesh provision`

@@ -22,7 +22,11 @@ command with exit code `1`; `mesh provision` checks it before any device
 write, when it prints the plan. A command
 that stops on an error prints nothing on STDOUT, `--json` or not; the
 error goes to STDERR and the exit code says which kind it was (see
-[Exit codes](#exit-codes)). A non-zero exit code that reports findings
+[Exit codes](#exit-codes)). The exception is the confirmation:
+`mesh provision`, `mesh admin bootstrap` and `mesh adopt` print the plan
+(the `--json` document, or the change lines) before they ask, so a
+non-interactive run without `--yes` prints it and then refuses with exit
+code `5`, having written nothing. A non-zero exit code that reports findings
 comes after the document: `7` from `mesh status` and `mesh health`, `3`
 (no data for any selected region; STDERR says so), `6` and `7` from
 `mesh network`, `4` and `6` from `mesh db verify`, `5` from a `mesh remote
