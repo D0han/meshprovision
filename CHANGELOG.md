@@ -790,6 +790,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- SIGTERM or SIGHUP (a dropped SSH session) while a device is connected
+  ended `mesh provision` at once: an open settings transaction was never
+  committed (firmware 2.6/2.7 then reverts the device on its next power
+  cycle), no pending-keypair message was printed and the connection was not
+  closed. Both now act like Ctrl-C and exit 130 with
+  `Interrupted by SIGTERM.` (or `SIGHUP`); a second signal still ends a hung
+  process, and SIGHUP stays ignored under `nohup`.
 - `--ble-address` with a lower-case MAC (`aa:bb:cc:dd:ee:ff`) found no
   device, since the library matches exactly and reports MACs in upper
   case; a MAC-shaped value is now upper-cased (names are left as given).

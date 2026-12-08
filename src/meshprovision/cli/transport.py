@@ -17,6 +17,7 @@ from typing import TYPE_CHECKING, Any, Final, TypeVar
 import click
 
 from meshprovision.cli.progress import heartbeat
+from meshprovision.cli.signals import terminate_as_interrupt
 from meshprovision.errors import DeviceNotFoundError
 from meshprovision.provisioning import connection, discovery
 from meshprovision.provisioning.apply_session import (
@@ -312,30 +313,35 @@ def device_session(
             #7449) instead of a full
             :class:`~meshprovision.provisioning.apply.ReconnectingSession`.
 
+    SIGTERM and SIGHUP (a dropped SSH session) act as Ctrl-C until the
+    connection is closed (see :mod:`meshprovision.cli.signals`): an open
+    settings transaction is still committed and the connection still closed.
+
     Yields:
         The open device session.
 
     Raises:
         ConnectionFailedError: If the connection attempt fails.
     """
-    ctx.info(f"Connecting over {backend.describe()}...")
-    if no_reconnect:
-        ctx.warn(
-            "--no-reconnect: writes are verified against the in-memory interface only "
-            "(weaker guarantee; see firmware issue #7449)."
-        )
-    session = ReconnectingSession(backend=backend)
-    with heartbeat(ctx, "connecting", timeout=_backend_timeout(backend)):
-        session.open()
-    ctx.info("Connected.")
-    try:
+    with terminate_as_interrupt():
+        ctx.info(f"Connecting over {backend.describe()}...")
         if no_reconnect:
-            yield InPlaceSession(session.interface)
-        else:
-            yield session
-    finally:
-        ctx.info("Disconnecting...")
-        session.close()
+            ctx.warn(
+                "--no-reconnect: writes are verified against the in-memory interface only "
+                "(weaker guarantee; see firmware issue #7449)."
+            )
+        session = ReconnectingSession(backend=backend)
+        with heartbeat(ctx, "connecting", timeout=_backend_timeout(backend)):
+            session.open()
+        ctx.info("Connected.")
+        try:
+            if no_reconnect:
+                yield InPlaceSession(session.interface)
+            else:
+                yield session
+        finally:
+            ctx.info("Disconnecting...")
+            session.close()
 
 
 @contextlib.contextmanager

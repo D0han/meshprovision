@@ -71,6 +71,7 @@ CLI_HELPER_MODULES: Final[frozenset[str]] = frozenset(
         "provision_apply",
         "provision_keys",
         "setup",
+        "signals",
         "streams",
         "transport",
     }
@@ -150,6 +151,7 @@ FORBIDDEN_IMPORTS: Final[tuple[tuple[str, tuple[str, ...]], ...]] = (
     ("cli/help_format.py", ("meshprovision",)),
     ("battery.py", ("meshprovision",)),
     ("cli/command_text.py", ("meshprovision",)),
+    ("cli/signals.py", ("meshprovision",)),
     ("cli/streams.py", ("meshprovision",)),
     ("cli/logging_setup.py", ("meshprovision.cli",)),
     ("cli/adopt_backup.py", _CLI_COMMANDS),

@@ -2113,6 +2113,14 @@ so cron mails warnings and errors along with the exit line.
 
 (From `meshprovision.errors.ExitCode`.)
 
+Exit code 130 (`INTERRUPTED`) also covers SIGTERM (`kill`) and SIGHUP (a
+dropped SSH session) while `mesh provision`, `mesh admin bootstrap` or
+`mesh peers` has a device connected: they act like Ctrl-C, so an
+open settings transaction is still committed, a pending keypair is still
+reported and the connection is closed, and the command prints
+`Interrupted by SIGTERM.` (or `SIGHUP`). A second signal ends the process at
+once. Under `nohup`, SIGHUP stays ignored.
+
 Exit code 2 (`CONFIG`) also covers command-line usage errors, which
 click reports with a `Usage:` line: an unknown option, a missing
 argument, or a node id that does not parse (`mesh status --node`,

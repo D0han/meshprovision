@@ -1,0 +1,94 @@
+"""SIGTERM and SIGHUP behave like Ctrl-C while a device is connected.
+
+Without this, ``kill`` or a dropped SSH session ends the process at once:
+no ``finally`` runs, so an open settings transaction is never committed (and
+firmware 2.6/2.7 never expires one -- the next power cycle reverts the
+device), the pending-keypair message is never printed and the connection is
+never closed. :func:`terminate_as_interrupt` raises
+:class:`TerminationSignal`, a ``KeyboardInterrupt``, instead, so every
+Ctrl-C path runs and the command exits ``130`` (``INTERRUPTED``).
+
+Imports nothing from :mod:`meshprovision`.
+"""
+
+from __future__ import annotations
+
+import contextlib
+import signal
+import threading
+from typing import TYPE_CHECKING, Final
+
+if TYPE_CHECKING:
+    from collections.abc import Iterator
+    from types import FrameType
+
+__all__ = ["TerminationSignal", "terminate_as_interrupt"]
+
+_SIGNAL_NAMES: Final[tuple[str, ...]] = ("SIGTERM", "SIGHUP")
+"""Looked up by name: Windows has no ``SIGHUP``."""
+
+
+class TerminationSignal(KeyboardInterrupt):
+    """A SIGTERM or SIGHUP, raised where a Ctrl-C would have been.
+
+    Attributes:
+        signum: The signal that was received.
+    """
+
+    def __init__(self, signum: int) -> None:
+        """Record which signal arrived.
+
+        Args:
+            signum: The signal number.
+        """
+        super().__init__(signum)
+        self.signum = signum
+
+    @property
+    def signal_name(self) -> str:
+        """The signal's name, for example ``"SIGTERM"``."""
+        return signal.Signals(self.signum).name
+
+
+@contextlib.contextmanager
+def terminate_as_interrupt() -> Iterator[None]:
+    """Raise :class:`TerminationSignal` on SIGTERM or SIGHUP inside the block.
+
+    The previous handlers come back when the block exits and as soon as the
+    first signal arrives, so a second signal still ends a process that hangs
+    while cleaning up. A signal that was ignored on entry (``nohup`` ignores
+    SIGHUP) stays ignored, and off the main thread -- where Python cannot set
+    a handler -- nothing is installed.
+
+    Yields:
+        Nothing.
+    """
+    if threading.current_thread() is not threading.main_thread():
+        yield
+        return
+
+    previous: dict[int, signal._HANDLER] = {}
+
+    def _restore() -> None:
+        for signum, handler in previous.items():
+            signal.signal(signum, handler)
+        previous.clear()
+
+    def _raise(signum: int, _frame: FrameType | None) -> None:
+        _restore()
+        raise TerminationSignal(signum)
+
+    for name in _SIGNAL_NAMES:
+        signum = getattr(signal, name, None)
+        if signum is None:
+            continue
+        current = signal.getsignal(signum)
+        # None: a handler set outside Python, which could not be put back.
+        if current is None or current == signal.SIG_IGN:
+            continue
+        previous[signum] = current
+        signal.signal(signum, _raise)
+    try:
+        yield
+    finally:
+        _restore()

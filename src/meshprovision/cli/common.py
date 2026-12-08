@@ -42,6 +42,7 @@ import click
 from rich.console import Console
 
 from meshprovision.cli.command_text import with_invocation_globals
+from meshprovision.cli.signals import TerminationSignal
 from meshprovision.cli.streams import OperatorConsole, print_operator_line, silence_stream
 from meshprovision.config import template as template_module
 from meshprovision.config.settings import Settings, load_settings
@@ -394,7 +395,10 @@ def handle_cli_errors(func: Callable[P, R]) -> Callable[P, R | None]:
       meaning catches it locally instead and never reaches here --
       ``mesh status --watch`` converts Ctrl-C into the last observed
       fleet's exit code, because stopping a monitor loop is the expected
-      way to end it, not an abnormal interruption.
+      way to end it, not an abnormal interruption. A SIGTERM or SIGHUP
+      during a device session arrives as a ``KeyboardInterrupt`` too
+      (:class:`~meshprovision.cli.signals.TerminationSignal`) and prints
+      ``"Interrupted by SIGTERM."`` (or ``SIGHUP``), with the same code.
     - ``OSError``: prints ``f"{type(exc).__name__}: {exc}"``, logs the
       full traceback at DEBUG, and exits
       :attr:`~meshprovision.errors.ExitCode.ERROR`.
@@ -423,6 +427,9 @@ def handle_cli_errors(func: Callable[P, R]) -> Callable[P, R | None]:
             raise SystemExit(exit_code_for(exc)) from None
         except click.Abort:
             _emit_error("Aborted.")
+            raise SystemExit(int(ExitCode.INTERRUPTED)) from None
+        except TerminationSignal as exc:
+            _emit_error(f"Interrupted by {exc.signal_name}.")
             raise SystemExit(int(ExitCode.INTERRUPTED)) from None
         except KeyboardInterrupt:
             _emit_error("Interrupted.")
