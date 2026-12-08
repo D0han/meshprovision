@@ -21,6 +21,7 @@ from meshprovision.provisioning.renumbered import (
     PENDING_KEY_EVIDENCE,
     SAME_KEY_EVIDENCE,
     UNSET_REGION,
+    left_behind_pending,
     refuse_renumbered,
     region_first_refusal,
     renumber_command,
@@ -240,6 +241,42 @@ def test_a_pending_keypair_of_an_archived_row_is_not_used(
     live = _live(make_live, keypair, key_derived_id(keypair.public))
 
     assert renumbered_pending(live, _pending(_OLD, keypair), nodes=nodes) is None
+
+
+def test_a_left_behind_pending_keypair_is_taken_when_its_id_has_no_row(
+    make_live: Callable[..., LiveConfig], nodes: NodeRepository, keypair: KeyPair
+) -> None:
+    new = key_derived_id(keypair.public)
+    _row(nodes, new.hex)
+    pending = _pending(_OLD, keypair)
+
+    assert left_behind_pending(_live(make_live, keypair, new), pending, nodes=nodes) is pending
+    assert left_behind_pending(_live(make_live, keypair, new), None, nodes=nodes) is None
+
+
+def test_a_left_behind_pending_keypair_the_device_id_does_not_derive_from_is_not_taken(
+    make_live: Callable[..., LiveConfig], nodes: NodeRepository, keypair: KeyPair
+) -> None:
+    other = NodeId.from_hex("cafe0002")
+    _row(nodes, other.hex)
+    live = _live(make_live, keypair, other)
+
+    assert left_behind_pending(live, _pending(_OLD, keypair), nodes=nodes) is None
+
+
+@pytest.mark.parametrize("archived", [False, True], ids=["live", "archived"])
+def test_a_left_behind_pending_keypair_of_an_id_with_a_row_is_not_taken_or_refused(
+    make_live: Callable[..., LiveConfig],
+    nodes: NodeRepository,
+    keypair: KeyPair,
+    archived: bool,
+) -> None:
+    new = key_derived_id(keypair.public)
+    _row(nodes, new.hex)
+    _row(nodes, _OLD.hex, archived_at=_EARLIER if archived else None)
+    live = _live(make_live, keypair, new)
+
+    assert left_behind_pending(live, _pending(_OLD, keypair), nodes=nodes) is None
 
 
 def _region_plan(

@@ -87,6 +87,7 @@ from meshprovision.provisioning.pipeline import (
 )
 from meshprovision.provisioning.plan_security import switches_serial_api_off
 from meshprovision.provisioning.renumbered import (
+    left_behind_pending,
     refuse_renumbered,
     region_first_refusal,
     renumbered_pending,
@@ -267,27 +268,33 @@ def _load_pending(
         ctx: The shared CLI context.
         db: The already-open database session.
         live: The device's live configuration.
-        has_row: Whether the node's id has a row of its own: then only its
-            own pending keypair is looked at.
+        has_row: Whether the node's id has a row of its own: then a keypair
+            filed under another id is taken only when that id has no row
+            at all (``mesh db renumber`` moved the row but could not move
+            the file), and is never a reason to refuse.
 
     Returns:
-        The pending keypair filed under the node's id; else, when the node
-        has no row and holds one filed under another id whose derived id it
-        now reports (firmware 2.8 renumbered it after the key write) and
-        that id has no row, that one (see
-        :func:`~meshprovision.provisioning.renumbered.renumbered_pending`);
+        The pending keypair filed under the node's id; else one it holds
+        (both halves) filed under another id whose derived id it now
+        reports (firmware 2.8 renumbered it after the key write) when that
+        id has no row (see
+        :func:`~meshprovision.provisioning.renumbered.renumbered_pending`
+        and :func:`~meshprovision.provisioning.renumbered.left_behind_pending`);
         else ``None``.
 
     Raises:
-        NodeRenumberedError: If the keypair it holds is filed under an id
-            that still has a live row.
+        NodeRenumberedError: If the node has no row and the keypair it holds
+            is filed under an id that still has a live row.
     """
     pending = pending_keys.load_pending(db.path, live.node_id)
     public, private = live.security.real_public_key, live.security.real_private_key
-    if pending is not None or has_row or public is None or private is None:
+    if pending is not None or public is None or private is None:
         return pending
     held = pending_keys.find_pending_holding(db.path, public=public, private=private)
-    found = renumbered_pending(live, held, nodes=db.nodes)
+    if has_row:
+        found = left_behind_pending(live, held, nodes=db.nodes)
+    else:
+        found = renumbered_pending(live, held, nodes=db.nodes)
     if found is not None:
         ctx.info(
             f"The device holds the pending keypair of {found.node_id.display} and reports the id "

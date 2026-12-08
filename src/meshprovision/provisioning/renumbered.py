@@ -53,6 +53,7 @@ __all__ = [
     "PENDING_KEY_EVIDENCE",
     "SAME_KEY_EVIDENCE",
     "UNSET_REGION",
+    "left_behind_pending",
     "refuse_renumbered",
     "refuse_renumbered_pending",
     "region_first_refusal",
@@ -232,6 +233,30 @@ def renumbered_pending(
     if record.is_archived:
         return None
     raise renumbered_error(pending.node_id, live.node_id, evidence=PENDING_KEY_EVIDENCE)
+
+
+def left_behind_pending(
+    live: LiveConfig, pending: PendingKeypair | None, *, nodes: NodeRepository
+) -> PendingKeypair | None:
+    """Find a pending keypair ``mesh db renumber`` moved the row for, but not the file.
+
+    For a device whose id already has a row: the file is still filed under
+    the id the row had, which now has no row. ``pending`` must come from
+    :func:`~meshprovision.db.pending_keys.find_pending_holding`, so the
+    device holds both of its halves.
+
+    Args:
+        live: The device's live configuration.
+        pending: The pending keypair the device holds exactly, or ``None``.
+        nodes: The node repository.
+
+    Returns:
+        ``pending`` when the device's id derives from it and the id it is
+        filed under has no row (live or archived); else ``None``.
+    """
+    if pending is None or key_derived_id(pending.public) != live.node_id:
+        return None
+    return pending if nodes.find(pending.node_id) is None else None
 
 
 def region_first_refusal(plan: ChangePlan, live: LiveConfig) -> PlanConflictError | None:

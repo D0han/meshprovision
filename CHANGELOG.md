@@ -790,6 +790,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- A pending keypair `mesh db renumber` could not move (a full disk, say,
+  after the row was saved) stayed under the old id forever: the next
+  `mesh provision` of the new id never looked at it. It now takes it when
+  the device holds both halves, reports the id derived from it and the old
+  id has no row, and removes it once the database is updated; the warning
+  says so.
 - SIGTERM or SIGHUP (a dropped SSH session) while a device is connected
   ended `mesh provision` at once: an open settings transaction was never
   committed (firmware 2.6/2.7 then reverts the device on its next power

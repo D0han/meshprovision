@@ -223,7 +223,8 @@ def test_db_renumber_warns_when_the_pending_keypair_cannot_be_moved(
     assert (
         f"The pending keypair of {_OLD.display} could not be moved to {new.display} "
         "(No space left on device); it stays at "
-        f"{pending_keys.pending_key_path(db_path, _OLD)}."
+        f"{pending_keys.pending_key_path(db_path, _OLD)}. The next `mesh provision` of "
+        f"{new.display} recovers it from there when the device holds it."
     ) in " ".join(result.stderr.split())
     assert {row["node_id"] for row in ods.load_database(db_path).nodes} == {new.hex, "cafe0003"}
     assert pending_keys.load_pending(db_path, _OLD) is not None
@@ -773,6 +774,81 @@ def test_db_renumber_never_overwrites_a_pending_keypair_filed_under_the_new_id(
     kept = pending_keys.load_pending(db_path, new)
     assert kept is not None
     assert kept.matches(public=theirs.public, private=theirs.private)
+
+
+def _renumber_leaving_the_pending_file(
+    runner: CliRunner,
+    env: dict[str, str],
+    seed_db: Callable[..., Path],
+    keypair: KeyPair,
+    monkeypatch: pytest.MonkeyPatch,
+) -> tuple[Path, KeyPair, NodeId]:
+    """An interrupted regenerate, then a renumber whose pending-file move fails."""
+    pub, priv = KeyRecord.for_keypair(_OLD.hex, keypair, origin=KeyOrigin.GENERATED)
+    db_path = seed_db(
+        nodes=[NodeRecord(node_id=_OLD.hex, management=ManagementMode.TEMPLATE)], keys=[pub, priv]
+    )
+    pending = generate_keypair()
+    pending_keys.write_pending(db_path, _OLD, pending, now=datetime.now(tz=UTC))
+    new = key_derived_id(pending.public)
+
+    def _disk_full(*_args: object, **_kwargs: object) -> NoReturn:
+        raise AtomicWriteError("No space left on device", path=str(db_path))
+
+    with monkeypatch.context() as patched:
+        patched.setattr(pending_keys, "move_pending", _disk_full)
+        moved = invoke(runner, ["db", "renumber", _OLD.hex, new.hex, "--yes"], env)
+    assert moved.exit_code == 0, moved.stderr
+    assert pending_keys.load_pending(db_path, _OLD) is not None
+    return db_path, pending, new
+
+
+def test_a_pending_keypair_a_renumber_could_not_move_is_recovered_by_the_next_run(
+    runner: CliRunner,
+    env: dict[str, str],
+    bus: DeviceBus,
+    seed_db: Callable[..., Path],
+    keypair: KeyPair,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    db_path, pending, new = _renumber_leaving_the_pending_file(
+        runner, env, seed_db, keypair, monkeypatch
+    )
+    bus.use(_device(new, pending))
+
+    recovered = invoke(runner, ["provision", "--port", "/dev/ttyFAKE0", "--yes"], env)
+
+    assert recovered.exit_code == 0, recovered.stderr
+    assert f"recovering it for {new.display}" in " ".join(recovered.stderr.split())
+    loaded = ods.load_database(db_path)
+    assert [row["node_id"] for row in loaded.nodes] == [new.hex]
+    records = {row["key_ref"]: KeyRecord.from_row(row) for row in loaded.keys}
+    assert records[f"{new.hex}_pub"].material() == pending.public
+    assert records[f"{new.hex}_pub"].origin is KeyOrigin.GENERATED
+    assert pending_keys.load_pending(db_path, _OLD) is None
+    assert pending_keys.load_pending(db_path, new) is None
+
+
+def test_a_left_behind_pending_keypair_the_device_does_not_hold_is_neither_used_nor_cleared(
+    runner: CliRunner,
+    env: dict[str, str],
+    bus: DeviceBus,
+    seed_db: Callable[..., Path],
+    keypair: KeyPair,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Only the public half matches: the private half is what proves the device."""
+    db_path, pending, new = _renumber_leaving_the_pending_file(
+        runner, env, seed_db, keypair, monkeypatch
+    )
+    impostor = _device(new, pending)
+    impostor.localNode.localConfig.security.private_key = generate_keypair().private.reveal()
+    bus.use(impostor)
+
+    result = invoke(runner, ["provision", "--port", "/dev/ttyFAKE0", "--yes"], env)
+
+    assert "recovering it for" not in result.stderr
+    assert pending_keys.load_pending(db_path, _OLD) is not None
 
 
 def test_a_node_with_its_own_row_is_not_refused_for_another_rows_pending_keypair(

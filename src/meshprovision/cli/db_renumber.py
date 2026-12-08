@@ -45,7 +45,8 @@ def _move_pending(ctx: CliContext, db_path: Path, old: NodeId, new: NodeId) -> P
     except AtomicWriteError as exc:
         ctx.warn(
             f"The pending keypair of {old.display} could not be moved to {new.display} ({exc}); "
-            f"it stays at {pending_keys.pending_key_path(db_path, old)}."
+            f"it stays at {pending_keys.pending_key_path(db_path, old)}. The next "
+            f"`mesh provision` of {new.display} recovers it from there when the device holds it."
         )
         return None
 
