@@ -21,6 +21,7 @@ still missing, via :func:`~meshprovision.cli.init_cmd.maybe_offer_setup`
 from __future__ import annotations
 
 import shlex
+import sys
 from pathlib import Path
 from typing import Final
 
@@ -46,6 +47,7 @@ from meshprovision.cli.peers import peers
 from meshprovision.cli.provision import provision
 from meshprovision.cli.remote import remote
 from meshprovision.cli.status import status
+from meshprovision.cli.streams import replace_unencodable
 from meshprovision.cli.template_cmd import template
 from meshprovision.errors import SettingsError
 
@@ -171,6 +173,9 @@ def cli(
             for ``mesh init``, which creates it, and a help request), or
             the layered settings fail validation.
     """
+    # Before anything prints: a STDOUT that cannot encode every character
+    # prints `?` for one instead of failing the command (a UTF one is untouched).
+    replace_unencodable(sys.stdout)
     if (
         env_file is not None
         and not env_file.is_file()

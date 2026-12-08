@@ -43,7 +43,12 @@ from rich.console import Console
 
 from meshprovision.cli.command_text import with_invocation_globals
 from meshprovision.cli.signals import TerminationSignal
-from meshprovision.cli.streams import OperatorConsole, print_operator_line, silence_stream
+from meshprovision.cli.streams import (
+    OperatorConsole,
+    encodes_unicode,
+    print_operator_line,
+    silence_stream,
+)
 from meshprovision.config import template as template_module
 from meshprovision.config.settings import Settings, load_settings
 from meshprovision.crypto import known_bad_keys, redact
@@ -60,7 +65,7 @@ from meshprovision.errors import (
 )
 from meshprovision.nodeid import NodeId
 from meshprovision.status.cadence import MAX_EXPECTED_INTERVAL, template_interval
-from meshprovision.termsafe import json_dumps_safe, terminal_safe
+from meshprovision.termsafe import json_ascii, json_dumps_safe, terminal_safe
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Sequence
@@ -80,6 +85,7 @@ __all__ = [
     "DbSession",
     "build_settings",
     "echo_json",
+    "echo_json_text",
     "expected_interval_option",
     "finite_float_callback",
     "handle_cli_errors",
@@ -193,8 +199,24 @@ def echo_json(payload: object) -> None:
             via ``str()`` rather than raising. Indented by
             :data:`DEFAULT_JSON_INDENT`.
     """
+    echo_json_text(json_dumps_safe(payload, indent=DEFAULT_JSON_INDENT, default=str))
+
+
+def echo_json_text(document: str) -> None:
+    r"""Print an already serialized JSON document to STDOUT.
+
+    On a STDOUT whose encoding cannot hold every character, non-ASCII is
+    written as ``\uNNNN`` escapes (see
+    :func:`~meshprovision.termsafe.json_ascii`): the same document, never
+    a ``?`` or an encoding error. Otherwise the text is printed unchanged.
+
+    Args:
+        document: The JSON document.
+    """
+    if not encodes_unicode(sys.stdout):
+        document = json_ascii(document)
     try:
-        click.echo(json_dumps_safe(payload, indent=DEFAULT_JSON_INDENT, default=str))
+        click.echo(document)
     except OSError:
         # Still fails the command (handle_cli_errors reports it); silencing
         # only stops the interpreter's flush at exit failing a second time.

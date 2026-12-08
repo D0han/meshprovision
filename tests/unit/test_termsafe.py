@@ -7,7 +7,7 @@ from pathlib import Path
 
 import pytest
 
-from meshprovision.termsafe import json_dumps_safe, terminal_safe
+from meshprovision.termsafe import json_ascii, json_dumps_safe, terminal_safe
 
 pytestmark = pytest.mark.unit
 
@@ -108,3 +108,18 @@ def test_json_dumps_safe_passes_default_through() -> None:
 def test_json_dumps_safe_without_default_raises_type_error() -> None:
     with pytest.raises(TypeError):
         json_dumps_safe({"path": Path("a/b.ods")})
+
+
+def test_json_ascii_is_the_same_document_in_ascii() -> None:
+    document = json_dumps_safe({"name": "Łódź … \U0001f600", "path": "/p/\udcff"}, indent=2)
+
+    escaped = json_ascii(document)
+
+    assert escaped.isascii()
+    assert "\\ud83d\\ude00" in escaped
+    assert json.loads(escaped) == json.loads(document)
+
+
+def test_json_ascii_leaves_an_ascii_document_alone() -> None:
+    document = json_dumps_safe({"a": [1, "b"]}, indent=2)
+    assert json_ascii(document) == document

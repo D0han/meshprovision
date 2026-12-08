@@ -790,6 +790,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- On a STDOUT whose encoding cannot hold every character, a name such as
+  `Łódź` or the `…` in `mesh status` ended the command with a
+  `UnicodeEncodeError` traceback (`mesh adopt --json` before the database
+  was written). Human output now prints `?` for such a character and
+  `--json` escapes non-ASCII as `\uNNNN`; UTF-8 output is unchanged.
 - A project directory whose path holds a non-UTF-8 byte, with the contact
   set in its `.env`, made every later command exit 2 on settings
   validation. The `.env` path is now kept in a terminal-safe form.

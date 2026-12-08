@@ -32,7 +32,7 @@ import unicodedata
 from collections.abc import Callable
 from typing import Final
 
-__all__ = ["json_dumps_safe", "terminal_safe"]
+__all__ = ["json_ascii", "json_dumps_safe", "terminal_safe"]
 
 _BIDI_CONTROLS: Final[frozenset[str]] = frozenset(
     chr(codepoint) for codepoint in (*range(0x202A, 0x202F), *range(0x2066, 0x206A))
@@ -55,6 +55,9 @@ DEL, the C1 controls (U+007F-U+009F), the lone surrogates (U+D800-U+DFFF)
 and the bidi controls; JSON itself already requires the C0 controls
 (below U+0020) to be escaped.
 """
+
+_NON_ASCII: Final[re.Pattern[str]] = re.compile("[^\x00-\x7f]")
+"""Every character :func:`json_ascii` escapes."""
 
 _KEPT_WITH_NEWLINES: Final[frozenset[str]] = frozenset({"\n", "\t"})
 """Control characters preserved literally when ``allow_newlines`` is set."""
@@ -88,6 +91,24 @@ def terminal_safe(text: str, *, allow_newlines: bool = False) -> str:
         else:
             escaped.append(char)
     return "".join(escaped)
+
+
+def json_ascii(document: str) -> str:
+    r"""Write every non-ASCII character of a JSON document as a ``\uNNNN`` escape.
+
+    For a STDOUT that cannot encode them: the document decodes to exactly the
+    same value. Non-ASCII characters can only appear inside string literals,
+    so escaping them in the serialized text is safe (as in
+    :func:`json_dumps_safe`); one outside the Basic Multilingual Plane
+    becomes a surrogate pair, as ``json.dumps`` writes it.
+
+    Args:
+        document: A serialized JSON document.
+
+    Returns:
+        The same document in ASCII.
+    """
+    return _NON_ASCII.sub(lambda match: json.dumps(match.group())[1:-1], document)
 
 
 def json_dumps_safe(

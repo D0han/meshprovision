@@ -20,6 +20,7 @@ import click
 
 from meshprovision.cli.common import (
     CONTEXT_SETTINGS,
+    echo_json_text,
     expected_interval_option,
     handle_cli_errors,
     node_ids_callback,
@@ -138,7 +139,7 @@ def health(
                 "from the sources and its history alone."
             )
     if json_output:
-        click.echo(render.render_json(report))
+        echo_json_text(render.render_json(report))
     elif report.nodes:
         render.render_console(report, console=ctx.out, detail=bool(nodes))
     code = report.exit_code()

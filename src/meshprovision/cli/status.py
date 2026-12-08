@@ -37,6 +37,7 @@ import click
 
 from meshprovision.cli.common import (
     CONTEXT_SETTINGS,
+    echo_json_text,
     expected_interval_option,
     finite_float_callback,
     handle_cli_errors,
@@ -267,7 +268,7 @@ def _emit(
         )
         report = dataclasses.replace(report, nodes=nodes)
     if json_output:
-        click.echo(
+        echo_json_text(
             health_render.status_json(report, health)
             if health is not None
             else render.render_json(report)

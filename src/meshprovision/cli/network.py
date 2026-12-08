@@ -19,6 +19,7 @@ import click
 
 from meshprovision.cli.common import (
     CONTEXT_SETTINGS,
+    echo_json_text,
     handle_cli_errors,
     node_ids_callback,
     pass_cli,
@@ -197,7 +198,7 @@ def keys(
         ctx, days=days, regions=regions, no_fetch=no_fetch, refresh=refresh, traffic=False
     )
     if json_output:
-        click.echo(render.render_keys_json(report))
+        echo_json_text(render.render_keys_json(report))
     else:
         render.render_keys_console(report, console=ctx.out)
     _exit(ctx, report, report.exit_code(crypto=report.keys_critical))
@@ -267,7 +268,7 @@ def relays(
         loranet=True,
     )
     if json_output:
-        click.echo(render.render_relays_json(report, everything=everything))
+        echo_json_text(render.render_relays_json(report, everything=everything))
     else:
         render.render_relays_console(report, console=ctx.out, everything=everything, limit=limit)
     _exit(ctx, report, report.exit_code())
@@ -313,7 +314,7 @@ def impact(
     )
     detail = [node.hex for node in dict.fromkeys(nodes)]
     if json_output:
-        click.echo(render_impact.render_impact_json(report, nodes=detail))
+        echo_json_text(render_impact.render_impact_json(report, nodes=detail))
     else:
         render_impact.render_impact_console(report, console=ctx.out, nodes=detail)
     _exit(ctx, report, report.exit_code())
@@ -365,7 +366,7 @@ def graph(
         neighbors=True,
     )
     if json_output:
-        click.echo(render_graph.render_graph_json(report))
+        echo_json_text(render_graph.render_graph_json(report))
     else:
         render_graph.render_graph_console(report, console=ctx.out)
     _exit(ctx, report, report.exit_code())

@@ -2105,6 +2105,13 @@ For example, `mesh status --json` every half hour into a file, and the
 Both write a report even when they exit `7`. STDERR is not redirected,
 so cron mails warnings and errors along with the exit line.
 
+## Output encoding
+
+On a STDOUT whose encoding cannot hold every character (a `LANG` with
+ISO-8859-2, say), human output prints `?` for a character it cannot encode,
+and `--json` writes every non-ASCII character as a `\uNNNN` escape: the same
+document, in ASCII. A UTF-8 STDOUT is unaffected.
+
 ## Exit codes
 
 | Code | Meaning |

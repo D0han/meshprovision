@@ -11,18 +11,64 @@ STDERR console is an :class:`OperatorConsole`.
 STDOUT is deliberately left alone: a ``--json`` document or a report that
 could not be written must still fail the command (see :func:`silence_stream`,
 which :func:`~meshprovision.cli.common.echo_json` calls before re-raising).
+Only a STDOUT whose encoding cannot hold every character (``LANG`` with
+ISO-8859-2, say) is told to print ``?`` for those instead of raising
+:class:`UnicodeEncodeError` (see :func:`replace_unencodable`).
 
 Imports nothing from :mod:`meshprovision`.
 """
 
 from __future__ import annotations
 
+import codecs
+import contextlib
 import os
 from typing import IO, Any
 
 from rich.console import Console
 
-__all__ = ["OperatorConsole", "print_operator_line", "silence_stream"]
+__all__ = [
+    "OperatorConsole",
+    "encodes_unicode",
+    "print_operator_line",
+    "replace_unencodable",
+    "silence_stream",
+]
+
+
+def encodes_unicode(stream: IO[str]) -> bool:
+    """Whether a text stream can write every character (a UTF encoding).
+
+    Args:
+        stream: The stream to check.
+
+    Returns:
+        ``True`` for a UTF encoding, or a stream that reports none.
+    """
+    encoding = getattr(stream, "encoding", None)
+    if not encoding:
+        return True
+    try:
+        return codecs.lookup(encoding).name.startswith("utf")
+    except LookupError:
+        return False
+
+
+def replace_unencodable(stream: IO[str]) -> None:
+    """Make a stream that cannot write every character print ``?`` instead of raising.
+
+    A UTF stream is left exactly as it is.
+
+    Args:
+        stream: The stream, normally ``sys.stdout``.
+    """
+    if encodes_unicode(stream):
+        return
+    reconfigure = getattr(stream, "reconfigure", None)
+    if reconfigure is None:
+        return
+    with contextlib.suppress(OSError, ValueError):
+        reconfigure(errors="replace")
 
 
 def silence_stream(stream: IO[str]) -> None:
