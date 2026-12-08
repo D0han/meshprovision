@@ -428,7 +428,8 @@ status`, `mesh db verify`, `mesh db backup`) are never blocked by it.
 `--dry-run` doesn't take the lock. POSIX only: on a platform without
 `fcntl` the lock is a no-op, logged once at WARNING.
 
-**`--json`** prints the plan as one document on STDOUT, also when the
+**`--json`** prints the plan as one document on STDOUT (`mesh admin
+bootstrap` follows it with a second, see there), also when the
 plan is then applied (the apply's progress and verify go to STDERR):
 `detection` (`node_id`, `state`, `is_new`), `drifts` (`kind`, `field`,
 `recorded`, `observed`: what the device holds against the database row
@@ -1626,6 +1627,7 @@ mesh admin list --json
   `--interface`, `--timeout`, `--ble-scan-timeout`; see the transport
   selection priority above). It reuses `run_provision` wholesale, so it
   accepts and honors every option in `mesh provision`'s table above
+  except `--rename`
   (`--dry-run`, `--enroll`, `--allow-lockdown`, `--allow-weak-admin-key`,
   `--force-regenerate-key`, `--no-reconnect`, `-y`/`--yes`, `--json`) in
   addition to its own `--ref`
@@ -1652,6 +1654,17 @@ mesh admin list --json
   `mesh provision` on that node applies `admin_nodes`. With
   `security.is_managed: true` that run is refused too. `mesh provision`
   itself still refuses any unregistered entry.
+
+  **`bootstrap --json`** prints **two** JSON documents on STDOUT, one
+  after the other (each indented, so read the stream with `jq -s` or a
+  streaming decoder, not as one document): first the plan, exactly as
+  `mesh provision --json` prints it (see above); then, only when the run
+  saved the database (never with `--dry-run`, nor when the run stopped
+  before saving), a second with `node_id` (the node's hex id), `ref` (the
+  admin reference registered: `--ref`, or the node id without it),
+  `authorized_on_this_node` (the admin refs authorized on this device)
+  and `pending` (one text line per cross-authorization still to do, as
+  printed on STDERR).
 - `import` registers a public key you already hold, without touching a
   device. It validates length and canonical base64 (malformed key
   material exits `6`, naming the `REF` whose key it is; a missing `=`
