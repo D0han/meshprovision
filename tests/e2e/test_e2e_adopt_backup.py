@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import base64
 import json
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -373,7 +374,12 @@ def test_from_backup_public_key_match_resolves_node_id(
     assert nodes[0].node_id == "a0cb5cc4"
 
 
-def _seed_old_row_with_key(seed_db: Callable[..., Path], public: bytes, *extra: NodeRecord) -> Path:
+def _seed_old_row_with_key(
+    seed_db: Callable[..., Path],
+    public: bytes,
+    *extra: NodeRecord,
+    archived_at: datetime | None = None,
+) -> Path:
     return seed_db(
         nodes=[
             NodeRecord(
@@ -381,6 +387,7 @@ def _seed_old_row_with_key(seed_db: Callable[..., Path], public: bytes, *extra: 
                 short_name="OLD1",
                 long_name="Old Node",
                 management=ManagementMode.OBSERVED,
+                archived_at=archived_at,
             ),
             *extra,
         ],
@@ -456,7 +463,9 @@ def test_from_backup_with_node_id_of_a_renumbered_node_names_mesh_db_renumber(
     assert f"mesh db renumber a0cb5cc4 {new.hex}" in result.stderr
 
 
-@pytest.mark.parametrize("case", ["new_has_a_row", "node_id_disagrees", "not_derived"])
+@pytest.mark.parametrize(
+    "case", ["new_has_a_row", "node_id_disagrees", "not_derived", "archived_old"]
+)
 def test_from_backup_other_key_conflicts_keep_the_conflict_refusal(
     runner: CliRunner,
     env: dict[str, str],
@@ -472,7 +481,9 @@ def test_from_backup_other_key_conflicts_keep_the_conflict_refusal(
         if case == "new_has_a_row"
         else ()
     )
-    _seed_old_row_with_key(seed_db, kp.public, *extra)
+    # rs78 T5: an archived OLD row is no renumber to name (mesh db renumber refuses it).
+    archived_at = datetime(2026, 1, 1, tzinfo=UTC) if case == "archived_old" else None
+    _seed_old_row_with_key(seed_db, kp.public, *extra, archived_at=archived_at)
     num = 0xCAFE0002 if case == "not_derived" else new.num
     nodedb = _write_nodedb_json(
         tmp_path / "nodedb.json",
