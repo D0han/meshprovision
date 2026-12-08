@@ -582,17 +582,21 @@ def admin_key_mismatch_hint(
         for ref, material in public_keys.items()
         if reported_key is not None and material == reported_key and ref not in old_refs
     )
-    opening = (
-        f"The connected device reports a different key (fingerprint {reported_fp}) than "
-        "the one recorded for this admin node."
-    )
     if conflicts:
+        # Not "this admin node": the node may back no admin key at all, and
+        # be refused only because the key it reports is another ref's.
         return (
-            f"{opening} That key is already registered as {', '.join(conflicts)}: a device "
+            f"The connected device reports a different key (fingerprint {reported_fp}) than "
+            f"the one recorded for {node_hex}. That key is already registered as "
+            f"{', '.join(conflicts)}: a device "
             "holding another ref's keypair is a clone (CVE-2025-52464) or an impostor, not "
             "a key loss. Do not import it. Check which physical device this is, and see the "
             '"Duplicate (cloned) keys" section of docs/security.md.'
         )
+    opening = (
+        f"The connected device reports a different key (fingerprint {reported_fp}) than "
+        "the one recorded for this admin node."
+    )
     aliases = [ref for ref in old_refs if ref != own_ref]
     labels = [node_hex] + [
         ref.removesuffix("_pub") for ref in aliases if not observed_keys.is_observed_ref(ref)

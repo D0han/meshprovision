@@ -112,6 +112,11 @@ mesh init --json                               # machine-readable summary
 `notes` (a list of strings, for example a `.env` without a contact), the
 same four keys whether or not anything was missing.
 
+Without `--json`, the summary goes to STDERR: with STDERR closed,
+`mesh init --yes --contact ...` still creates the missing files but then exits `1`,
+having reported nothing (see the output contract above). Re-run it, or use
+`--json`, to see what is there.
+
 ## `mesh provision`
 
 Connects over Serial/BLE/TCP, classifies the node as `FACTORY` /

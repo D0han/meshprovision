@@ -119,6 +119,8 @@ def test_finalize_adopt_reason_hint_never_imports_over_a_ref_holding_the_reporte
     assert "mesh admin import" not in finalized.hint
     assert "already registered as ADMIN1_pub" in finalized.hint
     assert "Do not import it." in finalized.hint
+    assert "admin node" not in finalized.hint
+    assert f"than the one recorded for {live_hex}." in finalized.hint
 
 
 @pytest.mark.parametrize(

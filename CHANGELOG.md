@@ -790,6 +790,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- A refused key change whose reported key is another ref's (a clone or an
+  impostor) no longer calls the node "this admin node": it may back no
+  admin key at all. The hint names the node instead.
 - Without the system's time zone data every command, `--help` included,
   died at import looking up Europe/Warsaw. The zone is now loaded only when
   a lorastats.pl time needs it, and its absence is a clear error (exit 2)
