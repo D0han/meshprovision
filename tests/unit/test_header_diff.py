@@ -198,3 +198,35 @@ def test_every_column_name_is_shown_wherever_it_sits(name: str) -> None:
     )
     assert "hidden" not in message + hint
     assert repr(name) in hint
+
+
+@pytest.mark.parametrize(
+    "cell",
+    [
+        "123 456",
+        "123-456",
+        "012 345",
+        "1 2 3 4 5 6",
+        "PIN: 48 29 13",
+        "de ad be ef",
+        "DE:AD:BE:EF:01",
+    ],
+)
+def test_a_pin_or_key_bytes_written_apart_are_hidden_too(cell: str) -> None:
+    """r78 check: the digit-run rule missed a spaced or dashed PIN and spaced hex bytes."""
+    message, hint = describe_header_mismatch(
+        sheet="Nodes", found=("a", cell, "c"), expected=("a", "b", "c")
+    )
+
+    assert cell not in message
+    assert cell not in hint
+    assert f"(hidden, {len(cell)} characters" in hint
+
+
+@pytest.mark.parametrize("cell", ["Ble Pin", "ab cd ef", "Rack 12, row 3"])
+def test_fewer_than_four_digits_or_hex_bytes_are_still_shown(cell: str) -> None:
+    _message, hint = describe_header_mismatch(
+        sheet="Nodes", found=("a", cell, "c"), expected=("a", "b", "c")
+    )
+
+    assert repr(cell) in hint

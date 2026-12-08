@@ -11,10 +11,10 @@ line dumping two raw Python tuples (which, for a 23-column sheet, can run
 past a terminal's scrollback in one unreadable paragraph).
 
 A cell that is not a column name may be a data value (a data row pasted
-or shifted into row 1), so one that looks like secret material -- a run
-of digits such as a BLE PIN, or a long base64 or hex token such as a key
--- is never echoed, in the table or the hint, wherever it sits; only its
-length is shown.
+or shifted into row 1), so one that looks like secret material -- four
+or more digits such as a BLE PIN however it is spaced, hex bytes, or a
+long base64 or hex token such as a key -- is never echoed, in the table
+or the hint, wherever it sits; only its length is shown.
 """
 
 from __future__ import annotations
@@ -38,8 +38,14 @@ diagnose); without a cap, one such cell reproduces the exact
 wall-of-text problem this module exists to avoid.
 """
 
-_DIGIT_RUN: Final[re.Pattern[str]] = re.compile(r"\d{4}")
-"""Four digits in a row: a BLE PIN (six digits), also read as a number."""
+_MIN_SECRET_DIGITS: Final[int] = 4
+"""A cell with this many digits in all may be a BLE PIN (six digits), however
+written: ``123456``, ``123456.0``, ``123 456``, ``123-456``."""
+
+_HEX_BYTE_RUN: Final[re.Pattern[str]] = re.compile(
+    r"(?<![0-9A-Fa-f])[0-9A-Fa-f]{2}(?:[\s:.-]+[0-9A-Fa-f]{2}){3,}(?![0-9A-Fa-f])"
+)
+"""Four or more hex bytes apart (``de ad be ef``, ``DE:AD:BE:EF``): key material."""
 
 _KEY_TOKEN: Final[re.Pattern[str]] = re.compile(r"[A-Za-z0-9+/=_-]{16,}")
 """A long token of base64 (or hex) characters: a key, or a list of keys."""
@@ -69,17 +75,20 @@ def _looks_secret(value: str) -> bool:
         value: The cell's text.
 
     Returns:
-        ``True`` when any of its words (split at whitespace, commas and
-        semicolons) holds four digits in a row, or is a run of at least
+        ``True`` when it holds at least :data:`_MIN_SECRET_DIGITS` digits
+        in all, or a run of four hex bytes apart, or any of its words
+        (split at whitespace, commas and semicolons) is a run of at least
         16 base64 or hex characters that is not a lowercase snake_case
-        word.
+        word. No column name is any of these.
     """
-    for token in _TOKEN_SEPARATORS.split(value):
-        if _DIGIT_RUN.search(token):
-            return True
-        if _KEY_TOKEN.fullmatch(token) and not _NAME_TOKEN.fullmatch(token):
-            return True
-    return False
+    if sum(char.isdigit() for char in value) >= _MIN_SECRET_DIGITS:
+        return True
+    if _HEX_BYTE_RUN.search(value):
+        return True
+    return any(
+        _KEY_TOKEN.fullmatch(token) and not _NAME_TOKEN.fullmatch(token)
+        for token in _TOKEN_SEPARATORS.split(value)
+    )
 
 
 def _show(value: str) -> str:
