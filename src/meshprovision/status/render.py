@@ -106,8 +106,9 @@ was last heard, its battery, whether gateways still relay it, and whether it reb
 
 
 DEFAULT_HIDDEN_COLUMNS: Final[frozenset[str]] = frozenset({"Node", "Mgmt"})
-"""The columns ``mesh status --detail default`` leaves out: the names identify a node,
-and the management mode is in ``--json`` and ``--detail full``."""
+"""The columns ``mesh status --detail default`` leaves out: the names identify a node
+(its id stands in for a missing short name, see :func:`build_table`), and the
+management mode is in ``--json`` and ``--detail full``."""
 
 _TREND_ARROWS: Final[Mapping[Change, str]] = MappingProxyType(
     {Change.UP: "\u2191", Change.DOWN: "\u2193", Change.FLAT: "~"}
@@ -555,7 +556,9 @@ def build_table(
     header that no longer applies to it.
 
     ``brief`` keeps only :data:`BRIEF_COLUMNS`; ``hidden`` drops the named
-    columns (:data:`DEFAULT_HIDDEN_COLUMNS` for ``--detail default``);
+    columns (:data:`DEFAULT_HIDDEN_COLUMNS` for ``--detail default``;
+    with ``Node`` hidden, a node without a short name shows its id under
+    ``Short``, kept whole like a short name);
     ``extra`` appends its columns (a dim hyphen for a node it has no cells
     for) and its caption. A reading that has a known ``trends`` entry is
     followed by an arrow for the direction it moved -- green when that is
@@ -592,6 +595,12 @@ def build_table(
         _row(node, report.generated_at, (trends or {}).get(node.node_id, NodeTrends()))
         for node in report.nodes
     ]
+    if "Node" in hidden:
+        # Without the Node column, a row without a short name would be
+        # told apart by nothing: its id stands in (Short is never wrapped).
+        for row, node in zip(rows, report.nodes, strict=True):
+            if not node.short_name:
+                row[1] = node.node_id.display
     if brief or hidden:
         kept = [
             index

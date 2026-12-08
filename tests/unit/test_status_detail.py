@@ -217,7 +217,9 @@ def test_assess_status_refreshes_the_reported_nodes_without_gateway_checks(
     assert store.load(_A).boots == (boot.timestamp(),)
 
 
-def _narrow_rows(*, hidden: frozenset[str]) -> list[str]:
+def _narrow_rows(
+    *, hidden: frozenset[str], shorts: tuple[str | None, str | None] = ("MTa1", "MTa2")
+) -> list[str]:
     nodes = [
         MergedNode(
             node_id=node_id,
@@ -230,7 +232,7 @@ def _narrow_rows(*, hidden: frozenset[str]) -> list[str]:
             last_device_metrics=_NOW,
             last_seen=_NOW - timedelta(minutes=5),
         )
-        for node_id, short in ((_A, "MTa1"), (_B, "MTa2"))
+        for node_id, short in zip((_A, _B), shorts, strict=True)
     ]
     out = io.StringIO()
     console = Console(file=out, width=80, emoji=False, color_system=None)
@@ -256,3 +258,28 @@ def test_the_full_table_at_80_columns_keeps_the_node_id_whole() -> None:
         _A.display,
         _B.display,
     ]
+
+
+def test_the_default_table_shows_the_id_of_a_node_without_a_short_name() -> None:
+    """rs78 F2: two unnamed rows were indistinguishable with Node hidden."""
+    lines = _narrow_rows(hidden=render.DEFAULT_HIDDEN_COLUMNS, shorts=(None, None))
+
+    rows = [line.split() for line in lines if "unknown" in line and "node(s)" not in line]
+    assert [(row[0], row[2]) for row in rows] == [(_A.display, "unknown"), (_B.display, "unknown")]
+    assert all(len(line) <= 80 for line in lines)
+
+
+def test_only_the_unnamed_row_shows_its_id_and_a_named_one_keeps_its_short_name() -> None:
+    lines = _narrow_rows(hidden=render.DEFAULT_HIDDEN_COLUMNS, shorts=("MTa1", None))
+
+    rows = [line.split() for line in lines if "unknown" in line and "node(s)" not in line]
+    assert [row[0] for row in rows] == ["MTa1", _B.display]
+    assert all(len(line) <= 80 for line in lines)
+
+
+def test_with_the_node_column_shown_a_missing_short_name_stays_a_dash() -> None:
+    table = render.build_table(_report(MergedNode(node_id=_A)))
+
+    assert _cells(table, 0)[:2] == [_A.display, "-"]
+    document = json.loads(render.render_json(_report(MergedNode(node_id=_A))))
+    assert document["nodes"][0]["short_name"] is None
