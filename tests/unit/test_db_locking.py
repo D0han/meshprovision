@@ -514,3 +514,59 @@ def test_try_lock_goes_ahead_without_fcntl(monkeypatch: pytest.MonkeyPatch, tmp_
     with locking.try_lock(tmp_path / "fetch.lock") as busy:
         assert busy is False
     assert not (tmp_path / "fetch.lock").exists()
+
+
+def test_try_lock_ignores_a_lock_path_that_is_not_a_regular_file(tmp_path: Path) -> None:
+    """A FIFO planted at the path, locked by someone, must not make every run skip its job."""
+    assert fcntl is not None
+    lock_path = tmp_path / "fetch.lock"
+    os.mkfifo(lock_path)
+    fd = os.open(lock_path, os.O_RDWR)
+    try:
+        fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        with locking.try_lock(lock_path) as busy:
+            assert busy is False
+    finally:
+        os.close(fd)
+
+
+def test_try_lock_takes_the_lock_on_the_file_now_at_the_path(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """The file was unlinked between open and flock: a lock on it would guard nothing."""
+    assert locking.fcntl is not None
+    lock_path = tmp_path / "fetch.lock"
+    real_flock = locking.fcntl.flock
+    calls: list[int] = []
+
+    def _unlinked_first(fd: int, op: int) -> None:
+        if not calls:
+            lock_path.unlink()
+        calls.append(fd)
+        real_flock(fd, op)
+
+    monkeypatch.setattr(locking.fcntl, "flock", _unlinked_first)
+
+    with locking.try_lock(lock_path) as busy:
+        assert busy is False
+        monkeypatch.setattr(locking.fcntl, "flock", real_flock)
+        with locking.try_lock(lock_path) as other:
+            assert other is True
+    assert len(calls) == 2
+
+
+def test_try_lock_skips_as_busy_when_the_file_keeps_being_replaced(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    assert locking.fcntl is not None
+    lock_path = tmp_path / "fetch.lock"
+    real_flock = locking.fcntl.flock
+
+    def _always_unlinked(fd: int, op: int) -> None:
+        lock_path.unlink()
+        real_flock(fd, op)
+
+    monkeypatch.setattr(locking.fcntl, "flock", _always_unlinked)
+
+    with locking.try_lock(lock_path) as busy:
+        assert busy is True

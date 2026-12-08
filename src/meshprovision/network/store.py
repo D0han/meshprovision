@@ -417,7 +417,7 @@ class RegionStore:
                 _delete_days(region, region.days[:1])
         for region in regions:
             if not region.days and region.refreshed <= cutoff:
-                _remove_region(region.directory)
+                _remove_region(region.directory, cutoff)
 
     def _region_files(self) -> list[_RegionFiles]:
         """List every region directory with its day files (none when unreadable)."""
@@ -460,10 +460,27 @@ def _delete_days(region: _RegionFiles, doomed: list[_DayFile]) -> None:
         region.days.remove(day)
 
 
-def _remove_region(directory: Path) -> None:
-    """Remove a region directory that holds no day file any more."""
-    with contextlib.suppress(OSError):
-        for entry in directory.iterdir():
+def _remove_region(directory: Path, cutoff: float) -> None:
+    """Remove a region directory that holds no day file any more, unless it is being fetched.
+
+    Done holding the region's fetch lock, and left alone when another
+    process holds it (a first fetch has no day file or state yet): the
+    lock file would otherwise be unlinked under its holder, and a third
+    process lock a new one. Checked again under the lock, since a fetch
+    may have finished since the sweep listed the directory.
+
+    Args:
+        directory: The region's directory.
+        cutoff: The retention cutoff, epoch seconds; a region refreshed
+            after it is kept.
+    """
+    with try_lock(directory / FETCH_LOCK_FILENAME) as busy, contextlib.suppress(OSError):
+        if busy or _mtime(directory / _STATE_FILENAME) > cutoff:
+            return
+        entries = list(directory.iterdir())
+        if any(_DAY_FILE_RE.match(entry.name) for entry in entries):
+            return
+        for entry in entries:
             entry.unlink()
         directory.rmdir()
 

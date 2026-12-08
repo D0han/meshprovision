@@ -348,19 +348,27 @@ def exclusive_lock(target: Path, *, timeout: float | None = None) -> Iterator[No
         os.close(fd)
 
 
+_TRY_LOCK_ATTEMPTS: Final[int] = 3
+"""How often :func:`try_lock` opens its lock file again after it was replaced."""
+
+
 @contextlib.contextmanager
 def try_lock(lock_path: Path) -> Iterator[bool]:
-    """Try once, without waiting, to hold an exclusive ``flock`` on ``lock_path``.
+    """Try, without waiting, to hold an exclusive ``flock`` on ``lock_path``.
 
     For a job that another process doing the same job right now makes
     unnecessary: the caller skips it when the lock is busy, and otherwise
     does it as it would without any lock. Never waits and never raises:
     when locking is unavailable (no ``fcntl``, a lock file that cannot be
-    created or opened, a ``flock`` failing for a reason other than
-    contention) the job is done unguarded, as it would be without this
-    lock. The lock file (created at mode ``0o600``, never through a
-    symbolic link) is not unlinked afterwards, for the reason
-    :func:`exclusive_lock` gives; nothing is written into it.
+    created or opened or is not a regular file, a ``flock`` failing for a
+    reason other than contention) the job is done unguarded, as it would
+    be without this lock. The lock file (created at mode ``0o600``, never
+    through a symbolic link) is not unlinked afterwards, for the reason
+    :func:`exclusive_lock` gives; nothing is written into it. A lock taken
+    on a file that was unlinked or replaced meanwhile (a holder removing
+    it, see :meth:`~meshprovision.network.store.RegionStore`'s sweep) is
+    no lock: the path is opened again, a few times, then the job is
+    skipped as busy.
 
     Args:
         lock_path: The lock file itself (not a target to derive one from).
@@ -373,20 +381,53 @@ def try_lock(lock_path: Path) -> Iterator[bool]:
     if fcntl is None:
         yield False
         return
+    fd: int | None = None
+    busy = True
+    try:
+        for _ in range(_TRY_LOCK_ATTEMPTS):
+            fd, busy = _try_lock_once(lock_path)
+            if fd is None or busy or _still_at(fd, lock_path):
+                break
+            os.close(fd)
+            fd, busy = None, True
+        yield busy
+    finally:
+        if fd is not None:
+            os.close(fd)
+
+
+def _try_lock_once(lock_path: Path) -> tuple[int | None, bool]:
+    """Open ``lock_path`` and try once to ``flock`` it.
+
+    Returns:
+        ``(fd, busy)``: the open descriptor (``None`` when locking is
+        unavailable, see :func:`try_lock`) and whether another process
+        holds the lock.
+    """
+    assert fcntl is not None  # noqa: S101 -- checked by the caller
     try:
         fd = os.open(lock_path, os.O_CREAT | os.O_RDWR | os.O_NOFOLLOW, _LOCK_FILE_MODE)
     except OSError as exc:
         _logger.debug("lock %s unavailable: %s", lock_path, exc)
-        yield False
-        return
+        return None, False
     try:
-        busy = False
-        try:
-            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        except OSError as exc:
-            busy = exc.errno in _CONTENTION_ERRNOS
-            if not busy:
-                _logger.debug("lock %s unavailable: %s", lock_path, exc)
-        yield busy
-    finally:
-        os.close(fd)
+        if not stat.S_ISREG(os.fstat(fd).st_mode):
+            _logger.debug("lock %s unavailable: not a regular file", lock_path)
+            os.close(fd)
+            return None, False
+        fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except OSError as exc:
+        busy = exc.errno in _CONTENTION_ERRNOS
+        if not busy:
+            _logger.debug("lock %s unavailable: %s", lock_path, exc)
+        return fd, busy
+    return fd, False
+
+
+def _still_at(fd: int, path: Path) -> bool:
+    """Tell whether the open file ``fd`` is still the one at ``path``."""
+    try:
+        here, there = os.fstat(fd), path.lstat()
+    except OSError:
+        return False
+    return (here.st_dev, here.st_ino) == (there.st_dev, there.st_ino)

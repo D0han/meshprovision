@@ -491,3 +491,39 @@ def test_old_evidence_never_renews_a_learned_byte(tmp_path: Path) -> None:
 
     store.remember_relays(_REGION, high, seen_at=NOW - 60)
     assert store.learned_relays(_REGION) == {0x61: LearnedRelay("c464e761", NOW - 60)}
+
+
+# ---------------------------------------------------------------------------
+# r78 check: the sweep must not remove a region whose fetch lock is held.
+# ---------------------------------------------------------------------------
+
+
+def test_the_sweep_leaves_a_first_fetch_in_progress_and_its_lock(tmp_path: Path) -> None:
+    """A held fetch.lock was unlinked with its directory, and a third process locked anew."""
+    store = _store(tmp_path)
+
+    with store.fetch_lock("Alpha") as first:
+        assert first is False
+        with store.fetch_lock("Alpha") as second:
+            assert second is True
+        _update(store, _bucket(_HOUR), region="Beta")  # sweeps
+
+        assert store.path_for("Alpha").is_dir()
+        with store.fetch_lock("Alpha") as third:
+            assert third is True
+
+    _update(store, _bucket(_HOUR), region="Beta")  # nobody holds it now
+    assert not store.path_for("Alpha").exists()
+
+
+def test_the_sweep_keeps_a_region_whose_fetch_landed_after_it_listed_the_store(
+    tmp_path: Path,
+) -> None:
+    store = _store(tmp_path)
+    directory = store.path_for("Alpha")
+    directory.mkdir(parents=True)
+    (directory / "2026-01-01.json").write_text("{}")
+
+    store_module._remove_region(directory, cutoff=NOW)
+
+    assert (directory / "2026-01-01.json").exists()
