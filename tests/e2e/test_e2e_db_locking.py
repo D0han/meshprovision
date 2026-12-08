@@ -17,14 +17,17 @@ import pytest
 
 from meshprovision.crypto.keys import generate_keypair
 from meshprovision.db import locking
+from meshprovision.db.nodes import NodeRecord
 from meshprovision.errors import ExitCode
-from tests.e2e.conftest import invoke
+from tests.e2e.conftest import FakeMeshInterface, invoke
 
 if TYPE_CHECKING:
     from collections.abc import Callable
 
     import respx
     from click.testing import CliRunner
+
+    from tests.e2e.conftest import DeviceBus
 
 pytestmark = pytest.mark.e2e
 
@@ -82,3 +85,39 @@ def test_db_restore_holds_the_write_lock_for_the_whole_operation(
 
     assert result.exit_code == int(ExitCode.DB)
     assert "Another mesh command" in result.stderr
+
+
+_PORT = ["--port", "/dev/ttyFAKE0"]
+
+
+@pytest.mark.parametrize(
+    "args",
+    [
+        pytest.param(["provision", *_PORT, "--yes"], id="provision"),
+        pytest.param(["adopt", *_PORT, "--yes"], id="adopt"),
+        pytest.param(["admin", "bootstrap", *_PORT, "--ref", "ADMIN1", "--yes"], id="bootstrap"),
+        pytest.param(["admin", "import", "ADMIN1={key}"], id="import"),
+        pytest.param(["db", "forget", "deadbe01", "--yes"], id="forget"),
+        pytest.param(["db", "renumber", "deadbe01", "cafe0002", "--yes", "--force"], id="renumber"),
+    ],
+)
+def test_every_write_command_is_refused_while_another_holds_the_lock(
+    runner: CliRunner,
+    env: dict[str, str],
+    bus: DeviceBus,
+    seed_db: Callable[..., Path],
+    args: list[str],
+) -> None:
+    """rs78 T2: a write command opening the database without the lock went unnoticed."""
+    db_path = seed_db(nodes=[NodeRecord(node_id="deadbe01", hw_model="RAK4631")])
+    before = db_path.read_bytes()
+    bus.use(FakeMeshInterface("deadbe01"))
+    env["MESHPROVISION_LOCK_TIMEOUT"] = "0.2"
+    key = base64.b64encode(generate_keypair().public).decode()
+
+    with locking.exclusive_lock(db_path):
+        result = invoke(runner, [arg.format(key=key) for arg in args], env)
+
+    assert result.exit_code == int(ExitCode.DB), result.stderr
+    assert "Another mesh command" in result.stderr
+    assert db_path.read_bytes() == before

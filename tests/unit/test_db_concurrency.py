@@ -207,3 +207,36 @@ def test_a_missing_database_still_says_run_mesh_init(tmp_path: Path) -> None:
         _open(tmp_path / "absent" / "nodes.ods")
     assert info.value.hint is not None
     assert "mesh init" in info.value.hint
+
+
+def test_a_write_session_loads_only_after_it_holds_the_lock(
+    empty_ods: Path, keypair: KeyPair, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """rs78 T1: loaded before locking, a writer saw a stale file and its save was refused.
+
+    Another writer saves at the very moment this session acquires the
+    lock (the last write before the lock is granted): the session must
+    see that row, and its own save then succeeds.
+    """
+    real_lock = OdsDatabase.lock
+
+    def _lock_after_a_concurrent_write(self: OdsDatabase, **kwargs: float) -> None:
+        other = OdsDatabase(empty_ods)
+        other.load()
+        _upsert_node_and_key(other, "deadbe01", keypair)
+        other.save()
+        real_lock(self, **kwargs)
+
+    monkeypatch.setattr(OdsDatabase, "lock", _lock_after_a_concurrent_write)
+    ctx = CliContext.build(
+        settings=Settings(db_path=empty_ods), non_interactive=True, force_refresh=False
+    )
+
+    with ctx.open_database(for_write=True) as session:
+        assert session.nodes.exists("deadbe01")
+        _upsert_node_and_key(session.db, "beefcafe", keypair)
+        session.db.save()
+
+    final = OdsDatabase(empty_ods)
+    final.load()
+    assert {row["node_id"] for row in final.rows(schema.NODES_SHEET)} == {"deadbe01", "beefcafe"}
