@@ -532,7 +532,8 @@ def test_a_region_another_process_is_fetching_is_not_asked_and_says_so(tmp_path:
     assert store.state("Zachód") == RegionState()
     lines = [line.plain for line in refresh_lines(outcome)]
     assert lines == [
-        "Zachód: another mesh run is fetching its raw packets right now; showing the stored data."
+        "Zachód: another mesh process is fetching its raw packets right now; "
+        "not fetched by this run."
     ]
     assert refresh_json(outcome) == {"refreshed": ["Gdańsk"], "failures": [], "skipped_rows": 0}
 

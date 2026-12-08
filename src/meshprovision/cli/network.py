@@ -154,6 +154,11 @@ def _exit(ctx: CliContext, report: NetworkReport, code: int) -> None:
         regions = ", ".join(region.region for region in report.regions)
         if report.refresh is None:
             ctx.error(f"No stored data for {regions}; run without --no-fetch to fetch it.")
+        elif report.refresh.busy:
+            ctx.error(
+                f"No data for {regions} yet: another mesh process is fetching it; "
+                "run again once it is done."
+            )
         elif report.refresh.failures:
             ctx.error(f"No data for {regions}: the fetch failed and nothing is stored yet.")
         else:

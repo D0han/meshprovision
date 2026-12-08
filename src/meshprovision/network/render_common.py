@@ -143,8 +143,8 @@ def refresh_lines(refresh: NetworkRefresh | None) -> Iterable[Text]:
         )
     for region in refresh.busy:
         yield Text(
-            f"{terminal_safe(region)}: another mesh run is fetching its raw packets right now; "
-            "showing the stored data.",
+            f"{terminal_safe(region)}: another mesh process is fetching its raw packets "
+            "right now; not fetched by this run.",
             style="dim yellow",
         )
 

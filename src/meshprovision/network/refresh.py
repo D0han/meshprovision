@@ -123,8 +123,8 @@ class NetworkRefresh:
         nodes: Each region's node list, for the regions it could be had for.
         skipped_rows: Raw rows that could not be used.
         busy: The regions whose raw packets were due but not fetched
-            because another process was fetching them at that moment; their
-            stored data is used.
+            because another process was fetching them at that moment; they
+            are shown from whatever is stored.
     """
 
     refreshed: tuple[str, ...] = ()

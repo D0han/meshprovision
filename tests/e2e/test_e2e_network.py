@@ -22,7 +22,7 @@ from meshprovision.datasources.region_memo import REGION_MEMO_FILENAME
 from meshprovision.db.keys import KeyRecord
 from meshprovision.db.nodes import NodeRecord
 from meshprovision.db.schema import KeyType, ref_for
-from meshprovision.network.store import NETWORK_DIRNAME, region_dirname
+from meshprovision.network.store import NETWORK_DIRNAME, RegionStore, region_dirname
 from meshprovision.nodeid import NodeId
 from tests.e2e.conftest import db_fingerprint, invoke
 from tests.unit import network_fixtures as mini
@@ -290,6 +290,25 @@ def test_a_rate_limit_without_stored_data_exits_three(
     assert lorastats.listed == []
     # Round 75 F2: STDERR says so for every exit 3, not only with --no-fetch.
     assert "No data for PL: the fetch failed and nothing is stored yet." in result.stderr
+
+
+def test_a_region_another_process_is_fetching_says_so_instead_of_no_data(
+    runner: CliRunner, env: dict[str, str], seed_db: Callable[..., Path]
+) -> None:
+    """r78 check: it said "showing the stored data" and "lorastats returned none"."""
+    _seed(seed_db)
+    store = RegionStore(Path(env["MESHPROVISION_CACHE_DIR"]) / NETWORK_DIRNAME)
+
+    with store.fetch_lock("PL") as busy:
+        assert busy is False
+        result, lorastats = _run(runner, env, ["keys", "--region", "PL"])
+
+    assert result.exit_code == 3, result.output
+    assert lorastats.raw == []
+    assert "another mesh process is fetching its raw packets" in result.stdout
+    assert "No data for PL yet: another mesh process is fetching it" in result.stderr
+    assert "stored data" not in result.output
+    assert "lorastats returned none" not in result.stderr
 
 
 def test_a_failed_fetch_with_json_still_says_why_on_stderr(
