@@ -16,6 +16,7 @@ from meshprovision.db.keys import KeyRecord
 from meshprovision.db.nodes import NodeRecord
 from meshprovision.db.schema import KeyOrigin, KeyType, ManagementMode
 from meshprovision.errors import ExitCode
+from meshprovision.nodeid import key_derived_id
 from tests.conftest import BASE64_KEY_RE
 from tests.e2e.conftest import db_fingerprint, invoke, write_profile_cfg
 
@@ -370,6 +371,126 @@ def test_from_backup_public_key_match_resolves_node_id(
     nodes = [NodeRecord.from_row(row) for row in loaded.nodes]
     assert len(nodes) == 1
     assert nodes[0].node_id == "a0cb5cc4"
+
+
+def _seed_old_row_with_key(seed_db: Callable[..., Path], public: bytes, *extra: NodeRecord) -> Path:
+    return seed_db(
+        nodes=[
+            NodeRecord(
+                node_id="a0cb5cc4",
+                short_name="OLD1",
+                long_name="Old Node",
+                management=ManagementMode.OBSERVED,
+            ),
+            *extra,
+        ],
+        keys=[
+            KeyRecord.from_material(
+                "a0cb5cc4", KeyType.ADMIN_PUBLIC, public, origin=KeyOrigin.CAPTURED
+            )
+        ],
+    )
+
+
+@pytest.mark.parametrize("force", [False, True], ids=["plain", "force"])
+def test_from_backup_of_a_renumbered_node_names_mesh_db_renumber(
+    runner: CliRunner,
+    env: dict[str, str],
+    seed_db: Callable[..., Path],
+    tmp_path: Path,
+    keypair_factory: Callable[[], KeyPair],
+    force: bool,
+) -> None:
+    """The key is a0cb5cc4's; the export's myNodeNum is the id firmware 2.8 derives from it."""
+    kp = keypair_factory()
+    new = key_derived_id(kp.public)
+    db_path = _seed_old_row_with_key(seed_db, kp.public)
+    before = db_fingerprint(db_path)
+    nodedb = _write_nodedb_json(
+        tmp_path / "nodedb.json",
+        num=new.num,
+        node_id=new.display,
+        long_name="Old Node",
+        short_name="OLD1",
+        public_key=kp.public,
+    )
+
+    result = invoke(
+        runner,
+        [
+            "adopt",
+            "--from-backup",
+            str(nodedb),
+            "--no-lookup",
+            "--yes",
+            *(["--force"] if force else []),
+        ],
+        env,
+    )
+
+    assert result.exit_code == int(ExitCode.PROVISIONING), result.stderr
+    assert "Conflicting node id evidence" not in result.stderr
+    assert f"mesh db renumber a0cb5cc4 {new.hex}" in result.stderr
+    assert db_fingerprint(db_path) == before
+
+
+def test_from_backup_with_node_id_of_a_renumbered_node_names_mesh_db_renumber(
+    runner: CliRunner,
+    env: dict[str, str],
+    seed_db: Callable[..., Path],
+    tmp_path: Path,
+    keypair_factory: Callable[[], KeyPair],
+) -> None:
+    kp = keypair_factory()
+    new = key_derived_id(kp.public)
+    _seed_old_row_with_key(seed_db, kp.public)
+    cfg = write_profile_cfg(tmp_path / "profile.cfg", public_key=kp.public)
+
+    result = invoke(
+        runner,
+        ["adopt", "--from-backup", str(cfg), "--node-id", new.hex, "--no-lookup", "--yes"],
+        env,
+    )
+
+    assert result.exit_code == int(ExitCode.PROVISIONING), result.stderr
+    assert f"mesh db renumber a0cb5cc4 {new.hex}" in result.stderr
+
+
+@pytest.mark.parametrize("case", ["new_has_a_row", "node_id_disagrees", "not_derived"])
+def test_from_backup_other_key_conflicts_keep_the_conflict_refusal(
+    runner: CliRunner,
+    env: dict[str, str],
+    seed_db: Callable[..., Path],
+    tmp_path: Path,
+    keypair_factory: Callable[[], KeyPair],
+    case: str,
+) -> None:
+    kp = keypair_factory()
+    new = key_derived_id(kp.public)
+    extra = (
+        (NodeRecord(node_id=new.hex, management=ManagementMode.OBSERVED),)
+        if case == "new_has_a_row"
+        else ()
+    )
+    _seed_old_row_with_key(seed_db, kp.public, *extra)
+    num = 0xCAFE0002 if case == "not_derived" else new.num
+    nodedb = _write_nodedb_json(
+        tmp_path / "nodedb.json",
+        num=num,
+        node_id=f"!{num:08x}",
+        long_name="Old Node",
+        short_name="OLD1",
+        public_key=kp.public,
+    )
+    node_id = ["--node-id", "cafe0003"] if case == "node_id_disagrees" else []
+
+    result = invoke(
+        runner, ["adopt", "--from-backup", str(nodedb), *node_id, "--no-lookup", "--yes"], env
+    )
+
+    assert result.exit_code == int(ExitCode.PROVISIONING), result.stderr
+    assert "Conflicting node id evidence" in result.stderr
+    assert "mesh db renumber" not in result.stderr
 
 
 def test_from_backup_paired_nodedb_resolves_via_my_node_num(

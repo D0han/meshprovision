@@ -790,6 +790,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- `mesh adopt --from-backup` of a node firmware 2.8 renumbered (its public
+  key recorded under the old id, `myNodeNum` or `--node-id` the id derived
+  from it) reported conflicting evidence and suggested `--force`, which
+  either refused anyway or filed the backup under the old id. It now names
+  `mesh db renumber OLD NEW`, `--force` included.
 - A pending keypair `mesh db renumber` could not move (a full disk, say,
   after the row was saved) stayed under the old id forever: the next
   `mesh provision` of the new id never looked at it. It now takes it when

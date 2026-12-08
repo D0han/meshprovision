@@ -16,6 +16,7 @@ from meshprovision.cli.adopt_backup import resolve_node_id
 from meshprovision.cli.common import CliContext
 from meshprovision.config.settings import Settings
 from meshprovision.db.keys import KeyRecord, KeyRepository
+from meshprovision.db.nodes import NodeRepository
 from meshprovision.db.ods import OdsDatabase
 from meshprovision.db.schema import KeyOrigin, KeyType
 from meshprovision.errors import NodeIdentityError
@@ -31,10 +32,20 @@ pytestmark = pytest.mark.unit
 
 
 @pytest.fixture
-def db_keys(empty_ods: Path) -> KeyRepository:
-    session = OdsDatabase(empty_ods)
-    session.load()
+def session(empty_ods: Path) -> OdsDatabase:
+    db = OdsDatabase(empty_ods)
+    db.load()
+    return db
+
+
+@pytest.fixture
+def db_keys(session: OdsDatabase) -> KeyRepository:
     return KeyRepository(session)
+
+
+@pytest.fixture
+def db_nodes(session: OdsDatabase) -> NodeRepository:
+    return NodeRepository(session)
 
 
 @pytest.fixture
@@ -59,6 +70,7 @@ def _bundle_for(public_key: bytes) -> BackupBundle:
 
 def test_resolves_to_the_canonical_owner_ignoring_a_non_canonical_label_match(
     db_keys: KeyRepository,
+    db_nodes: NodeRepository,
     ctx: CliContext,
     keypair_factory: Callable[[], KeyPair],
 ) -> None:
@@ -76,6 +88,7 @@ def test_resolves_to_the_canonical_owner_ignoring_a_non_canonical_label_match(
         _bundle_for(key),
         node_id_opt=None,
         db_keys=db_keys,
+        db_nodes=db_nodes,
         no_lookup=True,
         force=False,
     )
@@ -85,6 +98,7 @@ def test_resolves_to_the_canonical_owner_ignoring_a_non_canonical_label_match(
 
 def test_a_non_canonical_only_match_falls_through_to_the_could_not_determine_error(
     db_keys: KeyRepository,
+    db_nodes: NodeRepository,
     ctx: CliContext,
     keypair_factory: Callable[[], KeyPair],
 ) -> None:
@@ -100,6 +114,7 @@ def test_a_non_canonical_only_match_falls_through_to_the_could_not_determine_err
             _bundle_for(key),
             node_id_opt=None,
             db_keys=db_keys,
+            db_nodes=db_nodes,
             no_lookup=True,
             force=False,
         )
@@ -107,6 +122,7 @@ def test_a_non_canonical_only_match_falls_through_to_the_could_not_determine_err
 
 def test_two_distinct_canonical_owners_with_no_explicit_node_id_raise_ambiguity_error(
     db_keys: KeyRepository,
+    db_nodes: NodeRepository,
     ctx: CliContext,
     keypair_factory: Callable[[], KeyPair],
 ) -> None:
@@ -124,6 +140,7 @@ def test_two_distinct_canonical_owners_with_no_explicit_node_id_raise_ambiguity_
             _bundle_for(key),
             node_id_opt=None,
             db_keys=db_keys,
+            db_nodes=db_nodes,
             no_lookup=True,
             force=False,
         )

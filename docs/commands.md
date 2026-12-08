@@ -593,7 +593,11 @@ in order of strength: an explicit `--node-id`; a `Keys` sheet public-key
 match (the backup's own public key already belongs to a registered
 `<id>_pub` row); or a paired node-db export's `myNodeNum`. Two of these
 disagreeing is a refusal unless `--force` is passed (which then falls
-back to the same precedence order). When `--force` overrides a paired
+back to the same precedence order). One disagreement is refused even with
+`--force`, naming `mesh db renumber OLD NEW` instead: the public key is
+`OLD`'s (a live row) while `--node-id` and `myNodeNum` (whichever are
+given) both say `NEW`, the id firmware >= 2.8 derives from that key, and
+`NEW` has no row. When `--force` overrides a paired
 node-db export's `myNodeNum`, that export's entry is ignored; if the
 paired profile carries the same public key as that entry, both files
 describe the export's node, and `mesh adopt` refuses even with `--force`

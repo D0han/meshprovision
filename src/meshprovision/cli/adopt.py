@@ -680,6 +680,7 @@ def adopt(
                 ctx,
                 backup_paths,
                 db_keys=db.keys,
+                db_nodes=db.nodes,
                 node_id_opt=node_id_opt,
                 no_lookup=no_lookup,
                 force=force,

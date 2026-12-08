@@ -20,12 +20,14 @@ from meshprovision.datasources.loranet import LoranetSource
 from meshprovision.db import schema
 from meshprovision.db.schema import KeyType
 from meshprovision.errors import ConfigError, DataSourceError, NodeIdentityError
-from meshprovision.nodeid import NodeId
+from meshprovision.nodeid import NodeId, key_derived_id
 from meshprovision.provisioning import backup as backup_mod
+from meshprovision.provisioning.renumbered import SAME_KEY_EVIDENCE, renumbered_error
 
 if TYPE_CHECKING:
     from meshprovision.cli.common import CliContext
     from meshprovision.db.keys import KeyRepository
+    from meshprovision.db.nodes import NodeRepository
     from meshprovision.provisioning.detect import LiveConfig
 
 __all__ = ["BackupSource", "read_backup_source", "resolve_node_id"]
@@ -88,6 +90,7 @@ def resolve_node_id(
     *,
     node_id_opt: NodeId | None,
     db_keys: KeyRepository,
+    db_nodes: NodeRepository,
     no_lookup: bool,
     force: bool,
 ) -> NodeId:
@@ -127,6 +130,7 @@ def resolve_node_id(
         node_id_opt: The ``--node-id`` value, already parsed by
             :func:`~meshprovision.cli.common.node_id_callback`, or ``None``.
         db_keys: The open ``Keys`` sheet repository.
+        db_nodes: The open ``Nodes`` sheet repository.
         no_lookup: Whether to skip the loranet long-name suggestion.
         force: Whether to proceed despite conflicting evidence, per the
             precedence order above, instead of refusing.
@@ -142,6 +146,10 @@ def resolve_node_id(
             (not bypassable with ``force``, since that tier's own
             evidence -- not a conflict between tiers -- is what is
             ambiguous).
+        NodeRenumberedError: If the public key is a live row's, and every
+            other source names the id firmware >= 2.8 derives from that
+            key, which has no row (not bypassable with ``force``; the hint
+            names the ``mesh db renumber`` command).
     """
     explicit = node_id_opt
 
@@ -180,6 +188,7 @@ def resolve_node_id(
         )
         if value is not None
     }
+    _refuse_renumbered_backup(bundle, pubkey_match, (explicit, nodedb_id), db_nodes=db_nodes)
     if len({value.num for value in candidates.values()}) > 1 and not force:
         detail = "; ".join(f"{label} says {value.display}" for label, value in candidates.items())
         raise NodeIdentityError(
@@ -218,11 +227,47 @@ def resolve_node_id(
     )
 
 
+def _refuse_renumbered_backup(
+    bundle: backup_mod.BackupBundle,
+    pubkey_match: NodeId | None,
+    others: tuple[NodeId | None, ...],
+    *,
+    db_nodes: NodeRepository,
+) -> None:
+    """Refuse a backup of a node firmware >= 2.8 renumbered, naming ``mesh db renumber``.
+
+    Only on exactly this evidence: the backup's public key is OLD's (a live
+    row), and ``--node-id`` and ``myNodeNum`` -- at least one given -- both
+    name NEW, the id derived from that key, which has no row. Any other
+    disagreement is left to the conflict refusal.
+
+    Args:
+        bundle: The merged backup bundle.
+        pubkey_match: The single canonical owner of the backup's public key.
+        others: The ``--node-id`` value and the export's ``myNodeNum``.
+        db_nodes: The open ``Nodes`` sheet repository.
+
+    Raises:
+        NodeRenumberedError: On that evidence.
+    """
+    if pubkey_match is None or bundle.public_key is None:
+        return
+    new = key_derived_id(bundle.public_key)
+    given = [value for value in others if value is not None]
+    if new.num == pubkey_match.num or not given or any(v.num != new.num for v in given):
+        return
+    old_row = db_nodes.find(pubkey_match)
+    if old_row is None or old_row.is_archived or db_nodes.find(new) is not None:
+        return
+    raise renumbered_error(pubkey_match, new, evidence=SAME_KEY_EVIDENCE)
+
+
 def _load_backup_bundle(
     ctx: CliContext,
     paths: tuple[Path, ...],
     *,
     db_keys: KeyRepository,
+    db_nodes: NodeRepository,
     node_id_opt: NodeId | None,
     no_lookup: bool,
     force: bool,
@@ -233,6 +278,7 @@ def _load_backup_bundle(
         ctx: The shared CLI context.
         paths: Every ``--from-backup`` path, in the order given.
         db_keys: The open ``Keys`` sheet repository.
+        db_nodes: The open ``Nodes`` sheet repository.
         node_id_opt: The ``--node-id`` value, already parsed by
             :func:`~meshprovision.cli.common.node_id_callback`, or ``None``.
         no_lookup: Whether to skip the loranet long-name suggestion.
@@ -273,7 +319,13 @@ def _load_backup_bundle(
 
     bundle = backup_mod.merge_backups(profile=profile, nodedb=nodedb)
     node_id = resolve_node_id(
-        ctx, bundle, node_id_opt=node_id_opt, db_keys=db_keys, no_lookup=no_lookup, force=force
+        ctx,
+        bundle,
+        node_id_opt=node_id_opt,
+        db_keys=db_keys,
+        db_nodes=db_nodes,
+        no_lookup=no_lookup,
+        force=force,
     )
     if (
         bundle.nodedb_entry is not None
@@ -358,6 +410,7 @@ def read_backup_source(
     paths: tuple[Path, ...],
     *,
     db_keys: KeyRepository,
+    db_nodes: NodeRepository,
     node_id_opt: NodeId | None,
     no_lookup: bool,
     force: bool,
@@ -369,6 +422,7 @@ def read_backup_source(
         ctx: The shared CLI context.
         paths: Every ``--from-backup`` path, in the order given.
         db_keys: The open ``Keys`` sheet repository.
+        db_nodes: The open ``Nodes`` sheet repository.
         node_id_opt: The ``--node-id`` value, already parsed by
             :func:`~meshprovision.cli.common.node_id_callback`, or ``None``.
         no_lookup: Whether to skip the loranet long-name suggestion.
@@ -391,6 +445,7 @@ def read_backup_source(
         ctx,
         paths,
         db_keys=db_keys,
+        db_nodes=db_nodes,
         node_id_opt=node_id_opt,
         no_lookup=no_lookup,
         force=force,
