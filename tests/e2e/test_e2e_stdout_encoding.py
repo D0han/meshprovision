@@ -14,9 +14,14 @@ import pytest
 from click.testing import CliRunner
 
 from meshprovision.db import ods
+from meshprovision.db.nodes import NodeRecord
 from tests.e2e.conftest import FakeMeshInterface, invoke
 
 if TYPE_CHECKING:
+    from collections.abc import Callable
+
+    import respx
+
     from tests.e2e.conftest import DeviceBus
 
 pytestmark = pytest.mark.e2e
@@ -67,3 +72,33 @@ def test_a_provision_plan_on_an_ascii_stdout_replaces_what_it_cannot_print(
     assert result.exit_code == 0, result.stderr
     assert "Traceback" not in result.output
     assert "?d? ? ?" in result.stdout
+
+
+@pytest.mark.parametrize(
+    ("args", "text"),
+    [
+        pytest.param(["status", "--json"], _NAME, id="status"),
+        pytest.param(["health", "--no-fetch", "--json"], _NAME, id="health"),
+        pytest.param(
+            ["network", "keys", "--no-fetch", "--region", "Zachód", "--json"],
+            "Zachód",
+            id="network",
+        ),
+    ],
+)
+def test_a_report_json_on_an_ascii_stdout_is_the_same_document(
+    env: dict[str, str],
+    seed_db: Callable[..., Path],
+    mock_sources: Callable[..., respx.MockRouter],
+    args: list[str],
+    text: str,
+) -> None:
+    """rs78 T3: printed with click.echo, a ``?`` replaced each character it could not encode."""
+    seed_db(nodes=[NodeRecord(node_id="deadbe01", short_name="AB01", long_name=_NAME)])
+
+    with mock_sources():
+        result = invoke(CliRunner(charset="ascii"), args, env)
+
+    assert result.stdout_bytes.isascii()
+    assert "?" not in result.stdout
+    assert text in json.dumps(json.loads(result.stdout), ensure_ascii=False)
