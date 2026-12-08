@@ -2,9 +2,12 @@
 
 from __future__ import annotations
 
+import base64
+
 import pytest
 
 from meshprovision.db.header_diff import describe_header_mismatch
+from meshprovision.db.schema import SHEET_SPECS
 
 pytestmark = pytest.mark.unit
 
@@ -125,3 +128,73 @@ def test_long_cell_values_are_truncated_in_the_table() -> None:
 def test_message_opens_with_sheet_name_and_row_reference() -> None:
     message, _hint = describe_header_mismatch(sheet="Keys", found=("a",), expected=("a", "b"))
     assert message.startswith("Keys sheet: the header row (row 1) does not match")
+
+
+# ---------------------------------------------------------------------------
+# rs78 S1: a data row in row 1 must not echo a secret column's value.
+# ---------------------------------------------------------------------------
+
+_PIN = "482913"
+_KEY = base64.b64encode(bytes(range(7, 39))).decode()  # a 32-byte key's shape
+
+
+@pytest.mark.parametrize(
+    ("found", "expected", "secret"),
+    [
+        pytest.param(("a", _PIN, "c"), ("a", "ble_pin", "c"), _PIN, id="pin-renamed"),
+        pytest.param(("a", _PIN, "b"), ("a", "b"), _PIN, id="pin-inserted"),
+        pytest.param(("a", _KEY, "c"), ("a", "key_value", "c"), _KEY, id="key-renamed"),
+        pytest.param(("a", _KEY, "b"), ("a", "b"), _KEY, id="key-inserted"),
+        pytest.param(
+            ("x", f"{_KEY},{_KEY[::-1]}", "y"),
+            ("a", "unregistered_admin_keys", "c"),
+            _KEY,
+            id="key-list-generic",
+        ),
+        pytest.param(
+            ("!a1b2c3d4", "node-1", "", _PIN, "2026-01-01"),
+            ("node_id", "name", "notes", "ble_pin"),
+            _PIN,
+            id="shifted-data-row",
+        ),
+        pytest.param((f"{_PIN}.0", "b"), ("a", "b"), _PIN, id="pin-read-as-number"),
+        pytest.param(("a", _KEY.lower()[:20]), ("a", "b"), _KEY.lower()[:20], id="hex-like"),
+    ],
+)
+def test_a_cell_that_may_be_a_secret_is_never_echoed(
+    found: tuple[str, ...], expected: tuple[str, ...], secret: str
+) -> None:
+    message, hint = describe_header_mismatch(sheet="Nodes", found=found, expected=expected)
+
+    assert secret not in message
+    assert secret not in hint
+    assert "characters: may be a secret value)" in message + hint
+
+
+def test_column_names_and_plain_text_are_still_shown() -> None:
+    message, hint = describe_header_mismatch(
+        sheet="Nodes",
+        found=("a", "unregistered_admin_keys_x", "c"),
+        expected=("a", "b", "c"),
+    )
+    assert "'unregistered_admin_keys_x'" in hint
+    assert "unregistered_admin_keys_x" in message
+
+    comment = "Note: check this column before the next meeting"
+    message, hint = describe_header_mismatch(
+        sheet="Nodes", found=("a", comment, "b"), expected=("a", "b")
+    )
+    assert repr(comment) in hint
+    assert comment in message
+    assert "hidden" not in message + hint
+
+
+@pytest.mark.parametrize(
+    "name", sorted({name for spec in SHEET_SPECS.values() for name in spec.column_names()})
+)
+def test_every_column_name_is_shown_wherever_it_sits(name: str) -> None:
+    message, hint = describe_header_mismatch(
+        sheet="Nodes", found=("a", name, "c"), expected=("a", "zz", "c")
+    )
+    assert "hidden" not in message + hint
+    assert repr(name) in hint

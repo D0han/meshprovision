@@ -9,12 +9,19 @@ happened to the file -- a column deleted, inserted, renamed, or the
 whole row reordered -- instead of a bare "expected (...), found (...)"
 line dumping two raw Python tuples (which, for a 23-column sheet, can run
 past a terminal's scrollback in one unreadable paragraph).
+
+A cell that is not a column name may be a data value (a data row pasted
+or shifted into row 1), so one that looks like secret material -- a run
+of digits such as a BLE PIN, or a long base64 or hex token such as a key
+-- is never echoed, in the table or the hint, wherever it sits; only its
+length is shown.
 """
 
 from __future__ import annotations
 
 import difflib
 import itertools
+import re
 from collections.abc import Sequence
 from typing import Final
 
@@ -31,6 +38,17 @@ diagnose); without a cap, one such cell reproduces the exact
 wall-of-text problem this module exists to avoid.
 """
 
+_DIGIT_RUN: Final[re.Pattern[str]] = re.compile(r"\d{4}")
+"""Four digits in a row: a BLE PIN (six digits), also read as a number."""
+
+_KEY_TOKEN: Final[re.Pattern[str]] = re.compile(r"[A-Za-z0-9+/=_-]{16,}")
+"""A long token of base64 (or hex) characters: a key, or a list of keys."""
+
+_NAME_TOKEN: Final[re.Pattern[str]] = re.compile(r"[a-z_]+")
+"""A lowercase snake_case word, the shape of every column name: never a key."""
+
+_TOKEN_SEPARATORS: Final[re.Pattern[str]] = re.compile(r"[\s,;]+")
+
 _ROLLBACK_HINT: Final[str] = (
     "Roll back if this wasn't intentional: `mesh db backup --list`, then "
     "`mesh db restore <backup>`."
@@ -42,6 +60,46 @@ def _truncate(value: str) -> str:
     if len(value) <= _MAX_CELL_DISPLAY:
         return value
     return value[: _MAX_CELL_DISPLAY - 1] + "…"
+
+
+def _looks_secret(value: str) -> bool:
+    """Tell whether a cell's text could be a secret column's value.
+
+    Args:
+        value: The cell's text.
+
+    Returns:
+        ``True`` when any of its words (split at whitespace, commas and
+        semicolons) holds four digits in a row, or is a run of at least
+        16 base64 or hex characters that is not a lowercase snake_case
+        word.
+    """
+    for token in _TOKEN_SEPARATORS.split(value):
+        if _DIGIT_RUN.search(token):
+            return True
+        if _KEY_TOKEN.fullmatch(token) and not _NAME_TOKEN.fullmatch(token):
+            return True
+    return False
+
+
+def _show(value: str) -> str:
+    """Render a found cell for the table: truncated, or hidden when it may be a secret.
+
+    Every column name is a lowercase snake_case word, so it is always shown.
+
+    Args:
+        value: The cell's text.
+
+    Returns:
+        ``value`` (see :func:`_truncate`), or, when it looks secret
+        (:func:`_looks_secret`), a placeholder giving only its length.
+    """
+    return _hidden(value) if _looks_secret(value) else _truncate(value)
+
+
+def _hidden(value: str) -> str:
+    """Render a hidden cell: only its length."""
+    return f"(hidden, {len(value)} characters: may be a secret value)"
 
 
 def _cell_ref(index: int) -> str:
@@ -79,12 +137,17 @@ def _render_table(found: Sequence[str], expected: Sequence[str]) -> list[str]:
         for offset, (found_name, expected_name) in enumerate(
             itertools.zip_longest(found[i1:i2], expected[j1:j2])
         ):
-            found_display = _truncate(found_name) if found_name is not None else "(no cell)"
+            found_display = _show(found_name) if found_name is not None else "(no cell)"
             expected_display = (
                 _truncate(expected_name) if expected_name is not None else "(no column)"
             )
             lines.append(f"  {_cell_ref(i1 + offset):<7} {expected_display:<20} {found_display}")
     return lines
+
+
+def _quoted(value: str) -> str:
+    """Render a found cell for the hint: quoted, or hidden as in the table (see :func:`_show`)."""
+    return _hidden(value) if _looks_secret(value) else repr(value)
 
 
 def _diagnose(found: Sequence[str], expected: Sequence[str]) -> str:
@@ -131,7 +194,7 @@ def _diagnose(found: Sequence[str], expected: Sequence[str]) -> str:
             return f"{diagnosis} {_ROLLBACK_HINT}"
         if tag == "delete" and i2 - i1 == 1:
             diagnosis = (
-                f"An extra column ({found[i1]!r}) looks inserted at {_cell_ref(i1)} -- "
+                f"An extra column ({_quoted(found[i1])}) looks inserted at {_cell_ref(i1)} -- "
                 f"every later column shifted right by one. Remove it, moving anything you "
                 f"need into the notes column: a save keeps only mesh's own columns."
             )
@@ -139,7 +202,7 @@ def _diagnose(found: Sequence[str], expected: Sequence[str]) -> str:
         if tag == "replace" and i2 - i1 == 1 and j2 - j1 == 1:
             diagnosis = (
                 f"Column {_cell_ref(i1)} looks renamed: expected {expected[j1]!r}, "
-                f"found {found[i1]!r}."
+                f"found {_quoted(found[i1])}."
             )
             return f"{diagnosis} {_ROLLBACK_HINT}"
 
