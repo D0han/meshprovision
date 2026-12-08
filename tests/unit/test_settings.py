@@ -325,6 +325,23 @@ def test_a_contact_from_dotenv_is_fixed_in_that_file(tmp_path: Path) -> None:
     )
 
 
+def test_a_contact_from_dotenv_under_a_non_utf8_directory_still_loads(tmp_path: Path) -> None:
+    """A project path with a non-UTF-8 byte: the hint shows it escaped, nothing fails."""
+    project = tmp_path / os.fsdecode(b"proj\xff")
+    try:
+        project.mkdir()
+    except (OSError, UnicodeEncodeError):
+        pytest.skip("this filesystem refuses a non-UTF-8 file name")
+    env_file = project / ".env"
+    env_file.write_text("MESHPROVISION_CONTACT=ops@example.org\n", encoding="utf-8")
+
+    settings = load_settings(env_file=env_file, environ={}, search_dotenv=False)
+
+    assert settings.contact == "ops@example.org"
+    assert settings.contact_source == f"{tmp_path.absolute()}/proj\\udcff/.env"
+    settings.contact_hint().encode("utf-8")
+
+
 def test_a_contact_from_the_environment_overrides_dotenv_and_says_so(tmp_path: Path) -> None:
     env_file = tmp_path / ".env"
     env_file.write_text("MESHPROVISION_CONTACT=d0hanzibi+me@gmail.com\n", encoding="utf-8")

@@ -48,6 +48,7 @@ from meshprovision.errors import (
     MissingContactError,
     SettingsError,
 )
+from meshprovision.termsafe import terminal_safe
 
 _logger = logging.getLogger(__name__)
 
@@ -647,7 +648,9 @@ def load_settings(
             data[field] = raw.strip()
 
     if "contact" in data:
-        data["contact_source"] = origins["MESHPROVISION_CONTACT"]
+        # Terminal-safe: a project path with a non-UTF-8 byte decodes to a
+        # lone surrogate, which a str field refuses (and a terminal cannot show).
+        data["contact_source"] = terminal_safe(origins["MESHPROVISION_CONTACT"])
     if overrides:
         data.update({k: v for k, v in overrides.items() if v is not None})
         if overrides.get("contact") is not None and overrides.get("contact_source") is None:

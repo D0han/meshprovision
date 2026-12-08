@@ -790,6 +790,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- A project directory whose path holds a non-UTF-8 byte, with the contact
+  set in its `.env`, made every later command exit 2 on settings
+  validation. The `.env` path is now kept in a terminal-safe form.
 - `mesh adopt` from a source without names (a backup without an owner, a
   NodeDB not yet repopulated) warned "'' does not match the configured
   pattern -- recorded as-is" although the recorded names are kept; an
