@@ -23,7 +23,7 @@ import meshprovision
 from meshprovision.cli.signals import TerminationSignal, terminate_as_interrupt
 
 if TYPE_CHECKING:
-    from collections.abc import Callable
+    from collections.abc import Callable, Iterator
 
 pytestmark = pytest.mark.skipif(not hasattr(signal, "SIGHUP"), reason="POSIX signals")
 
@@ -59,8 +59,27 @@ def _child_env() -> dict[str, str]:
     return {**os.environ, "PYTHONPATH": os.pathsep.join([src, os.environ.get("PYTHONPATH", "")])}
 
 
+def _default_dispositions() -> None:
+    """Undo an inherited ignore (``nohup``, a daemonized CI runner) in a child.
+
+    Every test then starts from the same dispositions, whatever ran pytest.
+    """
+    for signum in (signal.SIGTERM, signal.SIGHUP):
+        signal.signal(signum, signal.SIG_DFL)
+
+
+@pytest.fixture
+def default_dispositions() -> Iterator[None]:
+    """The same, around an in-process test, restoring what was there."""
+    saved = {signum: signal.getsignal(signum) for signum in (signal.SIGTERM, signal.SIGHUP)}
+    _default_dispositions()
+    yield
+    for signum, handler in saved.items():
+        signal.signal(signum, handler)
+
+
 def _spawn(
-    mode: str = "plain", preexec_fn: Callable[[], object] | None = None
+    mode: str = "plain", preexec_fn: Callable[[], object] = _default_dispositions
 ) -> subprocess.Popen[str]:
     proc = subprocess.Popen(
         [sys.executable, "-c", _CHILD, mode],
@@ -99,6 +118,7 @@ def test_a_second_signal_still_kills_a_process_that_hangs_while_cleaning_up() ->
 
 
 def _ignore_sighup() -> None:
+    _default_dispositions()
     signal.signal(signal.SIGHUP, signal.SIG_IGN)
 
 
@@ -113,6 +133,7 @@ def test_an_inherited_ignored_sighup_stays_ignored() -> None:
     assert out == "interrupted SIGTERM\nis KeyboardInterrupt True\n"
 
 
+@pytest.mark.usefixtures("default_dispositions")
 def test_the_previous_handlers_come_back_after_the_block() -> None:
     before = {s: signal.getsignal(s) for s in (signal.SIGTERM, signal.SIGHUP)}
     with terminate_as_interrupt():
@@ -173,6 +194,7 @@ def test_a_hangup_with_a_dead_terminal_still_cleans_up_and_exits_interrupted(
     marker = tmp_path / "marker"
     pid, master = pty.fork()
     if pid == 0:  # pragma: no cover -- replaced by the child interpreter
+        _default_dispositions()
         argv = [sys.executable, "-c", _HANGUP_CHILD, str(marker)]
         os.execve(sys.executable, argv, _child_env())  # noqa: S606 -- a fixed interpreter, no shell
     try:

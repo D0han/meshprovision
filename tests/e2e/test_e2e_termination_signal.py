@@ -69,6 +69,9 @@ def _provision_and_signal(
     if pid == 0:  # pragma: no cover -- the child reports through the pipe
         status = 1
         try:
+            # Independent of an inherited ignore (nohup, a daemonized runner).
+            for default in (signal.SIGTERM, signal.SIGHUP):
+                signal.signal(default, signal.SIG_DFL)
             os.close(ready_r)
             os.close(out_r)
             os.write(out_w, _run_child(runner, env, dev, ready_w))
