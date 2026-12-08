@@ -476,7 +476,7 @@ def _refuse_admin_key_rotation(
         redact.fingerprint(live_public_key) if live_public_key is not None else "<unknown>"
     )
     hint = admin_key_mismatch_hint(
-        live.node_id.hex, reported_fingerprint, admin_refs, rerun="mesh adopt"
+        live.node_id.hex, live_public_key, db_keys.public_key_map(), rerun="mesh adopt"
     )
 
     raise AdminKeyRotationRefusedError(

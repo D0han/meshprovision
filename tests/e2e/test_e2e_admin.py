@@ -1884,14 +1884,14 @@ def test_impostor_reporting_an_unrelated_admins_public_key_is_refused(
     key-changing branch, not only the plain node's own admin refs.
     """
     admin1_kp = keypair_factory()
-    import_result = invoke(runner, ["admin", "import", f"ADMIN1={admin1_kp.public_b64}"], env)
-    assert import_result.exit_code == 0
-
     cccc_kp = keypair_factory()
     seed_db(
         nodes=[NodeRecord(node_id="cccc0001", management=ManagementMode.TEMPLATE)],
         keys=list(KeyRecord.for_keypair("cccc0001", cccc_kp, origin=KeyOrigin.CAPTURED)),
     )
+    # After seed_db, which writes a fresh database: ADMIN1 must really be on file.
+    import_result = invoke(runner, ["admin", "import", f"ADMIN1={admin1_kp.public_b64}"], env)
+    assert import_result.exit_code == 0
     env["MESHPROVISION_TEMPLATE_PATH"] = str(write_template(admin_nodes=["ADMIN1"]))
 
     db_path = Path(env["MESHPROVISION_DB_PATH"])
@@ -1905,12 +1905,17 @@ def test_impostor_reporting_an_unrelated_admins_public_key_is_refused(
 
     assert result.exit_code == ExitCode.PROVISIONING
     assert "admin key" in result.stderr.lower()
+    assert "ADMIN1_pub" in result.stderr
+    # Never an import command that would hand this device ADMIN1's authority.
+    assert "mesh admin import" not in result.stderr
+    assert "Do not import it." in result.stderr
     assert iface.localNode.written_sections == []
     assert not BASE64_KEY_RE.search(result.stderr)
 
     after = ods.load_database(db_path)
     assert after.nodes == before.nodes
     assert after.keys == before.keys
+    assert {row["key_ref"] for row in after.keys} >= {"ADMIN1_pub", "cccc0001_pub"}
 
 
 def test_adopted_strangers_reported_admin_key_no_longer_pins_remediation(

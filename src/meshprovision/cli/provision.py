@@ -616,7 +616,9 @@ def run_provision(
     try:
         change_plan = plan_mod.build_plan(inputs)
     except AdminKeyRotationRefusedError as exc:
-        raise finalize_admin_key_rotation_error(exc, live, pending_path=pending_path) from exc
+        raise finalize_admin_key_rotation_error(
+            exc, live, pending_path=pending_path, public_keys=db.keys.public_key_map()
+        ) from exc
 
     if opts.no_reconnect and change_plan.key_plan.regenerate:
         raise PlanConflictError(

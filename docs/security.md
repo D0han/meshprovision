@@ -136,6 +136,10 @@ collapse to this:
    derive it from the base64 public key the device itself shows (without
    any `base64:` prefix):
    `printf %s '<public key>' | base64 -d | sha256sum | cut -c1-8`.
+   If the refusal says instead that the reported key is already registered
+   under another ref, this is not a key loss: the device holds another
+   ref's keypair (a clone or an impostor), and the refusal gives no import
+   command. Do not import it; see [Duplicate (cloned) keys](#duplicate-cloned-keys).
 2. **Overwrite every label that holds the old key**, the node's own and
    every alias, in one command:
    `mesh admin import --overwrite --allow-alias <hex>=<public key> ADMIN1=<public key>`

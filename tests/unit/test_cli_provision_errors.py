@@ -61,25 +61,64 @@ def test_finalize_capture_reason_hint_names_cve_and_ref_flag(keypair) -> None:
     assert "sha256:" in finalized.reported_fingerprint
 
 
-def test_finalize_adopt_reason_hint_lists_the_other_admin_refs(keypair) -> None:
-    """An ``"adopt"`` refusal's import command overwrites every ref holding the old key."""
+def _adopt_refusal(
+    keypair, public_keys: dict[str, bytes]
+) -> tuple[str, AdminKeyRotationRefusedError]:
     template = load_template_text("version: 1\n")
     live = live_config_from_template(template, security=make_security(keypair=keypair))
-    own = f"{live.node_id.hex}_pub"
     exc = AdminKeyRotationRefusedError(
-        "rotation refused", reason="adopt", admin_refs=(own, "alice", "bob_pub")
+        "rotation refused", reason="adopt", admin_refs=tuple(sorted(public_keys))
+    )
+    finalized = finalize_admin_key_rotation_error(exc, live, public_keys=public_keys)
+    assert finalized.hint is not None
+    return live.node_id.hex, finalized
+
+
+def test_finalize_adopt_reason_hint_imports_over_every_ref_holding_the_old_key(
+    keypair, keypair_factory
+) -> None:
+    """The node's own ref and every alias of its recorded key, active admin or not."""
+    old = keypair_factory().public
+    other = keypair_factory().public
+    live_hex = live_config_from_template(
+        load_template_text("version: 1\n"), security=make_security(keypair=keypair)
+    ).node_id.hex
+    own_hex, finalized = _adopt_refusal(
+        keypair,
+        {
+            f"{live_hex}_pub": old,
+            "alice_pub": old,
+            "bob_pub": old,
+            "observed-0011aabb_pub": old,
+            "carol_pub": other,
+        },
     )
 
-    finalized = finalize_admin_key_rotation_error(exc, live)
-
     assert finalized.hint is not None
-    own_hex = live.node_id.hex
     assert (
         f"`mesh admin import --overwrite --allow-alias {own_hex}=<public key> "
         "alice=<public key> bob=<public key>`, re-run `mesh provision` on this node"
         in finalized.hint
     )
     assert f"authorizes {own_hex}_pub, alice_pub, bob_pub" in finalized.hint
+    assert "carol" not in finalized.hint
+    assert "observed-0011aabb_pub also holds the old key" in finalized.hint
+
+
+def test_finalize_adopt_reason_hint_never_imports_over_a_ref_holding_the_reported_key(
+    keypair, keypair_factory
+) -> None:
+    """Round 76 check: a reported key already registered elsewhere is a clone or impostor."""
+    old = keypair_factory().public
+    live_hex = live_config_from_template(
+        load_template_text("version: 1\n"), security=make_security(keypair=keypair)
+    ).node_id.hex
+    _, finalized = _adopt_refusal(keypair, {f"{live_hex}_pub": old, "ADMIN1_pub": keypair.public})
+
+    assert finalized.hint is not None
+    assert "mesh admin import" not in finalized.hint
+    assert "already registered as ADMIN1_pub" in finalized.hint
+    assert "Do not import it." in finalized.hint
 
 
 @pytest.mark.parametrize(

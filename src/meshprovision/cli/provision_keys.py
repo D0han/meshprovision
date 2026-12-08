@@ -20,14 +20,15 @@ through :func:`meshprovision.crypto.redact.fingerprint`.
 
 from __future__ import annotations
 
-from collections.abc import Callable, Collection, Sequence
+from collections.abc import Callable, Collection, Mapping, Sequence
 from datetime import UTC, datetime
+from types import MappingProxyType
 from typing import TYPE_CHECKING, Final, NamedTuple
 
 from meshprovision.crypto import keys as crypto_keys
 from meshprovision.crypto.redact import SecretBytes, fingerprint
 from meshprovision.crypto.weakkeys import DUPLICATE_KEY_REASON
-from meshprovision.db import schema
+from meshprovision.db import observed_keys, schema
 from meshprovision.db.keys import KeyRecord
 from meshprovision.db.schema import KeyOrigin, KeyType
 from meshprovision.errors import (
@@ -536,38 +537,73 @@ def _reported_fingerprint(live: detect.LiveConfig) -> str:
 
 
 def admin_key_mismatch_hint(
-    node_hex: str, reported_fingerprint: str, admin_refs: Sequence[str], *, rerun: str
+    node_hex: str,
+    reported_key: bytes | None,
+    public_keys: Mapping[str, bytes],
+    *,
+    rerun: str,
 ) -> str:
     """Build the hint for a refused #7449-style admin-node key change.
 
     Shared by ``mesh provision`` and ``mesh adopt``, whose refusals
     differ only in the command the operator re-runs afterwards.
 
+    Only refs holding the node's *recorded* key ever go into the import
+    command: a ref already holding the key the device *reports* is a clone
+    or an impostor (two devices, one keypair), and importing over it would
+    hand that device the other ref's authority, so that case gets no
+    import command at all.
+
     Args:
         node_hex: The node's hex id.
-        reported_fingerprint: The device's reported key fingerprint, or
-            ``"<unknown>"``.
-        admin_refs: The admin refs the node's recorded key backs.
+        reported_key: The device's reported public key, or ``None``.
+        public_keys: ``{key_ref: material}`` for every public key in the
+            ``Keys`` sheet (:meth:`~meshprovision.db.keys.KeyRepository.
+            public_key_map`).
         rerun: The command to re-run once the key is re-imported.
 
     Returns:
-        The hint text. Its ``mesh admin import`` command overwrites every
-        ref holding the old key in one go (``--allow-alias`` when there is
-        more than one), and it ends by naming the nodes to re-provision, so
-        the lost key ends up authorized nowhere.
+        The hint text. Its ``mesh admin import`` command overwrites the
+        node's own ref and every alias holding the old key in one go
+        (``--allow-alias`` when there is more than one), and it ends by
+        naming the nodes to re-provision, so the lost key ends up
+        authorized nowhere.
     """
     own_ref = schema.ref_for(node_hex, KeyType.ADMIN_PUBLIC)
+    reported_fp = fingerprint(reported_key) if reported_key is not None else "<unknown>"
+    recorded = public_keys.get(own_ref)
+    old_refs = sorted(
+        ref
+        for ref, material in public_keys.items()
+        if recorded is not None and material == recorded
+    )
+    conflicts = sorted(
+        ref
+        for ref, material in public_keys.items()
+        if reported_key is not None and material == reported_key and ref not in old_refs
+    )
+    opening = (
+        f"The connected device reports a different key (fingerprint {reported_fp}) than "
+        "the one recorded for this admin node."
+    )
+    if conflicts:
+        return (
+            f"{opening} That key is already registered as {', '.join(conflicts)}: a device "
+            "holding another ref's keypair is a clone (CVE-2025-52464) or an impostor, not "
+            "a key loss. Do not import it. Check which physical device this is, and see the "
+            '"Duplicate (cloned) keys" section of docs/security.md.'
+        )
+    aliases = [ref for ref in old_refs if ref != own_ref]
     labels = [node_hex] + [
-        ref.removesuffix("_pub") for ref in admin_refs if ref not in (own_ref, node_hex)
+        ref.removesuffix("_pub") for ref in aliases if not observed_keys.is_observed_ref(ref)
     ]
+    observed = [ref for ref in aliases if observed_keys.is_observed_ref(ref)]
     flags = "--overwrite --allow-alias" if len(labels) > 1 else "--overwrite"
     assignments = " ".join(f"{label}=<public key>" for label in labels)
     held_by = ", ".join(schema.ref_for(label, KeyType.ADMIN_PUBLIC) for label in labels)
-    return (
-        f"The connected device reports a different key (fingerprint "
-        f"{reported_fingerprint}) than the one recorded for this admin node. It is "
-        "either a different device claiming its node id, or a genuine key loss "
-        "(firmware #7449). Verify the physical device: the fingerprint is "
+    hint = (
+        f"{opening} It is either a different device claiming its node id, or a genuine "
+        "key loss (firmware #7449). Verify the physical device: the fingerprint is "
         "`sha256:` and the first 8 hex digits of `printf %s '<public key>' | base64 -d "
         "| sha256sum`, for the base64 public key the device itself shows. If it is "
         "genuine, register its key under every ref that holds the old one with "
@@ -575,6 +611,12 @@ def admin_key_mismatch_hint(
         f"then run `mesh provision` on every node that authorizes {held_by} (the import "
         "names them) so none of them keeps the lost key."
     )
+    if observed:
+        hint = (
+            f"{hint} {', '.join(observed)} also holds the old key; `mesh admin import` "
+            "cannot write an observed-* ref (see docs/security.md)."
+        )
+    return hint
 
 
 _ADMIN_KEY_ROTATION_DOC_HINT: Final[str] = (
@@ -584,7 +626,11 @@ _ADMIN_KEY_ROTATION_DOC_HINT: Final[str] = (
 
 
 def finalize_admin_key_rotation_error(
-    exc: AdminKeyRotationRefusedError, live: detect.LiveConfig, *, pending_path: Path | None = None
+    exc: AdminKeyRotationRefusedError,
+    live: detect.LiveConfig,
+    *,
+    pending_path: Path | None = None,
+    public_keys: Mapping[str, bytes] = MappingProxyType({}),
 ) -> AdminKeyRotationRefusedError:
     """Attach the operator-facing hint to an admin-key-rotation refusal.
 
@@ -605,6 +651,8 @@ def finalize_admin_key_rotation_error(
             :mod:`meshprovision.db.pending_keys`), consulted for the
             ``"pending_key_recovered"`` reason -- a node that became
             admin-bearing between an interrupted run and its recovery.
+        public_keys: Every public key in the ``Keys`` sheet, for the
+            ``"adopt"`` reason's hint (see :func:`admin_key_mismatch_hint`).
 
     Returns:
         A new :class:`AdminKeyRotationRefusedError` carrying the same
@@ -615,7 +663,10 @@ def finalize_admin_key_rotation_error(
     if exc.reason == "adopt":
         reported_fingerprint = _reported_fingerprint(live)
         hint = admin_key_mismatch_hint(
-            live.node_id.hex, reported_fingerprint, exc.admin_refs, rerun="mesh provision"
+            live.node_id.hex,
+            live.security.public_key,
+            public_keys,
+            rerun="mesh provision",
         )
     elif exc.reason == DUPLICATE_KEY_REASON:
         # Checked by exact match, and before the generic CVE-2025-52464
