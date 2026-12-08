@@ -352,3 +352,4 @@ def init(ctx: CliContext, *, yes: bool, contact: str | None, json_output: bool) 
     else:
         for note in outcome.notes:
             ctx.warn(note)
+        ctx.require_report_written()

@@ -649,6 +649,8 @@ def admin_list(ctx: CliContext, *, json_output: bool) -> None:
     else:
         table = build_admin_table(summaries)
         ctx.err.print(table, markup=False, highlight=False)
+    if not json_output:
+        ctx.require_report_written()
 
     if any(not summary.present for summary in summaries if summary.in_template):
         ctx.error("One or more template admin_nodes are missing from the Keys sheet.")

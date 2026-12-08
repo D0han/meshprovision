@@ -16,10 +16,14 @@ to STDERR, and so does the human-readable result of `mesh init`, `mesh db list`,
 and `mesh template validate` (with `--json`, their document goes to
 STDOUT). So `mesh status --json | jq .` never needs filtering. A STDERR
 that closes mid-run (`mesh provision --yes 2>&1 | head`) never stops a
-command: its remaining messages are dropped and the run, device writes and
-database save included, finishes. A STDOUT that cannot be written fails the
-command with exit code `1`; `mesh provision` checks it before any device
-write, when it prints the plan. A command
+write in progress: its remaining messages are dropped and the run, device
+writes and database save included, finishes. Two things still fail: a
+command whose result is printed on STDERR (the five above, `mesh adopt
+--dry-run` and `mesh peers` without `--apply`) exits `1` when it could not
+print it, and a confirmation, prompt or choice refuses with exit code `5`,
+as `--non-interactive` does, since nobody can see it. A STDOUT that cannot
+be written fails the command with exit code `1`; `mesh provision` checks
+it before any device write, when it prints the plan. A command
 that stops on an error prints nothing on STDOUT, `--json` or not; the
 error goes to STDERR and the exit code says which kind it was (see
 [Exit codes](#exit-codes)). The exception is the confirmation:

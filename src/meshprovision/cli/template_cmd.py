@@ -71,6 +71,8 @@ def template_validate(ctx: CliContext, *, json_output: bool) -> None:
     tmpl = ctx.load_template()
 
     ctx.success(f"Template OK: {ctx.settings.template_path}")
+    if not json_output:
+        ctx.require_report_written()
     if json_output:
         echo_json(
             {

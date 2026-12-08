@@ -173,6 +173,8 @@ def db_verify(ctx: CliContext, *, strict: bool, json_output: bool) -> None:
             emit(f"{len(items)} {severity} problem(s):")
             for problem in items:
                 emit(f"  {_problem_line(problem)}")
+    if not json_output:
+        ctx.require_report_written()
 
     code = report.exit_code(strict=strict)
     if code:
@@ -666,6 +668,7 @@ def db_list(ctx: CliContext, *, json_output: bool) -> None:
 
     if not records:
         ctx.info("No nodes found.")
+        ctx.require_report_written()
         return
 
     table = Table(box=box.SIMPLE_HEAVY, header_style="bold")
@@ -693,6 +696,7 @@ def db_list(ctx: CliContext, *, json_output: bool) -> None:
             schema.utc_timestamp(record.archived_at) if record.archived_at else "-",
         )
     ctx.err.print(table, markup=False, highlight=False)
+    ctx.require_report_written()
 
 
 @db.command(name="forget")

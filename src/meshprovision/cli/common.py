@@ -29,6 +29,7 @@ command module -- only downward, from the earlier layers.
 
 from __future__ import annotations
 
+import errno
 import functools
 import logging
 import math
@@ -99,14 +100,23 @@ CONTEXT_SETTINGS: Final[dict[str, Any]] = {
 DEFAULT_JSON_INDENT: Final[int] = 2
 """Indent width of :func:`echo_json`."""
 
-_ERR_CONSOLE: Final[Console] = OperatorConsole(stderr=True, emoji=False)
-"""Module-level stderr console used by :func:`_emit_error`.
 
-Every ``Console`` mesh builds passes ``emoji=False``: ``markup=False``
-does not stop Rich from replacing ``:name:`` codes, so a path such as
-``site:ab:1.ods`` or a BLE address such as ``C0:AB:CD:...`` would print
-with an emoji in it (a unit test walks ``src`` for this).
-"""
+def _err_console() -> Console:
+    """A fresh stderr console for :func:`_emit_error`.
+
+    Fresh per call: an :class:`~meshprovision.cli.streams.OperatorConsole`
+    goes quiet for good once a write fails, and a module-level one would then
+    stay quiet for every later command run in the same process.
+
+    Every ``Console`` mesh builds passes ``emoji=False``: ``markup=False``
+    does not stop Rich from replacing ``:name:`` codes, so a path such as
+    ``site:ab:1.ods`` or a BLE address such as ``C0:AB:CD:...`` would print
+    with an emoji in it (a unit test walks ``src`` for this).
+
+    Returns:
+        A new STDERR console.
+    """
+    return OperatorConsole(stderr=True, emoji=False)
 
 
 def resolve_non_interactive(flag: bool | None) -> bool:
@@ -306,7 +316,7 @@ def _emit_error(text: str) -> None:
     """
     safe_text = terminal_safe(with_invocation_globals(text), allow_newlines=True)
     print_operator_line(
-        _ERR_CONSOLE,
+        _err_console(),
         redact.scrub_text(safe_text),
         style="red",
         markup=False,
@@ -675,6 +685,51 @@ class CliContext:
             terminal_safe(text, allow_newlines=True), markup=False, highlight=False, soft_wrap=True
         )
 
+    @property
+    def stderr_closed(self) -> bool:
+        """Whether an operator line has already failed to reach STDERR.
+
+        Returns:
+            ``True`` once a write to :attr:`err` failed (it is quiet from
+            then on, see :mod:`meshprovision.cli.streams`).
+        """
+        return bool(self.err.quiet)
+
+    def require_report_written(self) -> None:
+        """Fail a command whose human-readable result went to a closed STDERR.
+
+        ``mesh db list``, ``mesh admin list``, ``mesh db verify``, ``mesh
+        template validate`` and ``mesh init`` print their result there, not
+        on STDOUT; dropping it like a progress line would exit 0 having
+        reported nothing.
+
+        Raises:
+            BrokenPipeError: If :attr:`stderr_closed` (exit code 1 via
+                :func:`handle_cli_errors`).
+        """
+        if self.stderr_closed:
+            raise BrokenPipeError(
+                errno.EPIPE, "STDERR is closed; this command's result could not be written"
+            )
+
+    def _refuse_without_stderr(self, question: str, hint: str) -> None:
+        """Refuse a prompt nobody can see, as a non-interactive run does.
+
+        Args:
+            question: The prompt that would have been shown.
+            hint: What to pass instead.
+
+        Raises:
+            NonInteractiveError: If :attr:`stderr_closed`: the prompt would
+                go to ``/dev/null`` while a typed answer is still read.
+        """
+        if self.stderr_closed:
+            raise NonInteractiveError(
+                f"Input required but STDERR, where the prompt goes, is closed: {question}",
+                prompt=question,
+                hint=hint,
+            )
+
     def confirm(self, question: str, *, default: bool = False, hint: str | None = None) -> bool:
         """Ask a yes/no question, honouring ``assume_yes`` and ``non_interactive``.
 
@@ -698,6 +753,7 @@ class CliContext:
         if self.assume_yes:
             _logger.debug("auto-confirming (assume_yes set): %s", question)
             return True
+        self._refuse_without_stderr(question, hint or "Pass --yes to confirm without prompting.")
         if self.non_interactive:
             raise NonInteractiveError(
                 f"Confirmation required but this run is non-interactive: {question}",
@@ -720,8 +776,12 @@ class CliContext:
             The operator's stripped answer.
 
         Raises:
-            NonInteractiveError: If :attr:`non_interactive` is set.
+            NonInteractiveError: If :attr:`non_interactive` is set, or
+                STDERR is closed.
         """
+        self._refuse_without_stderr(
+            question, hint or "Supply the value via a command-line option instead."
+        )
         if self.non_interactive:
             raise NonInteractiveError(
                 f"Input required but this run is non-interactive: {question}",
@@ -749,6 +809,9 @@ class CliContext:
             AmbiguousDeviceError: If ``summaries`` is empty -- there is
                 nothing to choose from, interactive or not.
         """
+        self._refuse_without_stderr(
+            prompt, "Narrow the selection with a more specific option instead."
+        )
         if self.non_interactive:
             raise NonInteractiveError(
                 f"Selection required but this run is non-interactive: {prompt}",

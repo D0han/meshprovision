@@ -10,6 +10,7 @@ is touched.
 from __future__ import annotations
 
 import io
+import json
 import os
 import subprocess
 import sys
@@ -158,14 +159,30 @@ def _run_with_dead_pipe(
         os.close(write_end)
 
 
-def test_a_real_process_with_a_dead_stderr_exits_cleanly(tmp_path: Path, empty_ods: Path) -> None:
+def test_a_real_process_whose_result_goes_to_a_dead_stderr_fails(
+    tmp_path: Path, empty_ods: Path
+) -> None:
+    """``db list`` prints its result on STDERR: losing it is a failure, not exit 0."""
     proc = _run_with_dead_pipe(
         ["--non-interactive", "--db-path", str(empty_ods), "db", "list"],
         stream="stderr",
         cwd=tmp_path,
     )
 
+    assert proc.returncode == 1
+
+
+def test_a_real_process_with_a_dead_stderr_but_its_data_on_stdout_exits_cleanly(
+    tmp_path: Path, empty_ods: Path
+) -> None:
+    proc = _run_with_dead_pipe(
+        ["--non-interactive", "--db-path", str(empty_ods), "db", "list", "--json"],
+        stream="stderr",
+        cwd=tmp_path,
+    )
+
     assert proc.returncode == 0
+    assert json.loads(proc.stdout) == {"nodes": []}
 
 
 def test_a_real_process_whose_json_cannot_be_written_fails_without_a_traceback(

@@ -25,7 +25,7 @@ from meshprovision.cli.common import (
 )
 from meshprovision.cli.logging_setup import configure_logging
 from meshprovision.config.settings import DEFAULT_CACHE_TTL, Settings
-from meshprovision.errors import ExitCode, SchemaError
+from meshprovision.errors import ExitCode, NonInteractiveError, SchemaError
 
 pytestmark = pytest.mark.unit
 
@@ -565,3 +565,41 @@ def test_an_error_line_never_prints_a_key(capsys: pytest.CaptureFixture[str]) ->
     err = capsys.readouterr().err
     assert "device refused key" in err
     assert keypair.public_b64 not in err
+
+
+class TestClosedStderr:
+    """Round 76 check: once STDERR is gone, nothing may ask into ``/dev/null``."""
+
+    @staticmethod
+    def _closed() -> CliContext:
+        ctx = CliContext.build(settings=Settings(), non_interactive=False, force_refresh=False)
+        ctx.err.quiet = True  # What a dropped operator line leaves behind.
+        return ctx
+
+    @pytest.mark.parametrize(
+        "ask",
+        [
+            lambda ctx: ctx.confirm("Apply?"),
+            lambda ctx: ctx.prompt("Contact?"),
+            lambda ctx: ctx.choose(["a", "b"], "Which?"),
+        ],
+        ids=["confirm", "prompt", "choose"],
+    )
+    def test_every_question_refuses(self, ask: Callable[[CliContext], object]) -> None:
+        ctx = self._closed()
+
+        with pytest.raises(NonInteractiveError, match="STDERR, where the prompt goes, is closed"):
+            ask(ctx)
+
+    def test_assume_yes_still_confirms(self) -> None:
+        assert self._closed().with_assume_yes(True).confirm("Apply?") is True
+
+    def test_a_report_on_it_fails(self) -> None:
+        with pytest.raises(BrokenPipeError):
+            self._closed().require_report_written()
+
+    def test_an_open_stderr_passes(self) -> None:
+        ctx = CliContext.build(settings=Settings(), non_interactive=False, force_refresh=False)
+
+        assert not ctx.stderr_closed
+        ctx.require_report_written()

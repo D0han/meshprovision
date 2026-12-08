@@ -803,6 +803,9 @@ def adopt(
                 ctx.info(line)
 
         if dry_run:
+            if not json_output:
+                # A dry run's report is its whole result.
+                ctx.require_report_written()
             return
 
         demoting = existing is not None and existing.management is ManagementMode.TEMPLATE

@@ -153,5 +153,8 @@ def peers(
 
     if json_output:
         echo_json(_report_json(report))
+    elif not apply_changes:
+        # Without --apply the report on STDERR is the whole result.
+        ctx.require_report_written()
     if report.exit_code:
         raise SystemExit(report.exit_code)
