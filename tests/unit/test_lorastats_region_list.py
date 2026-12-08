@@ -411,6 +411,55 @@ def test_a_failed_refresh_is_not_repeated_by_the_next_processes_for_a_day(
     assert route.call_count == 1
 
 
+@pytest.mark.parametrize("stale", [True, False], ids=["stale-list", "no-list"])
+@respx.mock
+def test_a_failed_fetch_keeps_a_list_another_process_fetched_meanwhile(
+    tmp_path: Path, stale: bool
+) -> None:
+    """The failure was written back over the snapshot read before the request."""
+    path = tmp_path / "cache" / REGION_LIST_FILENAME
+    if stale:
+        _write_cache(tmp_path, _cached(["Zachód"], _NOW - 8 * 24 * 3600))
+    newer = _cached(["Gdańsk", "Warszawa"], _NOW - 5)
+
+    def other_process_fetches_then_this_one_fails(_request: httpx.Request) -> httpx.Response:
+        _write_cache(tmp_path, newer)
+        return httpx.Response(503)
+
+    route = respx.get(_PAGE_URL).mock(side_effect=other_process_fetches_then_this_one_fails)
+
+    regions = RegionList(clock=lambda: _NOW).regions(_client(tmp_path, [_NOW]))
+
+    assert regions == ("Gdańsk", "Warszawa")
+    assert json.loads(path.read_text()) == {**newer, "tried_at": _NOW}
+    # The next process uses the other one's fresh list, without a request.
+    assert RegionList(clock=lambda: _NOW + 60).regions(_client(tmp_path, [_NOW + 60])) == (
+        "Gdańsk",
+        "Warszawa",
+    )
+    assert route.call_count == 1
+
+
+@respx.mock
+def test_a_failed_fetch_keeps_its_own_list_when_the_file_holds_an_older_one(
+    tmp_path: Path,
+) -> None:
+    path = _write_cache(tmp_path, _cached(["Zachód"], _NOW - 8 * 24 * 3600))
+    older = _cached(["Gdańsk"], _NOW - 9 * 24 * 3600)
+
+    def older_list_written_meanwhile(_request: httpx.Request) -> httpx.Response:
+        _write_cache(tmp_path, older)
+        return httpx.Response(503)
+
+    respx.get(_PAGE_URL).mock(side_effect=older_list_written_meanwhile)
+
+    assert RegionList(clock=lambda: _NOW).regions(_client(tmp_path, [_NOW])) == ("Zachód",)
+    assert json.loads(path.read_text()) == {
+        **_cached(["Zachód"], _NOW - 8 * 24 * 3600),
+        "tried_at": _NOW,
+    }
+
+
 @respx.mock
 def test_a_day_after_a_failed_fetch_the_page_is_asked_again(tmp_path: Path) -> None:
     route = _page_route(httpx.Response(503))

@@ -19,7 +19,8 @@ reads that page, and it does so as little as possible:
 - after a failed request, not again for :data:`REGION_LIST_RETRY_SECONDS`
   (a day) by any process: the attempt is recorded in the same file
   (``tried_at``), the stale list, if any, kept and used meanwhile
-  (``--refresh-regions`` still asks);
+  (``--refresh-regions`` still asks); the file is read again first, so a
+  list another process fetched meanwhile is kept, not overwritten;
 - at most once per :class:`RegionList`, which ``mesh status`` creates once
   per process, ``--watch`` included;
 - through the shared :class:`~meshprovision.cache.http.CachedHTTPClient`
@@ -285,6 +286,11 @@ class RegionList:
         try:
             regions = self._fetch(client)
         except DataSourceError as exc:
+            # Another process may have fetched the list while this request
+            # was out: keep the newer list, never write back the snapshot.
+            cached = _newer(
+                cached, _read_cached(read_json(path, max_bytes=_MAX_FILE_BYTES, what=_WHAT))
+            )
             # A request refused for another process's 429 never reached
             # lorastats: it must not lock the page out for a day.
             if not isinstance(exc, RateLimitCoolingDownError):
@@ -384,6 +390,26 @@ def _read_tried_at(document: object) -> float | None:
     if not isinstance(document, dict) or document.get("version") != REGION_LIST_VERSION:
         return None
     return json_number(document.get("tried_at"))
+
+
+def _newer(
+    first: tuple[tuple[str, ...], float] | None, second: tuple[tuple[str, ...], float] | None
+) -> tuple[tuple[str, ...], float] | None:
+    """Return the more recently fetched of two cached lists.
+
+    Args:
+        first: A cached list and when it was fetched, if any.
+        second: Another, if any.
+
+    Returns:
+        ``second`` when it was fetched later than ``first`` (or ``first``
+        is ``None``), else ``first``.
+    """
+    if second is None:
+        return first
+    if first is None or second[1] > first[1]:
+        return second
+    return first
 
 
 def _recent(at: float, window: float, now: float) -> bool:
