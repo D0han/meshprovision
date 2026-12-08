@@ -162,6 +162,35 @@ def test_keyboard_interrupt_prints_interrupted_and_exits_interrupted(
     assert captured.out == ""
 
 
+class _BrokenPipeStream(io.StringIO):
+    """STDERR whose reader went away."""
+
+    def write(self, _s: str) -> int:
+        raise BrokenPipeError(32, "Broken pipe")
+
+
+def test_a_refusal_keeps_its_exit_code_when_stderr_is_a_broken_pipe(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """Not Rich's default ``SystemExit(1)``, which would also point STDOUT at /dev/null.
+
+    STDOUT needs a real file descriptor for Rich's default to get that far,
+    as it has outside a test runner.
+    """
+    monkeypatch.setattr(sys, "stderr", _BrokenPipeStream())
+    with (tmp_path / "stdout").open("w") as stdout:
+        monkeypatch.setattr(sys, "stdout", stdout)
+
+        @handle_cli_errors
+        def _command() -> None:
+            raise SchemaError("refused")
+
+        with pytest.raises(SystemExit) as excinfo:
+            _command()
+
+    assert excinfo.value.code == int(SchemaError.exit_code)
+
+
 def test_os_error_logs_traceback_at_debug_and_exits_error(
     capsys: pytest.CaptureFixture[str], caplog: pytest.LogCaptureFixture
 ) -> None:

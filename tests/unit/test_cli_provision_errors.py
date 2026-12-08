@@ -123,6 +123,24 @@ def test_finalize_adopt_reason_hint_never_imports_over_a_ref_holding_the_reporte
     assert f"than the one recorded for {live_hex}." in finalized.hint
 
 
+def test_finalize_adopt_reason_hint_treats_an_observed_ref_of_the_reported_key_as_a_clone(
+    keypair, keypair_factory
+) -> None:
+    """An ``observed-*`` ref holding the reported key is another device's key too."""
+    old = keypair_factory().public
+    live_hex = live_config_from_template(
+        load_template_text("version: 1\n"), security=make_security(keypair=keypair)
+    ).node_id.hex
+    _, finalized = _adopt_refusal(
+        keypair, {f"{live_hex}_pub": old, "observed-0011aabb_pub": keypair.public}
+    )
+
+    assert finalized.hint is not None
+    assert "Do not import it." in finalized.hint
+    assert "already registered as observed-0011aabb_pub" in finalized.hint
+    assert "mesh admin import" not in finalized.hint
+
+
 @pytest.mark.parametrize(
     ("reason", "admin_refs", "expected_start"),
     [

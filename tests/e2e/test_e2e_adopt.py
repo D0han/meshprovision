@@ -15,9 +15,10 @@ import pytest
 from meshprovision.crypto import redact
 from meshprovision.crypto.keys import encode_key
 from meshprovision.db import ods
-from meshprovision.db.keys import KeyRecord
+from meshprovision.db.keys import KeyRecord, KeyRepository
 from meshprovision.db.nodes import NodeRecord
 from meshprovision.db.observed_keys import observed_key_ref
+from meshprovision.db.ods import OdsDatabase
 from meshprovision.db.schema import KeyOrigin, KeyType, ManagementMode
 from meshprovision.errors import ExitCode
 from tests.conftest import BASE64_KEY_RE
@@ -484,6 +485,54 @@ def test_adopt_refuses_to_rotate_an_observed_admin_bearing_nodes_key(
     after = ods.load_database(db_path)
     assert after.nodes == before.nodes
     assert after.keys == before.keys
+
+
+def _add_public_key(db_path: Path, ref: str, material: bytes) -> None:
+    session = OdsDatabase(db_path)
+    session.load()
+    KeyRepository(session).upsert(
+        KeyRecord.from_material(ref, KeyType.ADMIN_PUBLIC, material, origin=KeyOrigin.IMPORTED)
+    )
+    session.save()
+
+
+@pytest.mark.parametrize("held_by", ["old_key", "reported_key"])
+def test_adopt_rotation_hint_reads_every_registered_public_key(
+    runner: CliRunner,
+    env: dict[str, str],
+    bus: DeviceBus,
+    seed_db: Callable[..., Path],
+    keypair_factory: Callable[[], KeyPair],
+    held_by: str,
+) -> None:
+    """An alias of the recorded key joins the import; a ref of the reported key stops it."""
+    admin_kp = keypair_factory()
+    _seed_canonicalized_admin_node(seed_db, admin_kp=admin_kp)
+    iface = bus.use(FakeMeshInterface("deadbe01"))
+    iface.localNode.localConfig.security.public_key = admin_kp.public
+    iface.localNode.localConfig.security.private_key = admin_kp.private.reveal()
+    assert invoke(runner, ["adopt", "--port", "/dev/ttyFAKE0", "--yes"], env).exit_code == 0
+
+    fresh = keypair_factory()
+    db_path = Path(env["MESHPROVISION_DB_PATH"])
+    _add_public_key(db_path, "ALIAS1", admin_kp.public if held_by == "old_key" else fresh.public)
+    impostor = bus.use(FakeMeshInterface("deadbe01"))
+    impostor.localNode.localConfig.security.public_key = fresh.public
+    impostor.localNode.localConfig.security.private_key = fresh.private.reveal()
+
+    result = invoke(runner, ["adopt", "--port", "/dev/ttyFAKE0", "--yes"], env)
+
+    assert result.exit_code == ExitCode.PROVISIONING
+    stderr = " ".join(result.stderr.split())
+    if held_by == "old_key":
+        assert (
+            "`mesh admin import --overwrite --allow-alias deadbe01=<public key> "
+            "ALIAS1=<public key>`"
+        ) in stderr
+    else:
+        assert "already registered as ALIAS1_pub" in stderr
+        assert "Do not import it." in stderr
+        assert "mesh admin import" not in stderr
 
 
 def test_adopt_force_does_not_bypass_admin_key_rotation_refusal_on_a_template_node(
