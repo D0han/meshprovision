@@ -1288,6 +1288,7 @@ def test_from_backup_without_owner_names_keeps_the_recorded_names_and_pin(
     assert "the PIN already recorded will be kept" in result.output
     assert "will set a new one" not in result.output
     assert "123456" not in result.output
+    assert "does not match the configured pattern" not in result.output
     loaded = ods.load_database(Path(env["MESHPROVISION_DB_PATH"]))
     node = NodeRecord.from_row(loaded.nodes[0])
     assert (node.short_name, node.long_name) == ("MT07", "Meshtastic MT07")

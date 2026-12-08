@@ -790,6 +790,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- `mesh adopt` from a source without names (a backup without an owner, a
+  NodeDB not yet repopulated) warned "'' does not match the configured
+  pattern -- recorded as-is" although the recorded names are kept; an
+  empty name is no longer checked.
 - `mesh adopt --from-backup` of a node firmware 2.8 renumbered (its public
   key recorded under the old id, `myNodeNum` or `--node-id` the id derived
   from it) reported conflicting evidence and suggested `--force`, which

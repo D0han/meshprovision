@@ -168,9 +168,9 @@ def check_name_pattern_fit(
 ) -> tuple[str, ...]:
     """Check a device's live names against the template's name patterns.
 
-    An empty name trivially fails to fit and is reported the same as any
-    other non-fitting name -- an un-named device is unusual but not an
-    error here.
+    An empty name is no evidence (a NodeDB not yet repopulated after a
+    reboot, or a backup without an owner): it is not checked, since a
+    re-adopt keeps the recorded name and a first adopt records none.
 
     Args:
         template: The provisioning template supplying the name patterns.
@@ -180,15 +180,15 @@ def check_name_pattern_fit(
     Returns:
         Zero, one, or two human-readable warning strings: one for
         ``short_name`` and one for ``long_name``, each only when that name
-        does not fit its configured pattern.
+        is not empty and does not fit its configured pattern.
     """
     findings: list[str] = []
-    if template.short_name_spec().parse_index(short_name) is None:
+    if short_name and template.short_name_spec().parse_index(short_name) is None:
         findings.append(
             f"short_name {short_name!r} does not match the configured pattern "
             f"{template.short_name_pattern!r} -- {_recorded_as(short_name)}."
         )
-    if template.long_name_spec().parse_index(long_name) is None:
+    if long_name and template.long_name_spec().parse_index(long_name) is None:
         findings.append(
             f"long_name {long_name!r} does not match the configured pattern "
             f"{template.long_name_pattern!r} -- {_recorded_as(long_name)}."

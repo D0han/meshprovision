@@ -124,6 +124,17 @@ def test_check_name_pattern_fit_mixed(template) -> None:
     assert "long_name" in findings[0]
 
 
+@pytest.mark.parametrize(("short", "long"), [("", ""), ("", "Custom Name"), ("ABCD", "")])
+def test_check_name_pattern_fit_does_not_warn_about_an_empty_name(
+    template, short: str, long: str
+) -> None:
+    """An empty name is no evidence: a re-adopt keeps the recorded one."""
+    findings = check_name_pattern_fit(template, short_name=short, long_name=long)
+
+    assert len(findings) == int(bool(short)) + int(bool(long))
+    assert not any("''" in finding for finding in findings)
+
+
 def test_check_name_pattern_fit_shows_the_stripped_recorded_value(template) -> None:
     findings = check_name_pattern_fit(template, short_name="AB ", long_name=" Gateway Hill")
 
