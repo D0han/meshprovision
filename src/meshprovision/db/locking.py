@@ -70,6 +70,7 @@ __all__ = [
     "LOCK_TIMEOUT_ENV",
     "exclusive_lock",
     "lock_path_for",
+    "try_lock",
 ]
 
 _logger = logging.getLogger(__name__)
@@ -343,5 +344,49 @@ def exclusive_lock(target: Path, *, timeout: float | None = None) -> Iterator[No
                 lock_stat.st_nlink,
             )
         yield
+    finally:
+        os.close(fd)
+
+
+@contextlib.contextmanager
+def try_lock(lock_path: Path) -> Iterator[bool]:
+    """Try once, without waiting, to hold an exclusive ``flock`` on ``lock_path``.
+
+    For a job that another process doing the same job right now makes
+    unnecessary: the caller skips it when the lock is busy, and otherwise
+    does it as it would without any lock. Never waits and never raises:
+    when locking is unavailable (no ``fcntl``, a lock file that cannot be
+    created or opened, a ``flock`` failing for a reason other than
+    contention) the job is done unguarded, as it would be without this
+    lock. The lock file (created at mode ``0o600``, never through a
+    symbolic link) is not unlinked afterwards, for the reason
+    :func:`exclusive_lock` gives; nothing is written into it.
+
+    Args:
+        lock_path: The lock file itself (not a target to derive one from).
+
+    Yields:
+        ``True`` when another process holds the lock (the caller skips its
+        job), else ``False`` (held, or unavailable); the lock, when taken,
+        is released on any exit from the ``with`` block.
+    """
+    if fcntl is None:
+        yield False
+        return
+    try:
+        fd = os.open(lock_path, os.O_CREAT | os.O_RDWR | os.O_NOFOLLOW, _LOCK_FILE_MODE)
+    except OSError as exc:
+        _logger.debug("lock %s unavailable: %s", lock_path, exc)
+        yield False
+        return
+    try:
+        busy = False
+        try:
+            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except OSError as exc:
+            busy = exc.errno in _CONTENTION_ERRNOS
+            if not busy:
+                _logger.debug("lock %s unavailable: %s", lock_path, exc)
+        yield busy
     finally:
         os.close(fd)

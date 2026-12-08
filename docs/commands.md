@@ -1284,7 +1284,11 @@ The 15 minutes count from the fetch recorded in the region's store, so when
 that cannot be written (a read-only or full cache directory) the raw
 packets are not fetched at all: the region is reported as a failure naming
 the directory (exit code 7) and its stored data is used, rather than every
-run downloading the whole day again.
+run downloading the whole day again. Two runs never fetch a region's raw
+packets at once: one that finds another fetching it (a lock file,
+`fetch.lock`, in the region's directory) skips the request, says so in a
+dim line, and shows the stored data; where the lock cannot be taken (a
+file system without locks) the fetch goes ahead as before.
 
 **The store.** `network/r-<digest>/` in the cache directory, one directory
 per region (the digest is of the region's name, so `Zachód` and `zachód` stay

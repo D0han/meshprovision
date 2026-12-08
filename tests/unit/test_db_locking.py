@@ -445,3 +445,72 @@ def test_locked_error_hint_blames_any_mesh_write_command_not_only_provision(
     assert f"Another mesh write command (pid {os.getpid()}) holds the write lock" in hint
     for holder in ("provision", "adopt", "admin bootstrap", "db forget", "renumber", "restore"):
         assert holder in hint
+
+
+# ---------------------------------------------------------------------------
+# try_lock: one non-blocking attempt, never raising.
+# ---------------------------------------------------------------------------
+
+
+def test_try_lock_is_held_then_busy_for_a_second_holder_then_released(tmp_path: Path) -> None:
+    lock_path = tmp_path / "fetch.lock"
+
+    with locking.try_lock(lock_path) as busy:
+        assert busy is False
+        with locking.try_lock(lock_path) as second:
+            assert second is True
+    with locking.try_lock(lock_path) as again:
+        assert again is False
+    assert lock_path.is_file()
+    assert lock_path.read_bytes() == b""
+    assert lock_path.stat().st_mode & 0o777 == 0o600
+
+
+def test_try_lock_is_released_when_the_block_raises(tmp_path: Path) -> None:
+    lock_path = tmp_path / "fetch.lock"
+
+    with pytest.raises(RuntimeError), locking.try_lock(lock_path):
+        raise RuntimeError
+
+    with locking.try_lock(lock_path) as busy:
+        assert busy is False
+
+
+def test_try_lock_goes_ahead_when_the_lock_file_cannot_be_opened(tmp_path: Path) -> None:
+    lock_path = tmp_path / "fetch.lock"
+    lock_path.mkdir()
+
+    with locking.try_lock(lock_path) as busy:
+        assert busy is False
+
+
+def test_try_lock_never_follows_a_symlink(tmp_path: Path) -> None:
+    target = tmp_path / "elsewhere"
+    lock_path = tmp_path / "fetch.lock"
+    lock_path.symlink_to(target)
+
+    with locking.try_lock(lock_path) as busy:
+        assert busy is False
+    assert not target.exists()
+
+
+def test_try_lock_goes_ahead_when_flock_fails_for_another_reason(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    assert locking.fcntl is not None
+
+    def _no_locks(_fd: int, _op: int) -> None:
+        raise OSError(errno.ENOLCK, "No locks available")
+
+    monkeypatch.setattr(locking.fcntl, "flock", _no_locks)
+
+    with locking.try_lock(tmp_path / "fetch.lock") as busy:
+        assert busy is False
+
+
+def test_try_lock_goes_ahead_without_fcntl(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    monkeypatch.setattr(locking, "fcntl", None)
+
+    with locking.try_lock(tmp_path / "fetch.lock") as busy:
+        assert busy is False
+    assert not (tmp_path / "fetch.lock").exists()

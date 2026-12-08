@@ -8,7 +8,8 @@ day, ``YYYY-MM-DD.json``, holding that day's hours (see
 :mod:`meshprovision.network.buckets`), and ``state.json``, when the region
 was last fetched, and ``relays.json``, the node each relay byte was last
 resolved ``high`` to (see :mod:`meshprovision.network.resolve`), kept for
-:data:`LEARNED_RELAY_MAX_AGE_SECONDS`. Every file also names its region;
+:data:`LEARNED_RELAY_MAX_AGE_SECONDS`, and :data:`FETCH_LOCK_FILENAME`,
+which a process fetching the region holds. Every file also names its region;
 one that names another reads as empty.
 
 Each file is written like a node's health history
@@ -49,6 +50,7 @@ from types import MappingProxyType
 from typing import TYPE_CHECKING, Final
 
 from meshprovision.datasources.json_store import read_json, write_json
+from meshprovision.db.locking import try_lock
 from meshprovision.health.history import (
     DAY_SECONDS,
     FUTURE_SKEW_SECONDS,
@@ -66,10 +68,12 @@ from meshprovision.network.resolve import Confidence, LearnedRelay, Resolution
 from meshprovision.nodeid import relay_byte
 
 if TYPE_CHECKING:
+    from contextlib import AbstractContextManager
     from pathlib import Path
 
 __all__ = [
     "DAY_MAX_BYTES",
+    "FETCH_LOCK_FILENAME",
     "LEARNED_RELAY_MAX_AGE_SECONDS",
     "NETWORK_DIRNAME",
     "REGION_MAX_BYTES",
@@ -99,6 +103,9 @@ STORE_MAX_TOTAL_BYTES: Final[int] = 256 * 1024 * 1024
 
 LEARNED_RELAY_MAX_AGE_SECONDS: Final[float] = 7 * 24 * 3600.0
 """How long a relay byte's learned node is used (a week)."""
+
+FETCH_LOCK_FILENAME: Final[str] = "fetch.lock"
+"""A region's fetch lock, in its directory (see :meth:`RegionStore.fetch_lock`)."""
 
 _STATE_FILENAME: Final[str] = "state.json"
 _RELAYS_FILENAME: Final[str] = "relays.json"
@@ -287,6 +294,26 @@ class RegionStore:
         with contextlib.suppress(OSError):
             probe.unlink(missing_ok=True)
         return written
+
+    def fetch_lock(self, region: str) -> AbstractContextManager[bool]:
+        """Try to hold ``region``'s fetch lock, so two processes never fetch it at once.
+
+        Non-blocking (see :func:`~meshprovision.db.locking.try_lock`), on
+        :data:`FETCH_LOCK_FILENAME` in ``region``'s directory, which is
+        created when missing.
+
+        Args:
+            region: The region.
+
+        Returns:
+            A context manager yielding ``True`` when another process is
+            fetching ``region`` now, else ``False`` (the lock is held, or
+            locking is unavailable and the fetch goes ahead as without it).
+        """
+        directory = self.path_for(region)
+        with contextlib.suppress(OSError):
+            directory.mkdir(mode=0o700, parents=True, exist_ok=True)
+        return try_lock(directory / FETCH_LOCK_FILENAME)
 
     def learned_relays(self, region: str) -> Mapping[int, LearnedRelay]:
         """Read the nodes ``region``'s relay bytes were last resolved ``high`` to.

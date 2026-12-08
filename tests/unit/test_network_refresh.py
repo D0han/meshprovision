@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+import contextlib
+import os
+from collections.abc import Iterator
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
@@ -15,6 +18,7 @@ from meshprovision.cache.http import DEFAULT_MAX_RETRIES, CachedHTTPClient
 from meshprovision.datasources.lorastats import LORASTATS_BASE_URL
 from meshprovision.datasources.lorastats_region import LorastatsRegionFeed
 from meshprovision.datasources.models import NodeObservation
+from meshprovision.db import locking
 from meshprovision.errors import (
     DataSourceError,
     HttpError,
@@ -36,7 +40,8 @@ from meshprovision.network.refresh import (
     RegionRefresher,
     select_regions,
 )
-from meshprovision.network.store import RegionState, RegionStore
+from meshprovision.network.render_common import refresh_json, refresh_lines
+from meshprovision.network.store import FETCH_LOCK_FILENAME, RegionState, RegionStore
 from meshprovision.nodeid import NodeId
 from tests.unit.network_fixtures import NOW, T0, packet, row
 
@@ -489,3 +494,118 @@ def test_a_writable_store_leaves_no_probe_behind(tmp_path: Path) -> None:
     refresher.refresh(["Zachód"])
 
     assert not list((tmp_path / "network").rglob("*.probe"))
+
+
+# ---------------------------------------------------------------------------
+# rs78 L2: two processes never send the raw request for a region at once.
+# ---------------------------------------------------------------------------
+
+
+@contextlib.contextmanager
+def _held_by_another_process(store: RegionStore, region: str) -> Iterator[None]:
+    """Hold ``region``'s fetch lock on its own open file, as another process would."""
+    assert locking.fcntl is not None
+    directory = store.path_for(region)
+    directory.mkdir(parents=True, exist_ok=True)
+    fd = os.open(directory / FETCH_LOCK_FILENAME, os.O_CREAT | os.O_RDWR, 0o600)
+    try:
+        locking.fcntl.flock(fd, locking.fcntl.LOCK_EX | locking.fcntl.LOCK_NB)
+        yield
+    finally:
+        os.close(fd)
+
+
+def test_a_region_another_process_is_fetching_is_not_asked_and_says_so(tmp_path: Path) -> None:
+    refresher, feed, store, _ = _setup(tmp_path)
+
+    with _held_by_another_process(store, "Zachód"):
+        outcome = refresher.refresh(["Zachód", "Gdańsk"])
+
+    assert feed.calls == [
+        ("nodes", "Zachód", None),
+        ("raw", "Gdańsk", None),
+        ("nodes", "Gdańsk", None),
+    ]
+    assert outcome.busy == ("Zachód",)
+    assert outcome.refreshed == ("Gdańsk",)
+    assert outcome.failures == ()
+    assert store.state("Zachód") == RegionState()
+    lines = [line.plain for line in refresh_lines(outcome)]
+    assert lines == [
+        "Zachód: another mesh run is fetching its raw packets right now; showing the stored data."
+    ]
+    assert refresh_json(outcome) == {"refreshed": ["Gdańsk"], "failures": [], "skipped_rows": 0}
+
+
+def test_the_fetch_lock_is_held_while_asking_and_released_after(tmp_path: Path) -> None:
+    refresher, feed, store, _ = _setup(tmp_path)
+    seen: list[bool] = []
+    real_raw = feed.raw
+
+    def _raw(region: str, *, since: float | None) -> list[Any]:
+        with store.fetch_lock(region) as busy:
+            seen.append(busy)
+        return real_raw(region, since=since)
+
+    feed.raw = _raw  # type: ignore[method-assign]
+
+    refresher.refresh(["Zachód"])
+
+    assert seen == [True]
+    with store.fetch_lock("Zachód") as busy:
+        assert busy is False
+
+
+def test_the_fetch_lock_is_released_when_the_request_fails(tmp_path: Path) -> None:
+    refresher, feed, store, _ = _setup(tmp_path)
+    feed.fail_for[("raw", "Zachód")] = HttpError("boom", url="u", status_code=404)
+
+    outcome = refresher.refresh(["Zachód"])
+
+    assert [f.region for f in outcome.failures] == ["Zachód"]
+    with store.fetch_lock("Zachód") as busy:
+        assert busy is False
+
+
+def test_a_fetch_recorded_by_another_process_before_the_lock_is_not_repeated(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The due check is made again under the lock: the other process just finished."""
+    refresher, feed, store, _ = _setup(tmp_path)
+    real_lock = store.fetch_lock
+
+    @contextlib.contextmanager
+    def _other_process_just_fetched(region: str) -> Iterator[bool]:
+        store.update(region, (), fetched_at=NOW)
+        with real_lock(region) as busy:
+            yield busy
+
+    monkeypatch.setattr(store, "fetch_lock", _other_process_just_fetched)
+
+    outcome = refresher.refresh(["Zachód"])
+
+    assert feed.calls == [("nodes", "Zachód", None)]
+    assert outcome.refreshed == ()
+    assert outcome.busy == ()
+
+
+def test_a_region_is_fetched_as_before_when_its_lock_cannot_be_taken(tmp_path: Path) -> None:
+    refresher, feed, store, _ = _setup(tmp_path)
+    (store.path_for("Zachód") / FETCH_LOCK_FILENAME).mkdir(parents=True)
+
+    outcome = refresher.refresh(["Zachód"])
+
+    assert ("raw", "Zachód", None) in feed.calls
+    assert outcome.refreshed == ("Zachód",)
+    assert outcome.busy == ()
+
+
+def test_an_outage_reports_a_due_region_without_taking_its_lock(tmp_path: Path) -> None:
+    refresher, feed, store, _ = _setup(tmp_path)
+    feed.fail_for[("raw", "Zachód")] = HttpError("down", url="u", status_code=503)
+
+    with _held_by_another_process(store, "Gdańsk"):
+        outcome = refresher.refresh(["Zachód", "Gdańsk"])
+
+    assert outcome.busy == ()
+    assert {f.region for f in outcome.failures} == {"Zachód", "Gdańsk"}

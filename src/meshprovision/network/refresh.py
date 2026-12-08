@@ -9,7 +9,10 @@ of raw packets is about 25 MB.
 **Request budget, per region.** At most one ``PacketsRaw`` request per
 :data:`NETWORK_REFRESH_INTERVAL_SECONDS` (per
 :data:`NETWORK_FORCED_REFRESH_INTERVAL_SECONDS`, the lorastats TTL floor,
-when forced), counted from the fetch stored in the region's state, and
+when forced), counted from the fetch stored in the region's state (two processes never
+fetch a region at once: the one that finds its fetch lock held skips it
+and uses the stored data, see
+:meth:`~meshprovision.network.store.RegionStore.fetch_lock`), and
 always from ``since`` once the region has been fetched, so a refresh
 costs about 0.6 MB per hour since the previous one; and one ``Nodes``
 request, served from the HTTP cache for at least an hour (see
@@ -47,6 +50,7 @@ import logging
 import time
 from collections import Counter
 from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
+from contextlib import nullcontext
 from dataclasses import dataclass, field
 from types import MappingProxyType
 from typing import TYPE_CHECKING, Any, Final
@@ -62,6 +66,8 @@ from meshprovision.network.keys import observe
 from meshprovision.network.rawpackets import parse_raw
 
 if TYPE_CHECKING:
+    from contextlib import AbstractContextManager
+
     from meshprovision.datasources.lorastats_region import LorastatsRegionFeed
     from meshprovision.datasources.models import NodeObservation
     from meshprovision.network.keystore import KeyStore
@@ -116,6 +122,9 @@ class NetworkRefresh:
         failures: Every failed (or, after an outage, unsent) request.
         nodes: Each region's node list, for the regions it could be had for.
         skipped_rows: Raw rows that could not be used.
+        busy: The regions whose raw packets were due but not fetched
+            because another process was fetching them at that moment; their
+            stored data is used.
     """
 
     refreshed: tuple[str, ...] = ()
@@ -124,6 +133,7 @@ class NetworkRefresh:
         default_factory=lambda: MappingProxyType({})
     )
     skipped_rows: int = 0
+    busy: tuple[str, ...] = ()
 
 
 def select_regions(asked: Sequence[str], fleet: Iterable[str | None]) -> tuple[str, ...]:
@@ -214,6 +224,7 @@ class RegionRefresher:
         refreshed: list[str] = []
         failures: list[RegionFailure] = []
         nodes: dict[str, tuple[NodeObservation, ...]] = {}
+        busy: list[str] = []
         down: DataSourceError | None = None
         skipped = 0
         for region in regions:
@@ -223,24 +234,43 @@ class RegionRefresher:
                 if down is not None:
                     failures.append(RegionFailure(region, down.message))
                     continue
-                if step == "raw" and not self._store.can_record(region):
-                    failures.append(self._unrecordable(region))
-                    continue
-                try:
-                    if step == "raw":
-                        skipped += self._fetch(region)
-                        refreshed.append(region)
-                    else:
-                        nodes[region] = self._feed.nodes(region)
-                except DataSourceError as exc:
-                    failures.append(RegionFailure(region, exc.message, exc.hint))
-                    down = _tripped(exc, region)
+                with self._lock(region, step) as fetching_elsewhere:
+                    if fetching_elsewhere:
+                        busy.append(region)
+                        continue
+                    # Read again under the lock: another process may have
+                    # recorded its fetch since.
+                    if step == "raw" and not self._due(self._store.state(region)):
+                        continue
+                    if step == "raw" and not self._store.can_record(region):
+                        failures.append(self._unrecordable(region))
+                        continue
+                    try:
+                        if step == "raw":
+                            skipped += self._fetch(region)
+                            refreshed.append(region)
+                        else:
+                            nodes[region] = self._feed.nodes(region)
+                    except DataSourceError as exc:
+                        failures.append(RegionFailure(region, exc.message, exc.hint))
+                        down = _tripped(exc, region)
         return NetworkRefresh(
             refreshed=tuple(refreshed),
             failures=tuple(failures),
             nodes=MappingProxyType(nodes),
             skipped_rows=skipped,
+            busy=tuple(busy),
         )
+
+    def _lock(self, region: str, step: str) -> AbstractContextManager[bool]:
+        """Hold ``region``'s fetch lock for its raw step; the node list needs none.
+
+        Returns:
+            A context manager yielding whether another process is fetching
+            ``region``'s raw packets now (see
+            :meth:`~meshprovision.network.store.RegionStore.fetch_lock`).
+        """
+        return self._store.fetch_lock(region) if step == "raw" else nullcontext(False)
 
     def _unrecordable(self, region: str) -> RegionFailure:
         """Report a region whose raw packets were not fetched: its fetch could not be recorded.

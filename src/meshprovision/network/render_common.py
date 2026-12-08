@@ -128,7 +128,8 @@ def refresh_lines(refresh: NetworkRefresh | None) -> Iterable[Text]:
         refresh: The refresh, or ``None`` without fetching.
 
     Yields:
-        One line per failure, and one for unusable rows.
+        One line per failure, one for unusable rows, and one per region
+        another process was fetching.
     """
     if refresh is None:
         yield Text("Nothing fetched (--no-fetch): stored data only.", style="dim")
@@ -139,6 +140,12 @@ def refresh_lines(refresh: NetworkRefresh | None) -> Iterable[Text]:
     if refresh.skipped_rows:
         yield Text(
             f"lorastats: {refresh.skipped_rows} row(s) could not be used", style="dim yellow"
+        )
+    for region in refresh.busy:
+        yield Text(
+            f"{terminal_safe(region)}: another mesh run is fetching its raw packets right now; "
+            "showing the stored data.",
+            style="dim yellow",
         )
 
 
