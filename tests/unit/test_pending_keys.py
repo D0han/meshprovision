@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import base64
 import json
+import os
 import stat
 from collections.abc import Callable
 from datetime import UTC, datetime
@@ -62,6 +63,30 @@ def test_write_pending_creates_the_file_at_mode_0600(
 
     path = pending_keys.pending_key_path(db_path, _NODE)
     assert stat.S_IMODE(path.stat().st_mode) == 0o600
+
+
+def test_write_pending_creates_the_backup_directory_owner_only_under_any_umask(
+    tmp_path: Path, keypair_factory: Callable[[], KeyPair]
+) -> None:
+    """The first file in it holds a private key."""
+    db_path = tmp_path / "nodes_db.ods"
+    previous = os.umask(0)
+    try:
+        pending_keys.write_pending(db_path, _NODE, keypair_factory(), now=datetime.now(tz=UTC))
+    finally:
+        os.umask(previous)
+
+    assert stat.S_IMODE((tmp_path / "backups").stat().st_mode) == 0o700
+
+
+def test_write_pending_into_a_file_where_the_backup_directory_goes_is_a_write_error(
+    tmp_path: Path, keypair_factory: Callable[[], KeyPair]
+) -> None:
+    db_path = tmp_path / "nodes_db.ods"
+    (tmp_path / "backups").write_bytes(b"")
+
+    with pytest.raises(AtomicWriteError, match="Failed to create directory"):
+        pending_keys.write_pending(db_path, _NODE, keypair_factory(), now=datetime.now(tz=UTC))
 
 
 def test_load_pending_is_none_when_absent(tmp_path: Path) -> None:

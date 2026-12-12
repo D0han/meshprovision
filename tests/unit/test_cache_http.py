@@ -1192,10 +1192,14 @@ def test_write_failure_before_the_temp_file_exists_still_returns_uncached(
     now = [0.0]
     client = _make_client(tmp_path, now=now)
 
-    def _fail_write_bytes(self: Path, data: object) -> int:
-        raise OSError(13, "Permission denied")
+    real_open = os.open
 
-    monkeypatch.setattr(Path, "write_bytes", _fail_write_bytes)
+    def _fail_creating(path: object, flags: int, *args: object, **kwargs: object) -> int:
+        if flags & os.O_CREAT:
+            raise OSError(13, "Permission denied")
+        return real_open(path, flags, *args, **kwargs)  # type: ignore[arg-type]
+
+    monkeypatch.setattr(os, "open", _fail_creating)
 
     with caplog.at_level("WARNING"):
         response = client.get(URL)
@@ -2056,3 +2060,18 @@ def test_only_a_size_refusal_is_a_response_too_large_error(tmp_path: Path) -> No
         client.get(URL)
 
     assert not isinstance(excinfo.value, ResponseTooLargeError)
+
+
+@respx.mock
+def test_a_cache_entry_is_written_owner_only_under_any_umask(tmp_path: Path) -> None:
+    """As every other file under the cache root."""
+    respx.get(URL).mock(return_value=httpx.Response(200, json={"a": 1}))
+    client = _make_client(tmp_path, now=[0.0])
+    previous = os.umask(0)
+    try:
+        client.get(URL)
+    finally:
+        os.umask(previous)
+
+    path = client.path_for_key(cache_key("GET", URL))
+    assert stat.S_IMODE(path.stat().st_mode) == 0o600

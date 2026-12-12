@@ -172,6 +172,9 @@ _CACHE_SHARD_WIDTH: Final[int] = 2
 _CACHE_ROOT_MODE: Final[int] = 0o700
 """Permission bits of a cache root this tool creates (it holds node data)."""
 
+_ENTRY_FILE_MODE: Final[int] = 0o600
+"""Mode of a cache entry, as of every other file mesh keeps under the cache root."""
+
 _MAX_ENTRY_BYTES: Final[int] = MAX_RESPONSE_BYTES // 3 * 4 + 1024 * 1024
 """Largest cache entry file read: a body at :data:`MAX_RESPONSE_BYTES`, base64-coded, plus room
 for the rest of the entry. A larger file was not written by this tool."""
@@ -1467,7 +1470,9 @@ class CachedHTTPClient:
         tmp = path.with_name(f"{path.name}.tmp-{os.getpid()}-{uuid.uuid4().hex}")
         try:
             path.parent.mkdir(parents=True, exist_ok=True)
-            tmp.write_bytes(json.dumps(entry).encode("utf-8"))
+            fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL, _ENTRY_FILE_MODE)
+            with os.fdopen(fd, "wb") as handle:
+                handle.write(json.dumps(entry).encode("utf-8"))
             tmp.replace(path)
         except OSError as exc:
             raise CacheError(

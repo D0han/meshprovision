@@ -43,7 +43,8 @@ from meshprovision.crypto.redact import SecretBytes
 from meshprovision.db import schema
 from meshprovision.db.atomic_writer import write_bytes_atomic
 from meshprovision.db.backups import backup_dir_for, backup_name_targets
-from meshprovision.errors import NodeIdError
+from meshprovision.db.fs_primitives import BACKUP_DIR_MODE
+from meshprovision.errors import AtomicWriteError, NodeIdError
 from meshprovision.nodeid import NODE_ID_HEX_WIDTH, NodeId
 
 __all__ = [
@@ -175,6 +176,14 @@ def write_pending(db_path: Path, node_id: NodeId, keypair: KeyPair, *, now: date
         }
     ).encode("ascii")
     current, *older = _pending_paths(db_path, node_id)
+    # Owner-only from the start, as a backup creates it, whatever the
+    # umask: the first file in it holds a private key.
+    try:
+        current.parent.mkdir(mode=BACKUP_DIR_MODE, parents=True, exist_ok=True)
+    except OSError as exc:
+        raise AtomicWriteError(
+            f"Failed to create directory {current.parent}: {exc}", path=str(current)
+        ) from exc
     write_bytes_atomic(current, payload, backup=False)
     # Superseded: an older-spelling file describes an earlier keypair, and
     # would be read again once this one is cleared.

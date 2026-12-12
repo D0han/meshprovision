@@ -2311,6 +2311,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Security
 
+- The database's `backups/` directory is created owner-only (`0700`)
+  under any umask also when a pending keypair is its first file (it was
+  created with the umask's mode, `0777` under umask `000`, until the first
+  backup tightened it), and HTTP cache entries are written `0600` like
+  every other file under the cache root (they followed the umask).
 - The template loader refuses YAML aliases (`*name`), as the backup
   parser does, and a template nested deeper than the parser can follow,
   with a template error (exit code 2): an 8.6 KB "billion laughs" template
