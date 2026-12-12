@@ -837,7 +837,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   provision` and `mesh adopt` could not tie it to is refused with what
   happened (exit code 5, nothing written): an archived row (`mesh db
   forget`) named with the way back (clear `archived_at` by hand, then `mesh
-  db renumber OLD NEW`), or a row moved to the key's derived id while the
+  db renumber OLD NEW`, with `--force` when the device's id is not the
+  key's derived id), or a row moved to the key's derived id while the
   device reports another id again on firmware < 2.8 (upgrade it, or `mesh
   db renumber NEW OLD --force`). `mesh provision` used to call it a clone
   of an admin-bearing key "whose key would change", and `mesh adopt --yes`
