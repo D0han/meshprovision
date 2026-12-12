@@ -792,6 +792,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- A closed or dead STDERR (`mesh provision --yes 2>&1 | head`) no longer
+  aborts `mesh provision` in the middle of its device writes (a
+  half-written device with no row, or a verified one with no row and a
+  lost BLE PIN, then exit 120): a progress line that cannot be written is
+  dropped. A command whose human result goes to STDERR (`mesh db list`,
+  `mesh admin list`, `mesh db verify`, `mesh template validate`, `mesh
+  init`, `mesh adopt --dry-run`, `mesh peers` without `--apply`) exits 1
+  when it could not print it, and a prompt refuses with exit code 5 once
+  STDERR is closed, as `--non-interactive` does.
+- The admin key-loss steps (the refusal's hint and
+  [Security](docs/security.md)) no longer leave the lost key authorized
+  under an alias: one `mesh admin import --overwrite --allow-alias`
+  overwrites every label holding it (an alias such as `ADMIN1_pub` used to
+  keep it), and every node listing those refs is then re-provisioned.
+- A failed fetch of lorastats.pl's region list no longer overwrites a list
+  another `mesh` process fetched meanwhile (which made `mesh status` and
+  `mesh health` fail for a day): the newer list is kept and used.
 - A command run in a working directory that was since deleted fails with
   one line saying so and a hint, exit code 2, instead of a bare
   `FileNotFoundError` (exit code 1).
@@ -912,7 +929,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   carries none, so the recorded `authorized_admin_keys` and
   `unregistered_admin_keys` are kept, the report says so, and `--json`
   has `admin_keys_reported: false`. A profile or a live device that
-  reports no admin keys still clears them.
+  reports no admin keys still clears them. The same holds for a profile
+  that carries only some sections (owner only, or lora only): an absent
+  section no longer reads as its defaults (region `UNSET`, role `CLIENT`,
+  the recorded admin refs wiped as "reported: none"); only the sections
+  the profile has replace what is recorded.
 - `mesh admin import --overwrite` of a ref that nodes authorize, with no
   alias still holding the old key, no longer finishes silently: it names
   those nodes and says to re-run `mesh provision` on them, since the
@@ -939,7 +960,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   with the Node column hidden by default, the short name showed as `MT…`
   and no two rows could be told apart. The Node, Short and Status columns
   are now never cut or wrapped; the other columns are squeezed instead.
-  `--json` is unchanged.
+  A node with no short name shows its node id under Short, so two such
+  rows differ in the default view too. `--json` is unchanged.
 - A template `device.tzdef` longer than 64 UTF-8 bytes is refused when the
   template loads. The firmware's field holds 64 bytes, and a longer string
   dropped the whole device config write in the middle of `mesh provision`.
@@ -2311,6 +2333,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Security
 
+- The database header diagnosis (a data row pasted into row 1, say) no
+  longer repeats secret-looking cells on every command: a cell with four
+  or more digits in all (a BLE PIN, also written `123 456` or `123-456`),
+  a long base64 or hex token, or four hex bytes written apart is shown
+  only as its length. Column names and plain text are still shown.
 - The database's `backups/` directory is created owner-only (`0700`)
   under any umask also when a pending keypair is its first file (it was
   created with the umask's mode, `0777` under umask `000`, until the first
