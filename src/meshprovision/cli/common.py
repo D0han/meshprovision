@@ -1108,7 +1108,8 @@ class CliContext:
         a known-good copy isn't the relevant remedy.
         """
         from meshprovision.db import ods_write
-        from meshprovision.db.fs_primitives import resolve_path
+        from meshprovision.db.backups import refuse_unwritable_backup_dir
+        from meshprovision.db.fs_primitives import refuse_unwritable_dir, resolve_path
         from meshprovision.db.keys import KeyRepository
         from meshprovision.db.known_good import known_good_remediation
         from meshprovision.db.nodes import NodeRepository
@@ -1160,9 +1161,12 @@ class CliContext:
             self.warn(warning.message())
         if for_write:
             # Before the command does anything else (a device write in
-            # particular): its save would delete content mesh does not keep.
+            # particular): its save would delete content mesh does not keep,
+            # or could not write the database or its backup at all.
             try:
                 db.refuse_if_save_would_delete_content()
+                refuse_unwritable_dir(resolved.parent, resolved.name, path=str(path))
+                refuse_unwritable_backup_dir(resolved, path=str(path))
             except BaseException:
                 db.unlock()
                 raise

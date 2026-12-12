@@ -7,6 +7,7 @@ Every assertion in this module that touches secret material asserts its
 from __future__ import annotations
 
 import json
+import os
 import re
 import stat
 from datetime import UTC, datetime
@@ -2316,3 +2317,38 @@ def test_factory_key_rotation_keeps_the_templated_security_settings(
     assert result.exit_code == 0
     assert resent.localNode.localConfig.security.serial_enabled is False
     assert resent.localNode.written_sections.count("security") == 2
+
+
+@pytest.mark.skipif(os.geteuid() == 0, reason="root writes into any directory")
+def test_an_unwritable_database_directory_is_refused_before_the_device(
+    runner: CliRunner,
+    env: dict[str, str],
+    bus: DeviceBus,
+    db_path: Path,
+    keypair: KeyPair,
+) -> None:
+    """Not after all six sections and a new BLE PIN are on the device."""
+    iface = FakeMeshInterface("cafe0042", short_name="ROOF", long_name="Roof relay")
+    iface.localNode.localConfig.security.public_key = keypair.public
+    iface.localNode.localConfig.security.private_key = keypair.private.reveal()
+    iface.localNode.localConfig.lora.region = 3  # EU_868, as the example template wants
+    bus.use(iface)
+    adopted = invoke(runner, ["adopt", "--port", "/dev/ttyFAKE0", "--yes"], env)
+    assert adopted.exit_code == 0, adopted.stderr
+    directory = db_path.parent
+    before = db_fingerprint(db_path)
+    directory.chmod(0o555)
+    try:
+        result = invoke(runner, ["provision", "--port", "/dev/ttyFAKE0", "--enroll", "--yes"], env)
+        leftovers = sorted(path.name for path in directory.iterdir() if ".tmp-" in path.name)
+    finally:
+        directory.chmod(0o755)
+
+    assert result.exit_code == ExitCode.DB, result.stderr
+    stderr = " ".join(result.stderr.split())
+    assert f"Cannot write to {directory}" in stderr
+    assert "nothing was changed" in stderr
+    assert "Fix the write problem (free space, permissions) and re-run." in stderr
+    assert iface.localNode.written_sections == []
+    assert db_fingerprint(db_path) == before
+    assert leftovers == []

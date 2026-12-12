@@ -46,6 +46,7 @@ __all__ = [
     "list_backups",
     "prune_backups",
     "prune_backups_quietly",
+    "refuse_unwritable_backup_dir",
 ]
 
 _logger = logging.getLogger(__name__)
@@ -410,6 +411,28 @@ def _monotonic_backup_time(
             newest.isoformat(),
         )
     return newest + _NAME_TIMESTAMP_STEP
+
+
+def refuse_unwritable_backup_dir(target: Path, *, path: str) -> None:
+    """Refuse, before a save, a default backup directory the backup could not write.
+
+    Only one another user owns: :func:`create_backup` makes mesh's own
+    default directory owner-only (``0700``) on every call, so a read-only
+    one of the current user's mends itself; a missing one is created in
+    the database's directory, which the caller checks itself.
+
+    Args:
+        target: The database file, resolved.
+        path: The database's path, for the error.
+
+    Raises:
+        AtomicWriteError: If that directory is another user's and no temp
+            file can be created in it.
+    """
+    directory = backup_dir_for(target)
+    if not directory.is_dir() or directory.stat().st_uid == os.geteuid():
+        return
+    fs_primitives.refuse_unwritable_dir(directory, target.name, path=path)
 
 
 def _make_backup_dir(directory: Path, target: Path) -> bool:

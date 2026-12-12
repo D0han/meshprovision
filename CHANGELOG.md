@@ -792,6 +792,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- A command that saves the database (`mesh provision`, `mesh adopt`, `mesh
+  admin bootstrap`/`import`, `mesh db forget`/`renumber`, ...) refuses a
+  database directory it cannot write a file in (or another user's
+  unwritable `backups/` directory) right after taking the write lock, exit
+  code 4 and nothing changed. `mesh provision --enroll` in a read-only data
+  directory used to write every section and a new fixed BLE PIN to the
+  device first, then fail to save (the row stayed observed, without the
+  PIN).
 - `lora.frequency_offset` is documented in MHz, the unit the firmware adds
   it to the channel frequency in (it said Hz), and a template whose offset
   is beyond 1 MHz either way (or NaN) is refused at load: `2000`, meant as

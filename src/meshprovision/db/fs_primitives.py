@@ -63,6 +63,7 @@ __all__ = [
     "fsync_fd",
     "fsync_file",
     "link_no_clobber",
+    "refuse_unwritable_dir",
     "resolve_path",
     "sweep_stale_temps",
     "temp_glob",
@@ -159,6 +160,35 @@ def temp_sibling(directory: Path, name: str) -> Path:
         The temp path. Nothing is created on disk.
     """
     return directory / f".{name}.tmp-{os.getpid()}-{uuid.uuid4().hex}"
+
+
+def refuse_unwritable_dir(directory: Path, name: str, *, path: str) -> None:
+    """Create and remove a :func:`temp_sibling` temp for ``name``, to prove ``directory`` writable.
+
+    Run under the write lock before a command touches a device, so a
+    database (or backup) directory the save cannot write to is refused
+    while nothing has changed yet, not after the device was written. The
+    temp has the write temp's spelling, so a killed run's leftover is
+    swept like any other.
+
+    Args:
+        directory: The directory a later save writes into.
+        name: The file name the save writes there.
+        path: The database's path, for the error.
+
+    Raises:
+        AtomicWriteError: If the temp cannot be created or removed.
+    """
+    probe = temp_sibling(directory, name)
+    try:
+        os.close(os.open(probe, os.O_CREAT | os.O_EXCL | os.O_WRONLY, FILE_MODE))
+        probe.unlink()
+    except OSError as exc:
+        raise AtomicWriteError(
+            f"Cannot write to {directory} ({exc.strerror or exc}); nothing was changed.",
+            path=path,
+            hint="Fix the write problem (free space, permissions) and re-run.",
+        ) from exc
 
 
 def temp_glob(name_glob: str) -> str:
