@@ -230,3 +230,51 @@ def test_fewer_than_four_digits_or_hex_bytes_are_still_shown(cell: str) -> None:
     )
 
     assert repr(cell) in hint
+
+
+# Fewer than four digits each, so only the key-token rule can hide them.
+_STD_KEY = "abcdEFGHijklMNOP+/qrstUVWXyzABcdEFghIJklMNo="  # pragma: allowlist secret
+_SLASH_KEY = "abcdEFGHijklMNOP/qrstUVWX"  # pragma: allowlist secret
+_PLUS_KEY = "abcdEFGHijklMNOP+qrstUVWX"  # pragma: allowlist secret
+_URLSAFE_KEY = "abcdEFGHijklMNOP_qrstUVWX"  # pragma: allowlist secret
+_DASH_KEY = "abcdEFGH-ijklMNOPqrstUVWX"  # pragma: allowlist secret
+_OTHER_KEY = "zyxwVUTSrqpoNMLKjihgFEDC"  # pragma: allowlist secret
+
+
+def _hint_for(cell: str) -> str:
+    _message, hint = describe_header_mismatch(
+        sheet="Keys", found=("a", cell, "c"), expected=("a", "b", "c")
+    )
+    return hint
+
+
+@pytest.mark.parametrize(
+    "cell",
+    [
+        pytest.param(_STD_KEY, id="standard-base64"),
+        pytest.param(_SLASH_KEY, id="slash"),
+        pytest.param(_PLUS_KEY, id="plus"),
+        pytest.param(_URLSAFE_KEY, id="urlsafe-underscore"),
+        pytest.param(_DASH_KEY, id="urlsafe-dash"),
+        pytest.param(f"psk {_OTHER_KEY}", id="labelled"),
+        pytest.param(f"key: {_OTHER_KEY}", id="labelled-colon"),
+        pytest.param(f"{_OTHER_KEY},{_URLSAFE_KEY}", id="comma-list"),
+        pytest.param(f"{_OTHER_KEY};{_URLSAFE_KEY}", id="semicolon-list"),
+        pytest.param("abcdEFGHijklMNOP", id="sixteen-characters"),
+        pytest.param("1234", id="four-digits"),
+        pytest.param("12-34", id="four-digits-apart"),
+        pytest.param("de.ad.be.ef", id="hex-bytes-dotted"),
+        pytest.param("de-ad-be-ef", id="hex-bytes-dashed"),
+    ],
+)
+def test_a_key_or_pin_without_four_digits_is_hidden_by_its_shape(cell: str) -> None:
+    """r79 tests: every rule of the secret check on its own, with digits ruled out."""
+    hint = _hint_for(cell)
+
+    assert cell not in hint
+    assert f"(hidden, {len(cell)} characters" in hint
+
+
+@pytest.mark.parametrize("cell", ["abcdEFGHijklMNO", "123", "de.ad.be"])
+def test_just_below_each_threshold_is_still_shown(cell: str) -> None:
+    assert repr(cell) in _hint_for(cell)
