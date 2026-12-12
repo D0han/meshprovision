@@ -7,6 +7,7 @@ from pathlib import Path
 
 import pytest
 
+from meshprovision.config import settings as settings_module
 from meshprovision.config.settings import (
     APP_NAME,
     DEFAULT_CACHE_TTL,
@@ -476,8 +477,29 @@ def test_default_cache_ttl_constant() -> None:
 
 def test_default_cache_dir_is_app_scoped() -> None:
     cache_dir = default_cache_dir()
+    assert cache_dir is not None
     assert cache_dir.name == APP_NAME
     assert cache_dir.is_absolute()
+
+
+def test_no_home_directory_leaves_the_cache_dir_unset_until_a_command_needs_it(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def _no_home(*_args: object, **_kwargs: object) -> str:
+        raise RuntimeError("could not determine the home directory")
+
+    monkeypatch.setattr(settings_module.platformdirs, "user_cache_dir", _no_home)
+
+    assert default_cache_dir() is None
+    settings = Settings()
+    assert settings.cache_dir is None
+    with pytest.raises(SettingsError, match="No cache directory") as caught:
+        settings.require_cache_dir()
+    assert caught.value.hint == "Set MESHPROVISION_CACHE_DIR (or HOME) and re-run."
+
+
+def test_a_set_cache_dir_is_returned_as_required(tmp_path: Path) -> None:
+    assert Settings(cache_dir=tmp_path).require_cache_dir() == tmp_path
 
 
 _ZACHOD_NFD = "Zacho\u0301d"

@@ -1207,8 +1207,9 @@ class CliContext:
         """
         from meshprovision.cache.http import check_cache_root
 
-        check_cache_root(self.settings.cache_dir)
-        return self.settings.cache_dir
+        cache_dir = self.settings.require_cache_dir()
+        check_cache_root(cache_dir)
+        return cache_dir
 
     def http_client(self, *, require_contact: bool = True, sends: bool = True) -> CachedHTTPClient:
         """Build a :class:`~meshprovision.cache.http.CachedHTTPClient` from settings.

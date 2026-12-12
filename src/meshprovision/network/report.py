@@ -296,12 +296,13 @@ def run_network(
     """
     now = time.time()
     fleet = load_fleet(settings.db_path)
-    memo = RegionMemo(settings.cache_dir / REGION_MEMO_FILENAME)
+    cache_dir = settings.require_cache_dir()
+    memo = RegionMemo(cache_dir / REGION_MEMO_FILENAME)
     regions = select_regions(
         options.regions, (memo.region_for(NodeId.from_hex(member.node)) for member in fleet)
     )
-    store = RegionStore(settings.cache_dir / NETWORK_DIRNAME)
-    keystore = KeyStore(settings.cache_dir / NETWORK_DIRNAME)
+    store = RegionStore(cache_dir / NETWORK_DIRNAME)
+    keystore = KeyStore(cache_dir / NETWORK_DIRNAME)
     refresh = None
     if options.fetch:
         feed = LorastatsRegionFeed(client)

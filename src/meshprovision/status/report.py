@@ -674,7 +674,7 @@ def run_status(
     lorastats_contact = settings.require_contact() if needs_lorastats else None
     owned_client = client is None
     active_client = client or CachedHTTPClient(
-        cache_dir=settings.cache_dir,
+        cache_dir=settings.require_cache_dir(),
         user_agent=settings.user_agent(require_contact=needs_lorastats),
         ttl=settings.cache_ttl,
         force_refresh=options.force_refresh,
@@ -692,7 +692,7 @@ def run_status(
         archived_count = sum(1 for record in records.values() if record.is_archived)
         # The histories only matter without an override; reading them asks nothing.
         learned = (
-            learned_intervals(settings.cache_dir, ids, now=time.time())
+            learned_intervals(settings.require_cache_dir(), ids, now=time.time())
             if options.expected_interval is None
             else {}
         )

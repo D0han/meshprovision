@@ -792,6 +792,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- With no home directory (`HOME` and `XDG_CACHE_HOME` unset for a user
+  with no passwd entry, as under some cron jobs and containers) every
+  command died with a `RuntimeError` traceback, `--env-file` or not. Now
+  only a command that uses the cache directory fails, exit code 2, naming
+  `MESHPROVISION_CACHE_DIR`; `mesh db verify`, `mesh template validate`,
+  `mesh db renumber` (no region memo to move) and the others run.
 - `mesh --help`, `mesh db --help` or `mesh --version` whose output cannot
   be written (a full disk) exits 1 with the error, not a traceback and exit
   code 120.

@@ -503,7 +503,7 @@ def _region_importances(
 ) -> dict[NodeId, RegionImportance]:
     """Read how much each reported node's region relied on it, from the store only."""
     stored = stored_impacts(
-        (node.node_id for node in nodes), settings.cache_dir / NETWORK_DIRNAME, now=now
+        (node.node_id for node in nodes), settings.require_cache_dir() / NETWORK_DIRNAME, now=now
     )
     return {node: region_importance(impact) for node, impact in stored.items()}
 
@@ -545,7 +545,7 @@ def run_health(
     records = load_records(settings.db_path)
     active = tuple(node_id for node_id, record in records.items() if not record.is_archived)
     ids = options.node_ids or active
-    store = HistoryStore(settings.cache_dir / HISTORY_DIRNAME)
+    store = HistoryStore(settings.require_cache_dir() / HISTORY_DIRNAME)
     before = client.stats.network_requests
     status: StatusReport | None = None
     outcome: RefreshOutcome | None = None

@@ -112,7 +112,13 @@ def db_renumber(
         moved = renumber_rows(db.nodes, db.keys, old=old, new=new, now=datetime.now(tz=UTC))
         db.db.save()
         pending_path = _move_pending(ctx, db.path, old, new) if pending is not None else None
-    region = RegionMemo(ctx.settings.cache_dir / REGION_MEMO_FILENAME).move(old, new)
+    # No cache directory, no memo to move.
+    cache_dir = ctx.settings.cache_dir
+    region = (
+        RegionMemo(cache_dir / REGION_MEMO_FILENAME).move(old, new)
+        if cache_dir is not None
+        else None
+    )
 
     ctx.success(f"Renumbered {old.display} to {new.display}.")
     if moved.keys:

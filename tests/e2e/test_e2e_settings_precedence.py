@@ -14,7 +14,7 @@ from __future__ import annotations
 import json
 import logging
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, NoReturn
 
 import pytest
 
@@ -181,3 +181,40 @@ def test_db_path_and_template_path_flags_beat_conflicting_env_vars(
     assert backup_result.exit_code == 0
     backup_document = json.loads(backup_result.stdout)
     assert backup_document["source"] == str(flagged_db_path)
+
+
+@pytest.fixture
+def homeless(env: dict[str, str], monkeypatch: pytest.MonkeyPatch) -> dict[str, str]:
+    """No HOME, no XDG_CACHE_HOME, no MESHPROVISION_CACHE_DIR, and no passwd entry."""
+    import pwd
+
+    def _no_entry(uid: int) -> NoReturn:
+        raise KeyError(f"getpwuid(): uid not found: {uid}")
+
+    monkeypatch.delenv("HOME", raising=False)
+    monkeypatch.delenv("XDG_CACHE_HOME", raising=False)
+    monkeypatch.delenv("MESHPROVISION_CACHE_DIR", raising=False)
+    monkeypatch.setattr(pwd, "getpwuid", _no_entry)
+    return {key: value for key, value in env.items() if key != "MESHPROVISION_CACHE_DIR"}
+
+
+@pytest.mark.parametrize("args", [["db", "verify"], ["template", "validate"], ["db", "list"]])
+def test_a_command_that_never_uses_the_cache_runs_without_a_home_directory(
+    runner: CliRunner, homeless: dict[str, str], args: list[str]
+) -> None:
+    """As under cron or a container for a uid with no passwd entry."""
+    result = invoke(runner, args, homeless)
+
+    assert result.exit_code == 0, result.stderr
+
+
+def test_a_command_that_uses_the_cache_names_the_setting_without_a_home_directory(
+    runner: CliRunner, homeless: dict[str, str]
+) -> None:
+    result = invoke(runner, ["health", "--no-fetch"], homeless)
+
+    assert result.exit_code == 2, result.stderr
+    stderr = " ".join(result.stderr.split())
+    assert "No cache directory: MESHPROVISION_CACHE_DIR is unset" in stderr
+    assert "Set MESHPROVISION_CACHE_DIR (or HOME) and re-run." in stderr
+    assert "Traceback" not in stderr

@@ -273,7 +273,8 @@ def apply_and_persist(
         # keypair recorded for this node -- from this run or an earlier
         # interrupted one -- is provably no longer needed.
         pending_keys.clear_pending(db.path, change_plan.node_id)
-        if outcome.previous_node_id is not None:
+        # No cache directory, no memo to move.
+        if outcome.previous_node_id is not None and ctx.settings.cache_dir is not None:
             RegionMemo(ctx.settings.cache_dir / REGION_MEMO_FILENAME).move(
                 outcome.previous_node_id, outcome.node_id
             )

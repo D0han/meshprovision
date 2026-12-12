@@ -249,7 +249,7 @@ def contact_problem(contact: str) -> str | None:
     return None
 
 
-def default_cache_dir() -> Path:
+def default_cache_dir() -> Path | None:
     """Return the platform-appropriate user cache directory.
 
     Uses ``platformdirs`` so the location follows OS convention (for
@@ -257,9 +257,16 @@ def default_cache_dir() -> Path:
     having to special-case any platform itself.
 
     Returns:
-        The default cache directory for meshprovision.
+        The default cache directory for meshprovision, or ``None`` when
+        there is no home directory to put it under (``HOME`` and
+        ``XDG_CACHE_HOME`` unset for a user with no passwd entry, as under
+        some cron jobs and containers): only a command that uses the cache
+        then fails (see :meth:`Settings.require_cache_dir`).
     """
-    return Path(platformdirs.user_cache_dir(APP_NAME, appauthor=False))
+    try:
+        return Path(platformdirs.user_cache_dir(APP_NAME, appauthor=False))
+    except RuntimeError:
+        return None
 
 
 class Settings(BaseModel):
@@ -272,7 +279,9 @@ class Settings(BaseModel):
     Attributes:
         db_path: Path to the ODS node database.
         template_path: Path to the provisioning template YAML file.
-        cache_dir: Directory the HTTP response cache is stored under.
+        cache_dir: Directory the HTTP response cache is stored under;
+            ``None`` when no default could be found (read it through
+            :meth:`require_cache_dir`).
         cache_ttl: HTTP response cache time-to-live, in seconds.
         contact: Operator contact string sent to lorastats.pl in the
             ``User-Agent`` header. ``None`` when unset -- there is
@@ -302,7 +311,7 @@ class Settings(BaseModel):
 
     db_path: Path = DEFAULT_DB_PATH
     template_path: Path = DEFAULT_TEMPLATE_PATH
-    cache_dir: Path = Field(default_factory=default_cache_dir)
+    cache_dir: Path | None = Field(default_factory=default_cache_dir)
     cache_ttl: float = Field(default=DEFAULT_CACHE_TTL, ge=0.0)
     contact: str | None = None
     contact_source: str | None = None
@@ -311,7 +320,7 @@ class Settings(BaseModel):
 
     @field_validator("db_path", "template_path", "cache_dir", mode="after")
     @classmethod
-    def _expand(cls, value: Path) -> Path:
+    def _expand(cls, value: Path | None) -> Path | None:
         """Expand a leading ``~`` in a path field.
 
         Relative paths are left relative to the current working
@@ -319,7 +328,8 @@ class Settings(BaseModel):
         user-home expansion happens here.
 
         Args:
-            value: The path as parsed so far.
+            value: The path as parsed so far; ``None`` only for a
+                :attr:`cache_dir` with no default, kept as it is.
 
         Returns:
             The path with any leading ``~`` expanded.
@@ -328,6 +338,8 @@ class Settings(BaseModel):
             ValueError: If the leading ``~user`` names no user here, so
                 the error names the variable instead of a traceback.
         """
+        if value is None:
+            return None
         try:
             return Path(value).expanduser()
         except RuntimeError as exc:
@@ -403,6 +415,24 @@ class Settings(BaseModel):
         if isinstance(value, str):
             return value.strip().upper()
         return value
+
+    def require_cache_dir(self) -> Path:
+        """Return the cache directory, raising when there is none.
+
+        Returns:
+            :attr:`cache_dir`.
+
+        Raises:
+            SettingsError: If :attr:`cache_dir` is ``None``: no
+                ``MESHPROVISION_CACHE_DIR`` and no home directory.
+        """
+        if self.cache_dir is None:
+            raise SettingsError(
+                "No cache directory: MESHPROVISION_CACHE_DIR is unset and there is no home "
+                "directory to put the default one under.",
+                hint="Set MESHPROVISION_CACHE_DIR (or HOME) and re-run.",
+            )
+        return self.cache_dir
 
     def require_contact(self) -> str:
         """Return the operator contact string, raising when unset.

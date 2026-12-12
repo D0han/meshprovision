@@ -831,3 +831,16 @@ def test_directory_is_private_is_false_for_a_file(tmp_path: Path) -> None:
     path.write_text("x", encoding="utf-8")
 
     assert not env_trust.directory_is_private(path)
+
+
+def test_no_home_directory_bounds_the_env_search_by_nothing(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """``Path.home()`` raises for a uid with no passwd entry and no HOME."""
+
+    def _no_home() -> Path:
+        raise RuntimeError("Could not determine home directory.")
+
+    monkeypatch.setattr(env_trust.Path, "home", _no_home)
+
+    assert env_trust._home_directories() == frozenset()

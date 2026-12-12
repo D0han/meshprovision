@@ -87,9 +87,14 @@ def _home_directories() -> frozenset[Path]:
     """Return ``$HOME`` as given and resolved, either of which bounds :func:`find_env_file`.
 
     Returns:
-        ``Path.home()`` and, when it can be resolved, its resolved form.
+        ``Path.home()`` and, when it can be resolved, its resolved form;
+        nothing when there is no home directory (``HOME`` unset for a
+        user with no passwd entry).
     """
-    home = Path.home()
+    try:
+        home = Path.home()
+    except RuntimeError:
+        return frozenset()
     try:
         return frozenset({home, home.resolve()})
     except (OSError, RuntimeError):  # a symlink loop: RuntimeError before Python 3.13

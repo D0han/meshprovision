@@ -279,7 +279,7 @@ def _emit(
             console=ctx.out,
             brief=detail.level == DETAIL_BRIEF,
             extra=health_render.status_columns(health) if health is not None else None,
-            trends=load_trends(ctx.settings.cache_dir, report.nodes),
+            trends=load_trends(ctx.settings.require_cache_dir(), report.nodes),
             hidden=render.DEFAULT_HIDDEN_COLUMNS if detail.level == DETAIL_DEFAULT else frozenset(),
         )
     return report
@@ -560,11 +560,11 @@ def status(
     with ctx.http_client(require_contact=SOURCE_LORASTATS in options.sources) as client:
         shown = _Detail(level=detail)
         if detail == DETAIL_FULL:
-            store = HistoryStore(ctx.settings.cache_dir / HISTORY_DIRNAME)
+            store = HistoryStore(ctx.settings.require_cache_dir() / HISTORY_DIRNAME)
             refresher = HealthRefresher(store, LorastatsPackets(client))
             shown = _Detail(level=detail, refresher=refresher, client=client)
         elif history_refresh and SOURCE_LORASTATS in options.sources and not json_output:
-            store = HistoryStore(ctx.settings.cache_dir / HISTORY_DIRNAME)
+            store = HistoryStore(ctx.settings.require_cache_dir() / HISTORY_DIRNAME)
             stale = HealthRefresher(
                 store, LorastatsPackets(client), interval=STATUS_REFRESH_INTERVAL_SECONDS
             )

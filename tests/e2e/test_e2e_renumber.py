@@ -1103,3 +1103,28 @@ def test_a_renumbered_node_back_on_older_firmware_is_refused_with_the_way_back(
     assert db_fingerprint(db_path) == before
     back = invoke(runner, [*hinted.split()[1:], "--yes"], env)
     assert back.exit_code == 0, back.stderr
+
+
+def test_db_renumber_without_a_cache_directory_moves_the_row_and_no_memo(
+    runner: CliRunner,
+    env: dict[str, str],
+    seed_db: Callable[..., Path],
+    keypair: KeyPair,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """No HOME and no MESHPROVISION_CACHE_DIR: there is no memo to move."""
+    from meshprovision.config import settings as settings_module
+
+    def _no_home(*_args: object, **_kwargs: object) -> str:
+        raise RuntimeError("could not determine the home directory")
+
+    _seed_keyed(seed_db, keypair)
+    monkeypatch.setattr(settings_module.platformdirs, "user_cache_dir", _no_home)
+    monkeypatch.delenv("MESHPROVISION_CACHE_DIR", raising=False)
+    homeless = {key: value for key, value in env.items() if key != "MESHPROVISION_CACHE_DIR"}
+    new = key_derived_id(keypair.public)
+
+    result = invoke(runner, ["db", "renumber", _OLD.hex, new.hex, "--yes", "--json"], homeless)
+
+    assert result.exit_code == 0, result.stderr
+    assert json.loads(result.stdout)["region_memo"] is None
