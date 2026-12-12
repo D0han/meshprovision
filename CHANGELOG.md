@@ -792,6 +792,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- `mesh --help`, `mesh db --help` or `mesh --version` whose output cannot
+  be written (a full disk) exits 1 with the error, not a traceback and exit
+  code 120.
 - A command that saves the database (`mesh provision`, `mesh adopt`, `mesh
   admin bootstrap`/`import`, `mesh db forget`/`renumber`, ...) refuses a
   database directory it cannot write a file in (or another user's

@@ -37,7 +37,7 @@ import math
 import sys
 from dataclasses import dataclass, replace
 from datetime import timedelta
-from typing import TYPE_CHECKING, Any, Final, ParamSpec, TypeVar
+from typing import TYPE_CHECKING, Any, Final, NoReturn, ParamSpec, TypeVar
 
 import click
 from rich.console import Console
@@ -87,6 +87,7 @@ __all__ = [
     "build_settings",
     "echo_json",
     "echo_json_text",
+    "exit_for_os_error",
     "expected_interval_option",
     "finite_float_callback",
     "handle_cli_errors",
@@ -460,12 +461,28 @@ def handle_cli_errors(func: Callable[P, R]) -> Callable[P, R | None]:
             _emit_error("Interrupted.")
             raise SystemExit(int(ExitCode.INTERRUPTED)) from None
         except OSError as exc:
-            _drop_unwritable_stdout()
-            _emit_error(f"{type(exc).__name__}: {exc}")
-            _logger.debug("command failed", exc_info=True)
-            raise SystemExit(int(ExitCode.ERROR)) from None
+            exit_for_os_error(exc)
 
     return _wrapper
+
+
+def exit_for_os_error(exc: OSError) -> NoReturn:
+    """Report an ``OSError`` no layer below handled, and exit 1.
+
+    STDOUT is silenced first when what is buffered for it cannot be
+    written, so the interpreter's flush at exit does not fail again
+    (exit code ``120``).
+
+    Args:
+        exc: The error.
+
+    Raises:
+        SystemExit: Always, with :attr:`ExitCode.ERROR`.
+    """
+    _drop_unwritable_stdout()
+    _emit_error(f"{type(exc).__name__}: {exc}")
+    _logger.debug("command failed", exc_info=True)
+    raise SystemExit(int(ExitCode.ERROR)) from None
 
 
 def _run_then_flush_stdout(func: Callable[P, R], *args: P.args, **kwargs: P.kwargs) -> R:

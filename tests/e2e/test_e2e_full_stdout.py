@@ -99,3 +99,18 @@ def test_a_report_on_a_full_disk_exits_one_without_shutdown_noise(
     assert proc.returncode == 1, proc.stderr
     assert "Exception ignored" not in proc.stderr
     assert proc.stderr.endswith("OSError: [Errno 28] No space left on device\n"), proc.stderr
+
+
+@pytest.mark.parametrize(
+    "args", [["--help"], ["db", "--help"], ["--version"]], ids=["help", "db-help", "version"]
+)
+def test_eager_help_or_version_on_a_full_disk_exits_one_without_a_traceback(
+    env: dict[str, str], tmp_path: Path, args: list[str]
+) -> None:
+    """Printed while parsing, before any command's own error handling."""
+    proc = _run_into_dev_full(args, env, tmp_path)
+
+    assert proc.returncode == 1, proc.stderr
+    assert "Traceback" not in proc.stderr
+    assert "Exception ignored" not in proc.stderr
+    assert proc.stderr == "OSError: [Errno 28] No space left on device\n"

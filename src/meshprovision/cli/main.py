@@ -23,7 +23,7 @@ from __future__ import annotations
 import shlex
 import sys
 from pathlib import Path
-from typing import Final
+from typing import Any, Final
 
 import click
 
@@ -34,6 +34,7 @@ from meshprovision.cli.common import (
     CONTEXT_SETTINGS,
     CliContext,
     build_settings,
+    exit_for_os_error,
     handle_cli_errors,
     resolve_non_interactive,
 )
@@ -59,7 +60,32 @@ lowercase form actually passed to ``click.Choice``, so the choices
 themselves are declared lowercase to match."""
 
 
-@click.group(name="mesh", cls=MeshGroup, context_settings=CONTEXT_SETTINGS)
+class _RootGroup(MeshGroup):
+    """The ``mesh`` group: an eager ``--help``/``--version`` that cannot print exits 1.
+
+    Those options print while the arguments are parsed, before any
+    callback's :func:`~meshprovision.cli.common.handle_cli_errors` runs:
+    ``mesh --help > /dev/full`` was a traceback and exit code ``120``.
+    Click itself already exits 1 for a closed pipe (``EPIPE``).
+    """
+
+    def main(self, *args: Any, **kwargs: Any) -> Any:
+        """Run :meth:`click.Group.main`, reporting an unhandled ``OSError`` as exit 1.
+
+        Args:
+            *args: Forwarded to :meth:`click.Group.main`.
+            **kwargs: Forwarded to :meth:`click.Group.main`.
+
+        Returns:
+            Whatever :meth:`click.Group.main` returns.
+        """
+        try:
+            return super().main(*args, **kwargs)
+        except OSError as exc:
+            exit_for_os_error(exc)
+
+
+@click.group(name="mesh", cls=_RootGroup, context_settings=CONTEXT_SETTINGS)
 @click.version_option(version=__version__, prog_name="mesh", message="%(prog)s %(version)s")
 @click.option(
     "--log-level",
