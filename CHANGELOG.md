@@ -2308,6 +2308,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Security
 
+- The template loader refuses YAML aliases (`*name`), as the backup
+  parser does, and a template nested deeper than the parser can follow,
+  with a template error (exit code 2): an 8.6 KB "billion laughs" template
+  ran `mesh template validate` for 42 s into a `MemoryError` traceback, and
+  600 nested brackets were a `RecursionError` traceback. A bad value is
+  quoted cut short in the error.
 - An empty or whitespace-only `--ble-address` or `--port` (for example an
   unset shell variable) is refused with exit 2 before any discovery, in
   `mesh provision`, `mesh admin bootstrap`, `mesh adopt` and `mesh peers`.

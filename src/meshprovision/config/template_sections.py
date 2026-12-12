@@ -13,6 +13,7 @@ owns every cross-section consistency check.
 from __future__ import annotations
 
 import difflib
+import reprlib
 from collections.abc import Mapping
 from typing import Final
 
@@ -45,6 +46,17 @@ __all__ = [
     "SecuritySection",
     "TelemetrySection",
 ]
+
+_VALUE_REPR: Final[reprlib.Repr] = reprlib.Repr()
+"""Quotes a template value in an error with every part of it bounded."""
+_VALUE_REPR.maxstring = 60
+_VALUE_REPR.maxother = 60
+
+
+def _short_repr(value: object) -> str:
+    """Return ``repr(value)`` cut short, so a huge value cannot flood an error."""
+    return _VALUE_REPR.repr(value)
+
 
 _KEY_MATERIAL_KEYS: Final[frozenset[str]] = frozenset(
     {"private_key", "public_key", "admin_key", "adminKey"}
@@ -121,7 +133,7 @@ def _canonicalize_enum_field(value: object, *, table: EnumTable, field: str) -> 
         return None
     if not isinstance(value, int | str):
         raise TemplateValidationError(
-            f"{field} must be a string or integer, got {value!r}.",
+            f"{field} must be a string or integer, got {_short_repr(value)}.",
             field=field,
         )
     try:
@@ -129,7 +141,8 @@ def _canonicalize_enum_field(value: object, *, table: EnumTable, field: str) -> 
     except EnumMappingError as exc:
         valid = [name for name in table.names() if name != "UNSET"]
         raise TemplateValidationError(
-            f"{field} {value!r} is not a known {table.name}. Valid values: {', '.join(valid)}.",
+            f"{field} {_short_repr(value)} is not a known {table.name}. "
+            f"Valid values: {', '.join(valid)}.",
             field=field,
             hint=_enum_hint(value, valid, field=field),
         ) from exc

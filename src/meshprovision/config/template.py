@@ -721,12 +721,37 @@ def load_template(path: Path | str) -> TemplateConfig:
 
 
 class _UniqueKeySafeLoader(yaml.SafeLoader):
-    """``yaml.SafeLoader`` that refuses a mapping repeating one of its own keys.
+    """``yaml.SafeLoader`` that refuses aliases and a mapping repeating one of its own keys.
 
     PyYAML keeps the last value, so a pasted second ``region:`` in the
     ``lora:`` block would silently change what the template means. A key
     a ``<<`` merge brings in may still be overridden, as YAML intends.
+
+    An alias (``*name``) is refused, as in a backup: a few nested ones
+    make a structure exponentially larger than the file (a "billion
+    laughs"), which validating and quoting it in an error would walk in
+    full. No documented template uses one.
     """
+
+    def compose_node(self, parent: Any, index: Any) -> Any:
+        """Compose one node, refusing an alias.
+
+        Args:
+            parent: The parent node, as PyYAML passes it.
+            index: The node's index or key in ``parent``.
+
+        Returns:
+            The composed node.
+
+        Raises:
+            yaml.composer.ComposerError: If the node is an alias.
+        """
+        if self.check_event(yaml.AliasEvent):
+            mark = self.peek_event().start_mark  # type: ignore[no-untyped-call]
+            raise yaml.composer.ComposerError(
+                None, None, "aliases (*name) are not allowed in a template", mark
+            )
+        return super().compose_node(parent, index)
 
     def compose_mapping_node(self, anchor: dict[Any, yaml.Node]) -> yaml.MappingNode:
         """Compose a mapping, refusing a key it already holds.
@@ -778,7 +803,8 @@ def load_template_text(text: str, *, source: str = "<string>") -> TemplateConfig
     Raises:
         TemplateValidationError: If ``text`` is empty or comments-only
             (a YAML document that parses to ``None``), is not valid
-            YAML (a mapping that repeats a key included), its top level
+            YAML (a mapping that repeats a key, an alias, or nesting too
+            deep for the parser included), its top level
             is not a mapping, or its contents fail
             :class:`TemplateConfig` validation. An empty document is
             rejected rather than silently treated as ``{}``, since that
@@ -793,6 +819,10 @@ def load_template_text(text: str, *, source: str = "<string>") -> TemplateConfig
         data = yaml.load(text, Loader=_UniqueKeySafeLoader)  # noqa: S506 - a SafeLoader
     except yaml.YAMLError as exc:
         raise TemplateValidationError(f"{source} is not valid YAML: {exc}", field=None) from exc
+    except RecursionError as exc:
+        raise TemplateValidationError(
+            f"{source} is not valid YAML: nested too deeply.", field=None
+        ) from exc
 
     if data is None:
         raise TemplateValidationError(

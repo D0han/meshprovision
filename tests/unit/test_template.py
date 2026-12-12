@@ -881,22 +881,21 @@ def test_load_template_text_refuses_a_repeated_key(text: str) -> None:
 
 def test_load_template_text_lets_a_key_override_a_merged_one() -> None:
     text = (
-        "x-base: &base {hop_limit: 3}\n"
-        "lora:\n  <<: *base\n  hop_limit: 4\n  region: EU_868\n  modem_preset: LONG_FAST\n"
+        "version: 1\n"
+        "lora:\n  <<: {hop_limit: 3}\n  hop_limit: 4\n  region: EU_868\n  modem_preset: LONG_FAST\n"
     )
 
-    try:
-        load_template_text(text, source="<test>")
-    except TemplateValidationError as exc:
-        assert "duplicate key" not in str(exc)
+    assert load_template_text(text, source="<test>").lora.hop_limit == 4
 
 
 @pytest.mark.parametrize(
     ("lora", "expected"),
     [
-        pytest.param("  <<: *a\n  hop_limit: 4\n", {"hop_limit": 4}, id="merge-then-override"),
         pytest.param(
-            "  <<: *a\n  <<: *b\n  hop_limit: 5\n",
+            "  <<: {hop_limit: 3}\n  hop_limit: 4\n", {"hop_limit": 4}, id="merge-then-override"
+        ),
+        pytest.param(
+            "  <<: {hop_limit: 3}\n  <<: {region: EU_868}\n  hop_limit: 5\n",
             {"hop_limit": 5, "region": "EU_868"},
             id="two-merges",
         ),
@@ -906,20 +905,52 @@ def test_the_unique_key_loader_lets_merge_keys_through(
     lora: str, expected: dict[str, object]
 ) -> None:
     """rs67 T8: `<<` is not a repeated key, even twice in one mapping."""
-    text = f"a: &a {{hop_limit: 3}}\nb: &b {{region: EU_868}}\nlora:\n{lora}"
-
-    loaded = yaml.load(text, Loader=template_module._UniqueKeySafeLoader)  # noqa: S506
+    loaded = yaml.load(f"lora:\n{lora}", Loader=template_module._UniqueKeySafeLoader)  # noqa: S506
 
     assert loaded["lora"] == expected
 
 
-def test_load_template_text_lets_a_merge_chain_through() -> None:
-    text = "base: &b {k: 1}\na: {x: &mid {<<: *b, k: 2}}\nc: {<<: *mid}\n"
-
+@pytest.mark.parametrize(
+    "text",
+    [
+        pytest.param("x: &a {hop_limit: 3}\nlora:\n  <<: *a\n", id="merge"),
+        pytest.param("x: &r EU_868\nlora:\n  region: *r\n", id="value"),
+        pytest.param(
+            "a0: &a0 [x, x, x, x, x, x, x, x, x]\n"
+            + "".join(f"a{i}: &a{i} [{', '.join([f'*a{i - 1}'] * 9)}]\n" for i in range(1, 10))
+            + "lora:\n  region: *a9\n",
+            id="billion-laughs",
+        ),
+    ],
+)
+def test_load_template_text_refuses_an_alias(text: str) -> None:
+    """A few nested aliases expand exponentially; no documented template uses one."""
     with pytest.raises(TemplateValidationError) as exc_info:
         load_template_text(text, source="<test>")
 
-    assert "duplicate key" not in str(exc_info.value)
+    assert "aliases (*name) are not allowed in a template" in str(exc_info.value)
+
+
+@pytest.mark.parametrize("depth", [400, 600, 5000])
+def test_load_template_text_refuses_deep_nesting_cleanly(depth: int) -> None:
+    """A RecursionError in the parser is not a traceback."""
+    text = f"lora:\n  region: {'[' * depth}{']' * depth}\n"
+
+    with pytest.raises(TemplateValidationError, match="nested too deeply"):
+        load_template_text(text, source="<test>")
+
+
+@pytest.mark.parametrize(
+    "value",
+    [str(list(range(5000))), "x" * 5000],
+    ids=["list", "string"],
+)
+def test_a_huge_bad_enum_value_is_quoted_cut_short(value: str) -> None:
+    with pytest.raises(TemplateValidationError) as exc_info:
+        load_template_text(f"lora:\n  region: {value}\n", source="<test>")
+
+    assert "lora.region" in str(exc_info.value)
+    assert len(str(exc_info.value)) < 2000
 
 
 def test_load_template_text_top_level_list_raises() -> None:
