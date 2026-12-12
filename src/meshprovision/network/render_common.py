@@ -156,7 +156,8 @@ def refresh_json(refresh: NetworkRefresh | None) -> dict[str, object] | None:
         refresh: The refresh, or ``None`` without fetching.
 
     Returns:
-        ``{"refreshed", "failures", "skipped_rows"}``, or ``None``.
+        ``{"refreshed", "failures", "skipped_rows", "busy"}``, or ``None``;
+        ``busy`` lists the regions another process was fetching.
     """
     if refresh is None:
         return None
@@ -166,6 +167,7 @@ def refresh_json(refresh: NetworkRefresh | None) -> dict[str, object] | None:
             {"region": f.region, "message": f.message, "hint": f.hint} for f in refresh.failures
         ],
         "skipped_rows": refresh.skipped_rows,
+        "busy": list(refresh.busy),
     }
 
 

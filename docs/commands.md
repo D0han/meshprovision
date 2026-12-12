@@ -1291,7 +1291,9 @@ packets at once: one that finds another fetching it (a lock file,
 `fetch.lock`, in the region's directory) skips the request and says
 another mesh process is fetching it, in a dim line (and, when nothing is
 stored for the region yet, in the exit-code 3 error); it shows whatever is
-stored. Where the lock cannot be taken (a file system without locks) the
+stored. Every view's `--json` has `refresh` (`refreshed`, `failures` with
+each `region`, `message` and `hint`, `skipped_rows`, and `busy`, the
+regions another process was fetching; `null` with `--no-fetch`). Where the lock cannot be taken (a file system without locks) the
 fetch goes ahead as before.
 
 **The store.** `network/r-<digest>/` in the cache directory, one directory

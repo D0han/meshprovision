@@ -535,7 +535,12 @@ def test_a_region_another_process_is_fetching_is_not_asked_and_says_so(tmp_path:
         "Zachód: another mesh process is fetching its raw packets right now; "
         "not fetched by this run."
     ]
-    assert refresh_json(outcome) == {"refreshed": ["Gdańsk"], "failures": [], "skipped_rows": 0}
+    assert refresh_json(outcome) == {
+        "refreshed": ["Gdańsk"],
+        "failures": [],
+        "skipped_rows": 0,
+        "busy": ["Zachód"],
+    }
 
 
 def test_the_fetch_lock_is_held_while_asking_and_released_after(tmp_path: Path) -> None:

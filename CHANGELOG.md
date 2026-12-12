@@ -133,7 +133,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   list at most hourly, and keeps hourly counts for 30 days in `network/` in
   the cache directory (bounded, atomic, owner-only). A fetch time stored
   while the clock was set ahead does not void those intervals: the next
-  fetch replaces it.
+  fetch replaces it. Two runs never fetch a region's raw packets at once:
+  one that finds another fetching it says so and shows what is stored
+  (`--json`: `refresh.busy`).
 - `mesh status` marks a node that uplinks its own packets over MQTT with a
   trailing `@` after its Seen By counts (green within a day, dim up to 30
   days, none beyond); `--json` gains `self_uplink_seen`.

@@ -78,11 +78,13 @@ class _Lorastats:
         rows: Sequence[dict[str, object]] = (),
         loranet: Mapping[str, object] | None = None,
         loranet_status: int = 200,
+        nodes_status: int = 200,
     ) -> None:
         now = time.time()
         self.rows = list(rows) or mini.mini_region(now)
         self.nodes = mini.mini_region_nodes(now)
         self.status = status
+        self.nodes_status = nodes_status
         self.raw: list[httpx.Request] = []
         self.listed: list[httpx.Request] = []
         self.router = respx.MockRouter(assert_all_called=False)
@@ -112,6 +114,8 @@ class _Lorastats:
 
     def _nodes(self, request: httpx.Request) -> httpx.Response:
         self.listed.append(request)
+        if self.nodes_status != 200:
+            return httpx.Response(self.nodes_status)
         return httpx.Response(200, json=self.nodes)
 
 
@@ -250,7 +254,12 @@ def test_json_names_every_finding_by_its_key_digest(
         "regions",
     ]
     assert (document["days"], document["fleet_nodes"], document["exit_code"]) == (30, 3, 0)
-    assert document["refresh"] == {"refreshed": ["PL"], "failures": [], "skipped_rows": 0}
+    assert document["refresh"] == {
+        "refreshed": ["PL"],
+        "failures": [],
+        "skipped_rows": 0,
+        "busy": [],
+    }
     (region,) = document["regions"]
     assert sorted(region) == [
         "data_as_of",
@@ -309,6 +318,39 @@ def test_a_region_another_process_is_fetching_says_so_instead_of_no_data(
     assert "No data for PL yet: another mesh process is fetching it" in result.stderr
     assert "stored data" not in result.output
     assert "lorastats returned none" not in result.stderr
+
+
+@pytest.mark.parametrize("view", [["keys"], ["relays"], ["impact", mini.ROUTER], ["graph"]])
+def test_every_view_lists_a_region_another_process_is_fetching_in_its_json(
+    runner: CliRunner, env: dict[str, str], seed_db: Callable[..., Path], view: list[str]
+) -> None:
+    """r79: refresh had no "busy", so a skipped region looked merely not due."""
+    _seed(seed_db)
+    store = RegionStore(Path(env["MESHPROVISION_CACHE_DIR"]) / NETWORK_DIRNAME)
+
+    with store.fetch_lock("PL") as busy:
+        assert busy is False
+        result, _ = _run(runner, env, [*view, "--region", "PL", "--json"])
+
+    assert result.exit_code == 3, result.output
+    refresh = json.loads(result.stdout)["refresh"]
+    assert refresh == {"refreshed": [], "failures": [], "skipped_rows": 0, "busy": ["PL"]}
+
+
+def test_a_region_both_busy_and_failed_names_both_on_exit(
+    runner: CliRunner, env: dict[str, str], seed_db: Callable[..., Path]
+) -> None:
+    _seed(seed_db)
+    store = RegionStore(Path(env["MESHPROVISION_CACHE_DIR"]) / NETWORK_DIRNAME)
+
+    with store.fetch_lock("PL") as busy:
+        assert busy is False
+        result, _ = _run(runner, env, ["keys", "--region", "PL"], _Lorastats(nodes_status=500))
+
+    assert result.exit_code == 3, result.output
+    stderr = " ".join(result.stderr.split())
+    assert "another mesh process is fetching it" in stderr
+    assert "the rest of the fetch failed" in stderr
 
 
 def test_a_failed_fetch_with_json_still_says_why_on_stderr(
