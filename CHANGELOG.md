@@ -826,7 +826,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   cycle), no pending-keypair message was printed and the connection was not
   closed. Both now act like Ctrl-C and exit 130 with
   `Interrupted by SIGTERM.` (or `SIGHUP`); a second signal still ends a hung
-  process, and SIGHUP stays ignored under `nohup`.
+  process, except a SIGHUP within 2 seconds of the first (a dropped SSH
+  session delivers SIGHUP twice, which ended the cleanup the first one
+  started), and SIGHUP stays ignored under `nohup`.
 - `--ble-address` with a lower-case MAC (`aa:bb:cc:dd:ee:ff`) found no
   device, since the library matches exactly and reports MACs in upper
   case; a MAC-shaped value is now upper-cased (names are left as given).

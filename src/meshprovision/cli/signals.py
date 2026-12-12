@@ -16,16 +16,23 @@ from __future__ import annotations
 import contextlib
 import signal
 import threading
+import time
 from typing import TYPE_CHECKING, Final
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
     from types import FrameType
 
-__all__ = ["TerminationSignal", "terminate_as_interrupt"]
+__all__ = ["HANGUP_REPEAT_WINDOW", "TerminationSignal", "terminate_as_interrupt"]
 
 _SIGNAL_NAMES: Final[tuple[str, ...]] = ("SIGTERM", "SIGHUP")
 """Looked up by name: Windows has no ``SIGHUP``."""
+
+HANGUP_REPEAT_WINDOW: Final[float] = 2.0
+"""Seconds after the first signal in which a repeated SIGHUP is ignored."""
+
+_clock = time.monotonic
+"""Replaced in tests."""
 
 
 class TerminationSignal(KeyboardInterrupt):
@@ -54,11 +61,15 @@ class TerminationSignal(KeyboardInterrupt):
 def terminate_as_interrupt() -> Iterator[None]:
     """Raise :class:`TerminationSignal` on SIGTERM or SIGHUP inside the block.
 
-    The previous handlers come back when the block exits and as soon as the
-    first signal arrives, so a second signal still ends a process that hangs
-    while cleaning up. A signal that was ignored on entry (``nohup`` ignores
-    SIGHUP) stays ignored, and off the main thread -- where Python cannot set
-    a handler -- nothing is installed.
+    The previous handlers come back when the block exits. They also come
+    back as soon as the first signal arrives, so a second one still ends a
+    process that hangs while cleaning up -- except a SIGHUP within
+    :data:`HANGUP_REPEAT_WINDOW` seconds of the first signal, which is
+    ignored: a dropped SSH session delivers SIGHUP twice (the shell passes
+    its own on, then the kernel signals the foreground job), and the
+    terminal is gone anyway. A signal that was ignored on entry (``nohup``
+    ignores SIGHUP) stays ignored, and off the main thread -- where Python
+    cannot set a handler -- nothing is installed.
 
     Yields:
         Nothing.
@@ -68,14 +79,31 @@ def terminate_as_interrupt() -> Iterator[None]:
         return
 
     previous: dict[int, signal._HANDLER] = {}
+    hangup: int | None = getattr(signal, "SIGHUP", None)
+    first_at = 0.0
 
-    def _restore() -> None:
-        for signum, handler in previous.items():
-            signal.signal(signum, handler)
-        previous.clear()
+    def _restore(keep: int | None = None) -> None:
+        for signum, handler in list(previous.items()):
+            if signum != keep:
+                signal.signal(signum, handler)
+                del previous[signum]
+
+    def _repeat(signum: int, frame: FrameType | None) -> None:
+        if _clock() - first_at < HANGUP_REPEAT_WINDOW:
+            return
+        handler = previous.get(signum, signal.SIG_DFL)
+        _restore()
+        if callable(handler):
+            handler(signum, frame)
+        else:
+            signal.raise_signal(signum)
 
     def _raise(signum: int, _frame: FrameType | None) -> None:
-        _restore()
+        nonlocal first_at
+        first_at = _clock()
+        _restore(keep=hangup)
+        if hangup in previous:
+            signal.signal(hangup, _repeat)
         raise TerminationSignal(signum)
 
     for name in _SIGNAL_NAMES:

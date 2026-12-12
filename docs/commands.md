@@ -2161,7 +2161,9 @@ dropped SSH session) while `mesh provision`, `mesh admin bootstrap` or
 open settings transaction is still committed, a pending keypair is still
 reported and the connection is closed, and the command prints
 `Interrupted by SIGTERM.` (or `SIGHUP`). A second signal ends the process at
-once. Under `nohup`, SIGHUP stays ignored.
+once, except a SIGHUP within 2 seconds of the first signal: a dropped SSH
+session delivers SIGHUP twice, and the second must not cut the cleanup
+short. Under `nohup`, SIGHUP stays ignored.
 
 Exit code 2 (`CONFIG`) also covers command-line usage errors, which
 click reports with a `Usage:` line: an unknown option, a missing

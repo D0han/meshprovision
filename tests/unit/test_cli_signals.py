@@ -9,18 +9,26 @@ from __future__ import annotations
 import os
 import pty
 import select
+import shlex
+import shutil
 import signal
 import subprocess
 import sys
 import textwrap
 import threading
+import time
 from pathlib import Path
 from typing import TYPE_CHECKING, Final
 
 import pytest
 
 import meshprovision
-from meshprovision.cli.signals import TerminationSignal, terminate_as_interrupt
+from meshprovision.cli import signals
+from meshprovision.cli.signals import (
+    HANGUP_REPEAT_WINDOW,
+    TerminationSignal,
+    terminate_as_interrupt,
+)
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterator
@@ -210,3 +218,153 @@ def test_a_hangup_with_a_dead_terminal_still_cleans_up_and_exits_interrupted(
 
     assert os.waitstatus_to_exitcode(status) == 130
     assert marker.read_text() == "cleanup ran"
+
+
+_SLOW_CLEANUP_CHILD: Final[str] = textwrap.dedent(
+    """
+    import sys, time
+    from pathlib import Path
+    from meshprovision.cli.signals import terminate_as_interrupt
+
+    marker = Path(sys.argv[1])
+    with terminate_as_interrupt():
+        marker.with_suffix(".ready").touch()
+        try:
+            time.sleep(30)
+        finally:
+            # Stands in for committing the settings transaction over serial.
+            time.sleep(0.5)
+            marker.write_text("cleanup ran")
+    """
+)
+
+
+def _pause(seconds: float) -> None:
+    """Really wait: the root conftest stubs ``time.sleep``."""
+    threading.Event().wait(seconds)
+
+
+def _wait_for(path: Path) -> bool:
+    deadline = time.monotonic() + _TIMEOUT
+    while not path.exists():
+        if time.monotonic() > deadline:
+            return False
+        _pause(0.05)
+    return True
+
+
+@pytest.mark.skipif(shutil.which("bash") is None, reason="needs bash")
+def test_a_dropped_ssh_session_still_finishes_the_cleanup(tmp_path: Path) -> None:
+    """An interactive shell's hangup delivers SIGHUP twice, about 0.1 ms apart.
+
+    bash passes its own SIGHUP on to its jobs, then the kernel sends the
+    foreground process group another: the second must not end the cleanup
+    the first one started.
+    """
+    marker = tmp_path / "marker"
+    script = tmp_path / "child.py"
+    script.write_text(_SLOW_CLEANUP_CHILD, encoding="utf-8")
+    bash = shutil.which("bash")
+    assert bash is not None
+    pid, master = pty.fork()
+    if pid == 0:  # pragma: no cover -- replaced by the shell
+        _default_dispositions()
+        os.execve(bash, [bash, "--norc", "--noprofile", "-i"], _child_env())  # noqa: S606
+    try:
+        command = shlex.join([sys.executable, str(script), str(marker)])
+        os.write(master, f"{command}\n".encode())
+        assert _wait_for(marker.with_suffix(".ready")), "the child never started"
+        # Let the shell settle with the job in the foreground.
+        _pause(0.3)
+    finally:
+        # The SSH connection drops: the terminal hangs up.
+        os.close(master)
+    os.waitpid(pid, 0)
+
+    assert _wait_for(marker), "the second SIGHUP ended the cleanup"
+    assert marker.read_text() == "cleanup ran"
+
+
+def test_a_repeated_sighup_during_cleanup_is_ignored_but_sigterm_still_kills() -> None:
+    proc = _spawn("hang")
+    assert proc.stdout is not None
+    proc.send_signal(signal.SIGHUP)
+    assert proc.stdout.readline() == "cleaning up\n"
+    proc.send_signal(signal.SIGHUP)
+    _pause(0.3)
+    assert proc.poll() is None
+    proc.send_signal(signal.SIGTERM)
+    out, _ = proc.communicate(timeout=_TIMEOUT)
+
+    assert out == ""
+    assert proc.returncode == -signal.SIGTERM
+
+
+def test_a_sighup_after_the_repeat_window_still_kills_a_hung_process() -> None:
+    proc = _spawn("hang")
+    assert proc.stdout is not None
+    proc.send_signal(signal.SIGTERM)
+    assert proc.stdout.readline() == "cleaning up\n"
+    _pause(HANGUP_REPEAT_WINDOW + 0.2)
+    proc.send_signal(signal.SIGHUP)
+    out, _ = proc.communicate(timeout=_TIMEOUT)
+
+    assert out == ""
+    assert proc.returncode == -signal.SIGHUP
+
+
+class _Recorder:
+    """A previous handler that only records, so no test signal kills anything."""
+
+    def __init__(self) -> None:
+        self.seen: list[int] = []
+
+    def __call__(self, signum: int, _frame: object) -> None:
+        self.seen.append(signum)
+
+
+@pytest.fixture
+def recorder() -> Iterator[_Recorder]:
+    saved = {signum: signal.getsignal(signum) for signum in (signal.SIGTERM, signal.SIGHUP)}
+    rec = _Recorder()
+    for signum in saved:
+        signal.signal(signum, rec)
+    yield rec
+    for signum, handler in saved.items():
+        signal.signal(signum, handler)
+
+
+def _deliver(signum: int) -> None:
+    """Run the installed handler the way a signal would, without sending one."""
+    handler = signal.getsignal(signum)
+    assert callable(handler)
+    handler(signum, None)
+
+
+@pytest.mark.parametrize("first", [signal.SIGTERM, signal.SIGHUP])
+def test_the_repeat_rule(recorder: _Recorder, monkeypatch: pytest.MonkeyPatch, first: int) -> None:
+    now = [100.0]
+    monkeypatch.setattr(signals, "_clock", lambda: now[0])
+    with terminate_as_interrupt():
+        with pytest.raises(TerminationSignal):
+            _deliver(first)
+        # SIGTERM is back to what it was at once.
+        assert signal.getsignal(signal.SIGTERM) is recorder
+        now[0] += HANGUP_REPEAT_WINDOW - 0.01
+        _deliver(signal.SIGHUP)
+        assert recorder.seen == []
+        now[0] += 0.02
+        _deliver(signal.SIGHUP)
+        assert recorder.seen == [signal.SIGHUP]
+        assert signal.getsignal(signal.SIGHUP) is recorder
+    assert signal.getsignal(signal.SIGTERM) is recorder
+    assert signal.getsignal(signal.SIGHUP) is recorder
+
+
+def test_no_repeat_handler_is_left_after_the_block(recorder: _Recorder) -> None:
+    with terminate_as_interrupt():
+        with pytest.raises(TerminationSignal):
+            _deliver(signal.SIGHUP)
+        assert signal.getsignal(signal.SIGHUP) is not recorder
+    assert signal.getsignal(signal.SIGHUP) is recorder
+    assert signal.getsignal(signal.SIGTERM) is recorder
