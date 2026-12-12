@@ -150,6 +150,20 @@ def test_the_previous_handlers_come_back_after_the_block() -> None:
     assert {s: signal.getsignal(s) for s in before} == before
 
 
+def test_a_handler_set_outside_python_is_left_alone(monkeypatch: pytest.MonkeyPatch) -> None:
+    """``getsignal`` gives None for it: it could not be put back, so none is installed."""
+    installed: list[tuple[int, object]] = []
+    monkeypatch.setattr(signal, "getsignal", lambda _signum: None)
+    monkeypatch.setattr(
+        signal, "signal", lambda signum, handler: installed.append((signum, handler))
+    )
+
+    with terminate_as_interrupt():
+        pass
+
+    assert installed == []
+
+
 def test_nothing_is_installed_off_the_main_thread() -> None:
     before = signal.getsignal(signal.SIGTERM)
     seen: list[object] = []

@@ -2019,3 +2019,42 @@ def test_template_managed_authorization_still_refuses_regeneration(
     after = ods.load_database(db_path)
     assert after.nodes == before.nodes
     assert after.keys == before.keys
+
+
+def test_admin_import_of_a_key_with_only_a_warning_finding_prints_it_and_imports(
+    runner: CliRunner, env: dict[str, str]
+) -> None:
+    """A WARNING-only audit is shown, not refused and not dropped."""
+    weak = base64.b64encode(bytes([0x5A, 0xA5, 0x3C, 0xC3] * 8)).decode("ascii")
+
+    result = invoke(runner, ["admin", "import", f"W1={weak}"], env)
+
+    assert result.exit_code == 0, result.stderr
+    assert "warning: [warning] low_entropy" in result.stderr
+    loaded = ods.load_database(Path(env["MESHPROVISION_DB_PATH"]))
+    assert "W1_pub" in {row["key_ref"] for row in loaded.keys}
+
+
+def test_admin_import_overwrite_names_every_stale_alias_in_the_plural(
+    runner: CliRunner, env: dict[str, str], seed_db: Callable[..., Path]
+) -> None:
+    old = generate_keypair().public
+    seed_db(
+        keys=[
+            KeyRecord.from_material(ref, KeyType.ADMIN_PUBLIC, old, origin=KeyOrigin.IMPORTED)
+            for ref in ("aaaa0001", "ADMIN1", "ADMIN2")
+        ]
+    )
+
+    result = invoke(
+        runner,
+        ["admin", "import", f"aaaa0001={generate_keypair().public_b64}", "--overwrite"],
+        env,
+    )
+
+    assert result.exit_code == 0, result.stderr
+    stderr = " ".join(result.stderr.split())
+    assert (
+        "ADMIN1_pub, ADMIN2_pub still hold the previous key for aaaa0001_pub. Re-import them "
+        "too (`--overwrite --allow-alias`)"
+    ) in stderr

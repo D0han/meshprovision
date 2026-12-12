@@ -2075,3 +2075,41 @@ def test_a_cache_entry_is_written_owner_only_under_any_umask(tmp_path: Path) -> 
 
     path = client.path_for_key(cache_key("GET", URL))
     assert stat.S_IMODE(path.stat().st_mode) == 0o600
+
+
+@pytest.mark.parametrize(
+    ("status", "accept", "answers"),
+    [(299, (), True), (300, (), False), (300, (300,), True), (199, (), False)],
+)
+def test_only_a_2xx_status_or_an_accepted_one_answers_from_the_cache(
+    status: int, accept: tuple[int, ...], answers: bool
+) -> None:
+    assert http_module._answers(status, accept) is answers
+
+
+@respx.mock
+def test_a_live_300_without_a_location_is_an_unexpected_status(tmp_path: Path) -> None:
+    respx.get(URL).mock(return_value=httpx.Response(300))
+    client = _make_client(tmp_path, now=[0.0])
+
+    with pytest.raises(HttpError, match="unexpected HTTP 300") as exc_info:
+        client.get(URL)
+
+    assert exc_info.value.status_code == 300
+    assert list((tmp_path / "cache").rglob("*.json")) == []
+
+
+@respx.mock
+@pytest.mark.parametrize("encoding", ["gzip,", "gzip, ", ", gzip"])
+def test_an_empty_item_in_content_encoding_is_not_a_second_encoding(
+    tmp_path: Path, encoding: str
+) -> None:
+    body = gzip.compress(b'{"a": 1}')
+    respx.get(URL).mock(
+        return_value=httpx.Response(
+            200, headers={"content-encoding": encoding}, stream=_RawByteStream(body)
+        )
+    )
+    client = _make_client(tmp_path, now=[0.0])
+
+    assert client.get(URL).json() == {"a": 1}
