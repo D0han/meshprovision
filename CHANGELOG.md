@@ -792,6 +792,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- A human report (`mesh health`, `mesh network`, `mesh remote diff
+  --dry-run`, `mesh db backup --list`, `mesh status`) that could not be
+  written to STDOUT, such as `mesh health > report.txt` on a full disk,
+  exited 120 with `Exception ignored ... <stdout>`; it now fails with exit
+  code 1 and the error, as documented and as `--json` already did.
 - A refused key change whose reported key is another ref's (a clone or an
   impostor) no longer calls the node "this admin node": it may back no
   admin key at all. The hint names the node instead.

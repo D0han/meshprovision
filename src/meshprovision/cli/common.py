@@ -29,6 +29,7 @@ command module -- only downward, from the earlier layers.
 
 from __future__ import annotations
 
+import contextlib
 import errno
 import functools
 import logging
@@ -423,7 +424,9 @@ def handle_cli_errors(func: Callable[P, R]) -> Callable[P, R | None]:
       ``"Interrupted by SIGTERM."`` (or ``SIGHUP``), with the same code.
     - ``OSError``: prints ``f"{type(exc).__name__}: {exc}"``, logs the
       full traceback at DEBUG, and exits
-      :attr:`~meshprovision.errors.ExitCode.ERROR`.
+      :attr:`~meshprovision.errors.ExitCode.ERROR`. STDOUT is flushed
+      before the command returns (or exits on purpose), so a report that
+      cannot be written lands here too, not in the interpreter's flush.
 
     Deliberately does not catch ``SystemExit`` (or
     ``click.exceptions.Exit``): commands raise ``SystemExit(code)``
@@ -442,7 +445,7 @@ def handle_cli_errors(func: Callable[P, R]) -> Callable[P, R | None]:
     @functools.wraps(func)
     def _wrapper(*args: P.args, **kwargs: P.kwargs) -> R | None:
         try:
-            return func(*args, **kwargs)
+            return _run_then_flush_stdout(func, *args, **kwargs)
         except MeshprovisionError as exc:
             _emit_error(exc.user_message)
             _logger.debug("command failed", exc_info=True)
@@ -457,11 +460,56 @@ def handle_cli_errors(func: Callable[P, R]) -> Callable[P, R | None]:
             _emit_error("Interrupted.")
             raise SystemExit(int(ExitCode.INTERRUPTED)) from None
         except OSError as exc:
+            _drop_unwritable_stdout()
             _emit_error(f"{type(exc).__name__}: {exc}")
             _logger.debug("command failed", exc_info=True)
             raise SystemExit(int(ExitCode.ERROR)) from None
 
     return _wrapper
+
+
+def _run_then_flush_stdout(func: Callable[P, R], *args: P.args, **kwargs: P.kwargs) -> R:
+    """Run a command, then flush STDOUT, also after a deliberate ``SystemExit``.
+
+    rich buffers a report printed to a file: without this a full disk
+    surfaced only in the interpreter's flush at exit (exit code ``120``
+    and ``Exception ignored ...``), not as this command's exit code ``1``.
+
+    Returns:
+        What ``func`` returned.
+
+    Raises:
+        OSError: If STDOUT could not be flushed.
+    """
+    try:
+        result = func(*args, **kwargs)
+    except SystemExit:
+        _flush_stdout()
+        raise
+    _flush_stdout()
+    return result
+
+
+def _flush_stdout() -> None:
+    """Flush STDOUT, silencing it when that fails so exit does not fail again.
+
+    Raises:
+        OSError: If STDOUT could not be flushed.
+    """
+    stream = sys.stdout
+    if stream is None:
+        return
+    try:
+        stream.flush()
+    except OSError:
+        silence_stream(stream)
+        raise
+
+
+def _drop_unwritable_stdout() -> None:
+    """Silence STDOUT if what is buffered for it cannot be written."""
+    with contextlib.suppress(OSError):
+        _flush_stdout()
 
 
 @dataclass(frozen=True, slots=True)
