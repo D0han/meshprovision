@@ -68,6 +68,14 @@ device config write in the middle of ``mesh provision``."""
 NEIGHBOR_INFO_UPDATE_MIN_SECS: Final[int] = 14400
 """Firmware's ``min_neighbor_info_broadcast_secs``: a lower value is reset to its default."""
 
+FREQUENCY_OFFSET_MAX_MHZ: Final[float] = 1.0
+"""Largest ``lora.frequency_offset`` magnitude a template may set, in MHz.
+
+The firmware adds the offset to the channel frequency in MHz
+(``RadioInterface::applyModemConfig``: ``saveFreq(freq + frequency_offset)``),
+so ``2000`` meant as Hz would move the radio 2 GHz out of band. A crystal
+correction is a few kHz; 1 MHz is already well outside any band's slot."""
+
 ON_BATTERY_SHUTDOWN_MIN_SECS: Final[int] = 30
 """Firmware's minimum for a non-zero ``on_battery_shutdown_after_secs``; lower is raised."""
 
@@ -293,7 +301,8 @@ class LoraSection(BaseModel):
         tx_enabled: Whether the radio is allowed to transmit.
         tx_power: Transmit power override, in dBm, when set.
         channel_num: LoRa channel number override, when set.
-        frequency_offset: Frequency offset, in Hz, when set.
+        frequency_offset: Frequency offset, in MHz (added to the channel
+            frequency), when set; at most :data:`FREQUENCY_OFFSET_MAX_MHZ` either way.
         override_duty_cycle: Whether the regional duty-cycle limit is
             overridden.
         sx126x_rx_boosted_gain: Whether SX126x boosted RX gain is enabled.
@@ -317,6 +326,28 @@ class LoraSection(BaseModel):
     sx126x_rx_boosted_gain: bool | None = None
     ignore_mqtt: bool | None = None
     config_ok_to_mqtt: bool | None = None
+
+    @field_validator("frequency_offset")
+    @classmethod
+    def _bound_frequency_offset(cls, value: float | None) -> float | None:
+        """Refuse an offset that is surely not MHz (see :data:`FREQUENCY_OFFSET_MAX_MHZ`).
+
+        Args:
+            value: The validated field value.
+
+        Returns:
+            ``value`` unchanged.
+
+        Raises:
+            ValueError: If ``value`` is NaN or its magnitude exceeds the bound.
+        """
+        if value is not None and not -FREQUENCY_OFFSET_MAX_MHZ <= value <= FREQUENCY_OFFSET_MAX_MHZ:
+            raise ValueError(
+                f"Input should be an offset in MHz between -{FREQUENCY_OFFSET_MAX_MHZ:g} and "
+                f"{FREQUENCY_OFFSET_MAX_MHZ:g} (the firmware adds it to the frequency in MHz; "
+                "2 kHz is 0.002)"
+            )
+        return value
 
     @field_validator("region", mode="before")
     @classmethod

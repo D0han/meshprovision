@@ -418,9 +418,9 @@ def test_default_channel_section_round_trip() -> None:
         ("telemetry", "device_update_interval", 2**32),
         ("power", "sds_secs", 2**32),
         ("position", "position_flags", 10**400),
-        ("lora", "frequency_offset", 1e40),
-        ("lora", "frequency_offset", -1e40),
-        ("lora", "frequency_offset", float("nan")),
+        ("power", "adc_multiplier_override", 1e40),
+        ("power", "adc_multiplier_override", -1e40),
+        ("power", "adc_multiplier_override", float("nan")),
         ("power", "adc_multiplier_override", float("inf")),
     ],
     ids=[
@@ -447,7 +447,7 @@ def test_numeric_field_outside_its_protobuf_range_is_rejected(
     ("section", "field", "value"),
     [
         ("device", "node_info_broadcast_secs", 2**32 - 1),
-        ("lora", "frequency_offset", -3.4028234663852886e38),
+        ("power", "adc_multiplier_override", -3.4028234663852886e38),
     ],
 )
 def test_numeric_field_at_its_protobuf_limit_is_accepted(
@@ -455,6 +455,21 @@ def test_numeric_field_at_its_protobuf_limit_is_accepted(
 ) -> None:
     template = TemplateConfig(**{section: {field: value}})
     assert getattr(getattr(template, section), field) == value
+
+
+@pytest.mark.parametrize("value", [-1.0, 0.002, 1.0])
+def test_a_frequency_offset_in_mhz_up_to_one_either_way_is_accepted(value: float) -> None:
+    assert TemplateConfig(lora={"frequency_offset": value}).lora.frequency_offset == value
+
+
+@pytest.mark.parametrize("value", ["2000", "-1.0000001", "1.0000001", "-1e9", "1e300", ".nan"])
+def test_a_frequency_offset_beyond_one_mhz_is_refused_naming_the_unit(value: str) -> None:
+    """2000 meant as Hz would move the radio 2 GHz: the firmware reads MHz."""
+    with pytest.raises(TemplateValidationError) as exc_info:
+        load_template_text(f"version: 1\nlora:\n  frequency_offset: {value}\n")
+
+    assert "lora.frequency_offset" in str(exc_info.value)
+    assert "offset in MHz between -1 and 1" in str(exc_info.value)
 
 
 def test_is_unmessagable_round_trip() -> None:

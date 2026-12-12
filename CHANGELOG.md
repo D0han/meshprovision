@@ -792,6 +792,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- `lora.frequency_offset` is documented in MHz, the unit the firmware adds
+  it to the channel frequency in (it said Hz), and a template whose offset
+  is beyond 1 MHz either way (or NaN) is refused at load: `2000`, meant as
+  2 kHz, used to validate and move the radio 2 GHz out of band.
 - A device with no row whose public key is recorded for a row `mesh
   provision` and `mesh adopt` could not tie it to is refused with what
   happened (exit code 5, nothing written): an archived row (`mesh db

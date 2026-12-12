@@ -367,7 +367,7 @@ def test_a_device_preset_is_not_refused_where_the_write_runs_another_or_it_fits(
             id="slot-of-two",
         ),
         pytest.param(
-            "frequency_offset: 1500.0",
+            "frequency_offset: 0.0015",
             {"frequency_offset": 0.0},
             "lora.frequency_offset",
             id="offset",
