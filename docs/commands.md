@@ -1509,7 +1509,7 @@ claim is "was the only first hop seen". `--json` gives per region either
 `origins_judged`, `origins_relying_half`, `origins_relying_most`,
 `gateways_judged`, `gateways_relying_half`, `gateways_relying_most`,
 `outsider_packets`, `sole_path_packets`, `only_gateway_origins`) and `nodes`,
-or (with `NODE`) just `nodes`; each node has `relay_byte`,
+or (with `NODE`) just `nodes`; each node has `node`, `relay_byte`,
 `relay_confidence`, `relay_attributed_to`, `carried`, `carried_share`,
 `origins_relying`, `gateways_relying` (each `node` and `share`),
 `sole_first_hop_for`, `sole_path_packets`, `only_gateway_for` and `level`.
