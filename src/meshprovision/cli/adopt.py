@@ -64,7 +64,11 @@ from meshprovision.provisioning import adopt as adopt_mod
 from meshprovision.provisioning import backup as backup_mod
 from meshprovision.provisioning import connection, detect
 from meshprovision.provisioning.pipeline import adopt_would_rotate_admin_key, node_key_admin_refs
-from meshprovision.provisioning.renumbered import refuse_renumbered, refuse_renumbered_pending
+from meshprovision.provisioning.renumbered import (
+    refuse_key_held_elsewhere,
+    refuse_renumbered,
+    refuse_renumbered_pending,
+)
 
 if TYPE_CHECKING:
     from meshprovision.cli.common import CliContext
@@ -712,6 +716,7 @@ def adopt(
         if existing is None:
             refuse_renumbered(live, nodes=db.nodes, keys=db.keys)
             refuse_renumbered_pending(live, db_path=db.path, nodes=db.nodes)
+            refuse_key_held_elsewhere(live, nodes=db.nodes, keys=db.keys)
         if existing is not None and existing.is_archived:
             raise NodeArchivedError(
                 f"Node {live.node_id.display} was archived via `mesh db forget`.",

@@ -88,6 +88,7 @@ from meshprovision.provisioning.pipeline import (
 from meshprovision.provisioning.plan_security import switches_serial_api_off
 from meshprovision.provisioning.renumbered import (
     left_behind_pending,
+    refuse_key_held_elsewhere,
     refuse_renumbered,
     region_first_refusal,
     renumbered_pending,
@@ -343,8 +344,9 @@ def _gather_plan_inputs(
             ``management == ManagementMode.OBSERVED`` and ``opts.enroll``
             is not set.
         NodeRenumberedError: If the node has no row under its id but is a
-            database node firmware >= 2.8 renumbered (see
-            :mod:`meshprovision.provisioning.renumbered`).
+            database node firmware >= 2.8 renumbered, or holds the key of
+            an archived row or of a row renumbered to that key's derived
+            id (see :mod:`meshprovision.provisioning.renumbered`).
     """
     iface = session.interface
     live = detect.read_live_config(iface)
@@ -352,6 +354,7 @@ def _gather_plan_inputs(
     record = db.nodes.find(live.node_id)
     if record is None:
         refuse_renumbered(live, nodes=db.nodes, keys=db.keys)
+        refuse_key_held_elsewhere(live, nodes=db.nodes, keys=db.keys)
     detection = detect.classify(live, db_entry=record)
     ctx.info(detection.summary())
 

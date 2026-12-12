@@ -21,7 +21,9 @@ from meshprovision.provisioning.renumbered import (
     PENDING_KEY_EVIDENCE,
     SAME_KEY_EVIDENCE,
     UNSET_REGION,
+    key_held_elsewhere_error,
     left_behind_pending,
+    refuse_key_held_elsewhere,
     refuse_renumbered,
     region_first_refusal,
     renumber_command,
@@ -195,6 +197,78 @@ def test_a_key_whose_row_is_archived_or_missing_names_no_row(
     live = _live(make_live, keypair, key_derived_id(keypair.public))
 
     assert renumbered_row(live, nodes=nodes, keys=keys) is None
+
+
+@pytest.mark.parametrize("derived", [True, False], ids=["derived-id", "other-id"])
+def test_an_archived_rows_key_is_refused_naming_the_row_and_the_way_back(
+    make_live: Callable[..., LiveConfig],
+    nodes: NodeRepository,
+    keys: KeyRepository,
+    keypair: KeyPair,
+    derived: bool,
+) -> None:
+    _row(nodes, _OLD.hex, archived_at=_EARLIER)
+    _key(keys, _OLD.hex, keypair.public)
+    new = key_derived_id(keypair.public) if derived else NodeId.from_hex("cafe0002")
+    live = _live(make_live, keypair, new)
+
+    error = key_held_elsewhere_error(live, nodes=nodes, keys=keys)
+
+    assert error is not None
+    assert "whose row was archived via `mesh db forget`" in error.message
+    assert (error.old, error.new) == (_OLD.display, new.display)
+    assert error.hint is not None
+    assert "archived_at" in error.hint
+    force = "" if derived else " --force"
+    assert f"`mesh db renumber {_OLD.hex} {new.hex}{force}`" in error.hint
+    with pytest.raises(NodeRenumberedError):
+        refuse_key_held_elsewhere(live, nodes=nodes, keys=keys)
+
+
+def test_a_row_at_its_keys_derived_id_refuses_a_device_reporting_another_id(
+    make_live: Callable[..., LiveConfig],
+    nodes: NodeRepository,
+    keys: KeyRepository,
+    keypair: KeyPair,
+) -> None:
+    held = key_derived_id(keypair.public)
+    _row(nodes, held.hex)
+    _key(keys, held.hex, keypair.public)
+
+    error = key_held_elsewhere_error(_live(make_live, keypair, _OLD), nodes=nodes, keys=keys)
+
+    assert error is not None
+    assert f"it is {held.display} on firmware < 2.8, or a clone" in error.message
+    assert error.hint is not None
+    assert error.hint.endswith(f"`mesh db renumber {held.hex} {_OLD.hex} --force`.")
+    assert error.exit_code == 5
+
+
+@pytest.mark.parametrize(
+    "case", ["live-row-not-at-derived-id", "two-rows", "no-key", "no-row", "device-at-derived-id"]
+)
+def test_other_key_matches_are_left_to_the_clone_audits(
+    make_live: Callable[..., LiveConfig],
+    nodes: NodeRepository,
+    keys: KeyRepository,
+    keypair: KeyPair,
+    case: str,
+) -> None:
+    """Only the archived and the moved-then-downgraded rows get this refusal."""
+    derived = key_derived_id(keypair.public)
+    holder, device = _OLD, NodeId.from_hex("cafe0002")
+    if case == "device-at-derived-id":
+        holder, device = derived, derived
+    if case != "no-row":
+        _row(nodes, holder.hex)
+    _key(keys, holder.hex, keypair.public)
+    if case == "two-rows":
+        _row(nodes, derived.hex)
+        _key(keys, derived.hex, keypair.public)
+    live = _live(make_live, None if case == "no-key" else keypair, device)
+
+    assert key_held_elsewhere_error(live, nodes=nodes, keys=keys) is None
+    refuse_key_held_elsewhere(live, nodes=nodes, keys=keys)
 
 
 def test_no_pending_keypair_recovers_nothing(

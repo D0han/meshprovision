@@ -381,6 +381,16 @@ provisioning) is instead recovered for the new id, and its file cleared
 once the row is saved. A node whose id has a row of its own only ever uses its
 own pending keypair. `mesh admin bootstrap` inherits both.
 
+The same refusal (exit code 5, no bypass flag) covers a node with no row
+of its own whose public key is exactly one row's recorded key when that
+row cannot be moved automatically: the row was archived via `mesh db
+forget` (the hint says to clear its `archived_at` cell by hand, then run
+`mesh db renumber OLD NEW`), or the row sits at the id firmware >= 2.8
+derives from that key while the device reports another id, as a node
+moved by `mesh db renumber` and then put back on firmware < 2.8 does (the
+hint names upgrading it, or `mesh db renumber NEW OLD --force`). Either
+may also be a clone of that key (CVE-2025-52464); nothing is written.
+
 A node whose recorded key also backs an authorized admin key is refused
 (exit code 5, `AdminKeyRotationRefusedError`, no bypass flag —
 `--force-regenerate-key`, `--allow-weak-admin-key`, `--allow-lockdown`,
@@ -559,7 +569,10 @@ renumbered is refused the same way as by `mesh provision`, naming the
 `mesh db renumber` command, `--force` included: when the id it reports has
 no row and is derived from exactly one live row's recorded public key, or
 from the pending keypair an interrupted `mesh provision` left for a row that
-still exists (which the device holds). `mesh adopt` never recovers a
+still exists (which the device holds). It also refuses, like `mesh
+provision`, a device holding an archived row's key or the key of a row
+renumbered to that key's derived id, rather than recording the key under
+a second row. `mesh adopt` never recovers a
 pending keypair: one whose id has no row is ignored.
 
 **Typical workflow for an existing fleet:**

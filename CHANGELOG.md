@@ -792,6 +792,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- A device with no row whose public key is recorded for a row `mesh
+  provision` and `mesh adopt` could not tie it to is refused with what
+  happened (exit code 5, nothing written): an archived row (`mesh db
+  forget`) named with the way back (clear `archived_at` by hand, then `mesh
+  db renumber OLD NEW`), or a row moved to the key's derived id while the
+  device reports another id again on firmware < 2.8 (upgrade it, or `mesh
+  db renumber NEW OLD --force`). `mesh provision` used to call it a clone
+  of an admin-bearing key "whose key would change", and `mesh adopt --yes`
+  recorded the key under a second row (`mesh db verify` then exit 6).
 - A human report (`mesh health`, `mesh network`, `mesh remote diff
   --dry-run`, `mesh db backup --list`, `mesh status`) that could not be
   written to STDOUT, such as `mesh health > report.txt` on a full disk,

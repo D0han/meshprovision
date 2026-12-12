@@ -14,7 +14,9 @@ FOREIGN. Two kinds of evidence say which row it was:
 
 ``mesh provision`` and ``mesh adopt`` refuse such a node before writing
 anything, naming the ``mesh db renumber`` command that moves the row
-(:func:`renumbered_error`); a pending keypair whose id has no live row
+(:func:`renumbered_error`). They also refuse a device holding the key of
+an archived row, or of a row a renumber moved while the device went back
+to older firmware (:func:`key_held_elsewhere_error`). A pending keypair whose id has no live row
 (an interrupted factory provisioning) is recovered under the new id
 instead.
 
@@ -53,7 +55,9 @@ __all__ = [
     "PENDING_KEY_EVIDENCE",
     "SAME_KEY_EVIDENCE",
     "UNSET_REGION",
+    "key_held_elsewhere_error",
     "left_behind_pending",
+    "refuse_key_held_elsewhere",
     "refuse_renumbered",
     "refuse_renumbered_pending",
     "region_first_refusal",
@@ -131,6 +135,20 @@ def renumbered_row(
     public = live.security.real_public_key
     if public is None or key_derived_id(public) != live.node_id:
         return None
+    record = _key_holder_row(live, public, nodes=nodes, keys=keys)
+    if record is None or record.is_archived:
+        return None
+    return record
+
+
+def _key_holder_row(
+    live: LiveConfig, public: bytes, *, nodes: NodeRepository, keys: KeyRepository
+) -> NodeRecord | None:
+    """Return the one node row, other than the device's own id, recording ``public``.
+
+    Archived rows count; ``None`` when no node row or two or more hold the
+    key, or the one key row's node has no row at all.
+    """
     holders = [
         record.owner_node_id
         for record in keys.of_type(KeyType.ADMIN_PUBLIC)
@@ -138,12 +156,86 @@ def renumbered_row(
         and record.owner_node_id != live.node_id.hex
         and record.material() == public
     ]
-    if len(holders) != 1:
+    return nodes.find(holders[0]) if len(holders) == 1 else None
+
+
+def key_held_elsewhere_error(
+    live: LiveConfig, *, nodes: NodeRepository, keys: KeyRepository
+) -> NodeRenumberedError | None:
+    """Explain a device whose public key another row holds but :func:`renumbered_row` cannot tie.
+
+    Two cases are told apart, both for a device whose id has no row:
+
+    - the one node row recording the key is archived (``mesh db forget``):
+      the device is that node back in service, or a clone of its key;
+    - that row is live under the id firmware >= 2.8 derives from the key
+      (a ``mesh db renumber`` moved it there), while the device reports
+      another id: it is that node on firmware < 2.8, or a clone.
+
+    Any other key match is left to the duplicate-key and clone audits.
+
+    Args:
+        live: The device's live configuration.
+        nodes: The node repository.
+        keys: The key repository.
+
+    Returns:
+        The refusal, or ``None`` when neither case applies.
+    """
+    public = live.security.real_public_key
+    if public is None:
         return None
-    record = nodes.find(holders[0])
-    if record is None or record.is_archived:
+    record = _key_holder_row(live, public, nodes=nodes, keys=keys)
+    if record is None:
         return None
-    return record
+    held, new, derived = record.node, live.node_id, key_derived_id(public)
+    if record.is_archived:
+        force = "" if derived == new else " --force"
+        return NodeRenumberedError(
+            f"This device, reporting {new.display}, has the public key recorded for "
+            f"{held.display}, whose row was archived via `mesh db forget`: it is that node, "
+            "or a clone of its key (CVE-2025-52464).",
+            old=held.display,
+            new=new.display,
+            hint=(
+                f"If it is {held.display} back in service, clear the archived_at cell of its "
+                "row in the Nodes sheet by hand, then run "
+                f"`{renumber_command(held, new)}{force}` and re-run."
+            ),
+        )
+    if derived == held and derived != new:
+        return NodeRenumberedError(
+            f"This device, reporting {new.display}, has the public key recorded for "
+            f"{held.display}, the id firmware >= 2.8 derives from that key: it is "
+            f"{held.display} on firmware < 2.8, or a clone of its key (CVE-2025-52464).",
+            old=held.display,
+            new=new.display,
+            hint=(
+                f"If it is {held.display}, upgrade it to firmware >= 2.8, or move its row "
+                f"back: `{renumber_command(held, new)} --force`."
+            ),
+        )
+    return None
+
+
+def refuse_key_held_elsewhere(
+    live: LiveConfig, *, nodes: NodeRepository, keys: KeyRepository
+) -> None:
+    """Refuse a device another row's key ties to it (see :func:`key_held_elsewhere_error`).
+
+    Call only when the device's id has no row of its own.
+
+    Args:
+        live: The device's live configuration.
+        nodes: The node repository.
+        keys: The key repository.
+
+    Raises:
+        NodeRenumberedError: If the device is one.
+    """
+    error = key_held_elsewhere_error(live, nodes=nodes, keys=keys)
+    if error is not None:
+        raise error
 
 
 def same_name_rows(live: LiveConfig, *, nodes: NodeRepository) -> tuple[NameMatch, ...]:

@@ -1039,3 +1039,67 @@ def test_a_renumbered_node_whose_lost_key_was_an_admin_key_is_refused_after_the_
     assert f"mesh admin import --overwrite {new.hex}=" in result.stderr
     assert db_fingerprint(db_path) == before
     assert iface.localNode.written_sections == []
+
+
+@pytest.mark.parametrize("command", ["provision", "adopt"])
+def test_a_device_holding_an_archived_rows_key_is_refused_with_the_way_back(
+    runner: CliRunner,
+    env: dict[str, str],
+    bus: DeviceBus,
+    seed_db: Callable[..., Path],
+    keypair: KeyPair,
+    command: str,
+) -> None:
+    """Not the admin-key clone refusal, and adopt records no second row with the key."""
+    db_path = _seed_keyed(seed_db, keypair, archived_at=datetime(2026, 1, 1, tzinfo=UTC))
+    before = db_fingerprint(db_path)
+    new = key_derived_id(keypair.public)
+    iface = _device(new, keypair, firmware_version=_FW_28)
+    iface.localNode.localConfig.lora.region = 3  # EU_868, as the example template wants
+    bus.use(iface)
+
+    result = invoke(runner, [command, "--port", "/dev/ttyFAKE0", "--yes"], env)
+
+    assert result.exit_code == ExitCode.PROVISIONING, result.stderr
+    assert (
+        f"reporting {new.display}, has the public key recorded for {_OLD.display}, whose row "
+        "was archived via `mesh db forget`"
+    ) in " ".join(result.stderr.split())
+    assert "archived_at" in result.stderr
+    assert f"`mesh db renumber {_OLD.hex} {new.hex}`" in result.stderr
+    assert "backs authorized admin" not in result.stderr
+    assert iface.localNode.written_sections == []
+    assert db_fingerprint(db_path) == before
+
+
+@pytest.mark.parametrize("command", ["provision", "adopt"])
+def test_a_renumbered_node_back_on_older_firmware_is_refused_with_the_way_back(
+    runner: CliRunner,
+    env: dict[str, str],
+    bus: DeviceBus,
+    seed_db: Callable[..., Path],
+    keypair: KeyPair,
+    command: str,
+) -> None:
+    """Moved to its key's derived id, then reporting its old id again on 2.7."""
+    db_path = _seed_keyed(seed_db, keypair)
+    new = key_derived_id(keypair.public)
+    moved = invoke(runner, ["db", "renumber", _OLD.hex, new.hex, "--yes"], env)
+    assert moved.exit_code == 0, moved.stderr
+    before = db_fingerprint(db_path)
+    iface = bus.use(_device(_OLD, keypair, firmware_version="2.7.15.567b8ea"))
+
+    result = invoke(runner, [command, "--port", "/dev/ttyFAKE0", "--yes"], env)
+
+    assert result.exit_code == ExitCode.PROVISIONING, result.stderr
+    assert (
+        f"reporting {_OLD.display}, has the public key recorded for {new.display}, the id "
+        f"firmware >= 2.8 derives from that key: it is {new.display} on firmware < 2.8"
+    ) in " ".join(result.stderr.split())
+    hinted = f"mesh db renumber {new.hex} {_OLD.hex} --force"
+    assert hinted in result.stderr
+    assert "backs authorized admin" not in result.stderr
+    assert iface.localNode.written_sections == []
+    assert db_fingerprint(db_path) == before
+    back = invoke(runner, [*hinted.split()[1:], "--yes"], env)
+    assert back.exit_code == 0, back.stderr
