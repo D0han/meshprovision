@@ -615,3 +615,13 @@ def test_an_outage_reports_a_due_region_without_taking_its_lock(tmp_path: Path) 
 
     assert outcome.busy == ()
     assert {f.region for f in outcome.failures} == {"Zachód", "Gdańsk"}
+
+
+def test_a_busy_region_name_is_made_terminal_safe() -> None:
+    """r79 tests: the busy line printed the region name as lorastats gave it."""
+    lines = [line.plain for line in refresh_lines(NetworkRefresh(busy=("Ev\x1b[31mil",)))]
+
+    assert lines == [
+        "Ev\\x1b[31mil: another mesh process is fetching its raw packets right now; "
+        "not fetched by this run."
+    ]

@@ -527,3 +527,31 @@ def test_the_sweep_keeps_a_region_whose_fetch_landed_after_it_listed_the_store(
     store_module._remove_region(directory, cutoff=NOW)
 
     assert (directory / "2026-01-01.json").exists()
+
+
+def test_the_sweep_keeps_a_region_without_days_whose_state_landed_after_it_listed(
+    tmp_path: Path,
+) -> None:
+    """r79 tests: a zero-packet first fetch writes only state.json, checked again under lock."""
+    store = _store(tmp_path)
+    directory = store.path_for("Alpha")
+    directory.mkdir(parents=True)
+    state = directory / "state.json"
+    state.write_text("{}")
+    os.utime(state, (NOW + 1, NOW + 1))
+
+    store_module._remove_region(directory, cutoff=NOW)
+
+    assert state.exists()
+
+
+def test_the_fetch_lock_creates_the_region_directory_owner_only(tmp_path: Path) -> None:
+    store = _store(tmp_path)
+    old_umask = os.umask(0o022)
+    try:
+        with store.fetch_lock("Alpha") as busy:
+            assert busy is False
+    finally:
+        os.umask(old_umask)
+
+    assert stat.S_IMODE(store.path_for("Alpha").stat().st_mode) == 0o700

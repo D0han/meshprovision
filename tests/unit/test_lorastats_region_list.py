@@ -799,3 +799,23 @@ def test_the_page_is_never_written_to_the_http_cache(tmp_path: Path) -> None:
     RegionList(clock=lambda: _NOW).regions(client)
 
     assert client.stats.writes == 0
+
+
+@respx.mock
+def test_a_failed_fetch_keeps_its_own_list_when_the_file_was_removed_meanwhile(
+    tmp_path: Path,
+) -> None:
+    """r79 tests: the re-read after the failure finds no list at all."""
+    path = _write_cache(tmp_path, _cached(["Zachód"], _NOW - 8 * 24 * 3600))
+
+    def cache_cleared_meanwhile(_request: httpx.Request) -> httpx.Response:
+        path.unlink()
+        return httpx.Response(503)
+
+    respx.get(_PAGE_URL).mock(side_effect=cache_cleared_meanwhile)
+
+    assert RegionList(clock=lambda: _NOW).regions(_client(tmp_path, [_NOW])) == ("Zachód",)
+    assert json.loads(path.read_text()) == {
+        **_cached(["Zachód"], _NOW - 8 * 24 * 3600),
+        "tried_at": _NOW,
+    }

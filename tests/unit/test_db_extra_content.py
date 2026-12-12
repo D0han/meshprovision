@@ -151,9 +151,9 @@ def test_a_renamed_last_column_with_a_title_after_it_is_still_a_schema_error(
 # ---------------------------------------------------------------------------
 
 
-def _gap_then(row_cells: list[Any]) -> Callable[[Any], None]:
+def _gap_then(row_cells: list[Any], *, gap_rows: int = 80) -> Callable[[Any], None]:
     def _edit(table: Any) -> None:
-        gap = odf_table.TableRow(numberrowsrepeated=80)
+        gap = odf_table.TableRow(numberrowsrepeated=gap_rows)
         gap.addElement(odf_table.TableCell(numbercolumnsrepeated=1024))
         table.addElement(gap)
         last = odf_table.TableRow()
@@ -177,6 +177,22 @@ def test_a_note_right_of_the_columns_far_below_the_data_loads_and_is_extra_conte
     note_row = 1 + data_rows + 80 + 1
     assert warning.cell == f"Nodes.{schema.column_letter(_NODES_WIDTH)}{note_row}"
     assert "Nodes." in _refused(path).message
+
+
+def test_a_note_right_of_the_columns_below_a_giant_filler_row_is_extra_content(
+    tmp_path: Path,
+) -> None:
+    """r79 tests: past MAX_ROW_REPEAT the gap check must also look only at schema columns."""
+    path = _example(tmp_path)
+    data_rows = len(ods.load_database(path).nodes)
+    blank = odf_table.TableCell(numbercolumnsrepeated=_NODES_WIDTH)
+    gap_rows = ods_read.MAX_ROW_REPEAT + 1
+    _edit_table(path, "Nodes", _gap_then([blank, _text_cell("van 3")], gap_rows=gap_rows))
+
+    [warning] = _extra(path)
+
+    note_row = 1 + data_rows + gap_rows + 1
+    assert warning.cell == f"Nodes.{schema.column_letter(_NODES_WIDTH)}{note_row}"
 
 
 def test_a_real_row_below_a_long_gap_is_still_refused(tmp_path: Path) -> None:

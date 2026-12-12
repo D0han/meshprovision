@@ -570,3 +570,50 @@ def test_try_lock_skips_as_busy_when_the_file_keeps_being_replaced(
 
     with locking.try_lock(lock_path) as busy:
         assert busy is True
+
+
+_FD_DIR = Path("/proc/self/fd")
+
+
+def _open_fds() -> int:
+    return sum(1 for _ in _FD_DIR.iterdir())
+
+
+@pytest.mark.skipif(not _FD_DIR.is_dir(), reason="needs /proc/self/fd")
+def test_try_lock_closes_every_file_it_reopens_and_tries_a_bounded_number_of_times(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """r79 tests: each replaced file's descriptor is closed before the next attempt."""
+    assert locking.fcntl is not None
+    lock_path = tmp_path / "fetch.lock"
+    real_flock = locking.fcntl.flock
+    attempts: list[int] = []
+
+    def _always_unlinked(fd: int, op: int) -> None:
+        attempts.append(fd)
+        lock_path.unlink()
+        real_flock(fd, op)
+
+    monkeypatch.setattr(locking.fcntl, "flock", _always_unlinked)
+    before = _open_fds()
+
+    with locking.try_lock(lock_path) as busy:
+        assert busy is True
+        assert _open_fds() == before
+
+    assert len(attempts) == 3  # a few, not one and not unbounded
+    assert _open_fds() == before
+
+
+@pytest.mark.skipif(not _FD_DIR.is_dir(), reason="needs /proc/self/fd")
+def test_try_lock_closes_a_lock_path_that_is_not_a_regular_file(tmp_path: Path) -> None:
+    lock_path = tmp_path / "fetch.lock"
+    os.mkfifo(lock_path)
+    keep_open = os.open(lock_path, os.O_RDWR)  # so opening the FIFO never blocks
+    try:
+        before = _open_fds()
+        with locking.try_lock(lock_path) as busy:
+            assert busy is False
+            assert _open_fds() == before
+    finally:
+        os.close(keep_open)
