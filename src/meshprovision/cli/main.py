@@ -60,6 +60,25 @@ lowercase form actually passed to ``click.Choice``, so the choices
 themselves are declared lowercase to match."""
 
 
+def _refuse_a_deleted_cwd() -> None:
+    """Refuse to run in a working directory that was deleted.
+
+    The ``.env`` search, the default relative paths and the blocklist
+    lookup all start from it, and each failed with a bare
+    ``FileNotFoundError`` and no hint.
+
+    Raises:
+        SettingsError: If the working directory no longer exists.
+    """
+    try:
+        Path.cwd()
+    except FileNotFoundError as exc:
+        raise SettingsError(
+            "The current working directory no longer exists.",
+            hint="Change to an existing directory (`cd`) and re-run.",
+        ) from exc
+
+
 class _RootGroup(MeshGroup):
     """The ``mesh`` group: an eager ``--help``/``--version`` that cannot print exits 1.
 
@@ -195,13 +214,15 @@ def cli(
         env_file: Explicit ``.env`` file to read, from ``--env-file``.
 
     Raises:
-        SettingsError: If ``env_file`` is not an existing file (except
+        SettingsError: If the working directory was deleted, if
+            ``env_file`` is not an existing file (except
             for ``mesh init``, which creates it, and a help request), or
             the layered settings fail validation.
     """
     # Before anything prints: a STDOUT that cannot encode every character
     # prints `?` for one instead of failing the command (a UTF one is untouched).
     replace_unencodable(sys.stdout)
+    _refuse_a_deleted_cwd()
     if (
         env_file is not None
         and not env_file.is_file()

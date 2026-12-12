@@ -792,6 +792,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- A command run in a working directory that was since deleted fails with
+  one line saying so and a hint, exit code 2, instead of a bare
+  `FileNotFoundError` (exit code 1).
 - With no home directory (`HOME` and `XDG_CACHE_HOME` unset for a user
   with no passwd entry, as under some cron jobs and containers) every
   command died with a `RuntimeError` traceback, `--env-file` or not. Now

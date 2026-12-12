@@ -218,3 +218,19 @@ def test_a_command_that_uses_the_cache_names_the_setting_without_a_home_director
     assert "No cache directory: MESHPROVISION_CACHE_DIR is unset" in stderr
     assert "Set MESHPROVISION_CACHE_DIR (or HOME) and re-run." in stderr
     assert "Traceback" not in stderr
+
+
+def test_a_deleted_working_directory_is_one_clear_error(
+    runner: CliRunner, env: dict[str, str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def _gone() -> NoReturn:
+        raise FileNotFoundError(2, "No such file or directory")
+
+    monkeypatch.setattr("os.getcwd", _gone)
+
+    result = invoke(runner, ["db", "verify"], env)
+
+    assert result.exit_code == 2, result.stderr
+    stderr = " ".join(result.stderr.split())
+    assert "The current working directory no longer exists." in stderr
+    assert "Change to an existing directory (`cd`) and re-run." in stderr
