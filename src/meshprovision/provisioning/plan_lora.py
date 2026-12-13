@@ -6,9 +6,11 @@ firmware version: a region or preset older firmware has no plan or radio
 parameters for, a device preset the template leaves that the region does
 not run, or a ``channel_num`` firmware 2.8 replaces
 (:func:`lora_firmware_refusal`), and one older firmware wraps
-(:func:`channel_num_wrap_warning`). :func:`radio_move_warning` tells the
-operator that a ``lora`` change takes the node off its current frequency
-or modem settings, :func:`primary_name_slot_warning` that the primary
+(:func:`channel_num_wrap_warning`). :func:`stale_channel_num_warning`
+tells the operator that a region or preset change keeps the device's own
+``channel_num``, :func:`radio_move_warning` that a ``lora`` change takes
+the node off its current frequency or modem settings,
+:func:`primary_name_slot_warning` that the primary
 channel's name keeps it off the slot of the preset's other nodes, and
 :func:`lora_write_reboots` whether the ``lora`` write alone would reboot
 the device.
@@ -50,6 +52,7 @@ __all__ = [
     "lora_write_reboots",
     "primary_name_slot_warning",
     "radio_move_warning",
+    "stale_channel_num_warning",
 ]
 
 _TWO_EIGHT: Final[tuple[int, int, int]] = (2, 8, 0)
@@ -290,6 +293,91 @@ def channel_num_wrap_warning(inputs: PlanInputs) -> PlanWarning | None:
     )
 
 
+def _stale_channel_num(inputs: PlanInputs) -> tuple[int, str] | None:
+    """Return the device's ``channel_num`` and the new preset when a grid change keeps it.
+
+    Only with ``use_preset``, a template without ``lora.channel_num``, a
+    stored slot above 0, and a template region or preset other than the
+    device's.
+    """
+    lora = inputs.template.lora
+    live = inputs.live
+    stored = live.value("lora", "channel_num")
+    if lora.channel_num is not None or not lora.use_preset:
+        return None
+    if not isinstance(stored, int) or isinstance(stored, bool) or stored <= 0:
+        return None
+    live_preset = live.value("lora", "modem_preset")
+    preset_changes = lora.modem_preset is not None and lora.modem_preset != live_preset
+    if live.value("lora", "region") == lora.region and not preset_changes:
+        return None
+    return stored, str(lora.modem_preset or live_preset)
+
+
+def _stale_channel_num_problem(
+    inputs: PlanInputs, version: tuple[int, int, int] | None
+) -> PlanConflictError | None:
+    """Refuse a region change that keeps a stored ``channel_num`` above the new slot count.
+
+    Firmware 2.8 validates the whole ``lora`` config when the region
+    changes and restores the old one when it fails (``AdminModule``
+    set_config lora, ``validateConfigLora``, 2.8.0 to 2.8.3), so the
+    region change could never be verified. Older firmware wraps it
+    (:func:`stale_channel_num_warning` tells the operator).
+    """
+    if version is not None and version < _TWO_EIGHT:
+        return None
+    stale = _stale_channel_num(inputs)
+    region = inputs.template.lora.region
+    if stale is None or inputs.live.value("lora", "region") == region:
+        return None
+    stored, preset = stale
+    slots = frequency_slot_count(region, preset, firmware_2_8=True)
+    if not slots or stored <= slots:
+        return None
+    return PlanConflictError(
+        f"lora.region {region}: the device keeps lora.channel_num {stored}, above the "
+        f"{slots} frequency slot(s) {preset} has there, and firmware 2.8 drops a lora write "
+        "that changes the region with such a channel_num (this device reports "
+        f"{inputs.live.firmware_version or 'no firmware version'}), so the write could never "
+        "be verified.",
+        field="lora.channel_num",
+        hint=f"Set lora.channel_num to 0 (the firmware picks the slot) or 1 to {slots} in "
+        "the template.",
+    )
+
+
+def stale_channel_num_warning(inputs: PlanInputs) -> PlanWarning | None:
+    """Warn that a region or preset change keeps the device's own ``channel_num``.
+
+    A template without ``lora.channel_num`` leaves the stored value, but a
+    slot number means another frequency, or none, once the region or the
+    preset changes (the Meshtastic Android app resets it to 0 then).
+    Firmware 2.8 replaces one above the new slot count when it applies the
+    write (with 0 from 2.8.3); a value within it tunes to that slot of the
+    new grid.
+
+    Args:
+        inputs: The plan inputs.
+
+    Returns:
+        A ``stale_channel_num`` warning, or ``None``.
+    """
+    stale = _stale_channel_num(inputs)
+    if stale is None:
+        return None
+    stored, preset = stale
+    lora = inputs.template.lora
+    return PlanWarning(
+        PlanWarningCode.STALE_CHANNEL_NUM,
+        f"This plan changes the region or preset ({lora.region}, {preset}) but keeps the "
+        f"device's lora.channel_num {stored}, a slot of the old frequency grid. Set "
+        "lora.channel_num in the template: 0 lets the firmware pick the slot.",
+        section="lora",
+        field="channel_num",
+    )
+
+
 def _explicit_slot(channel_num: object, slots: int, *, firmware_2_8: bool) -> int | None:
     """Return the slot a stored ``channel_num`` picks itself, or ``None`` when the name does.
 
@@ -412,7 +500,9 @@ def lora_firmware_refusal(inputs: PlanInputs, *, writes_lora: bool) -> PlanConfl
     leaves the preset to the device, firmware 2.8 does not run one the
     template's region has not (:func:`_live_preset_problem`), and it does
     not keep a ``channel_num`` above the preset's slot count in the region
-    (:func:`_channel_num_problem`). An unparseable firmware version is
+    (:func:`_channel_num_problem`), nor change the region while the device
+    keeps such a ``channel_num`` of its own (:func:`_stale_channel_num_problem`).
+    An unparseable firmware version is
     refused too: only a version known to have the region or preset, and
     to keep the ``channel_num``, is safe.
 
@@ -446,7 +536,11 @@ def lora_firmware_refusal(inputs: PlanInputs, *, writes_lora: bool) -> PlanConfl
             field="lora.modem_preset",
             hint="Update this node's firmware first, or set another preset in the template.",
         )
-    return _live_preset_problem(inputs, version) or _channel_num_problem(inputs, version)
+    return (
+        _live_preset_problem(inputs, version)
+        or _channel_num_problem(inputs, version)
+        or _stale_channel_num_problem(inputs, version)
+    )
 
 
 def _keeps_slot(inputs: PlanInputs, changes: tuple[FieldChange, ...]) -> bool:

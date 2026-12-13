@@ -699,3 +699,85 @@ def test_only_the_itu_regions_are_licensed_only() -> None:
         "ITU2_70CM",
         "ITU3_70CM",
     }
+
+
+def _stale_plan(
+    lora: str, live_lora: dict[str, object], firmware: str = _FIRMWARE_2_8
+) -> ChangePlan:
+    template = _template(f"lora:\n  {lora}\n")
+    return _plan(template, sections={"lora": {"hop_limit": 5, **live_lora}}, firmware=firmware)
+
+
+def _stale_warnings(plan: ChangePlan) -> list[str]:
+    return [w.message for w in plan.warnings if w.code == "stale_channel_num"]
+
+
+@pytest.mark.parametrize(
+    ("lora", "live_lora"),
+    [
+        pytest.param(
+            "region: EU_868\n  modem_preset: LONG_FAST",
+            {"region": "EU_868", "modem_preset": "LONG_SLOW", "channel_num": 1},
+            id="preset-change",
+        ),
+        pytest.param(
+            "region: US\n  modem_preset: LONG_FAST",
+            {"region": "ANZ", "channel_num": 20},
+            id="region-change-in-range",
+        ),
+    ],
+)
+def test_a_grid_change_that_keeps_the_devices_channel_num_warns(
+    lora: str, live_lora: dict[str, object]
+) -> None:
+    messages = _stale_warnings(_stale_plan(lora, live_lora))
+
+    assert len(messages) == 1
+    assert f"lora.channel_num {live_lora['channel_num']}" in messages[0]
+
+
+@pytest.mark.parametrize(
+    ("lora", "live_lora"),
+    [
+        pytest.param(
+            "region: EU_868\n  modem_preset: LONG_FAST",
+            {"region": "EU_868", "modem_preset": "LONG_FAST", "channel_num": 1},
+            id="no-grid-change",
+        ),
+        pytest.param(
+            "region: EU_868\n  modem_preset: LONG_FAST\n  channel_num: 1",
+            {"region": "EU_868", "modem_preset": "LONG_SLOW", "channel_num": 2},
+            id="template-sets-it",
+        ),
+        pytest.param(
+            "region: EU_868\n  modem_preset: LONG_FAST",
+            {"region": "EU_868", "modem_preset": "LONG_SLOW", "channel_num": 0},
+            id="stored-zero",
+        ),
+    ],
+)
+def test_no_stale_channel_num_warning_otherwise(lora: str, live_lora: dict[str, object]) -> None:
+    assert _stale_warnings(_stale_plan(lora, live_lora)) == []
+
+
+@pytest.mark.parametrize(
+    ("firmware", "refused"),
+    [
+        pytest.param(_FIRMWARE_2_8, True, id="2.8"),
+        pytest.param("", True, id="unknown"),
+        pytest.param("2.7.26.54e0d8d", False, id="2.7-wraps"),
+    ],
+)
+def test_a_region_change_keeping_a_channel_num_above_the_new_slots_is_refused_on_2_8(
+    firmware: str, refused: bool
+) -> None:
+    """2.8 validates the whole lora config on a region change and restores the old one."""
+    lora = "region: EU_868\n  modem_preset: LONG_FAST"
+    live_lora = {"region": "US", "channel_num": 20}
+
+    if not refused:
+        assert len(_stale_warnings(_stale_plan(lora, live_lora, firmware))) == 1
+        return
+    with pytest.raises(PlanConflictError, match=r"keeps lora\.channel_num 20") as exc_info:
+        _stale_plan(lora, live_lora, firmware)
+    assert exc_info.value.field == "lora.channel_num"

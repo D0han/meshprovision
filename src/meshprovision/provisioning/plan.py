@@ -85,6 +85,7 @@ from meshprovision.provisioning.plan_lora import (
     lora_write_reboots,
     primary_name_slot_warning,
     radio_move_warning,
+    stale_channel_num_warning,
 )
 from meshprovision.provisioning.plan_security import (
     evaluate_lockdown,
@@ -657,6 +658,7 @@ def build_plan(inputs: PlanInputs) -> ChangePlan:
             known_only_warning(inputs),
             channel_num_wrap_warning(inputs),
             primary_name_slot_warning(inputs),
+            stale_channel_num_warning(inputs),
             ble_pin_leading_zero_warning(inputs),
         )
         if w is not None

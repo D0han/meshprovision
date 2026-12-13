@@ -60,6 +60,7 @@ class PlanWarningCode(StrEnum):
     CHANNEL_NUM_WRAPS = "channel_num_wraps"
     PRIMARY_NAME_MOVES_SLOT = "primary_name_moves_slot"
     BLE_PIN_UNUSABLE = "ble_pin_unusable"
+    STALE_CHANNEL_NUM = "stale_channel_num"
 
 
 @dataclass(frozen=True, slots=True)

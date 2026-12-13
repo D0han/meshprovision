@@ -344,7 +344,11 @@ unparseable version: 2.8.0 to 2.8.2 replace such a value with the slot
 the channel name picks and 2.8.3 and later with 0 (the default slot), or
 any 2.8 drops the whole `lora` write when it also changes the region, so the
 write could never be verified. Use 0 (the firmware picks the slot) or a
-slot in range. Older firmware keeps the value but wraps it onto a slot,
+slot in range. The same refusal covers a template without
+`lora.channel_num` that changes the region of a device whose own
+`channel_num` is above the new slot count; a region or preset change that
+keeps a smaller one is planned with a warning (`stale_channel_num`), as
+the number then names a slot of the new grid. Older firmware keeps the value but wraps it onto a slot,
 and the plan warns instead (`channel_num_wraps`). `mesh admin bootstrap`
 inherits this.
 
@@ -503,6 +507,7 @@ warning has none).
 | `peers_keep_old_key` | The plan writes a new node key on firmware before 2.8: other nodes keep the old key (see above) |
 | `channel_num_wraps` | `lora.channel_num` is above the preset's slot count on firmware before 2.8, which keeps it but wraps it onto a slot (on 2.8 the plan is refused, above) |
 | `primary_name_moves_slot` | The primary channel's name puts a preset with two frequency slots on another slot than an unnamed primary does (see [Configuration](configuration.md)) |
+| `stale_channel_num` | The plan changes `lora.region` or `modem_preset`, the template leaves `lora.channel_num` unset, and the device keeps a slot number of its old frequency grid: set `lora.channel_num` (0 lets the firmware pick) |
 | `ble_pin_unusable` | The node's BLE PIN starts with 0 and it is a known nRF52840 board on firmware before 2.8.3, which cannot pair with such a PIN (see [Troubleshooting](troubleshooting.md#ble)) |
 
 ## `mesh adopt`

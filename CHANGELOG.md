@@ -820,6 +820,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- A template without `lora.channel_num` that changes the region or preset
+  kept the device's own slot number unannounced. Such a plan now warns
+  `stale_channel_num`, and on firmware 2.8 (or an unknown version) a
+  region change is refused when that number is above the new slot count,
+  as 2.8 then drops the whole `lora` write.
 - `mesh provision` refuses (exit code 5, before anything is written) a
   change to an ITU (amateur) region on firmware 2.8 while the node's owner
   is not licensed: the firmware refuses such a region and drops the whole
