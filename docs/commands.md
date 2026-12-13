@@ -314,6 +314,11 @@ channel "Invalid", which takes the node off the default LongFast channel:
 `LONG_TURBO` before 2.7.17, the `LITE_*`, `NARROW_*`, `TINY_*` presets and
 `MEDIUM_TURBO` before 2.8.0. An unparseable firmware version is refused
 too. Update the node's firmware first, or pick another region or preset.
+On 2.8 and later a change to one of the ITU (amateur) regions is also
+refused while the node's owner is not licensed (`is_licensed`): the
+firmware refuses the region and drops the whole `lora` write. Licensed
+mode is turned on outside meshprovision (see
+[Firmware 2.8](firmware-compatibility.md#modem-presets-and-regions-by-firmware-version)).
 `mesh admin bootstrap` inherits this.
 
 A plan that writes `lora` with `lora.use_preset` and no

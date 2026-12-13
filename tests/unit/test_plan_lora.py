@@ -6,6 +6,7 @@ import pytest
 
 from meshprovision.config.template import TemplateConfig, load_template_text
 from meshprovision.errors import PlanConflictError
+from meshprovision.lora_regions import REGION_BANDS
 from meshprovision.provisioning import detect, plan_lora
 from meshprovision.provisioning.detect import LiveChannel
 from meshprovision.provisioning.plan import ChangePlan, FieldChange, PlanInputs, build_plan
@@ -653,3 +654,48 @@ def test_a_region_newer_firmware_dropped_is_refused_on_an_unreadable_version() -
         _plan(template, sections=_WRITES_LORA, firmware="")
 
     assert exc_info.value.field == "lora.region"
+
+
+@pytest.mark.parametrize(
+    ("live_region", "is_licensed", "refused"),
+    [
+        pytest.param("EU_868", False, True, id="unlicensed-change"),
+        pytest.param("EU_868", True, False, id="licensed-change"),
+        pytest.param("ITU1_70CM", False, False, id="already-there"),
+    ],
+)
+def test_an_amateur_region_needs_a_licensed_owner_on_2_8(
+    live_region: str, is_licensed: bool, refused: bool
+) -> None:
+    """Firmware 2.8 (checkConfigRegion) refuses a licensedOnly region to an unlicensed owner."""
+    template = _template("lora:\n  region: ITU1_70CM\n  modem_preset: NARROW_SLOW\n")
+    live = live_config_from_template(
+        template,
+        firmware_version="2.8.3.65961e2",
+        is_licensed=is_licensed,
+        security=make_security(),
+        section_overrides={"lora": {"region": live_region, "hop_limit": 5}},
+        channels=(_DEFAULT_PRIMARY,),
+    )
+    inputs = PlanInputs(live=live, template=template, state=detect.NodeState.PROVISIONED)
+
+    if not refused:
+        assert build_plan(inputs).section("lora") is not None
+        return
+    with pytest.raises(PlanConflictError, match="only a licensed owner") as exc_info:
+        build_plan(inputs)
+    assert exc_info.value.field == "lora.region"
+
+
+def test_only_the_itu_regions_are_licensed_only() -> None:
+    licensed = {name for name, band in REGION_BANDS.items() if band.licensed_only}
+
+    assert licensed == {
+        "ITU1_2M",
+        "ITU2_2M",
+        "ITU3_2M",
+        "ITU2_125CM",
+        "ITU1_70CM",
+        "ITU2_70CM",
+        "ITU3_70CM",
+    }

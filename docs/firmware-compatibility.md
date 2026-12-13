@@ -142,6 +142,24 @@ one a template without a preset keeps): see
 [`mesh provision`](commands.md#mesh-provision) and
 [the `lora` fields](configuration.md#lora).
 
+The ITU regions are amateur bands: firmware 2.8 lets only a licensed
+owner (`User.is_licensed`) set one, refusing the region change and
+dropping the whole `lora` write otherwise (`checkConfigRegion`,
+`RegionProfile::licensedOnly`, read in the source at 2.8.0 and 2.8.3), so
+`mesh provision` refuses such a change for an unlicensed owner.
+meshprovision never turns licensed mode on: do that outside it (the
+Meshtastic app's or CLI's ham mode, or the owner's `is_licensed`), and
+only if the operator holds an amateur licence. Each `mesh provision`
+then writes the owner's `is_licensed` back unchanged. Enabling it on a
+node whose region is set re-derives or regenerates the node key
+(`generateCryptoKeyPair`): a node whose id is not yet derived from its
+key changes id (the firmware warns `LICENSED_IDENTITY_WILL_CHANGE`), so
+run [`mesh db renumber`](commands.md#mesh-db) as after any renumber. Ham
+mode also changes settings of its own (`lora.override_frequency`,
+`tx_power`, `override_duty_cycle`, `device.rebroadcast_mode` `LOCAL_ONLY`,
+`node_info_broadcast_secs` 600, channel keys): the next `mesh provision`
+sets back those the template sets. Not tried on a device.
+
 Two regions had a different power limit in older firmware: `EU_433`
 12 dBm before 2.7.11 (10 dBm since), and `TH` 16 dBm with no duty-cycle
 limit before 2.7.21 (27 dBm and 10 % since). `EU_868`'s, 27 dBm and 10 %,

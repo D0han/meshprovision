@@ -84,6 +84,9 @@ class RegionBand:
         override_slot: A slot fixed by the region (1-based), or 0 when
             the primary channel's name picks it.
         wide: Whether this is a 2.4 GHz region, with wider bandwidths.
+        licensed_only: Whether firmware 2.8 lets only a licensed owner
+            (``User.is_licensed``) set the region
+            (``RegionProfile::licensedOnly``, the amateur ``ITU*`` bands).
     """
 
     start_hz: int
@@ -95,6 +98,7 @@ class RegionBand:
     padding_hz: int = 0
     override_slot: int = 0
     wide: bool = False
+    licensed_only: bool = False
 
 
 def _std(start_hz: int, end_hz: int, duty_cycle: float = 100) -> RegionBand:
@@ -110,6 +114,7 @@ def _ham(start_hz: int, end_hz: int, override_slot: int, *, tiny: bool) -> Regio
         default_preset="TINY_FAST" if tiny else "NARROW_SLOW",
         padding_hz=2_200 if tiny else 18_750,
         override_slot=override_slot,
+        licensed_only=True,
     )
 
 

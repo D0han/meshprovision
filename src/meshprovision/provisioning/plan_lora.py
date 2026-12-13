@@ -372,6 +372,33 @@ def primary_name_slot_warning(inputs: PlanInputs) -> PlanWarning | None:
     )
 
 
+def _licensed_region_problem(inputs: PlanInputs) -> PlanConflictError | None:
+    """Refuse a change to a licensed-only region while the owner is not licensed.
+
+    Firmware 2.8 refuses such a region change (``checkConfigRegion``,
+    2.8.0 to 2.8.3) and then discards the whole ``lora`` write
+    (``AdminModule`` set_config lora). Older firmware has no plan for
+    these regions at all (:func:`_region_problem`).
+    """
+    lora = inputs.template.lora
+    live = inputs.live
+    band = REGION_BANDS.get(lora.region)
+    if band is None or not band.licensed_only or live.is_licensed:
+        return None
+    if live.value("lora", "region") == lora.region:
+        return None
+    return PlanConflictError(
+        f"lora.region {lora.region} is an amateur band only a licensed owner may use, and "
+        f"this node's owner is not licensed: firmware 2.8 refuses the region change and drops "
+        "the whole lora write.",
+        field="lora.region",
+        hint=(
+            "Enable licensed (ham) mode on the node outside meshprovision first, if the "
+            "operator holds an amateur licence; see docs/firmware-compatibility.md."
+        ),
+    )
+
+
 def lora_firmware_refusal(inputs: PlanInputs, *, writes_lora: bool) -> PlanConflictError | None:
     """Refuse writing a region or preset the device's firmware cannot run.
 
@@ -408,6 +435,9 @@ def lora_firmware_refusal(inputs: PlanInputs, *, writes_lora: bool) -> PlanConfl
             field="lora.region",
             hint="Update this node's firmware first, or set another region in the template.",
         )
+    licensing = _licensed_region_problem(inputs)
+    if licensing is not None:
+        return licensing
     preset = lora.modem_preset
     problem = _preset_problem(preset, version) if lora.use_preset and preset else None
     if problem is not None:

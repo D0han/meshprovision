@@ -820,6 +820,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- `mesh provision` refuses (exit code 5, before anything is written) a
+  change to an ITU (amateur) region on firmware 2.8 while the node's owner
+  is not licensed: the firmware refuses such a region and drops the whole
+  `lora` write, which then could never verify. Licensed mode is turned on
+  outside meshprovision; [Firmware 2.8](docs/firmware-compatibility.md)
+  says what that changes, including a possible new node id.
 - `security.packet_signature_policy` is no longer written to a firmware
   2.8 build without XEdDSA signing (most STM32WL boards), which reports
   `has_xeddsa` false in its device metadata and stores `COMPATIBLE`
