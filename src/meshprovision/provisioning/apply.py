@@ -301,7 +301,12 @@ def _unconfirmed_after_failed_commit(
     The commit may have landed even though it raised (the bytes may have
     left the host). Nothing is re-read either: an open transaction holds
     its writes in memory only, so a reconnect could read back values a
-    reboot then discards.
+    reboot then discards. Firmware 2.8 also saves an abandoned
+    transaction by itself, without a reboot, when the first admin
+    message arrives 60 s or more after its last write
+    (``AdminModule::expireStaleEditTransaction``, 2.8.0 to 2.8.3 and
+    ``develop``; 2.7.26 has none): whether the writes persist or are
+    lost then depends on what reaches the node first, that or a reboot.
 
     Args:
         plan: The plan being applied.
@@ -322,7 +327,8 @@ def _unconfirmed_after_failed_commit(
             "sent outside the settings transaction; not verified because the commit failed"
             if section == "default_channel"
             else "sent inside the settings transaction, but the commit failed; "
-            "the device may or may not have saved it",
+            "the device may or may not have saved it (firmware 2.8 saves it on the "
+            "first admin message 60 s or more later, unless it reboots first)",
         )
         for section in sent
         if section not in recorded

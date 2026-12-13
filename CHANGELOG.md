@@ -444,6 +444,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- A failed settings-transaction commit: the `unconfirmed` result and
+  [`mesh provision`](docs/commands.md#mesh-provision) say that firmware 2.8
+  saves an abandoned transaction by itself on the first admin message 60 s
+  or more after its last write (no reboot), so on 2.8 wait 60 s and re-run
+  instead of power-cycling; the power-cycle advice stays for older
+  firmware.
 - The refusal of a `lora.channel_num` above the preset's slot count on
   firmware 2.8 says what the firmware stores instead: 2.8.0 to 2.8.2 the
   slot the channel name picks, 2.8.3 and later 0 (the default slot).

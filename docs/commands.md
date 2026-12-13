@@ -414,8 +414,15 @@ the settings transaction fails, each section already sent is reported
 `unconfirmed` (the device may or may not have saved it) and is not
 re-read: the writes may sit only in the device's memory, where a power
 loss drops them, yet a re-run would read them as current and plan
-nothing. Power-cycle the device (this discards any unsaved settings),
-then run `mesh provision` again. Disconnect other clients, such as the
+nothing. On firmware before 2.8, power-cycle the device (this discards
+any unsaved settings), then run `mesh provision` again. Firmware 2.8
+and later save an abandoned transaction by themselves, without a reboot,
+when the first admin message from any client arrives 60 s or more after
+its last write (read in the firmware source, 2.8.0 to 2.8.3; not tried
+on a device), so whether such writes persist or are lost depends on
+timing: wait at least 60 s, then run `mesh provision` again. Its first
+admin message makes the firmware save them, so what the re-run reads is
+what the node keeps, and it plans whatever still differs. Disconnect other clients, such as the
 phone app, while provisioning: the firmware has one settings
 transaction for every client, so their writes would be committed with
 ours. Whenever a `security`
