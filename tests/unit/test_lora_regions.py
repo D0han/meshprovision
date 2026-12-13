@@ -214,6 +214,31 @@ def test_the_default_slot_at_boot_is_the_preset_names(
 
 
 @pytest.mark.parametrize(
+    ("region", "preset", "channel_num", "primary_name", "default"),
+    [
+        pytest.param("EU_868", "LONG_MODERATE", 1, "ours", True, id="named-primary-slot"),
+        pytest.param("EU_868", "LONG_MODERATE", 2, "ours", False, id="preset-slot-not-named"),
+        pytest.param("EU_868", "LONG_MODERATE", 2, "", True, id="unnamed-is-preset-slot"),
+        pytest.param("EU_868", "LONG_MODERATE", 2, "Default", True, id="legacy-default-name"),
+        pytest.param("EU_868", "LONG_MODERATE", 3, "ours", True, id="above-slot-count"),
+        pytest.param("US", "LONG_FAST", 47, "ours", True, id="us-named"),
+        pytest.param("US", "LONG_FAST", 20, "ours", False, id="us-preset-slot"),
+        pytest.param("EU_N_868", "NARROW_SLOW", 1, "ours", True, id="region-slot"),
+        pytest.param("UA_868", "LONG_FAST", 1, "ours", None, id="no-plan"),
+    ],
+)
+def test_from_2_8_3_the_default_slot_at_boot_is_the_primary_names(
+    region: str, preset: str, channel_num: int, primary_name: str, default: bool | None
+) -> None:
+    """2.8.3 (968692d82) runs the boot check after the channels load."""
+    is_default = lora_regions.boot_uses_default_slot(
+        region, preset, channel_num, primary_name=primary_name
+    )
+
+    assert is_default is default
+
+
+@pytest.mark.parametrize(
     ("preset", "name", "slot"),
     [
         ("LONG_MODERATE", "", 2),

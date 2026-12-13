@@ -263,12 +263,33 @@ def test_the_telemetry_minimum_follows_each_firmwares_boot_check(
 def test_on_2_8_the_telemetry_minimum_follows_the_presets_frequency_slot(
     lora: str, channel_num: int, raised: bool
 ) -> None:
-    """At boot 2.8 hashes the preset's name, not the primary's (channels load later)."""
+    """With an unnamed primary the boot slot is the preset name's, on 2.8.0 to 2.8.3 alike."""
     template = _template(f"lora:\n  {lora}\ntelemetry:\n  device_update_interval: 600\n")
 
     warnings = _boot_warnings(_plan(template, sections={"lora": {"channel_num": channel_num}}))
 
     assert warnings == ([("telemetry", "device_update_interval")] if raised else [])
+
+
+@pytest.mark.parametrize(
+    ("firmware", "raised"),
+    [
+        pytest.param("2.8.2.4c89b69", False, id="2.8.2-hashes-the-preset"),
+        pytest.param("2.8.3.65961e2", True, id="2.8.3-hashes-the-primary"),
+    ],
+)
+def test_the_boot_slot_follows_the_primary_name_from_2_8_3(firmware: str, raised: bool) -> None:
+    """A named private primary, a default secondary and channel_num on the name's slot."""
+    template = _template(
+        "lora:\n  modem_preset: LONG_MODERATE\ntelemetry:\n  device_update_interval: 600\n"
+    )
+    channels = (_PRIVATE_PRIMARY, LiveChannel(index=1, default_key=True))
+
+    plan = _plan(
+        template, channels=channels, sections={"lora": {"channel_num": 1}}, firmware=firmware
+    )
+
+    assert _boot_warnings(plan) == ([("telemetry", "device_update_interval")] if raised else [])
 
 
 def test_a_primary_that_stops_sharing_after_the_commit_still_counts_as_sharing() -> None:
@@ -321,7 +342,8 @@ def test_the_boot_check_firmware_floors() -> None:
         plan_firmware.BOOT_PRESET_CHECK_MIN_FIRMWARE,
         plan_firmware.BOOT_POSITION_FLOOR_MIN_FIRMWARE,
         plan_firmware.BOOT_ROUTER_FLOOR_MIN_FIRMWARE,
-    ) == ((2, 8, 0), (2, 7, 20), (2, 7, 18), (2, 7, 21))
+        plan_firmware.BOOT_SLOT_PRIMARY_NAME_MIN_FIRMWARE,
+    ) == ((2, 8, 0), (2, 7, 20), (2, 7, 18), (2, 7, 21), (2, 8, 3))
 
 
 def test_the_boot_minimums() -> None:

@@ -811,6 +811,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- The boot-time telemetry minimum on firmware 2.8.3 and later: from 2.8.3
+  (968692d82) the boot check of the default frequency slot hashes the
+  primary channel's name, not the preset's, so a node with a named primary
+  and a default secondary channel on a pinned `channel_num` was predicted
+  wrongly (the verify then reported the raised interval unconfirmed).
+  2.8.0 to 2.8.2 keep the preset-name rule.
 - `mesh provision` draws a new BLE PIN from 100000 to 999999: nRF52
   firmware before 2.8.3 drops a PIN's leading zero, so about one PIN in
   ten could not pair with an nRF52 node (it paired with a random passkey).

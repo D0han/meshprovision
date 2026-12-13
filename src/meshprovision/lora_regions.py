@@ -386,6 +386,10 @@ def frequency_slot_count(region: str, preset: str, *, firmware_2_8: bool) -> int
     return floor(slots + Fraction(1, 2))
 
 
+LEGACY_DEFAULT_CHANNEL_NAME: Final[str] = "Default"
+"""A primary channel name the firmware reads as no name (``Channels::fixupChannel``)."""
+
+
 def name_slot(region: str, preset: str, name: str, *, firmware_2_8: bool) -> int | None:
     """Return the frequency slot a primary channel's name picks for ``preset`` in ``region``.
 
@@ -438,21 +442,29 @@ def slot_frequency_hz(region: str, preset: str, slot: int) -> int | None:
     return band.start_hz + band.padding_hz + bandwidth // 2 + (slot - 1) * width
 
 
-def boot_uses_default_slot(region: str, preset: str, channel_num: int) -> bool | None:
+def boot_uses_default_slot(
+    region: str, preset: str, channel_num: int, *, primary_name: str | None = None
+) -> bool | None:
     """Tell whether firmware 2.8 counts ``channel_num`` as the default slot at boot.
 
-    ``NodeDB::loadFromDisk`` runs ``RadioInterface::clampConfigLora`` before
-    it loads the channels, so the channel name that check hashes is the
-    preset's own (``Channels::getName`` of a channel with no name), whatever
-    the primary channel is called. ``channel_num`` 0, the region's own slot,
-    the preset name's slot, and one above the slot count (which the check
-    replaces with that slot) count as default (``checkOrClampConfigLora``,
-    2.8.0 and 2.8.3).
+    ``channel_num`` 0, one above the slot count (which the check clears or
+    replaces), and the slot the channel name picks count as default
+    (``checkOrClampConfigLora``). Which name: 2.8.0 to 2.8.2 run the boot
+    check (``RadioInterface::clampConfigLora`` in ``NodeDB::loadFromDisk``)
+    before the channels load, so it hashes the preset's own name, whatever
+    the primary channel is called; from 2.8.3 (968692d82) it runs once
+    they are loaded (``clampLoadedLoraConfig``) and hashes the primary
+    channel's name, a legacy ``"Default"`` read as no name. A region with
+    a slot of its own uses that slot: 2.8.0 to 2.8.2 whatever the slot
+    count, 2.8.3 only when the preset has that many slots, else the name's
+    (``resolveFrequencySlot``).
 
     Args:
         region: The region name.
         preset: The preset name.
         channel_num: The stored ``channel_num``.
+        primary_name: The primary channel's name (``""`` for none) on
+            firmware 2.8.3 and later; ``None`` for 2.8.0 to 2.8.2.
 
     Returns:
         Whether the slot is the default one, or ``None`` for a region
@@ -464,10 +476,13 @@ def boot_uses_default_slot(region: str, preset: str, channel_num: int) -> bool |
         return None
     if channel_num == 0 or channel_num > slots:
         return True
-    if band.override_slot > 0:
-        return channel_num == band.override_slot
-    name = PRESET_CHANNEL_NAMES.get(preset, UNKNOWN_PRESET_NAME)
-    return channel_num - 1 == djb2(name) % slots
+    if primary_name is None:
+        if band.override_slot > 0:
+            return channel_num == band.override_slot
+        name = PRESET_CHANNEL_NAMES.get(preset, UNKNOWN_PRESET_NAME)
+        return channel_num - 1 == djb2(name) % slots
+    name = "" if primary_name == LEGACY_DEFAULT_CHANNEL_NAME else primary_name
+    return channel_num == name_slot(region, preset, name, firmware_2_8=True)
 
 
 def duty_cycle_limit(region: str) -> str | None:

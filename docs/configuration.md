@@ -115,11 +115,13 @@ first channel that shares a position is a default one,
 intervals firmware before 2.7.20 looks at the primary channel alone, with
 no other condition; 2.7.20 to 2.7.26 at every channel, but only with
 `lora.use_preset` on and no `lora.override_frequency`; 2.8 also needs the
-preset's frequency slot, which at boot it takes from the preset's name
-whatever the primary channel is called, counting `channel_num` 0 or one
-above the slot count as that slot too (so in `EU_868` every `channel_num`
-is that slot on a 250 kHz preset, while `LONG_SLOW` has it at 1 and
-`LONG_MODERATE` at 2). 0
+default frequency slot, counting `channel_num` 0 or one above the slot
+count as that slot too. At boot 2.8.0 to 2.8.2 take that slot from the
+preset's name whatever the primary channel is called (so in `EU_868`
+every `channel_num` is that slot on a 250 kHz preset, while `LONG_SLOW`
+has it at 1 and `LONG_MODERATE` at 2); from 2.8.3 it is the slot the
+primary channel's name picks, the preset's name for an unnamed primary.
+0
 means the firmware's default and is never raised. Such a value is still
 written as given, since it holds on any other channel: the plan warns
 (`interval_raised_at_boot`), the verify after the commit's reboot

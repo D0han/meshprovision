@@ -21,8 +21,8 @@ re-exported here.
 
 Pure, like :mod:`~meshprovision.provisioning.plan`: no I/O, no device
 access, and nothing from ``meshtastic``. Firmware references are to
-``meshtastic/firmware`` 2.8.3 (``master`` at 51ac6ea) unless a version is
-named; nothing here was tried on a device.
+``meshtastic/firmware`` 2.8.3 (tag ``v2.8.3.65961e2``) unless a version
+is named; nothing here was tried on a device.
 """
 
 from __future__ import annotations
@@ -50,6 +50,7 @@ __all__ = [
     "BOOT_PRESET_CHECK_MIN_FIRMWARE",
     "BOOT_ROUTER_FLOOR_MIN_FIRMWARE",
     "BOOT_SLOT_CHECK_MIN_FIRMWARE",
+    "BOOT_SLOT_PRIMARY_NAME_MIN_FIRMWARE",
     "MAX_INTERVAL_MIN_FIRMWARE",
     "MAX_INTERVAL_SECS",
     "OLD_MAX_INTERVAL_SECS",
@@ -95,6 +96,9 @@ BOOT_SLOT_CHECK_MIN_FIRMWARE: Final[tuple[int, int, int]] = (2, 8, 0)
 
 BOOT_PRESET_CHECK_MIN_FIRMWARE: Final[tuple[int, int, int]] = (2, 7, 20)
 """First firmware whose boot telemetry check needs the preset (``hasDefaultChannel``)."""
+
+BOOT_SLOT_PRIMARY_NAME_MIN_FIRMWARE: Final[tuple[int, int, int]] = (2, 8, 3)
+"""First firmware whose boot slot check hashes the primary channel's name (968692d82)."""
 
 BOOT_FLOOR_ROUTER_ROLES: Final[frozenset[str]] = frozenset({"ROUTER", "ROUTER_LATE"})
 """The roles ``IF_ROUTER`` (``Default.h``) gives the higher floors."""
@@ -348,8 +352,10 @@ def _telemetry_floor_applies(inputs: PlanInputs, preset_name: str) -> bool:
     From 2.8.0 ``NodeDB::loadFromDisk`` runs ``RadioInterface::clampConfigLora``
     before the check, so ``Channels::hasDefaultChannel`` needs the preset,
     no ``override_frequency`` and the default frequency slot (see
-    :func:`~meshprovision.lora_regions.boot_uses_default_slot`; in a region
-    without a plan there, only ``channel_num`` 0 is taken as that slot).
+    :func:`~meshprovision.lora_regions.boot_uses_default_slot`, which from
+    :data:`BOOT_SLOT_PRIMARY_NAME_MIN_FIRMWARE` hashes the primary
+    channel's name, before it the preset's; in a region without a plan
+    there, only ``channel_num`` 0 is taken as that slot).
     At 2.7.20 to 2.7.26 the slot is not computed yet at boot (its initial
     value is "default"), so ``channel_num`` does not matter; before 2.7.20
     the check is ``isDefaultChannel`` on the primary (index 0) alone, with
@@ -373,7 +379,11 @@ def _telemetry_floor_applies(inputs: PlanInputs, preset_name: str) -> bool:
     )
     preset = str(lora.modem_preset or live.value("lora", "modem_preset"))
     stored = channel_num if isinstance(channel_num, int) else 0
-    default_slot = boot_uses_default_slot(lora.region, preset, stored)
+    primary_name = None
+    if version >= BOOT_SLOT_PRIMARY_NAME_MIN_FIRMWARE:
+        primary = next((c for c in live.channels if c.index == 0), None)
+        primary_name = primary.name if primary is not None else ""
+    default_slot = boot_uses_default_slot(lora.region, preset, stored, primary_name=primary_name)
     return not channel_num if default_slot is None else default_slot
 
 
