@@ -297,8 +297,10 @@ def _stale_channel_num(inputs: PlanInputs) -> tuple[int, str] | None:
     """Return the device's ``channel_num`` and the new preset when a grid change keeps it.
 
     Only with ``use_preset``, a template without ``lora.channel_num``, a
-    stored slot above 0, and a template region or preset other than the
-    device's.
+    stored slot above 0, no ``lora.override_frequency`` on the device (the
+    firmware ignores and never checks ``channel_num`` then,
+    ``checkOrClampConfigLora`` 2.8.0 to 2.8.3), and a template region or
+    preset other than the device's.
     """
     lora = inputs.template.lora
     live = inputs.live
@@ -306,6 +308,8 @@ def _stale_channel_num(inputs: PlanInputs) -> tuple[int, str] | None:
     if lora.channel_num is not None or not lora.use_preset:
         return None
     if not isinstance(stored, int) or isinstance(stored, bool) or stored <= 0:
+        return None
+    if live.value("lora", "override_frequency"):
         return None
     live_preset = live.value("lora", "modem_preset")
     preset_changes = lora.modem_preset is not None and lora.modem_preset != live_preset

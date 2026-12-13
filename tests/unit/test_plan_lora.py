@@ -781,3 +781,13 @@ def test_a_region_change_keeping_a_channel_num_above_the_new_slots_is_refused_on
     with pytest.raises(PlanConflictError, match=r"keeps lora\.channel_num 20") as exc_info:
         _stale_plan(lora, live_lora, firmware)
     assert exc_info.value.field == "lora.channel_num"
+
+
+def test_a_region_change_with_override_frequency_keeps_the_channel_num_unchecked() -> None:
+    """Firmware checks channel_num only when override_frequency is 0 (checkOrClampConfigLora)."""
+    lora = "region: EU_868\n  modem_preset: LONG_FAST"
+    live_lora = {"region": "US", "channel_num": 50, "override_frequency": 869.5}
+
+    plan = _stale_plan(lora, live_lora)
+
+    assert plan.section("lora") is not None
