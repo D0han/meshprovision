@@ -444,6 +444,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- The `meshtastic` dependency now pins `meshtastic/python` commit
+  `c02cc5523925a348e50e46151fb67511bd9be2a4` (2026-12-10, protobufs
+  v2.8.3) instead of `0a18357` (protobufs v2.8.1). It names hardware models
+  `NODARA`, `HELTEC_MESH_POCKET_V2` and `VIRTUAL_NODE` and serial mode
+  `MODBUS`; no enum value was renamed or removed. An existing checkout must
+  reinstall it: `pip install --force-reinstall --no-deps "meshtastic @
+  git+https://github.com/meshtastic/python.git@c02cc5523925a348e50e46151fb67511bd9be2a4"`
+  (see [Installation](docs/installation.md#updating));
+  `tests/unit/test_pinned_meshtastic.py` now checks for `NODARA` (151).
+- The template's `lora.tx_power` accepts up to 36 dBm (was 30), the
+  maximum the v2.8.3 protobufs give and `NZ_865`'s region limit in the
+  firmware since 2.7; a value above the region's limit still gets the
+  `tx_power_limited_by_region` plan warning.
 - `scripts/update_known_bad_keys.py` prints the blocklist file it compares
   against and the file it wrote, and its `--target` help and
   [Security](docs/security.md) say that its default never looks next to the

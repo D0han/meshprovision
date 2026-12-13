@@ -193,7 +193,8 @@ _FALLBACK_ROLE: Final[dict[str, int]] = {
 }
 
 # ITU1_70CM through ITU2_125CM (34-37) verified 2026-11-07 against meshtastic
-# commit 0a1835760c2437314a2d3544bbdd8b6fead559bc, the pinned dependency.
+# commit 0a1835760c2437314a2d3544bbdd8b6fead559bc and unchanged at
+# c02cc5523925a348e50e46151fb67511bd9be2a4 (2026-12-10), the pinned dependency.
 _FALLBACK_REGION: Final[dict[str, int]] = {
     "UNSET": 0,
     "US": 1,
@@ -316,7 +317,8 @@ _FALLBACK_REBROADCAST_MODE: Final[dict[str, int]] = {
 }
 
 # TINY_FAST through MEDIUM_TURBO (14-16) verified 2026-11-07 against meshtastic
-# commit 0a1835760c2437314a2d3544bbdd8b6fead559bc, the pinned dependency.
+# commit 0a1835760c2437314a2d3544bbdd8b6fead559bc and unchanged at
+# c02cc5523925a348e50e46151fb67511bd9be2a4 (2026-12-10), the pinned dependency.
 _FALLBACK_MODEM_PRESET: Final[dict[str, int]] = {
     "LONG_FAST": 0,
     "LONG_SLOW": 1,
@@ -344,7 +346,7 @@ _FALLBACK_GPS_MODE: Final[dict[str, int]] = {
 }
 
 # Verified 2026-10-02 against meshtastic commit be366660 and unchanged at
-# 0a1835760c2437314a2d3544bbdd8b6fead559bc (2026-11-02), meshtastic/python's
+# c02cc5523925a348e50e46151fb67511bd9be2a4 (2026-12-10), meshtastic/python's
 # unreleased master branch -- see pyproject.toml. Not yet in any tagged PyPI release.
 _FALLBACK_PACKET_SIGNATURE_POLICY: Final[dict[str, int]] = {
     "PACKET_SIGNATURE_POLICY_COMPATIBLE": 0,

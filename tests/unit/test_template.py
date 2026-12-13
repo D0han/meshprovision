@@ -888,6 +888,16 @@ def test_load_template_text_lets_a_key_override_a_merged_one() -> None:
     assert load_template_text(text, source="<test>").lora.hop_limit == 4
 
 
+def test_tx_power_accepts_the_36_dbm_the_firmware_allows_and_no_more() -> None:
+    # NZ_865's region limit (RadioInterface.cpp RDEF, 2.7 to 2.8.3) and the
+    # v2.8.3 protobuf field metadata maximum.
+    template = "version: 1\nlora:\n  region: NZ_865\n  modem_preset: LONG_FAST\n  tx_power: {}\n"
+
+    assert load_template_text(template.format(36), source="<test>").lora.tx_power == 36
+    with pytest.raises(TemplateValidationError):
+        load_template_text(template.format(37), source="<test>")
+
+
 @pytest.mark.parametrize(
     ("lora", "expected"),
     [

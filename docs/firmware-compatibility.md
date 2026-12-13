@@ -11,24 +11,27 @@ version, when a `lora` write reboots the node, and the late rebroadcasts
 of 64-bit Linux nodes before 2.7.13.
 
 **The `meshtastic` library is pinned to a commit, not a release.** The
-newest PyPI release when this was checked (2026-11-02), 2.7.11, has no
+newest PyPI release when this was checked (2026-12-13), 2.7.11, has no
 firmware 2.8 protobuf fields, so `pyproject.toml` pins `meshtastic` to
-commit `0a18357` of `meshtastic/python`'s unreleased `master` branch
-(protobufs v2.8.1). That commit carries the 2.8 schema:
+commit `c02cc55` (2026-12-10) of `meshtastic/python`'s unreleased
+`master` branch (protobufs v2.8.3). That commit carries the 2.8 schema:
 `security.packet_signature_policy` (XEdDSA packet signing, a template
 field), the `TINY_FAST`/`TINY_SLOW`/`MEDIUM_TURBO` modem presets and the
-new amateur-band regions. The v2.8.1 schema adds four hardware models
+new amateur-band regions. The v2.8.1 schema added four hardware models
 (`T_CONNECT_PRO`, `AXIOMETA_GENESIS_MINI`, `MAKERFABS_NOMAD_TERMINAL`,
-`THINKNODE_MX`), which meshprovision names like any other; their
-chipset shows as unknown. Firmware 2.8.2 (prerelease, 2026-11-01) speaks
-protobufs a little past v2.8.1 (submodule `8d0ed0c`): the only additions
-a device can report are hardware model `NODARA` (151) and serial mode
-`MODBUS`; no library release or commit carries them yet, so a NODARA
-board shows an empty model name with its raw number. meshprovision reads
-its region/role/hardware tables from the *installed* library's enums
-(`enums.py`), so these need no code of their own. Once a 2.8-compatible
-release lands on PyPI, the pin goes back to a normal version constraint
-(after the full test suite, which catches silent enum renames such as
+`THINKNODE_MX`); v2.8.3 adds `NODARA` (151), `HELTEC_MESH_POCKET_V2`
+(152) and `VIRTUAL_NODE` (254), serial mode `MODBUS` and
+`lora.transparent_mode` (not a template field; a provisioning write keeps
+the device's value). meshprovision names the new models like any other;
+their chipset shows as unknown. No enum value was renamed or removed
+between the previous pin (`0a18357`, protobufs v2.8.1) and this one. The
+v2.8.3 field metadata raises `lora.tx_power`'s maximum from 30 to 36 dBm
+(`NZ_865`'s limit at every firmware since 2.7), so the template accepts
+up to 36. meshprovision reads its region/role/hardware tables from the
+*installed* library's enums (`enums.py`), so these need no code of their
+own. Once a 2.8-compatible release lands on PyPI, the pin goes back to a
+normal version constraint (after the full test suite, which catches
+silent enum renames such as
 `SENSELORA_RP2040` -> `MAKERFABS_TRACKER`).
 
 **Fixed already:** `long_name`'s enforced limit dropped from 39 to 25

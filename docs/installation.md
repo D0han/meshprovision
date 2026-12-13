@@ -61,7 +61,7 @@ previous commit in an existing virtualenv. After a pull that changes the
 pin in `pyproject.toml`, reinstall it explicitly:
 
 ```bash
-pip install --force-reinstall --no-deps "meshtastic @ git+https://github.com/meshtastic/python.git@0a1835760c2437314a2d3544bbdd8b6fead559bc"
+pip install --force-reinstall --no-deps "meshtastic @ git+https://github.com/meshtastic/python.git@c02cc5523925a348e50e46151fb67511bd9be2a4"
 ```
 
 With `pipx`, run the same command through

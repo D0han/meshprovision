@@ -332,7 +332,7 @@ class LoraSection(BaseModel):
     modem_preset: str | None = "LONG_FAST"
     hop_limit: int = Field(default=3, ge=0, le=7)
     tx_enabled: bool = True
-    tx_power: int | None = Field(default=None, ge=0, le=30)
+    tx_power: int | None = Field(default=None, ge=0, le=36)
     channel_num: int | None = Field(default=None, ge=0)
     frequency_offset: float | None = None
     override_duty_cycle: bool = False

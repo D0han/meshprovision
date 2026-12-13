@@ -26,12 +26,12 @@ classifiers = [
 dependencies = [
   # Pinned to a specific commit on meshtastic/python's unreleased master
   # branch (not an official PyPI release -- 2.7.11 is still latest there):
-  # the tip carrying protobufs v2.8.1 (2026-10-03), originally pinned
+  # c02cc55 (2026-12-10), carrying protobufs v2.8.3; originally pinned
   # specifically to get SecurityConfig.packet_signature_policy, a firmware
   # 2.8 protobuf field not in any tagged release yet. See
   # ~/.claude/projects/-home-claude-meshprovision/memory/firmware_28_compatibility.md
   # for why, and re-evaluate once an official 2.8-compatible release lands.
-  "meshtastic @ git+https://github.com/meshtastic/python.git@0a1835760c2437314a2d3544bbdd8b6fead559bc",
+  "meshtastic @ git+https://github.com/meshtastic/python.git@c02cc5523925a348e50e46151fb67511bd9be2a4",
   # Lower bounds are the oldest releases the test suite passes on (round
   # 65, measured on Python 3.11): click 8.2 for the CLI tests, httpx 0.25
   # (the first on httpcore 1); the others with every test passing at that
