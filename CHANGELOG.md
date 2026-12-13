@@ -444,6 +444,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- [Firmware 2.8](docs/firmware-compatibility.md) is checked against the
+  firmware source at release 2.8.3 and `develop` 1620563: the node-identity
+  points are re-verified there, and it records what is new (a renumbered
+  node announcing its new id at once on `develop`, the `AUTO` front-end
+  mode default, hardware models the library does not name yet).
 - A failed settings-transaction commit: the `unconfirmed` result and
   [`mesh provision`](docs/commands.md#mesh-provision) say that firmware 2.8
   saves an abandoned transaction by itself on the first admin message 60 s

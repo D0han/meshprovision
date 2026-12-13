@@ -23,7 +23,10 @@ new amateur-band regions. The v2.8.1 schema added four hardware models
 (152) and `VIRTUAL_NODE` (254), serial mode `MODBUS` and
 `lora.transparent_mode` (not a template field; a provisioning write keeps
 the device's value). meshprovision names the new models like any other;
-their chipset shows as unknown. No enum value was renamed or removed
+their chipset shows as unknown. Firmware 2.8.3 also knows
+`MESHNOLOGY_W15` (153) and `M5STACK_SOLAR_NODE` (154), which no library
+commit carries yet: such a board shows an empty model name with its raw
+number. No enum value was renamed or removed
 between the previous pin (`0a18357`, protobufs v2.8.1) and this one. The
 v2.8.3 field metadata raises `lora.tx_power`'s maximum from 30 to 36 dBm
 (`NZ_865`'s limit at every firmware since 2.7), so the template accepts
@@ -62,6 +65,13 @@ are not affected. meshprovision now draws PINs from 100000 to 999999 and
 warns `ble_pin_unusable` when a row's PIN starts with 0 on a known
 nRF52840 board before 2.8.3 (see
 [Troubleshooting](troubleshooting.md#ble)).
+
+**Informational, no code change needed: `lora.fem_lna_mode`.** From
+2.8.3 a factory-fresh board with a LoRa front-end module defaults to the
+new `AUTO` mode (3) instead of `ENABLED` (`NodeDB.cpp`
+`installDefaultConfig`, verified at v2.8.3). It is not a template field,
+so a provisioning write keeps the device's value, and the pinned library
+names it.
 
 **Informational, no code change needed:** a new node whose region is first
 set to US **from the device's own on-screen menu** now starts on the
@@ -198,9 +208,13 @@ Firmware 2.8 derives a node's id from its public key. This changes what
 included. What is known, and how sure:
 
 **Verified** means read in the firmware source at tags `v2.8.0.47db0e3`,
-`v2.8.1.8e6a88d` and `v2.8.2.4c89b69` (and `develop` as of 2026-10-31);
-**unverified** means inferred, not read end to end. **Nothing here was
-tried on a device.**
+`v2.8.1.8e6a88d`, `v2.8.2.4c89b69` and `v2.8.3.65961e2` (the last
+release, checked 2026-12-13) and on `develop` at `1620563`; a point marked
+with one version was read there only. **Unverified** means inferred, not
+read end to end. **Nothing here was tried on a device.** Rechecked at
+v2.8.3 and develop 1620563 (*verified*): `createNewIdentity()`, the
+bare key-rotation rule, the key clamping and the own-number drop below
+are unchanged; what 2.8.3 and develop change is noted in place.
 
 - *Verified:* `NodeDB::createNewIdentity()` sets the node number to the
   CRC-32 of the public key whenever that differs from the current
@@ -257,6 +271,12 @@ tried on a device.**
   (firmware 2.8.0 `AdminModule.cpp`, the `set_config` security case, lines
   1162-1213), and the second write is sent straight after the first.
   *Unverified:* not tried on a device; read from the firmware code only.
+- *Verified (develop 1fb4262df, not in 2.8.3):* `createNewIdentity()`
+  also forgets when the last NodeInfo went out, so a renumbered node
+  announces its new id at once instead of after the 30-minute NodeInfo
+  floor (which a NodeInfo sent under the old id held back on 2.8.0 to
+  2.8.3). Nothing changes in meshprovision; peers just learn the new id
+  sooner.
 - *Verified (2.8.2):* the firmware clamps a stored private key (RFC 7748)
   before deriving its public key. A key that was not clamped (set by hand
   in an app or restored from a backup) therefore gets a new public key,
