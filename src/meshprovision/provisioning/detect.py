@@ -328,6 +328,7 @@ def live_config_from_protobufs(
     hw_model_raw: str | None = None,
     role_raw: str | None = None,
     firmware_version: str = "",
+    has_xeddsa: bool | None = None,
     default_channel: Mapping[str, object] = MappingProxyType({}),
     channels: tuple[LiveChannel, ...] = (),
 ) -> LiveConfig:
@@ -349,6 +350,7 @@ def live_config_from_protobufs(
         role_raw: See :attr:`LiveConfig.role_raw`. ``None`` for a normal
             live-device read.
         firmware_version: Firmware version string.
+        has_xeddsa: See :attr:`LiveConfig.has_xeddsa`.
         default_channel: See :attr:`LiveConfig.default_channel`. The
             actual channel read happens in the caller (mirrors how
             ``hw_model``/``firmware_version`` are resolved by the caller
@@ -399,6 +401,7 @@ def live_config_from_protobufs(
         hw_model_raw=hw_model_raw,
         role_raw=role_raw,
         firmware_version=firmware_version,
+        has_xeddsa=has_xeddsa,
         security=security,
         sections=MappingProxyType(sections),
         module_sections=MappingProxyType(module_sections),
@@ -497,6 +500,8 @@ def read_live_config(iface: MeshInterface) -> LiveConfig:
             ) or ""
 
         firmware_version = getattr(iface.metadata, "firmware_version", "") or ""
+        has_xeddsa_source = getattr(iface.metadata, "has_xeddsa", None)
+        has_xeddsa = has_xeddsa_source if isinstance(has_xeddsa_source, bool) else None
         default_channel = _read_default_channel(iface)
 
         live = live_config_from_protobufs(
@@ -510,6 +515,7 @@ def read_live_config(iface: MeshInterface) -> LiveConfig:
             hw_model=hw_model,
             hw_model_raw=hw_model_raw,
             firmware_version=firmware_version,
+            has_xeddsa=has_xeddsa,
             default_channel=default_channel,
             channels=_read_channels(iface),
         )

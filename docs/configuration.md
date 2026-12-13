@@ -388,6 +388,12 @@ relaying (inferred from its schema, which has no signature field), so
 written to a device reporting firmware 2.8 or newer: on older firmware (or
 an unknown firmware version) a change is skipped with a plan warning,
 since that firmware drops the field and the write could never be verified.
+The same holds for a 2.8 build without XEdDSA signing, which reports
+`has_xeddsa` false in its device metadata (most STM32WL boards: their
+builds leave it out to save flash): it stores `COMPATIBLE` whatever is
+written (read in the firmware source, 2.8.0 to 2.8.3), so such a node
+neither signs nor drops unsigned packets, even with `STRICT` in the
+template.
 
 ### Default channel
 

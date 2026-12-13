@@ -772,3 +772,83 @@ def test_switches_serial_api_off_only_when_serial_is_turned_off(
     )
 
     assert switches_serial_api_off(section) is expected
+
+
+def _xeddsa_policy_plan(
+    make_live, template, keypair, *, has_xeddsa: bool | None, desired_policy: str
+) -> ChangePlan:
+    live = dataclasses.replace(
+        make_live(
+            template,
+            firmware_version="2.8.3.65961e2",
+            security=make_security(
+                keypair=keypair, packet_signature_policy="PACKET_SIGNATURE_POLICY_COMPATIBLE"
+            ),
+        ),
+        has_xeddsa=has_xeddsa,
+    )
+    opinionated = template.model_copy(
+        update={
+            "security": template.security.model_copy(
+                update={"packet_signature_policy": desired_policy}
+            )
+        }
+    )
+    record = NodeRecord(node_id="deadbe01", short_name=live.short_name, long_name=live.long_name)
+    return build_plan(
+        PlanInputs(
+            live=live, template=opinionated, db_entry=record, state=detect.NodeState.PROVISIONED
+        )
+    )
+
+
+def test_packet_signature_policy_skipped_on_a_2_8_build_without_xeddsa(
+    make_live, template, keypair
+) -> None:
+    """AdminModule stores COMPATIBLE on a MESHTASTIC_EXCLUDE_XEDDSA build: never verifiable."""
+    plan = _xeddsa_policy_plan(
+        make_live,
+        template,
+        keypair,
+        has_xeddsa=False,
+        desired_policy="PACKET_SIGNATURE_POLICY_STRICT",
+    )
+
+    _assert_policy_not_planned(plan)
+    gated = [w for w in plan.warnings if w.code == PlanWarningCode.FIELD_UNSUPPORTED_BY_FIRMWARE]
+    assert len(gated) == 1
+    assert "has_xeddsa false" in gated[0].message
+    assert "neither signs nor drops unsigned packets" in gated[0].message
+
+
+@pytest.mark.parametrize("has_xeddsa", [True, None], ids=["reports-xeddsa", "no-metadata"])
+def test_packet_signature_policy_planned_unless_the_build_says_no_xeddsa(
+    make_live, template, keypair, has_xeddsa: bool | None
+) -> None:
+    plan = _xeddsa_policy_plan(
+        make_live,
+        template,
+        keypair,
+        has_xeddsa=has_xeddsa,
+        desired_policy="PACKET_SIGNATURE_POLICY_STRICT",
+    )
+
+    security = plan.section("security")
+    assert security is not None
+    assert any(c.field == "packet_signature_policy" for c in security.changes)
+    assert all(w.code != PlanWarningCode.FIELD_UNSUPPORTED_BY_FIRMWARE for w in plan.warnings)
+
+
+def test_a_compatible_template_on_a_build_without_xeddsa_is_silent(
+    make_live, template, keypair
+) -> None:
+    plan = _xeddsa_policy_plan(
+        make_live,
+        template,
+        keypair,
+        has_xeddsa=False,
+        desired_policy="PACKET_SIGNATURE_POLICY_COMPATIBLE",
+    )
+
+    _assert_policy_not_planned(plan)
+    assert all(w.code != PlanWarningCode.FIELD_UNSUPPORTED_BY_FIRMWARE for w in plan.warnings)

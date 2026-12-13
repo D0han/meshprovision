@@ -820,6 +820,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- `security.packet_signature_policy` is no longer written to a firmware
+  2.8 build without XEdDSA signing (most STM32WL boards), which reports
+  `has_xeddsa` false in its device metadata and stores `COMPATIBLE`
+  whatever is written: the write could never verify, so the node was never
+  recorded. The plan skips it with a `field_unsupported_by_firmware`
+  warning that says the node neither signs nor drops unsigned packets.
 - The boot-time telemetry minimum on firmware 2.8.3 and later: from 2.8.3
   (968692d82) the boot check of the default frequency slot hashes the
   primary channel's name, not the preset's, so a node with a named primary

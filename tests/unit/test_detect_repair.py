@@ -6,7 +6,7 @@ import dataclasses
 from types import SimpleNamespace
 
 import pytest
-from meshtastic.protobuf import localonly_pb2
+from meshtastic.protobuf import localonly_pb2, mesh_pb2
 
 from meshprovision.crypto.redact import SecretBytes
 from meshprovision.db.nodes import NodeRecord
@@ -401,6 +401,34 @@ def test_read_live_config_with_my_info() -> None:
     assert live.node_id == NodeId.from_hex("deadbe01")
     assert live.short_name == "MT00"
     assert live.hw_model == "RAK4631"
+
+
+@pytest.mark.parametrize(
+    ("metadata", "expected"),
+    [
+        pytest.param({"has_xeddsa": True}, True, id="signs"),
+        pytest.param({"has_xeddsa": False}, False, id="build-without-xeddsa"),
+        pytest.param({}, None, id="not-reported"),
+    ],
+)
+def test_read_live_config_has_xeddsa_from_the_metadata(
+    metadata: dict[str, bool], expected: bool | None
+) -> None:
+    iface = _FakeIface()
+    iface.metadata = SimpleNamespace(hw_model="RAK4631", firmware_version="2.8.3", **metadata)
+
+    live = detect.read_live_config(iface)  # type: ignore[arg-type]
+
+    assert live.has_xeddsa is expected
+
+
+def test_read_live_config_has_xeddsa_from_a_real_metadata_message() -> None:
+    iface = _FakeIface()
+    iface.metadata = mesh_pb2.DeviceMetadata(firmware_version="2.8.3", has_xeddsa=True)
+
+    live = detect.read_live_config(iface)  # type: ignore[arg-type]
+
+    assert live.has_xeddsa is True
 
 
 def test_read_live_config_is_unmessagable_present_true() -> None:

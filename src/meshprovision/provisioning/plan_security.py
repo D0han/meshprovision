@@ -309,22 +309,30 @@ def evaluate_lockdown(
     return LockdownDecision(enable=True, reason=LockdownReason.AUTHORIZED, gates=gates)
 
 
-def _firmware_supports_packet_signature_policy(firmware_version: str) -> bool:
+def _firmware_supports_packet_signature_policy(live: detect.LiveConfig) -> bool:
     """Whether a device's firmware is known to carry ``packet_signature_policy``.
 
     Conservative: an empty or unparseable version counts as unsupported,
     since writing the field to firmware without it can never be verified
     (read-back keeps the default), which leaves the node unrecordable and
-    replans the same change on every run.
+    replans the same change on every run. So does a 2.8 build that reports
+    ``has_xeddsa`` false: ``AdminModule::handleSetConfig`` stores
+    ``COMPATIBLE`` in place of any other value on a build without XEdDSA
+    (``MESHTASTIC_EXCLUDE_XEDDSA``/``_PKI``, 2.8.0 to 2.8.3).
 
     Args:
-        firmware_version: The live firmware version string.
+        live: The live configuration.
 
     Returns:
-        ``True`` only for a parseable version ``>= 2.8.0``.
+        ``True`` only for a parseable version ``>= 2.8.0`` whose build
+        does not report ``has_xeddsa`` false.
     """
-    parsed = parse_firmware_version(firmware_version)
-    return parsed is not None and parsed >= _PACKET_SIGNATURE_POLICY_MIN_FIRMWARE
+    parsed = parse_firmware_version(live.firmware_version)
+    return (
+        parsed is not None
+        and parsed >= _PACKET_SIGNATURE_POLICY_MIN_FIRMWARE
+        and live.has_xeddsa is not False
+    )
 
 
 def packet_signature_policy_warning(inputs: PlanInputs) -> PlanWarning | None:
@@ -347,12 +355,24 @@ def packet_signature_policy_warning(inputs: PlanInputs) -> PlanWarning | None:
     if (
         desired is None
         or values_equal(current, desired)
-        or _firmware_supports_packet_signature_policy(firmware)
+        or _firmware_supports_packet_signature_policy(inputs.live)
     ):
         return None
+    parsed = parse_firmware_version(firmware)
+    if parsed is not None and parsed >= _PACKET_SIGNATURE_POLICY_MIN_FIRMWARE:
+        return PlanWarning(
+            PlanWarningCode.FIELD_UNSUPPORTED_BY_FIRMWARE,
+            f"security.packet_signature_policy not changed ({current} -> {desired}): this "
+            f"firmware {firmware!r} build has no XEdDSA packet signing (it reports has_xeddsa "
+            "false, as most STM32WL builds do) and stores COMPATIBLE whatever is written, so "
+            "the node neither signs nor drops unsigned packets. Remove packet_signature_policy "
+            "from this node's template, or use a board whose firmware signs.",
+            section="security",
+            field="packet_signature_policy",
+        )
     if not firmware.strip():
         reason = "the device reported no firmware version"
-    elif parse_firmware_version(firmware) is None:
+    elif parsed is None:
         reason = f"firmware version {firmware!r} could not be parsed"
     else:
         reason = f"firmware {firmware!r} predates 2.8"
@@ -404,7 +424,7 @@ def plan_security_section(
         desired["debug_log_api_enabled"] = template_sec.debug_log_api_enabled
         current["debug_log_api_enabled"] = live_sec.debug_log_api_enabled
     if template_sec.packet_signature_policy is not None and (
-        _firmware_supports_packet_signature_policy(inputs.live.firmware_version)
+        _firmware_supports_packet_signature_policy(inputs.live)
     ):
         desired["packet_signature_policy"] = template_sec.packet_signature_policy
         current["packet_signature_policy"] = live_sec.packet_signature_policy

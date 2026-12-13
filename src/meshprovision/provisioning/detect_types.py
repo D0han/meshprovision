@@ -292,6 +292,13 @@ class LiveConfig:
             every other case, including a normal live-device read.
         firmware_version: Firmware version string as reported by the
             device.
+        has_xeddsa: ``DeviceMetadata.has_xeddsa``: whether the firmware
+            build has XEdDSA packet signing (2.8 builds with
+            ``MESHTASTIC_EXCLUDE_XEDDSA`` or ``_PKI``, such as most
+            STM32WL boards, report ``False`` and store
+            ``packet_signature_policy`` as ``COMPATIBLE`` whatever is
+            written). ``None`` when the device sent no metadata or the
+            source has none (a backup, a test double).
         security: The live ``config.security`` section.
         sections: ``{section_name: {field_name: value}}`` for every
             non-``security`` name in :data:`CONFIG_SECTIONS` the device
@@ -344,6 +351,7 @@ class LiveConfig:
     hw_model_raw: str | None = None
     role_raw: str | None = None
     firmware_version: str = ""
+    has_xeddsa: bool | None = None
     security: LiveSecurity = field(default_factory=LiveSecurity)
     sections: Mapping[str, Mapping[str, object]] = field(
         default_factory=lambda: MappingProxyType({})

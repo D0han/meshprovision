@@ -485,7 +485,7 @@ warning has none).
 | `duplicate_admin_key_ref` | Two `admin_nodes` entries name the same key: it is authorized once |
 | `pending_key_recovered` | The keypair an interrupted run generated is recorded from its pending-keypair file |
 | `default_channel_reboot_unknown` | The plan writes `default_channel`, which applies without a reboot (read in the firmware source; not tried on a device) |
-| `field_unsupported_by_firmware` | `security.packet_signature_policy` is not changed: only firmware 2.8 and later have it, and the device reports an older or unparseable version |
+| `field_unsupported_by_firmware` | `security.packet_signature_policy` is not changed: only firmware 2.8 and later have it, and the device reports an older or unparseable version, or a 2.8 build without XEdDSA signing (`has_xeddsa` false in its metadata, as most STM32WL builds), which stores `COMPATIBLE` whatever is written |
 | `primary_channel_unavailable` | `default_channel` is not changed: the device reports no enabled primary channel |
 | `node_id_changes` | The plan writes a new node key on firmware 2.8 or later, which derives the node id from it (see above) |
 | `interval_raised_at_boot` | An interval is below the minimum the firmware raises it to at boot on a default channel; the verify accepts the raised value (see [Configuration](configuration.md)) |
