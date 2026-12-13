@@ -67,6 +67,10 @@ from meshprovision.firmware import derives_node_id_from_key, parse_firmware_vers
 from meshprovision.name_pattern import LONG_NAME_MAX_BYTES, SHORT_NAME_MAX_BYTES
 from meshprovision.provisioning import detect
 from meshprovision.provisioning.plan_admin_keys import KeyPlan, plan_admin_key_material
+from meshprovision.provisioning.plan_bluetooth import (
+    ble_pin_leading_zero_warning,
+    plan_bluetooth_section,
+)
 from meshprovision.provisioning.plan_diff import diff_fields, values_equal
 from meshprovision.provisioning.plan_firmware import firmware_adjustments, role_change_warning
 from meshprovision.provisioning.plan_firmware_refusals import (
@@ -409,45 +413,6 @@ def _plan_module_sections(
     return ordered, tuple(warnings)
 
 
-def _plan_bluetooth_section(inputs: PlanInputs) -> SectionChange | None:
-    """Diff the Bluetooth fixed-PIN fields (step 5).
-
-    Args:
-        inputs: The plan inputs.
-
-    Returns:
-        ``None`` when ``inputs.ble_pin`` is ``None`` or nothing differs;
-        otherwise a ``"bluetooth"`` :class:`SectionChange` whose
-        ``fixed_pin`` :class:`FieldChange` always has ``secret=True``.
-    """
-    if inputs.ble_pin is None:
-        return None
-    live = inputs.live
-    desired_fields: dict[str, object] = {
-        "enabled": True,
-        "mode": "FIXED_PIN",
-        "fixed_pin": int(inputs.ble_pin),
-    }
-    changes: list[FieldChange] = []
-    for field_name, desired_value in desired_fields.items():
-        current_value = live.value("bluetooth", field_name)
-        if not values_equal(current_value, desired_value):
-            changes.append(
-                FieldChange(
-                    section="bluetooth",
-                    field=field_name,
-                    current=current_value,
-                    desired=desired_value,
-                    secret=("bluetooth", field_name) in detect.SECRET_FIELDS,
-                )
-            )
-    if not changes:
-        return None
-    return SectionChange(
-        section="bluetooth", kind=live.kind_of("bluetooth"), changes=tuple(changes)
-    )
-
-
 def _plan_default_channel_section(
     inputs: PlanInputs, adjusted: Mapping[tuple[str, str], object]
 ) -> tuple[SectionChange | None, tuple[PlanWarning, ...]]:
@@ -692,11 +657,12 @@ def build_plan(inputs: PlanInputs) -> ChangePlan:
             known_only_warning(inputs),
             channel_num_wrap_warning(inputs),
             primary_name_slot_warning(inputs),
+            ble_pin_leading_zero_warning(inputs),
         )
         if w is not None
     )
 
-    bluetooth_section = _plan_bluetooth_section(inputs)
+    bluetooth_section = plan_bluetooth_section(inputs)
 
     default_channel_section, default_channel_warnings = _plan_default_channel_section(
         inputs, adjusted

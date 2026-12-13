@@ -51,6 +51,18 @@ and replace each byte of a split multi-byte character with `?`;
 `develop` (67d5b2c9e) cuts before that character. The verify accepts
 either.
 
+**A fixed BLE PIN below 100000 does not pair with nRF52 firmware before
+2.8.3.** Verified in the firmware source (`NRF52Bluetooth.cpp`, every
+tag from v2.6.0 to v2.8.2): the PIN goes to Bluefruit's `setPIN()`
+through `std::to_string`, which drops a leading zero; per the fix
+(0754d4eef, v2.8.3, which zero-pads it) `setPIN()` needs exactly 6
+digits, so the node pairs with a random passkey instead (that last step
+not read in the Bluefruit source, not tried on a device). ESP32 builds
+are not affected. meshprovision now draws PINs from 100000 to 999999 and
+warns `ble_pin_unusable` when a row's PIN starts with 0 on a known
+nRF52840 board before 2.8.3 (see
+[Troubleshooting](troubleshooting.md#ble)).
+
 **Informational, no code change needed:** a new node whose region is first
 set to US **from the device's own on-screen menu** now starts on the
 `LongTurbo` modem preset instead of `LongFast`, and the two presets cannot

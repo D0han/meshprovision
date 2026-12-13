@@ -59,6 +59,7 @@ class PlanWarningCode(StrEnum):
     PEERS_KEEP_OLD_KEY = "peers_keep_old_key"
     CHANNEL_NUM_WRAPS = "channel_num_wraps"
     PRIMARY_NAME_MOVES_SLOT = "primary_name_moves_slot"
+    BLE_PIN_UNUSABLE = "ble_pin_unusable"
 
 
 @dataclass(frozen=True, slots=True)

@@ -40,14 +40,13 @@ pytestmark = pytest.mark.unit
 # ---------------------------------------------------------------------------
 
 
-def test_generate_ble_pin_with_injected_rng() -> None:
+def test_generate_ble_pin_lowest_draw_has_no_leading_zero() -> None:
+    """nRF52 firmware before 2.8.3 cannot pair with a PIN below 100000."""
     pin = generate_ble_pin(rng=lambda _bound: 0)
-    assert pin == "000000"
-    assert len(pin) == 6
-    assert pin.isdigit()
+    assert pin == "100000"
 
 
-def test_generate_ble_pin_draws_each_digit_from_all_ten() -> None:
+def test_generate_ble_pin_draws_once_from_every_six_digit_pin() -> None:
     bounds: list[int] = []
 
     def rng(bound: int) -> int:
@@ -56,8 +55,8 @@ def test_generate_ble_pin_draws_each_digit_from_all_ten() -> None:
 
     pin = generate_ble_pin(rng=rng)
 
-    assert set(bounds) == {10}
-    assert set(pin) == {"9"}
+    assert bounds == [900000]
+    assert pin == "999999"
 
 
 def test_generate_ble_pin_real_calls_are_six_digits() -> None:
@@ -65,6 +64,7 @@ def test_generate_ble_pin_real_calls_are_six_digits() -> None:
         pin = generate_ble_pin()
         assert len(pin) == 6
         assert pin.isdigit()
+        assert pin[0] != "0"
 
 
 # ---------------------------------------------------------------------------

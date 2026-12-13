@@ -129,8 +129,8 @@ registered under another ref is refused, unless that ref is the one
 being bootstrapped with `mesh admin bootstrap --ref`.
 
 Bluetooth is always planned on with a fixed PIN (`bluetooth.enabled=true`,
-`mode=FIXED_PIN`): the row's `ble_pin`, or a new random 6-digit PIN for a
-row without one. The template has no setting to leave Bluetooth off or in
+`mode=FIXED_PIN`): the row's `ble_pin`, or a new random 6-digit PIN
+(100000 to 999999, never a leading zero) for a row without one. The template has no setting to leave Bluetooth off or in
 another pairing mode.
 
 **Maintenance warning.** Applying a plan writes the device's
@@ -490,6 +490,7 @@ warning has none).
 | `peers_keep_old_key` | The plan writes a new node key on firmware before 2.8: other nodes keep the old key (see above) |
 | `channel_num_wraps` | `lora.channel_num` is above the preset's slot count on firmware before 2.8, which keeps it but wraps it onto a slot (on 2.8 the plan is refused, above) |
 | `primary_name_moves_slot` | The primary channel's name puts a preset with two frequency slots on another slot than an unnamed primary does (see [Configuration](configuration.md)) |
+| `ble_pin_unusable` | The node's BLE PIN starts with 0 and it is a known nRF52840 board on firmware before 2.8.3, which cannot pair with such a PIN (see [Troubleshooting](troubleshooting.md#ble)) |
 
 ## `mesh adopt`
 

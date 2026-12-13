@@ -79,7 +79,7 @@ catch tuple, since no connect path meshprovision uses can reach
 
 
 def generate_ble_pin(*, rng: Callable[[int], int] = secrets.randbelow) -> str:
-    """Generate a fresh 6-digit BLE pairing PIN.
+    """Generate a fresh 6-digit BLE pairing PIN, from 100000 to 999999.
 
     Uses :func:`secrets.randbelow` by default, never the ``random``
     module (this is what a BLE fixed PIN is: a shared secret an attacker
@@ -90,16 +90,21 @@ def generate_ble_pin(*, rng: Callable[[int], int] = secrets.randbelow) -> str:
     deterministic function of its inputs -- the PIN is generated here,
     once, by the caller, not re-derived inside the pure planning layer.
 
+    Never a leading zero: nRF52 firmware before 2.8.3 drops it when it
+    hands the PIN to the BLE stack, which then refuses it and pairs with a
+    random passkey instead (``NRF52Bluetooth.cpp``, fixed in 0754d4eef).
+
     Args:
         rng: A function from an exclusive upper bound to a random ``int``
             in ``[0, bound)``. Overridable for deterministic tests.
 
     Returns:
         A plain ``str`` of exactly :data:`~meshprovision.db.schema.BLE_PIN_LENGTH`
-        digits, including any leading zeros. Never logged; the caller
-        wraps it in a ``SecretStr``/``SecretBytes`` immediately.
+        digits. Never logged; the caller wraps it in a
+        ``SecretStr``/``SecretBytes`` immediately.
     """
-    return "".join(str(rng(10)) for _ in range(BLE_PIN_LENGTH))
+    lowest = 10 ** (BLE_PIN_LENGTH - 1)
+    return str(lowest + rng(10**BLE_PIN_LENGTH - lowest))
 
 
 def _set_field(message: Any, field: str, value: object) -> None:

@@ -50,6 +50,15 @@ Part of the meshprovision docs — see the [README](../README.md).
 - Pairing uses the 6-digit fixed PIN stored in the `ble_pin` column of
   the `Nodes` sheet. To re-pair after a key change:
   `bluetoothctl remove <MAC>` then reconnect.
+- A PIN that starts with 0 does not pair with an nRF52 node (RAK4631,
+  T-Echo, T1000-E, ...) on firmware before 2.8.3: that firmware drops the
+  leading zero and pairs with a random passkey instead (read in the
+  firmware source, `NRF52Bluetooth.cpp`, 2.6.0 to 2.8.2; not tried on a
+  device). meshprovision has drawn PINs from 100000 to 999999 since this
+  was found, but an older row or an adopted node may hold one; `mesh
+  provision` then warns `ble_pin_unusable` for a known nRF52840 board.
+  Update the firmware to 2.8.3 or later, or clear the row's `ble_pin` and
+  run `mesh provision` again to write a new one.
 - Scans are slow on some adapters; raise `--ble-scan-timeout 15`.
 - `mesh provision --interface ble --ble-address <MAC>` skips the scan.
 - If scanning returns nothing as a normal user, confirm the `bluetooth`

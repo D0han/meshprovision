@@ -805,6 +805,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- `mesh provision` draws a new BLE PIN from 100000 to 999999: nRF52
+  firmware before 2.8.3 drops a PIN's leading zero, so about one PIN in
+  ten could not pair with an nRF52 node (it paired with a random passkey).
+  A row whose PIN starts with 0 on a known nRF52840 board before 2.8.3
+  gets the new `ble_pin_unusable` plan warning, which says to update the
+  firmware or clear the row's `ble_pin`.
 - `long_name` is limited to 24 UTF-8 bytes, not 25: firmware 2.8's
   `MAX_LONG_NAME_BYTES` is 24 at every release from 2.8.0 to 2.8.3 and on
   `develop`, so a 25-byte name was cut by the device and its verify
