@@ -29,6 +29,7 @@ from typing import Final, TypeAlias
 from meshprovision.errors import NodeIdError
 
 __all__ = [
+    "ALWAYS_RESERVED_NODE_NUMS_BELOW",
     "BROADCAST_NODE_NUM",
     "KEY_DERIVED_ID_KEY_BYTES",
     "NODE_ID_COLUMN_WIDTH",
@@ -37,6 +38,7 @@ __all__ = [
     "RESERVED_NODE_NUMS_BELOW",
     "NodeId",
     "NodeIdLike",
+    "is_always_reserved_id",
     "is_reserved_id",
     "key_derived_id",
     "relay_byte",
@@ -60,8 +62,17 @@ NODE_ID_COLUMN_WIDTH: Final[int] = NODE_ID_HEX_WIDTH + 1
 BROADCAST_NODE_NUM: Final[int] = NODE_ID_MAX
 """The broadcast address (firmware ``NODENUM_BROADCAST``); never a node's own id."""
 
-RESERVED_NODE_NUMS_BELOW: Final[int] = 4
-"""Ids below this are reserved (firmware ``NUM_RESERVED``); never a node's own id."""
+RESERVED_NODE_NUMS_BELOW: Final[int] = 10
+"""Ids below this are reserved (firmware ``NUM_RESERVED``); never a node's own id.
+
+``NUM_RESERVED`` is 10 from firmware 2.8.3 on (``NodeDB.cpp``, 7ad1222ce)
+and 4 before; meshprovision never picks one below 10 for any version."""
+
+ALWAYS_RESERVED_NODE_NUMS_BELOW: Final[int] = 4
+"""Ids below this are reserved by every firmware (``NUM_RESERVED`` before 2.8.3).
+
+A node on firmware before 2.8.3 can hold an id from 4 to 9 (a key that
+derives one), so what a device reports is checked against this bound."""
 
 KEY_DERIVED_ID_KEY_BYTES: Final[int] = 32
 """Length of the public key a node id is derived from (an X25519 key)."""
@@ -423,9 +434,11 @@ def key_derived_id(public_key: bytes) -> NodeId:
 def is_reserved_id(node: NodeId) -> bool:
     """Tell whether an id is one no node may have: reserved, or the broadcast address.
 
-    Firmware avoids these when it picks an id itself, but not when it
-    derives one from a key, so a key whose derived id is reserved must
-    never be written to a node.
+    Firmware avoids these when it picks an id itself. Up to 2.8.2 it does
+    not when it derives one from a key; 2.8.3 refuses such a key and
+    replaces it with a new one, at boot too (``derivePublicKeyFromPrivate``),
+    so a key whose derived id is reserved must never be written to a node:
+    the node would take it as its id (to 2.8.2) or drop it (2.8.3).
 
     Args:
         node: The id to check.
@@ -435,6 +448,22 @@ def is_reserved_id(node: NodeId) -> bool:
         :data:`BROADCAST_NODE_NUM`.
     """
     return node.num < RESERVED_NODE_NUMS_BELOW or node.num == BROADCAST_NODE_NUM
+
+
+def is_always_reserved_id(node: NodeId) -> bool:
+    """Tell whether no firmware lets a node have this id.
+
+    Laxer than :func:`is_reserved_id`: for ids a device or a backup
+    reports, where firmware before 2.8.3 can hold ids 4 to 9.
+
+    Args:
+        node: The id to check.
+
+    Returns:
+        ``True`` below :data:`ALWAYS_RESERVED_NODE_NUMS_BELOW` or at
+        :data:`BROADCAST_NODE_NUM`.
+    """
+    return node.num < ALWAYS_RESERVED_NODE_NUMS_BELOW or node.num == BROADCAST_NODE_NUM
 
 
 def relay_byte(node: NodeId | str) -> int:

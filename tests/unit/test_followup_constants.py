@@ -46,7 +46,7 @@ def test_the_firmware_2_8_identity_constants() -> None:
         provision_keys.KEYGEN_ATTEMPTS,
         pending_keys.MAX_PENDING_SCANNED,
         renumber.NOTE_SEPARATOR,
-    ) == (4, 0xFFFFFFFF, 32, (2, 8, 0), 16, 256, "; ")
+    ) == (10, 0xFFFFFFFF, 32, (2, 8, 0), 16, 256, "; ")
 
 
 def test_the_relay_device_constants() -> None:

@@ -8,10 +8,12 @@ import pytest
 
 from meshprovision.errors import NodeIdError
 from meshprovision.nodeid import (
+    ALWAYS_RESERVED_NODE_NUMS_BELOW,
     BROADCAST_NODE_NUM,
     NODE_ID_MAX,
     RESERVED_NODE_NUMS_BELOW,
     NodeId,
+    is_always_reserved_id,
     is_reserved_id,
     key_derived_id,
 )
@@ -161,8 +163,25 @@ def test_is_reserved_id_matches_the_firmware_reserved_and_broadcast_ids(
 
 
 def test_reserved_constants_match_the_firmware_values() -> None:
-    assert RESERVED_NODE_NUMS_BELOW == 4
+    assert RESERVED_NODE_NUMS_BELOW == 10
     assert BROADCAST_NODE_NUM == 0xFFFFFFFF
+
+
+@pytest.mark.parametrize(
+    ("num", "always_reserved"),
+    [
+        pytest.param(3, True, id="reserved-by-every-firmware"),
+        pytest.param(4, False, id="held-before-2-8-3"),
+        pytest.param(9, False, id="last-reserved-from-2-8-3"),
+        pytest.param(BROADCAST_NODE_NUM, True, id="broadcast"),
+    ],
+)
+def test_is_always_reserved_id_takes_what_older_firmware_can_hold(
+    num: int, always_reserved: bool
+) -> None:
+    assert ALWAYS_RESERVED_NODE_NUMS_BELOW == 4
+    assert is_always_reserved_id(NodeId(num)) is always_reserved
+    assert is_reserved_id(NodeId(num)) is True
 
 
 @pytest.mark.parametrize("digits", [11, 4301, 5000])

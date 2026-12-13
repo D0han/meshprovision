@@ -444,6 +444,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- Node ids below 10 count as reserved, not below 4: firmware 2.8.3 raised
+  `NUM_RESERVED` to 10 and refuses a key whose derived id is reserved
+  (it draws another, also at boot, which renumbers the node). A fresh
+  key `mesh provision` draws never derives such an id, and `mesh db
+  renumber` refuses one as `NEW`. A backup file's node list still takes
+  ids 4 to 9, which older firmware can hold.
 - The `meshtastic` dependency now pins `meshtastic/python` commit
   `c02cc5523925a348e50e46151fb67511bd9be2a4` (2026-12-10, protobufs
   v2.8.3) instead of `0a18357` (protobufs v2.8.1). It names hardware models

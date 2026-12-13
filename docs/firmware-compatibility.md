@@ -186,9 +186,16 @@ tried on a device.**
 
 - *Verified:* `NodeDB::createNewIdentity()` sets the node number to the
   CRC-32 of the public key whenever that differs from the current
-  number, and deletes the old self entry. It does not check the result
-  against reserved numbers (below 4) or the broadcast address, which the
-  firmware's own random pick avoids. Firmware 2.7.26 has no such code.
+  number, and deletes the old self entry. Up to 2.8.2 it does not check
+  the result against reserved numbers (below 4 there) or the broadcast
+  address, which the firmware's own random pick avoids. From 2.8.3
+  (7ad1222ce) reserved means below 10 or the broadcast address, and a key
+  whose CRC-32 is reserved is never used: key generation draws another,
+  and a stored private key that derives one is replaced by a new keypair
+  at boot (`derivePublicKeyFromPrivate`), which renumbers the node.
+  meshprovision treats the 2.8.3 set as reserved for every version (fresh
+  keys, `mesh db renumber`); a backup file's node list still takes 4 to 9,
+  which older firmware can hold. Firmware 2.7.26 has no such code.
 - *Verified:* it runs after every successful key generation or
   derivation, and the key is derived from the stored private key at
   every boot. So a node that already has a key and is upgraded from 2.7

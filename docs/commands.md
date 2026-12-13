@@ -182,7 +182,7 @@ without a row (a first provisioning) it says the next `mesh provision` of
 the new id finds this run's keypair by its key. Any other id is still a
 stop: a device holding our key under another id, or reporting the derived
 id without our private key, ends FAILED with the database not updated. A fresh key
-whose derived id would be reserved (below 4, or the broadcast address),
+whose derived id would be reserved (below 10, or the broadcast address),
 another row's or a key row's owner is drawn again (up to 16 times)
 before anything is sent. If the new id already has a row, nothing is
 saved (exit code 4).
@@ -1846,7 +1846,7 @@ them with care:
   the id derived from `OLD`'s recorded public key (which no other node row
   may hold), or from the pending keypair an interrupted `mesh provision`
   left for `OLD`, unless `--force`. Always refused (exit code 4): `NEW`
-  equal to `OLD`, reserved (below 4, or `ffffffff`), already a row or
+  equal to `OLD`, reserved (below 10, or `ffffffff`), already a row or
   holding key rows or a pending keypair (never overwritten: provision the
   device reporting `NEW` first); `OLD` archived. `OLD` without a row is
   exit code 3, as for `forget`. Whenever `OLD`'s public key moved, it

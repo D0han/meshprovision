@@ -30,7 +30,7 @@ from meshtastic.protobuf import apponly_pb2, clientonly_pb2, localonly_pb2
 from meshprovision.crypto.keys import X25519_KEY_SIZE
 from meshprovision.crypto.redact import SecretBytes
 from meshprovision.errors import BackupParseError
-from meshprovision.nodeid import NODE_ID_MAX, NodeId, is_reserved_id
+from meshprovision.nodeid import NODE_ID_MAX, NodeId, is_always_reserved_id
 from meshprovision.provisioning.backup_models import (
     BackupFormat,
     ChannelInfo,
@@ -751,7 +751,7 @@ def parse_nodedb_json(raw: bytes, *, source: str) -> NodeDbBackup:
         )
 
     my_node_num = _node_number(doc.get("myNodeNum"), field="myNodeNum", source=source)
-    if my_node_num is not None and is_reserved_id(NodeId(my_node_num)):
+    if my_node_num is not None and is_always_reserved_id(NodeId(my_node_num)):
         raise BackupParseError(
             f"{source}: myNodeNum {my_node_num:#x} is a reserved or broadcast number, "
             "never a node's own.",
@@ -765,7 +765,7 @@ def parse_nodedb_json(raw: bytes, *, source: str) -> NodeDbBackup:
         num_int = _node_number(item.get("num"), field=f"nodes[{index}].num", source=source)
         if num_int is None:
             continue
-        if is_reserved_id(NodeId(num_int)):
+        if is_always_reserved_id(NodeId(num_int)):
             warnings.append(
                 f"{source}: nodes[{index}].num {num_int:#x} is a reserved or broadcast "
                 "number, never a node's; skipped."
