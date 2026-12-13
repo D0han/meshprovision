@@ -805,6 +805,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- `long_name` is limited to 24 UTF-8 bytes, not 25: firmware 2.8's
+  `MAX_LONG_NAME_BYTES` is 24 at every release from 2.8.0 to 2.8.3 and on
+  `develop`, so a 25-byte name was cut by the device and its verify
+  reported it unconfirmed. A template whose widest long name renders at
+  25 bytes no longer loads. A database row that already holds a 25-byte
+  name still loads and provisions with the `name_truncation_risk` warning;
+  the verify accepts the device's cut, also the `?` that 2.8.0 to 2.8.3
+  put in place of each byte of a split multi-byte character, and the
+  database records the name the device holds.
 - A closed or dead STDERR (`mesh provision --yes 2>&1 | head`) no longer
   aborts `mesh provision` in the middle of its device writes (a
   half-written device with no row, or a verified one with no row and a

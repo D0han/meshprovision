@@ -37,11 +37,14 @@ SHORT_NAME_MAX_BYTES: Final[int] = 4
 """Firmware limit on ``short_name``, in UTF-8 bytes. Silently truncated
 past this length rather than rejected."""
 
-LONG_NAME_MAX_BYTES: Final[int] = 25
+LONG_NAME_MAX_BYTES: Final[int] = 24
 """Firmware limit on ``long_name``, in UTF-8 bytes. Silently truncated
 past this length rather than rejected. Firmware 2.8 lowered this from
-the earlier 39-byte limit; 25 is safe for both 2.7.x and 2.8+ devices,
-since a name that fits in 25 bytes always fit in 39 too."""
+the earlier 39-byte limit: ``MAX_LONG_NAME_BYTES`` is 24 at every tag
+from v2.8.0 to v2.8.3 and on ``develop`` (``src/meshUtils.h``), and
+``AdminModule::handleSetOwner`` cuts a longer name to it
+(``clampLongName``). 24 is safe for both 2.7.x and 2.8+ devices, since a
+name that fits in 24 bytes always fit in 39 too."""
 
 BASE36_ALPHABET: Final[str] = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ"
 """Default ``name_suffix_alphabet``: the 36 upper-case base36 digits."""

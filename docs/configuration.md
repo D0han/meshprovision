@@ -203,7 +203,7 @@ case-folds to several characters (`ß`, ligatures like `ﬁ`) is refused too.
 **Hard limits, enforced at template-load time:** firmware **silently
 truncates** an over-length name rather than rejecting it, so meshprovision
 refuses to load a template whose *widest possible* rendering exceeds
-**4 UTF-8 bytes** for `short_name` or **25 UTF-8 bytes** for `long_name`
+**4 UTF-8 bytes** for `short_name` or **24 UTF-8 bytes** for `long_name`
 (firmware 2.8 lowered `long_name` from 39 bytes; meshprovision
 enforces the tighter, 2.8-safe limit regardless of which firmware
 version a given device runs). These are byte limits, not character

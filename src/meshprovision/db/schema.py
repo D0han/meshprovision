@@ -435,7 +435,7 @@ NODES_SHEET_SPEC: Final[SheetSpec] = SheetSpec(
         ColumnSpec(
             name="long_name",
             description=(
-                "Device long name (<=25 bytes UTF-8, firmware 2.8's limit), as sent to the node."
+                "Device long name (<=24 bytes UTF-8, firmware 2.8's limit), as sent to the node."
             ),
             kind=ColumnKind.TEXT,
             width="2.2in",

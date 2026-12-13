@@ -82,6 +82,28 @@ def _not_read_back(field: str) -> WriteResult:
     )
 
 
+def _question_mark_cut(desired: str, limit: int) -> str:
+    """Render ``desired`` as firmware 2.8.0 to 2.8.3 store it when cut at ``limit`` bytes.
+
+    ``clampLongName`` (``src/meshUtils.cpp``, v2.8.0 to v2.8.3) cuts the
+    name at exactly ``limit`` bytes, then ``sanitizeUtf8`` replaces every
+    byte of a character split by the cut with ``?``. Firmware after 2.8.3
+    (``develop`` 67d5b2c9e) cuts on a character boundary instead, which
+    :func:`_is_firmware_truncation`'s prefix rule covers.
+
+    Args:
+        desired: The name the plan wrote.
+        limit: The byte limit the firmware cuts at.
+
+    Returns:
+        The first ``limit`` bytes of ``desired``, with each byte of a
+        trailing partial character shown as ``?``.
+    """
+    cut = desired.encode("utf-8")[:limit]
+    kept = cut.decode("utf-8", errors="ignore")
+    return kept + "?" * (len(cut) - len(kept.encode("utf-8")))
+
+
 def _is_firmware_truncation(desired: str, actual: str, *, field: str) -> bool:
     """Tell whether ``actual`` is ``desired`` cut short by the firmware's byte limit.
 
@@ -93,7 +115,10 @@ def _is_firmware_truncation(desired: str, actual: str, *, field: str) -> bool:
     the old name, when the new one only extends it (``"Base"`` ->
     ``"Base 2"``) -- is not a truncation unless the desired name is over
     the limit and the read-back reaches to within
-    :data:`_UTF8_MAX_CUT_BYTES` of it.
+    :data:`_UTF8_MAX_CUT_BYTES` of it. A ``long_name`` cut through a
+    multi-byte character also matches the way firmware 2.8.0 to 2.8.3
+    store it, with a ``?`` per byte of that character
+    (:func:`_question_mark_cut`).
 
     Args:
         desired: The name the plan wrote.
@@ -105,12 +130,13 @@ def _is_firmware_truncation(desired: str, actual: str, *, field: str) -> bool:
     """
     limit = SHORT_NAME_MAX_BYTES if field == "short_name" else LONG_NAME_MAX_BYTES
     desired_bytes = len(desired.encode("utf-8"))
+    if desired_bytes <= limit:
+        return False
+    if field == "long_name" and actual == _question_mark_cut(desired, limit):
+        return True
     actual_bytes = len(actual.encode("utf-8"))
-    return (
-        desired.startswith(actual)
-        and desired_bytes > limit
-        and limit - _UTF8_MAX_CUT_BYTES <= actual_bytes < desired_bytes
-    )
+    reaches_the_cut = limit - _UTF8_MAX_CUT_BYTES <= actual_bytes < desired_bytes
+    return desired.startswith(actual) and reaches_the_cut
 
 
 def _verify_name(

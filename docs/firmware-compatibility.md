@@ -34,12 +34,22 @@ normal version constraint (after the full test suite, which catches
 silent enum renames such as
 `SENSELORA_RP2040` -> `MAKERFABS_TRACKER`).
 
-**Fixed already:** `long_name`'s enforced limit dropped from 39 to 25
-UTF-8 bytes. This needed no protobuf change — it's a validation constant
-in this project, not a device-reported field — so `LONG_NAME_MAX_BYTES`
-is now 25 regardless of which firmware a given device runs. A name that
-fits in 25 bytes always fit in the old 39-byte limit too, so this is a
-pure tightening, not a behavior change for anyone still on 2.7.x.
+**`long_name` is at most 24 UTF-8 bytes.** Verified in the firmware
+source: `MAX_LONG_NAME_BYTES` is 24 (`src/meshUtils.h`) at every tag
+from v2.8.0 to v2.8.3 and on `develop` 1620563, and
+`AdminModule::handleSetOwner` cuts a longer name to it
+(`clampLongName`); 2.7.x allowed 39. meshprovision enforced 25 until
+this was checked (one byte too many: a 25-byte name was cut and its
+verify reported it unconfirmed). `LONG_NAME_MAX_BYTES` is now 24
+regardless of which firmware a device runs, a pure tightening for 2.7.x.
+A template whose widest long name renders at 25 bytes no longer loads;
+shorten its prefix. A database row written with a 25-byte name still
+loads: provisioning it warns `name_truncation_risk`, the verify accepts
+the firmware's cut and the database records the name the device holds.
+How the cut looks depends on the firmware: 2.8.0 to 2.8.3 cut at byte 24
+and replace each byte of a split multi-byte character with `?`;
+`develop` (67d5b2c9e) cuts before that character. The verify accepts
+either.
 
 **Informational, no code change needed:** a new node whose region is first
 set to US **from the device's own on-screen menu** now starts on the

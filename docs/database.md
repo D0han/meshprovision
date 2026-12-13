@@ -11,7 +11,7 @@ LibreOffice, not a CSV dump.
 |---|---|---|
 | `node_id` | NODE_ID, primary key, required | 8 lowercase hex digits, no leading `!`; the same form lorastats.pl's `NodeId` field uses |
 | `short_name` | TEXT | Device short name (<=4 bytes UTF-8), as sent to the node |
-| `long_name` | TEXT | Device long name (<=25 bytes UTF-8, per firmware 2.8's tightened limit), as sent to the node |
+| `long_name` | TEXT | Device long name (<=24 bytes UTF-8, per firmware 2.8's tightened limit; a row written before this limit may hold 25), as sent to the node |
 | `hw_model` | ENUM (dropdown `mp_hw_model`) | Hardware model, from the installed `HardwareModel` protobuf enum |
 | `main_chipset` | DERIVED, code-only | Main MCU/SoC for `hw_model`, derived by code (`meshprovision.chipsets.main_chipset`); not expressible as an ODF formula, so this column has no OpenFormula template |
 | `firmware_type` | ENUM (dropdown `mp_firmware_type`) | Firmware flavor running on this node: `vanilla`, `loranet`, or `other` |

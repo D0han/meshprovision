@@ -1111,3 +1111,24 @@ def test_diff_fields_marks_secret_fields() -> None:
 
     assert change.secret is True
     assert change.describe() == "<redacted> -> <redacted>"
+
+
+def test_a_legacy_25_byte_recorded_long_name_loads_and_warns(make_live, template, keypair) -> None:
+    """A row written under the old 25-byte limit still plans; the firmware will cut it to 24."""
+    live = make_live(template, security=make_security(keypair=keypair))
+    record = NodeRecord.from_row(
+        {"node_id": "deadbe01", "short_name": live.short_name, "long_name": "L" * 25}
+    )
+    inputs = PlanInputs(
+        live=live,
+        template=template,
+        db_entry=record,
+        state=detect.NodeState.PROVISIONED,
+        admin_keys=(),
+        db_public_key=keypair.public,
+    )
+
+    plan = build_plan(inputs)
+
+    assert plan.name_change.desired_long_name == "L" * 25
+    assert [w.field for w in plan.warnings if w.code == "name_truncation_risk"] == ["long_name"]

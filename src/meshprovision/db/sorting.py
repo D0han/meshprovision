@@ -27,7 +27,7 @@ _MAX_DIGIT_RUN_DIGITS: Final[int] = 100
 """Cap on how many leading digits of one run ``natural_key`` converts.
 
 Far more than any real ``short_name``/``long_name`` index needs (both
-columns have a documented ~25-byte limit), but well under CPython's
+columns have a documented limit of at most 24 bytes), but well under CPython's
 ``int()`` string-conversion limit (4300 digits by default) -- a
 hand-edited cell can hold an arbitrarily long digit run (``TEXT``
 columns have no length bound enforced in ``schema.py``), and ordering

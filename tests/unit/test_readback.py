@@ -747,7 +747,7 @@ def test_verify_plan_without_read_back_never_takes_a_stale_prefix_for_truncation
 
     A stale read-back used to be taken for a firmware truncation whenever
     it was a prefix of the new name, which then wrote the old name back
-    into the database. Even a new name over the 25-byte limit, with an old
+    into the database. Even a new name over the 24-byte limit, with an old
     name long enough to pass for its truncation, must not be: under
     --no-reconnect the read-back is checked before truncation. Round 41's
     logic review, Finding 4.
@@ -773,7 +773,7 @@ def test_verify_plan_prefix_of_a_name_within_the_limit_is_unconfirmed(make_live)
     """A name that fits the limit cannot be truncated: a prefix read-back is a lost write.
 
     Even when the old name is long enough to pass for a truncation (23 of
-    the 24 bytes here), the firmware only cuts names over its 25-byte limit.
+    the 24 bytes here), the firmware only cuts names over its 24-byte limit.
     """
     old = "Gateway number one 1234"
     template, plan = _prefix_rename_plan(make_live, f"{old}5", old_long_name=old)
@@ -792,7 +792,7 @@ def test_verify_plan_prefix_of_a_name_within_the_limit_is_unconfirmed(make_live)
 
 
 def test_verify_plan_short_stale_prefix_of_an_over_limit_name_is_unconfirmed(make_live) -> None:
-    """Truncation keeps as much as fits: 7 of 25 bytes is the old name, not a truncation."""
+    """Truncation keeps as much as fits: 7 of 24 bytes is the old name, not a truncation."""
     template, plan = _prefix_rename_plan(make_live, "Gateway with a much longer name")
     stale = make_live(
         template,
@@ -871,6 +871,71 @@ def test_is_firmware_truncation_rejects_a_read_back_four_bytes_short() -> None:
     )
 
     assert is_truncation is False
+
+
+def test_is_firmware_truncation_accepts_a_legacy_25_byte_name_cut_to_24() -> None:
+    """A name stored under the old 25-byte limit reads back cut to firmware 2.8's 24."""
+    assert LONG_NAME_MAX_BYTES == 24
+
+    assert readback_module._is_firmware_truncation("X" * 25, "X" * 24, field="long_name") is True
+
+
+@pytest.mark.parametrize(
+    ("desired", "actual"),
+    [
+        ("x" * 23 + "\u00e9tail", "x" * 23 + "?"),
+        ("x" * 22 + "\u20actail", "x" * 22 + "??"),
+        ("x" * 21 + "\U0001f600tail", "x" * 21 + "???"),
+    ],
+    ids=["2-byte-char", "3-byte-char", "4-byte-char"],
+)
+def test_is_firmware_truncation_accepts_the_2_8_3_question_mark_cut(
+    desired: str, actual: str
+) -> None:
+    """2.8.0-2.8.3 cut at byte 24 and turn each byte of the split character into '?'."""
+    assert readback_module._is_firmware_truncation(desired, actual, field="long_name") is True
+
+
+def test_is_firmware_truncation_accepts_the_develop_boundary_cut() -> None:
+    """Firmware develop (67d5b2c9e) drops the split character instead."""
+    is_truncation = readback_module._is_firmware_truncation(
+        "x" * 22 + "\u20actail", "x" * 22, field="long_name"
+    )
+
+    assert is_truncation is True
+
+
+@pytest.mark.parametrize(
+    ("desired", "actual"),
+    [
+        ("x" * 23 + "\u00e9", "x" * 22 + "?"),
+        ("x" * 22 + "\u20actail", "x" * 22 + "?"),
+        ("x" * 22 + "\u20actail", "x" * 21 + "y??"),
+    ],
+    ids=["desired-fits-the-limit", "too-few-question-marks", "not-the-desired-prefix"],
+)
+def test_is_firmware_truncation_rejects_other_question_mark_read_backs(
+    desired: str, actual: str
+) -> None:
+    assert readback_module._is_firmware_truncation(desired, actual, field="long_name") is False
+
+
+def test_verify_plan_confirms_the_question_mark_cut_and_reports_it(make_live) -> None:
+    desired = "Gateway number one 123\u20ac!"  # 26 bytes; the euro sign spans bytes 23-25
+    template, plan = _prefix_rename_plan(make_live, desired)
+    cut = "Gateway number one 123??"
+    after = make_live(
+        template,
+        short_name=plan.name_change.desired_short_name,
+        long_name=cut,
+        security=make_security(empty=True),
+    )
+
+    results = verify_plan(plan, after, keypair=None)
+
+    long_result = next(r for r in results if r.field == "long_name")
+    assert long_result.status == WriteStatus.CONFIRMED
+    assert long_result.actual == cut
 
 
 def test_verify_plan_key_confirmed_needs_both_agree(make_live) -> None:
