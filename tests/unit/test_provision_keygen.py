@@ -91,9 +91,10 @@ def test_a_usable_first_draw_is_returned_as_is() -> None:
     assert drawn == [first]
 
 
-@pytest.mark.parametrize("reserved", [0, 1, 3, BROADCAST_NODE_NUM])
+@pytest.mark.parametrize("reserved", [0, 1, 3, 4, 9, BROADCAST_NODE_NUM])
 def test_a_key_whose_derived_id_is_reserved_is_drawn_again(reserved: int) -> None:
-    usable = _key_with_id(4)
+    """Below 10 is reserved from firmware 2.8.3 (NUM_RESERVED), and for every version here."""
+    usable = _key_with_id(10)
     generate, drawn = _drawing(_key_with_id(reserved), usable)
 
     assert fresh_node_keypair((), generate=generate) is usable
