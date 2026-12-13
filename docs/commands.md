@@ -335,8 +335,9 @@ A plan that writes `lora` with `lora.use_preset` and a `lora.channel_num`
 above the preset's frequency slot count in the region (1 for the 250 kHz presets in
 `EU_868`, 2 for `LONG_MODERATE` and `LONG_SLOW`) is refused (exit code 5,
 before anything is written, `--dry-run` included) on firmware 2.8 or an
-unparseable version: 2.8 replaces such a value with a slot of its own, or
-drops the whole `lora` write when it also changes the region, so the
+unparseable version: 2.8.0 to 2.8.2 replace such a value with the slot
+the channel name picks and 2.8.3 and later with 0 (the default slot), or
+any 2.8 drops the whole `lora` write when it also changes the region, so the
 write could never be verified. Use 0 (the firmware picks the slot) or a
 slot in range. Older firmware keeps the value but wraps it onto a slot,
 and the plan warns instead (`channel_num_wraps`). `mesh admin bootstrap`

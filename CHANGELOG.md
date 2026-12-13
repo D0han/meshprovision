@@ -444,6 +444,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- The refusal of a `lora.channel_num` above the preset's slot count on
+  firmware 2.8 says what the firmware stores instead: 2.8.0 to 2.8.2 the
+  slot the channel name picks, 2.8.3 and later 0 (the default slot).
 - Node ids below 10 count as reserved, not below 4: firmware 2.8.3 raised
   `NUM_RESERVED` to 10 and refuses a key whose derived id is reserved
   (it draws another, also at boot, which renumbers the node). A fresh

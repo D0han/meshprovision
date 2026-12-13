@@ -187,8 +187,9 @@ def _channel_num_problem(
 ) -> PlanConflictError | None:
     """Refuse a ``channel_num`` above the slot count on firmware 2.8 or an unknown one.
 
-    Firmware 2.8 replaces it with the slot the channel name picks, or
-    drops the whole ``lora`` write when the region changes with it
+    Firmware 2.8.0 to 2.8.2 replace it with the slot the channel name
+    picks, 2.8.3 and later with 0, the default slot; any 2.8 drops the
+    whole ``lora`` write when the region changes with it
     (``checkOrClampConfigLora``, ``AdminModule`` set_config lora).
     """
     if version is not None and version < _TWO_EIGHT:
@@ -200,8 +201,9 @@ def _channel_num_problem(
     region = inputs.template.lora.region
     return PlanConflictError(
         f"lora.channel_num {channel_num}: {preset} has {slots} frequency slot(s) in "
-        f"{region}, and firmware 2.8 replaces a higher channel_num with a slot of its own "
-        "(or drops the lora write when the region changes too) (this device reports "
+        f"{region}, and firmware 2.8 replaces a higher channel_num (2.8.0 to 2.8.2 with the "
+        "slot the channel name picks, 2.8.3 and later with 0, the default slot) or drops the "
+        "lora write when the region changes too (this device reports "
         f"{inputs.live.firmware_version or 'no firmware version'}), so the write could "
         "never be verified.",
         field="lora.channel_num",
@@ -294,8 +296,8 @@ def _explicit_slot(channel_num: object, slots: int, *, firmware_2_8: bool) -> in
     0 leaves the slot to the primary channel's name; 1 to ``slots`` is
     that slot; above ``slots`` firmware before 2.8 wraps it
     (``applyModemConfig``), and a 2.8 write replaces it with the name's
-    slot (``checkOrClampConfigLora``; 2.8 clamps it at boot too, so a
-    device on 2.8 should not report one). Anything but an ``int`` counts
+    slot (with 0 from 2.8.3; ``checkOrClampConfigLora``; 2.8 clamps it at
+    boot too, so a device on 2.8 should not report one). Anything but an ``int`` counts
     as 0.
     """
     if not isinstance(channel_num, int) or channel_num <= 0:
