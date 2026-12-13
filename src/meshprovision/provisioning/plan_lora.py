@@ -482,7 +482,9 @@ def _licensed_region_problem(inputs: PlanInputs) -> PlanConflictError | None:
         field="lora.region",
         hint=(
             "Enable licensed (ham) mode on the node outside meshprovision first, if the "
-            "operator holds an amateur licence; see docs/firmware-compatibility.md."
+            "operator holds an amateur licence; a licensed node keeps no channel keys and "
+            "its call-sign name is overwritten by the database's long name (see "
+            "docs/firmware-compatibility.md)."
         ),
     )
 
