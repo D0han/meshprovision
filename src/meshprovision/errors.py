@@ -126,6 +126,19 @@ ADMIN_REF_HINT: Final = (
     "{ref}=<BASE64>` (registers a public key you already hold)."
 )
 
+NODE_ID_ADMIN_REF_HINT: Final = (
+    "{ref} is a node id: its keys are filed under it only while that device reports "
+    "{ref}. If it is the device you want as admin, connect it and run `mesh admin "
+    "bootstrap --ref {ref}`; on firmware >= 2.8 that changes its id when it writes the new "
+    "key, so list the id the run prints instead. If it is a node firmware 2.8 already "
+    "renumbered, list its current id (`mesh db list`) in admin_nodes."
+)
+"""The :class:`AdminRefUnresolvedError` hint for an entry that is a canonical node id.
+
+Bootstrapping another device with ``--ref {ref}`` is refused (its keys would read as
+a second node holding the key), and ``mesh admin import`` under a node id would
+look the same, so neither is suggested."""
+
 ENROLL_HINT: Final = (
     "Re-run with --enroll to bring this node under mesh provision's template "
     "management. Until then it is left exactly as mesh adopt recorded it."
@@ -1206,6 +1219,11 @@ class AdminKeyError(ProvisioningError):
     """Base class for admin-key custody failures."""
 
 
+def _is_node_id_text(ref: str) -> bool:
+    """Whether ``ref`` is spelled as a canonical node id: 8 lowercase hex digits."""
+    return len(ref) == 8 and all(char in "0123456789abcdef" for char in ref)
+
+
 class AdminRefUnresolvedError(AdminKeyError):
     """An ``admin_nodes`` reference does not resolve to a Keys sheet entry.
 
@@ -1226,9 +1244,13 @@ class AdminRefUnresolvedError(AdminKeyError):
             message: Human-readable description of what went wrong.
             ref: The unresolved admin node reference.
             hint: Actionable suggestion; defaults to :data:`ADMIN_REF_HINT`
-                for ``ref``, naming the two commands that register it.
+                for ``ref``, naming the two commands that register it, or
+                :data:`NODE_ID_ADMIN_REF_HINT` when ``ref`` is a node id.
         """
-        super().__init__(message, hint=hint if hint is not None else ADMIN_REF_HINT.format(ref=ref))
+        if hint is None:
+            template = NODE_ID_ADMIN_REF_HINT if _is_node_id_text(ref) else ADMIN_REF_HINT
+            hint = template.format(ref=ref)
+        super().__init__(message, hint=hint)
         self.ref = ref
 
 

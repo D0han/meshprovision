@@ -52,6 +52,8 @@ from meshprovision.cli.plan_output import (
 from meshprovision.cli.provision_apply import ProvisionOptions, apply_and_persist
 from meshprovision.cli.provision_keys import (
     finalize_admin_key_rotation_error,
+    refuse_other_node_ref,
+    renumbering_bootstrap_note,
     select_keypair,
     taken_node_ids,
     template_for_bootstrap,
@@ -327,9 +329,13 @@ def _gather_plan_inputs(
             database node firmware >= 2.8 renumbered, or holds the key of
             an archived row or of a row renumbered to that key's derived
             id (see :mod:`meshprovision.provisioning.renumbered`).
+        PlanConflictError: If a bootstrap's ``--ref`` is a node id other than
+            the device's (see
+            :func:`~meshprovision.cli.provision_keys.refuse_other_node_ref`).
     """
     iface = session.interface
     live = detect.read_live_config(iface)
+    refuse_other_node_ref(opts.admin_ref, live.node_id)
 
     record = db.nodes.find(live.node_id)
     renumbered: PendingKeypair | None = None
@@ -657,6 +663,12 @@ def run_provision(
             )
 
     if bootstrap_note is not None:
+        if (
+            opts.admin_ref == live.node_id.hex
+            and change_plan.key_plan.regenerate
+            and derives_node_id_from_key(live.firmware_version)
+        ):
+            bootstrap_note = renumbering_bootstrap_note(bootstrap_note, opts.admin_ref)
         ctx.info(bootstrap_note)
     seen = notifications.notifications if notifications is not None else ()
     seen_dropped = notifications.dropped if notifications is not None else 0

@@ -1182,9 +1182,26 @@ def test_bootstrap_ref_of_the_own_id_on_firmware_2_8_names_the_new_id_to_list(
     assert new != _OLD
     assert _last_json(result.stdout)["ref"] == new.hex
     assert _ADMIN_NODES_LINE.format(new=new.hex) in result.stderr
+    # R82 check 2: the plan-time note says where the keys go, not "registers it".
+    stderr = " ".join(result.stderr.split())
+    assert "this bootstrap registers it" not in stderr
+    assert (
+        f"{_OLD.hex} is this node's id; firmware 2.8 changes it when this bootstrap writes "
+        "the new key, and the keys are filed under the new id the run prints at the end, "
+        f"not under {_OLD.hex}: change admin_nodes to that id."
+    ) in stderr
     # No key row under the old id: it would be a second node holding this key.
     refs = {row["key_ref"] for row in ods.load_database(db_path).keys}
     assert refs == {f"{new.hex}_pub", f"{new.hex}_priv"}
+    assert invoke(runner, ["db", "verify"], env).exit_code == ExitCode.DB
+
+    # R82 check 1: following the old hint (bootstrap --ref OLD again, now on the
+    # renumbered device) is refused before any write instead of filing OLD_pub.
+    before = db_fingerprint(db_path)
+    again = invoke(runner, bootstrap, env)
+    assert again.exit_code == ExitCode.PROVISIONING
+    assert f"--ref {_OLD.hex} is a node id" in again.stderr
+    assert db_fingerprint(db_path) == before
     assert invoke(runner, ["db", "verify"], env).exit_code == ExitCode.DB
 
     env["MESHPROVISION_TEMPLATE_PATH"] = str(write_template(admin_nodes=[new.hex]))
@@ -1216,3 +1233,42 @@ def test_a_2_8_renumber_of_an_unlisted_id_says_nothing_about_admin_nodes(
 
     assert result.exit_code == 0, result.stderr
     assert "admin_nodes names" not in result.stderr
+
+
+def test_bootstrap_ref_of_another_node_s_id_is_refused_before_any_write(
+    runner: CliRunner, env: dict[str, str], bus: DeviceBus, db_path: Path
+) -> None:
+    """R82 check 1: it filed deadbe01_pub, which verify then reported as a key clone."""
+    iface = bus.use(FakeMeshInterface("cafe0002"))
+    before = db_fingerprint(db_path)
+
+    result = invoke(
+        runner, ["admin", "bootstrap", "--port", "/dev/ttyFAKE0", "--ref", _OLD.hex, "--yes"], env
+    )
+
+    assert result.exit_code == ExitCode.PROVISIONING
+    stderr = " ".join(result.stderr.split())
+    assert f"--ref {_OLD.hex} is a node id, and the connected device is !cafe0002" in stderr
+    assert "List this device's own id (cafe0002) in the template's admin_nodes" in stderr
+    assert "On firmware >= 2.8" in stderr
+    assert db_fingerprint(db_path) == before
+    assert iface.admin_keys == ()
+
+
+def test_an_unresolved_admin_nodes_node_id_is_not_sent_to_bootstrap_another_device(
+    runner: CliRunner,
+    env: dict[str, str],
+    bus: DeviceBus,
+    write_template: Callable[..., Path],
+) -> None:
+    """R82 check 1: the hint said `mesh admin bootstrap --ref deadbe01` for any device."""
+    env["MESHPROVISION_TEMPLATE_PATH"] = str(write_template(admin_nodes=[_OLD.hex]))
+    bus.use(FakeMeshInterface("cafe0002"))
+
+    result = invoke(runner, ["provision", "--port", "/dev/ttyFAKE0", "--yes"], env)
+
+    assert result.exit_code == ExitCode.PROVISIONING
+    stderr = " ".join(result.stderr.split())
+    assert "Register it with" not in stderr
+    assert f"{_OLD.hex} is a node id" in stderr
+    assert "list its current id (`mesh db list`) in admin_nodes" in stderr

@@ -59,7 +59,9 @@ __all__ = [
     "finalize_admin_key_rotation_error",
     "fresh_node_keypair",
     "node_key_origin",
+    "refuse_other_node_ref",
     "register_admin_alias",
+    "renumbering_bootstrap_note",
     "select_keypair",
     "taken_node_ids",
     "template_for_bootstrap",
@@ -201,9 +203,72 @@ def _bootstrap_note(admin_ref: str, remaining: Sequence[str], unregistered: Sequ
             f"for this run only ({_WEAK_KEY_REMOVED} is still removed). The next `mesh "
             f"provision` or bootstrap of this node {_NEXT_RUN_REPLACES}"
         )
+    return f"{_registers_head(admin_ref)}{kept}."
+
+
+def _registers_head(admin_ref: str) -> str:
+    """The start of :func:`_bootstrap_note`: what this bootstrap does with ``admin_ref``."""
     return (
         f"admin_nodes entry {admin_ref} has no Keys row yet: this bootstrap registers it, "
-        f"so it is not authorized on this node; {kept}."
+        "so it is not authorized on this node; "
+    )
+
+
+def renumbering_bootstrap_note(note: str, admin_ref: str) -> str:
+    """Reword a bootstrap note for ``--ref <this node's id>`` on a run that renumbers it.
+
+    Firmware 2.8 changes the node id when the bootstrap writes the new key, and
+    the keys are filed under the new id, so the entry is not registered at all.
+
+    Args:
+        note: The note :func:`template_for_bootstrap` returned.
+        admin_ref: The ``--ref``, equal to the node's id before this run.
+
+    Returns:
+        The note, saying so instead of "this bootstrap registers it".
+    """
+    return note.replace(
+        _registers_head(admin_ref),
+        f"admin_nodes entry {admin_ref} has no Keys row yet: {admin_ref} is this node's "
+        "id; firmware 2.8 changes it when this bootstrap writes the new key, and the keys "
+        f"are filed under the new id the run prints at the end, not under {admin_ref}: "
+        "change admin_nodes to that id. Until then it is not authorized on this node; ",
+        1,
+    )
+
+
+def refuse_other_node_ref(admin_ref: str | None, node_id: NodeId) -> None:
+    """Refuse a ``--ref`` that is a node id other than the connected device's.
+
+    Keys filed under a node id belong to that node: ``<OTHER>_pub`` holding
+    this device's key reads as a second node holding the same key (the
+    CVE-2025-52464 clone signature) to ``mesh db verify`` and every later run.
+
+    Args:
+        admin_ref: ``mesh admin bootstrap``'s ``--ref``, or ``None``.
+        node_id: The connected device's current id.
+
+    Raises:
+        PlanConflictError: If ``admin_ref`` is a canonical node id other
+            than ``node_id``. Raised before anything is written.
+    """
+    if (
+        admin_ref is None
+        or admin_ref == node_id.hex
+        or not schema.is_canonical_node_owner(admin_ref)
+    ):
+        return
+    raise PlanConflictError(
+        f"--ref {admin_ref} is a node id, and the connected device is "
+        f"{node_id.display}: its keys filed under {admin_ref} would read as another node "
+        "holding the same key (a key clone, to `mesh db verify` and every later run).",
+        field="--ref",
+        hint=(
+            f"List this device's own id ({node_id.hex}) in the template's admin_nodes and "
+            f"run `mesh admin bootstrap --ref {node_id.hex}`, or pick a name such as ADMIN1 "
+            "for both. On firmware >= 2.8 a bootstrap that writes a new key changes the "
+            "node id: list the id it prints at the end instead."
+        ),
     )
 
 
