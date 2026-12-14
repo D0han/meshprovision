@@ -83,6 +83,7 @@ __all__ = [
     "SettingsError",
     "TemplateValidationError",
     "UnsupportedTransportError",
+    "WeakAdminKeysRefusedError",
     "WeakKeyError",
     "WeakKeySeverity",
     "exit_code_for",
@@ -1283,6 +1284,41 @@ class LockdownRefusedError(AdminKeyError):
         """
         super().__init__(message, hint=hint)
         self.reason = reason
+
+
+class WeakAdminKeysRefusedError(AdminKeyError):
+    """Every ``admin_nodes`` key fails the weak-key audit, so none would be authorized.
+
+    Raised by :func:`meshprovision.provisioning.plan.build_plan` before any
+    device I/O (``--dry-run`` included): the run would leave the node with
+    none of the admin keys the template asks for, and remove every other.
+
+    Attributes:
+        key_refs: The ``Keys`` sheet references that failed, in template order.
+        overridable: Whether ``--allow-weak-admin-key`` would authorize at
+            least one of them (it never authorizes an all-zero or small-order
+            key).
+    """
+
+    def __init__(
+        self,
+        message: str,
+        *,
+        key_refs: tuple[str, ...],
+        overridable: bool,
+        hint: str | None = None,
+    ) -> None:
+        """Initialize the error.
+
+        Args:
+            message: Human-readable description of what went wrong.
+            key_refs: The failed ``Keys`` sheet references.
+            overridable: Whether ``--allow-weak-admin-key`` could help.
+            hint: Optional actionable suggestion for resolving the error.
+        """
+        super().__init__(message, hint=hint)
+        self.key_refs = key_refs
+        self.overridable = overridable
 
 
 class AdminKeyRotationRefusedError(AdminKeyError):

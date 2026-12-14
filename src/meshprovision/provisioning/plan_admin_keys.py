@@ -56,7 +56,12 @@ audit with ``audit_overridable=False`` (:data:`~meshprovision.crypto.
 weakkeys.NON_OVERRIDABLE_CHECKS` -- all-zero or small-order) stays
 excluded and ``"resolved_admin_key_rejected"`` regardless of the flag: it
 has no usable private counterpart at all, so no flag can authorize it.
-Either way, the exclusion does **not** reach
+When ``admin_nodes`` resolves to keys and **every** one of them is excluded
+(none passes the audit, and the flag authorizes none), the run is refused
+outright by :func:`refuse_no_usable_admin_key`
+(:class:`~meshprovision.errors.WeakAdminKeysRefusedError`): it would leave the
+node with none of the admin keys the template asks for. Either way, the
+exclusion does **not** reach
 :func:`~meshprovision.provisioning.plan_security.evaluate_lockdown`, whose
 ``is_managed=true`` refusal stands regardless.
 """
@@ -66,7 +71,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
-from meshprovision.errors import MAX_ADMIN_KEYS, AdminKeyCapacityError
+from meshprovision.errors import MAX_ADMIN_KEYS, AdminKeyCapacityError, WeakAdminKeysRefusedError
 from meshprovision.provisioning.plan_warnings import PlanWarning, PlanWarningCode
 
 if TYPE_CHECKING:
@@ -77,6 +82,7 @@ __all__ = [
     "KeyPlan",
     "ResolvedAdminKey",
     "plan_admin_key_material",
+    "refuse_no_usable_admin_key",
 ]
 
 
@@ -432,4 +438,51 @@ def plan_admin_key_material(inputs: PlanInputs) -> AdminKeyPlan:
         removed_refs=inputs.removed_admin_key_refs,
         rejected_refs=rejected_refs,
         warnings=tuple(warnings),
+    )
+
+
+def _one_line_summary(key: ResolvedAdminKey) -> str:
+    """Join a key's (already redacted) audit summary lines into one."""
+    return " / ".join((key.audit_summary or "flagged as compromised").splitlines())
+
+
+def refuse_no_usable_admin_key(inputs: PlanInputs, admin_plan: AdminKeyPlan) -> None:
+    """Refuse a plan that authorizes none of the ``admin_nodes`` keys it resolved.
+
+    Called by :func:`~meshprovision.provisioning.plan.build_plan` after the
+    lockdown gate, whose ``is_managed`` refusals keep their own reasons. A
+    partial set (some keys pass) is not refused: the passing keys are
+    authorized and the rest reported as before.
+
+    Args:
+        inputs: The plan inputs.
+        admin_plan: :func:`plan_admin_key_material`'s result for ``inputs``.
+
+    Raises:
+        WeakAdminKeysRefusedError: If ``template.admin_nodes`` resolved to at
+            least one key and the plan authorizes none of them. Names each
+            failed ``Keys`` reference and its redacted audit summary, never
+            key material.
+    """
+    if not inputs.template.admin_nodes or not inputs.admin_keys or admin_plan.desired_refs:
+        return
+    failed = inputs.admin_keys
+    reasons = "; ".join(f"{key.key_ref} ({_one_line_summary(key)})" for key in failed)
+    overridable = any(key.audit_overridable for key in failed)
+    if overridable and not inputs.allow_weak_admin_key:
+        override = (
+            "or pass --allow-weak-admin-key to authorize them anyway (never an all-zero or "
+            "small-order key)."
+        )
+    else:
+        override = "no flag authorizes an all-zero or small-order key."
+    raise WeakAdminKeysRefusedError(
+        f"Every admin_nodes key fails the weak-key audit: {reasons}. This run would leave the "
+        "node with none of the admin keys the template asks for, so nothing was written.",
+        key_refs=tuple(key.key_ref for key in failed),
+        overridable=overridable,
+        hint=(
+            "Replace those keys (`mesh admin import --overwrite <REF>=<BASE64>`) or list an "
+            f"admin key that passes in admin_nodes; {override}"
+        ),
     )

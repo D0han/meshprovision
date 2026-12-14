@@ -66,7 +66,11 @@ from meshprovision.enums import MODULES_WITHOUT_ENABLED
 from meshprovision.firmware import derives_node_id_from_key, parse_firmware_version
 from meshprovision.name_pattern import LONG_NAME_MAX_BYTES, SHORT_NAME_MAX_BYTES
 from meshprovision.provisioning import detect
-from meshprovision.provisioning.plan_admin_keys import KeyPlan, plan_admin_key_material
+from meshprovision.provisioning.plan_admin_keys import (
+    KeyPlan,
+    plan_admin_key_material,
+    refuse_no_usable_admin_key,
+)
 from meshprovision.provisioning.plan_bluetooth import (
     ble_pin_leading_zero_warning,
     plan_bluetooth_section,
@@ -619,6 +623,10 @@ def build_plan(inputs: PlanInputs) -> ChangePlan:
             ``security.is_managed`` but the safety gates are not
             satisfied (zero admin keys, no private counterpart on hand,
             or a key fails the weak-key audit).
+        WeakAdminKeysRefusedError: If ``template.admin_nodes`` resolves to
+            keys and every one fails the weak-key audit (none authorized,
+            ``--allow-weak-admin-key`` included) -- see
+            :func:`~meshprovision.provisioning.plan_admin_keys.refuse_no_usable_admin_key`.
         PlanConflictError: If the plan would write role ``REPEATER`` to
             firmware that replaces it (see
             :func:`~meshprovision.provisioning.plan_firmware_refusals.replaced_role_refusal`),
@@ -714,6 +722,7 @@ def build_plan(inputs: PlanInputs) -> ChangePlan:
         warnings.append(_peers_keep_old_key_warning(live.node_id.display))
 
     lockdown = evaluate_lockdown(inputs, admin_plan.desired)
+    refuse_no_usable_admin_key(inputs, admin_plan)
     if lockdown.reason == LockdownReason.ALLOW_LOCKDOWN_NOT_SET:
         warnings.append(
             PlanWarning(

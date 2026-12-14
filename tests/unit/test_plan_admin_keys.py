@@ -11,12 +11,14 @@ from meshprovision.db.schema import ManagementMode
 from meshprovision.errors import (
     AdminKeyCapacityError,
     LockdownRefusedError,
+    WeakAdminKeysRefusedError,
 )
 from meshprovision.provisioning import detect
 from meshprovision.provisioning.plan import (
     PlanInputs,
     build_plan,
 )
+from meshprovision.provisioning.plan_admin_keys import ResolvedAdminKey
 from meshprovision.provisioning.plan_types import ChangePlan
 from tests.unit.conftest import make_security, with_admin_and_lockdown
 
@@ -426,19 +428,20 @@ def test_weak_resolved_admin_key_is_never_authorized_without_lockdown(
     make_live, template, make_admin_key
 ) -> None:
     admin = make_admin_key("ADMIN1", audit_ok=False, audit_summary="small_order: known bad point")
-    template2 = template.model_copy(update={"admin_nodes": ("ADMIN1",)})
+    good = make_admin_key("GOOD")
+    template2 = template.model_copy(update={"admin_nodes": ("ADMIN1", "GOOD")})
     live = make_live(template2, security=make_security(empty=True))
     inputs = PlanInputs(
         live=live,
         template=template2,
         db_entry=None,
         state=detect.NodeState.FACTORY,
-        admin_keys=(admin,),
+        admin_keys=(admin, good),
     )
     plan = build_plan(inputs)
 
-    assert plan.key_plan.desired_admin_keys == ()
-    assert plan.key_plan.desired_admin_key_refs == ()
+    assert plan.key_plan.desired_admin_keys == (good.public,)
+    assert plan.key_plan.desired_admin_key_refs == ("GOOD_pub",)
     assert plan.key_plan.rejected_admin_key_refs == ("ADMIN1_pub",)
 
     rejections = [w for w in plan.warnings if w.code == "resolved_admin_key_rejected"]
@@ -534,11 +537,12 @@ def test_weak_admin_key_outranks_private_key_mismatch(make_live, template, make_
     assert exc_info.value.reason == "weak_admin_key"
 
 
-def test_to_record_clears_admin_keys_when_every_ref_was_rejected(
+def test_to_record_drops_a_rejected_ref_and_keeps_the_passing_one(
     make_live, template, make_admin_key, keypair
 ) -> None:
     admin = make_admin_key("ADMIN1", audit_ok=False)
-    template2 = template.model_copy(update={"admin_nodes": ("ADMIN1",)})
+    good = make_admin_key("GOOD")
+    template2 = template.model_copy(update={"admin_nodes": ("ADMIN1", "GOOD")})
     live = make_live(template2, security=make_security(keypair=keypair))
     record = NodeRecord(
         node_id="deadbe01",
@@ -551,10 +555,10 @@ def test_to_record_clears_admin_keys_when_every_ref_was_rejected(
         template=template2,
         db_entry=record,
         state=detect.NodeState.PROVISIONED,
-        admin_keys=(admin,),
+        admin_keys=(admin, good),
     )
     new_record = build_plan(inputs).to_record()
-    assert new_record.authorized_admin_keys == ()
+    assert new_record.authorized_admin_keys == ("GOOD_pub",)
 
 
 def test_to_record_graduates_an_observed_node_to_template_management(
@@ -627,21 +631,22 @@ def test_live_weak_admin_key_is_both_removed_and_refused(
 ) -> None:
     compromised = keypair_factory()
     admin = make_admin_key("ADMIN1", public=compromised.public, audit_ok=False)
-    template2 = template.model_copy(update={"admin_nodes": ("ADMIN1",)})
+    good = make_admin_key("GOOD")
+    template2 = template.model_copy(update={"admin_nodes": ("ADMIN1", "GOOD")})
     live = make_live(template2, security=make_security(admin_keys=(compromised.public,)))
     inputs = PlanInputs(
         live=live,
         template=template2,
         db_entry=NodeRecord(node_id="deadbe01"),
         state=detect.NodeState.PROVISIONED,
-        admin_keys=(admin,),
+        admin_keys=(admin, good),
         rejected_admin_keys=frozenset({compromised.public}),
     )
     plan = build_plan(inputs)
 
     assert plan.key_plan.removed_admin_fingerprints == ("live-admin[0]",)
     assert plan.key_plan.rejected_admin_key_refs == ("ADMIN1_pub",)
-    assert plan.key_plan.desired_admin_keys == ()
+    assert plan.key_plan.desired_admin_keys == (good.public,)
     assert plan.key_plan.change_admin_keys is True
     codes = {w.code for w in plan.warnings}
     assert {"live_admin_key_rejected", "resolved_admin_key_rejected"} <= codes
@@ -732,19 +737,20 @@ def test_allow_weak_admin_key_defaults_to_false_and_still_rejects(
     make_live, template, make_admin_key
 ) -> None:
     admin = make_admin_key("ADMIN1", audit_ok=False)
-    template2 = template.model_copy(update={"admin_nodes": ("ADMIN1",)})
+    good = make_admin_key("GOOD")
+    template2 = template.model_copy(update={"admin_nodes": ("ADMIN1", "GOOD")})
     live = make_live(template2, security=make_security(empty=True))
     inputs = PlanInputs(
         live=live,
         template=template2,
         db_entry=None,
         state=detect.NodeState.FACTORY,
-        admin_keys=(admin,),
+        admin_keys=(admin, good),
     )
     assert inputs.allow_weak_admin_key is False
     plan = build_plan(inputs)
 
-    assert plan.key_plan.desired_admin_key_refs == ()
+    assert plan.key_plan.desired_admin_key_refs == ("GOOD_pub",)
     assert plan.key_plan.rejected_admin_key_refs == ("ADMIN1_pub",)
     assert [w.code for w in plan.warnings if w.code.startswith("resolved_admin_key")] == [
         "resolved_admin_key_rejected"
@@ -794,20 +800,21 @@ def test_allow_weak_admin_key_never_authorizes_a_non_overridable_weak_key(
         audit_overridable=False,
         audit_summary="small_order: known bad point",
     )
-    template2 = template.model_copy(update={"admin_nodes": ("ADMIN1",)})
+    good = make_admin_key("GOOD")
+    template2 = template.model_copy(update={"admin_nodes": ("ADMIN1", "GOOD")})
     live = make_live(template2, security=make_security(empty=True))
     inputs = PlanInputs(
         live=live,
         template=template2,
         db_entry=None,
         state=detect.NodeState.FACTORY,
-        admin_keys=(admin,),
+        admin_keys=(admin, good),
         allow_weak_admin_key=True,
     )
     plan = build_plan(inputs)
 
-    assert plan.key_plan.desired_admin_keys == ()
-    assert plan.key_plan.desired_admin_key_refs == ()
+    assert plan.key_plan.desired_admin_keys == (good.public,)
+    assert plan.key_plan.desired_admin_key_refs == ("GOOD_pub",)
     assert plan.key_plan.rejected_admin_key_refs == ("ADMIN1_pub",)
 
     codes = [w.code for w in plan.warnings if w.code.startswith("resolved_admin_key")]
@@ -846,3 +853,96 @@ def test_allow_weak_admin_key_forces_the_overridable_key_but_not_the_non_overrid
     rejected = [w for w in plan.warnings if w.code == "resolved_admin_key_rejected"]
     assert len(rejected) == 1
     assert "DEGENERATE_pub" in rejected[0].message
+
+
+# ---------------------------------------------------------------------------
+# fw28b B2: every admin_nodes key weak -> refuse before writing, unless forced.
+# ---------------------------------------------------------------------------
+
+
+def _all_weak_inputs(
+    make_live, template, *keys: ResolvedAdminKey, allow_weak: bool = False
+) -> PlanInputs:
+    template2 = template.model_copy(update={"admin_nodes": tuple(k.ref for k in keys)})
+    return PlanInputs(
+        live=make_live(template2, security=make_security(empty=True)),
+        template=template2,
+        db_entry=None,
+        state=detect.NodeState.FACTORY,
+        admin_keys=keys,
+        allow_weak_admin_key=allow_weak,
+    )
+
+
+def test_every_admin_key_weak_refuses_the_plan(make_live, template, make_admin_key) -> None:
+    """Before fw28b the plan authorized no key and revoked the device's others."""
+    one = make_admin_key("ADMIN1", audit_ok=False, audit_summary="[critical] low_entropy: x")
+    two = make_admin_key("ADMIN2", audit_ok=False, audit_summary="[critical] blocklist: y")
+
+    with pytest.raises(WeakAdminKeysRefusedError) as excinfo:
+        build_plan(_all_weak_inputs(make_live, template, one, two))
+
+    error = excinfo.value
+    assert error.key_refs == ("ADMIN1_pub", "ADMIN2_pub")
+    assert error.overridable is True
+    assert "ADMIN1_pub ([critical] low_entropy: x)" in error.message
+    assert "ADMIN2_pub ([critical] blocklist: y)" in error.message
+    assert "nothing was written" in error.message
+    assert error.hint is not None
+    assert "--allow-weak-admin-key" in error.hint
+    for key in (one, two):
+        assert key.public.hex() not in error.message + error.hint
+
+
+def test_every_admin_key_weak_is_allowed_with_the_flag(make_live, template, make_admin_key) -> None:
+    one = make_admin_key("ADMIN1", audit_ok=False)
+
+    plan = build_plan(_all_weak_inputs(make_live, template, one, allow_weak=True))
+
+    assert plan.key_plan.desired_admin_key_refs == ("ADMIN1_pub",)
+
+
+def test_every_admin_key_degenerate_is_refused_even_with_the_flag(
+    make_live, template, make_admin_key
+) -> None:
+    zero = make_admin_key("ZERO", audit_ok=False, audit_overridable=False)
+
+    with pytest.raises(WeakAdminKeysRefusedError) as excinfo:
+        build_plan(_all_weak_inputs(make_live, template, zero, allow_weak=True))
+
+    assert excinfo.value.overridable is False
+    assert excinfo.value.hint is not None
+    assert "no flag authorizes" in excinfo.value.hint
+
+
+def test_a_multiline_audit_summary_is_one_line_in_the_refusal(
+    make_live, template, make_admin_key
+) -> None:
+    one = make_admin_key("ADMIN1", audit_ok=False, audit_summary="first\nsecond")
+
+    with pytest.raises(WeakAdminKeysRefusedError, match=r"ADMIN1_pub \(first / second\)"):
+        build_plan(_all_weak_inputs(make_live, template, one))
+
+
+def test_empty_admin_nodes_is_never_refused(make_live, template) -> None:
+    plan = build_plan(_all_weak_inputs(make_live, template))
+
+    assert plan.key_plan.desired_admin_key_refs == ()
+
+
+def test_all_weak_under_lockdown_keeps_the_lockdown_refusal(
+    make_live, template, make_admin_key
+) -> None:
+    admin = make_admin_key("ADMIN1", audit_ok=False)
+    template2 = with_admin_and_lockdown(template, "ADMIN1")
+    inputs = PlanInputs(
+        live=make_live(template2, security=make_security(empty=True)),
+        template=template2,
+        db_entry=None,
+        state=detect.NodeState.FACTORY,
+        admin_keys=(admin,),
+        allow_lockdown=True,
+    )
+
+    with pytest.raises(LockdownRefusedError):
+        build_plan(inputs)

@@ -1257,7 +1257,9 @@ def test_provision_refuses_to_authorize_a_seeded_small_order_admin_key(
     small-order key (see test_admin_import_allow_weak_still_refuses_a_
     small_order_key below), so this exercises the planner's own refusal
     by seeding the row directly -- representing a database that predates
-    that refusal, or was hand-edited.
+    that refusal, or was hand-edited. Since fw28b, a template whose only
+    admin key it is refuses the whole run (``WeakAdminKeysRefusedError``),
+    ``--allow-weak-admin-key`` included.
     """
     seed_db(
         keys=[
@@ -1272,13 +1274,16 @@ def test_provision_refuses_to_authorize_a_seeded_small_order_admin_key(
 
     env["MESHPROVISION_TEMPLATE_PATH"] = str(write_template(admin_nodes=["ADMIN9"]))
     bus.use(FakeMeshInterface("cccc0001"))
-    result = invoke(runner, ["provision", "--port", "/dev/ttyFAKE0", "--dry-run", "--json"], env)
+    result = invoke(
+        runner,
+        ["provision", "--port", "/dev/ttyFAKE0", "--dry-run", "--json", "--allow-weak-admin-key"],
+        env,
+    )
 
-    assert result.exit_code == 0
-    key_plan = json.loads(result.stdout)["plan"]["key_plan"]
-    assert key_plan["rejected_admin_key_refs"] == ["ADMIN9_pub"]
-    assert key_plan["desired_admin_key_refs"] == []
-    assert key_plan["admin_key_count"] == 0
+    assert result.exit_code == 5
+    assert result.stdout == ""
+    assert "ADMIN9_pub" in result.stderr
+    assert "no flag authorizes" in " ".join(result.stderr.split())
 
     assert not BASE64_KEY_RE.search(result.stdout)
     assert not BASE64_KEY_RE.search(result.stderr)
