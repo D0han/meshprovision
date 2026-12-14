@@ -243,8 +243,11 @@ the command behaviour). Nothing here was tried on a device.
   is a warning, not a refusal. Android uses the same field to follow a
   node across a renumber (per the Android analysis; UNVERIFIED here).
 - **`FromRadio.clientNotification`.** VERIFIED (firmware 51ac6ea7b,
-  v2.8.3): every notification carries a `type`; 2.8.0 to 2.8.2 send it
-  untyped. The pinned library publishes it on pubsub from its publishing
+  v2.8.3, re-read at v2.8.3 and develop 1620563): 2.8.3 adds the `type`
+  field and sets it on every notification but one, the "Unsigned update
+  from ... ignored" notice of `packet_signature_policy`
+  (`NodeDB.cpp`), which stays untyped; 2.8.0 to 2.8.2 have no `type`
+  field, so every notification is untyped. The pinned library publishes it on pubsub from its publishing
   thread, so meshprovision reads it in the reader thread instead (below).
 - **`FromRadio.region_presets`.** VERIFIED (`PhoneAPI.cpp`
   `STATE_SEND_REGION_PRESETS` and `getRegionPresetMap` in
@@ -259,8 +262,9 @@ the command behaviour). Nothing here was tried on a device.
   `RadioInterface.cpp` v2.8.0 to v2.8.3): a 2.4 GHz region needs a radio
   with `wideLora()` (SX128x, LR1120, LR1121, LR2021), a sub-GHz region a
   radio with `supportsSubGhz()` (all but SX128x); the refused region
-  change drops the whole `lora` write and sends
-  `LORA_REGION_UNSUPPORTED_BY_RADIO`. 2.7.9 reverts `LORA_24` to `UNSET`
+  change drops the whole `lora` write (`AdminModule.cpp`) and sends a
+  notification, typed `LORA_REGION_UNSUPPORTED_BY_RADIO` from 2.8.3 and
+  untyped before. 2.7.9 reverts `LORA_24` to `UNSET`
   at boot on a radio that is not wide (`main.cpp`). The device reports no
   radio chip, so meshprovision refuses only for the hardware models every
   v2.8.3 variant of which has one kind of radio (`lora_radio.py`).
