@@ -908,7 +908,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   id, the run says to change the entry to the new id (as `mesh db
   renumber` does); until then `mesh db verify` and every provision
   refuse the entry. `mesh admin bootstrap --ref <its own id>` now reports
-  the new id as its `ref`.
+  the new id as its `ref`, and its plan-time note says the keys go under
+  the new id. A `--ref` that is another node's id is refused before
+  anything is written (exit code 5): it filed that id's key rows with
+  this device's key, which `mesh db verify` reported as a key clone
+  (exit code 6); an unresolved `admin_nodes` entry that is a node id no
+  longer suggests it.
 - A template without `lora.channel_num` that changes the region or preset
   kept the device's own slot number unannounced. Such a plan now warns
   `stale_channel_num`, and on firmware 2.8 (or an unknown version) a
@@ -946,8 +951,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `develop`, so a longer name was cut by the device and its verify
   reported it unconfirmed. 24 bytes is safe for 2.7.x devices too. A
   template whose widest long name renders at 25 bytes or more no longer
-  loads. A database row that already holds a 25-byte
-  name still loads and provisions with the `name_truncation_risk` warning;
+  loads. A database row that already holds a name of more than 24 bytes
+  still loads and provisions with the `name_truncation_risk` warning;
   the verify accepts the device's cut, also the `?` that 2.8.0 to 2.8.3
   put in place of each byte of a split multi-byte character, and the
   database records the name the device holds.

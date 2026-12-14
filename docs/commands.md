@@ -175,9 +175,10 @@ reports !NEW (firmware >= 2.8 derives the node id from the public key);
 the database follows it.` When the template's `admin_nodes` names the old
 id, it adds `Your template's admin_nodes names OLD, this node's id before
 the renumber: change it to NEW, ...`: until then `mesh db verify` and every
-`mesh provision` refuse the entry, which names no key row any more (`mesh
-admin bootstrap --ref OLD` files no alias under the old id, and reports
-`NEW` as its `ref`). When the new id is proven but another field is
+`mesh provision` refuse the entry, which names no key row any more. A
+`mesh admin bootstrap --ref OLD` that renumbers the device this way files
+its keys under `NEW` only and reports `NEW` as its `ref`; its plan-time
+note says so. When the new id is proven but another field is
 not confirmed, the database is not updated and this run's keypair stays in
 its pending file under the old id. For a node with a row the line says
 the database was not updated and names `mesh db renumber OLD NEW`, which
@@ -1787,7 +1788,15 @@ mesh admin list --json
   weak-key audit is still removed, and no other), the
   note names the unregistered labels, and once every label is registered
   `mesh provision` on that node applies `admin_nodes`. With
-  `security.is_managed: true` that run is refused too. `mesh provision`
+  `security.is_managed: true` that run is refused too. A `--ref` that is
+  a node id (8 lowercase hex digits) other than the connected device's
+  current id is refused before anything is written (exit `5`): keys
+  filed under a node id belong to that node, so `mesh db verify` would
+  read them as a second node holding the same key. List the device's own
+  id in `admin_nodes` (on firmware >= 2.8, the id the bootstrap prints
+  once it has written the new key), or use a label such as `ADMIN1`. An
+  unresolved `admin_nodes` entry that is a node id gets a refusal hint
+  saying the same. `mesh provision`
   itself still refuses any unregistered entry.
 
   **`bootstrap --json`** prints **two** JSON documents on STDOUT, one
