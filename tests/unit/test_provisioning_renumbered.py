@@ -28,6 +28,7 @@ from meshprovision.provisioning.renumbered import (
     refuse_renumbered,
     region_first_refusal,
     renumber_command,
+    renumbered_by_hardware,
     renumbered_error,
     renumbered_pending,
     renumbered_row,
@@ -722,3 +723,38 @@ def test_a_key_match_on_other_hardware_says_the_row_must_not_move(
         "not the same board, it is a clone of the key (CVE-2025-52464), and the row must not "
         "move) now reporting"
     ) in caught.value.message
+
+
+# ---------------------------------------------------------------------------
+# R82 T7: a row with no recorded hardware id is never tied by hardware.
+# ---------------------------------------------------------------------------
+
+
+def _hardware_live(make_live: Callable[..., LiveConfig], node: NodeId) -> LiveConfig:
+    live = _live(make_live, None, node)
+    return dataclasses.replace(live, device_id="5a" * 16, hw_model="RAK4631")
+
+
+def test_a_row_without_a_device_id_is_not_the_device_by_hardware(
+    make_live: Callable[..., LiveConfig], nodes: NodeRepository
+) -> None:
+    _row(nodes, _OLD.hex, device_id="")
+
+    assert (
+        renumbered_by_hardware(_hardware_live(make_live, NodeId.from_hex("cafe0002")), nodes=nodes)
+        is None
+    )
+
+
+def test_the_one_row_with_the_device_s_hardware_id_is_found(
+    make_live: Callable[..., LiveConfig], nodes: NodeRepository
+) -> None:
+    _row(nodes, _OLD.hex, device_id="5a" * 16)
+    _row(nodes, "deadbe02", device_id="")
+
+    found = renumbered_by_hardware(
+        _hardware_live(make_live, NodeId.from_hex("cafe0002")), nodes=nodes
+    )
+
+    assert found is not None
+    assert found.node_id == _OLD.hex

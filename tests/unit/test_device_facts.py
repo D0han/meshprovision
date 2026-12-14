@@ -10,6 +10,7 @@ from meshtastic.mesh_interface import MeshInterface
 from meshtastic.protobuf import config_pb2, mesh_pb2
 
 from meshprovision.chipsets import CHIPSET_BY_HW_MODEL, Chipset
+from meshprovision.db.nodes import NodeRecord
 from meshprovision.device_id import (
     NATIVE_HW_MODELS,
     device_id_hex,
@@ -301,3 +302,59 @@ def test_key_material_and_controls_never_reach_the_message() -> None:
             "message": notification.message,
         }
     ]
+
+
+# --- R82 T8, T9, T12, T13: the edges the mutants found unpinned ----------------
+
+
+def test_same_hardware_compares_every_byte() -> None:
+    """T8: ids differing only in the last byte are other hardware."""
+    assert same_hardware("0a" * 15 + "0b", "0a" * 16) is False
+
+
+@pytest.mark.parametrize("hw_model", ["PORTDUINO", " portduino ", "Portduino", "\tPORTDUINO\n"])
+def test_a_native_hw_model_is_recognised_in_any_case_and_padding(hw_model: str) -> None:
+    """T9."""
+    assert trusted_device_id("0c" * 16, hw_model) == ""
+
+
+def test_a_region_pointing_just_past_the_groups_is_left_out() -> None:
+    """T12: index == number of groups is out of range too."""
+    preset_map = _preset_map()
+    preset_map.region_groups.add(region=_REGION.KR, group_index=len(preset_map.groups))
+    iface = SimpleNamespace(**{fromradio_capture.REGION_PRESETS_ATTR: preset_map})
+
+    table = detect.read_region_presets(iface)  # type: ignore[arg-type]
+
+    assert table is not None
+    assert "KR" not in table
+
+
+def test_a_map_whose_every_region_points_past_the_groups_reads_as_none() -> None:
+    """T12: nothing usable is no map, not an empty one."""
+    preset_map = mesh_pb2.LoRaRegionPresetMap()
+    preset_map.groups.add(default_preset=_PRESET.LONG_FAST)
+    preset_map.region_groups.add(region=_REGION.US, group_index=1)
+    iface = SimpleNamespace(**{fromradio_capture.REGION_PRESETS_ATTR: preset_map})
+
+    assert detect.read_region_presets(iface) is None  # type: ignore[arg-type]
+
+
+@pytest.mark.parametrize(
+    ("length", "expected"),
+    [(200, "x" * 200), (201, "x" * 199 + "…")],
+    ids=["exactly-200-kept", "201-cut"],
+)
+def test_a_message_is_cut_only_past_two_hundred_characters(length: int, expected: str) -> None:
+    """T13."""
+    assert MESSAGE_MAX_CHARS == 200
+    notification = notification_from_protobuf(mesh_pb2.ClientNotification(message="x" * length))
+
+    assert notification.message == expected
+
+
+def test_a_node_record_normalises_its_device_id_and_refuses_one_that_is_not_hex() -> None:
+    """R82 T11."""
+    assert NodeRecord(node_id="deadbe01", device_id=" AB ").device_id == "ab"
+    with pytest.raises(ValueError, match="device_id must be"):
+        NodeRecord(node_id="deadbe01", device_id="ZZ")

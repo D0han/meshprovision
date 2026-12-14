@@ -1392,6 +1392,20 @@ def test_adopt_records_the_hardware_id_and_reports_a_change(make_live, template)
     assert "device notification: untyped (INFO): hi" in report.describe()
 
 
+def test_adopt_never_compares_a_native_node_s_hardware_id(make_live, template) -> None:
+    """R82 T10: a Portduino id is configured or a host MAC; a change is no warning."""
+    live = dataclasses.replace(
+        make_live(template, security=make_security()), device_id=_HW_B, hw_model="PORTDUINO"
+    )
+    existing = NodeRecord(node_id=live.node_id.hex, device_id=_HW_A)
+
+    report = build_adoption_report(
+        live, existing=existing, public_keys={}, template=template, known_bad=frozenset()
+    )
+
+    assert not any("device_id" in w for w in report.warnings)
+
+
 def test_adopt_keeps_a_recorded_hardware_id_the_device_does_not_report(make_live, template) -> None:
     live = make_live(template, security=make_security())
     existing = NodeRecord(node_id=live.node_id.hex, device_id=_HW_A)

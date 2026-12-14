@@ -775,3 +775,26 @@ def test_a_heading_paragraph_is_cell_text() -> None:
     cell.addElement(H(outlinelevel=1, text="title"))
 
     assert ods_cells.extract_cell(cell).paragraph_text == "title"
+
+
+# ---------------------------------------------------------------------------
+# R82 T15: header cells are stripped and trailing blank ones dropped.
+# ---------------------------------------------------------------------------
+
+
+def test_a_padded_legacy_nodes_header_with_trailing_blanks_keeps_its_legacy_width() -> None:
+    names = schema.NODES_SHEET_SPEC.column_names()
+    legacy = [f"  {name} " for name in names[:-1]]
+
+    width = ods.schema_width_for_header("Nodes", [*legacy, "", "  "])
+
+    assert names[-1] == "device_id"
+    assert width == len(names) - 1
+
+
+def test_a_legacy_keys_header_with_trailing_blank_cells_still_loads() -> None:
+    names = schema.KEYS_SHEET_SPEC.column_names()
+    assert names[-1] == "origin"
+    sheet = ods_read.SheetData(name="Keys", header=(*names[:-1], "", " "), rows=())
+
+    ods._check_header(sheet, schema.KEYS_SHEET_SPEC)
