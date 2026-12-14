@@ -22,7 +22,7 @@ if TYPE_CHECKING:
     from meshprovision.provisioning import repair
     from meshprovision.provisioning.device_notices import DeviceNotification
 
-__all__ = ["render_plan", "warn_notifications"]
+__all__ = ["render_plan", "summarize_notifications", "warn_notifications"]
 
 
 def warn_notifications(ctx: CliContext, notifications: Sequence[DeviceNotification]) -> None:
