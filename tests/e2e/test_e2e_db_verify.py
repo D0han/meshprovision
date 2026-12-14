@@ -12,7 +12,7 @@ from typing import TYPE_CHECKING
 import pytest
 
 from meshprovision.crypto.keys import generate_keypair
-from meshprovision.db import ods_write
+from meshprovision.db import ods, ods_write
 from meshprovision.db.keys import KeyRecord
 from meshprovision.db.nodes import NodeRecord
 from meshprovision.db.observed_keys import observed_key_ref
@@ -29,6 +29,7 @@ pytestmark = pytest.mark.e2e
 
 
 _SOFFICE = shutil.which("soffice")
+_NOTES = "roof  two spaces\tand tab\nsecond line"
 
 
 def test_db_verify_clean_database_ok(
@@ -64,7 +65,7 @@ def test_db_verify_survives_a_real_libreoffice_save(
     runs at once never share one.
     """
     kp = generate_keypair()
-    node = NodeRecord(node_id="deadbe01", short_name="MT00", region="EU_868")
+    node = NodeRecord(node_id="deadbe01", short_name="MT00", region="EU_868", notes=_NOTES)
     pub, priv = KeyRecord.for_keypair("deadbe01", kp, origin=KeyOrigin.CAPTURED)
     db_path = seed_db(nodes=[node], keys=[pub, priv])
 
@@ -97,6 +98,8 @@ def test_db_verify_survives_a_real_libreoffice_save(
 
     assert result.exit_code == 0
     assert "Database OK." in result.stderr
+    # R82 N1: a tab written as a raw character came back as a space.
+    assert ods.load_database(db_path).nodes[0]["notes"] == _NOTES
 
 
 def test_db_verify_all_zero_admin_key_exits_six(

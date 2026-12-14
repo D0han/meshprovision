@@ -12,7 +12,7 @@ from typing import TYPE_CHECKING
 import pytest
 from defusedxml import ElementTree
 
-from meshprovision.db import ods_write, schema
+from meshprovision.db import ods, ods_write, schema
 from meshprovision.db.nodes import NodeRecord
 
 if TYPE_CHECKING:
@@ -112,3 +112,31 @@ def test_every_header_cell_has_the_bold_header_style(tmp_path: Path) -> None:
         names = {cell.get(_t("style-name")) for cell in header.iter(_t("table-cell"))}
         assert names == {ods_write.HEADER_CELL_STYLE_NAME}, table.get(_t("name"))
     assert ods_write.HEADER_CELL_STYLE_NAME in bold
+
+
+@pytest.mark.parametrize(
+    ("notes", "paragraph"),
+    [
+        (
+            "roof  two spaces\nsecond line",
+            b'<table:table-cell office:value-type="string" office:string-value="roof  two '
+            b'spaces&#10;second line"><text:p>roof  two spaces\nsecond line</text:p>',
+        ),
+        (
+            "lead  two\tand\t\ttail",
+            b'<table:table-cell office:value-type="string"><text:p>lead  two\tand\t\ttail</text:p>',
+        ),
+    ],
+    ids=["no-tab-unchanged", "tabs"],
+)
+def test_a_cell_with_a_tab_has_no_string_value_and_nothing_else_changes(
+    tmp_path: Path, notes: str, paragraph: bytes
+) -> None:
+    """R82 N1: a raw tab became a space when LibreOffice saved the file again."""
+    path = tmp_path / "db.ods"
+    row = NodeRecord(node_id="deadbe01", short_name="MT01", region="EU_868", notes=notes).to_row()
+    ods_write.write_database(path, nodes=[row], keys=[], backup=False)
+
+    with zipfile.ZipFile(path) as archive:
+        assert paragraph in archive.read("content.xml")
+    assert ods.load_database(path).nodes[0]["notes"] == notes

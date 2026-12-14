@@ -203,6 +203,31 @@ def _build_header_row(sheet_spec: schema.SheetSpec) -> Any:
     return row_elem
 
 
+def _text_cell(text: str) -> Any:
+    """Build a string ``table:table-cell`` holding ``text``.
+
+    A cell holding a tab gets no ``office:string-value``. XML turns a raw tab in
+    an attribute into a space when the file is next read, and LibreOffice takes
+    a string cell's value from that attribute when there is one, so after a
+    LibreOffice save the tab was a space. Without it LibreOffice reads the
+    paragraph, where the raw tab survives (it saves it as ``text:tab``; a
+    ``text:tab`` written here instead it drops). Every other cell is written as
+    before, byte for byte.
+
+    Args:
+        text: The cell's sanitized text, not empty.
+
+    Returns:
+        The built ``TableCell`` element.
+    """
+    if "\t" in text:
+        cell = odf_table.TableCell(valuetype="string")
+    else:
+        cell = odf_table.TableCell(valuetype="string", stringvalue=text)
+    cell.addElement(odf_text.P(text=text))
+    return cell
+
+
 def _build_data_cell(
     sheet_spec: schema.SheetSpec, col: schema.ColumnSpec, value: str, ods_row: int
 ) -> Any:
@@ -220,12 +245,7 @@ def _build_data_cell(
         The built ``TableCell`` element, carrying a formula and/or a
         content-validation reference when the column has one.
     """
-    if value:
-        text = cell_validation.sanitize_text(value)
-        cell = odf_table.TableCell(valuetype="string", stringvalue=text)
-        cell.addElement(odf_text.P(text=text))
-    else:
-        cell = odf_table.TableCell()
+    cell = _text_cell(cell_validation.sanitize_text(value)) if value else odf_table.TableCell()
     formula = schema.formula_for(sheet_spec, col.name, ods_row)
     if formula is not None:
         cell.setAttribute("formula", formula)
