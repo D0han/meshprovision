@@ -269,3 +269,46 @@ def test_every_write_command_takes_the_flag(
     result = invoke(runner, argv, {**env, "COLUMNS": WIDE_TERMINAL_COLUMNS})
 
     assert "--discard-extra-content" in result.stdout
+
+
+def test_device_id_and_notes_survive_a_discarding_save_and_only_the_extra_sheet_goes(
+    runner: CliRunner, env: dict[str, str], seed_db: Callable[..., Path]
+) -> None:
+    """fw28a+b: the device_id column is mesh's own, notes are the operator's; both stay."""
+    path = seed_db(
+        nodes=[
+            NodeRecord(
+                node_id="deadbe01",
+                short_name="MT00",
+                region="EU_868",
+                device_id="0d" * 16,
+                notes="mast on the barn",
+            )
+        ]
+    )
+    add_ods_sheet(path, "Inventory", [["item"], ["antenna"]])
+    [extra] = [
+        w
+        for w in ods.load_database(path).warnings
+        if w.kind == ods.IntegrityWarningKind.EXTRA_CONTENT
+    ]
+    assert extra.sheet == "Inventory"
+
+    refused = invoke(runner, ["db", "forget", "deadbe01", "--yes"], env)
+    assert refused.exit_code == 4
+
+    result = invoke(
+        runner, ["db", "forget", "deadbe01", "--yes", "--discard-extra-content", "--json"], env
+    )
+
+    assert result.exit_code == 0, result.stderr
+    assert json.loads(result.stdout)["discarded_extra_content"]["places"][0].startswith(
+        "Inventory.A1"
+    )
+    loaded = ods.load_database(path)
+    assert loaded.warnings == ()
+    [row] = loaded.nodes
+    assert row["device_id"] == "0d" * 16
+    assert row["notes"] == "mast on the barn"
+    assert row["archived_at"]
+    assert "Inventory" not in _sheets(path)
