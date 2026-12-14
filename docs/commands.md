@@ -578,7 +578,10 @@ the device says about itself during the connection (see [Firmware
   `region_table_mismatch` warning (`region_table_differences` in
   `--json`, `[]` when they agree or the device sent none); a template
   region the device's table lacks, or a preset its region's entry lacks,
-  is refused before anything is written.
+  is refused before anything is written. Not when the table is full (all
+  38 region slots or all 8 preset groups used; firmware 2.8.3 then leaves
+  the remaining regions out), nor for a preset when the entry's list is
+  full (11): the table cannot prove the region or preset is missing.
 - **Radio.** A template region the board's radio cannot tune is refused:
   2.4 GHz (`LORA_24`) on a board with a sub-GHz radio only (`RAK4631`,
   `HELTEC_V3`, `HELTEC_WSL_V3`, `HELTEC_MESH_NODE_T114`, `T_ECHO`, `TBEAM`,

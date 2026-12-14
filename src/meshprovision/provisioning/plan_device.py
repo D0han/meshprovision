@@ -147,14 +147,41 @@ def region_table_warning(inputs: PlanInputs) -> PlanWarning | None:
     )
 
 
+_MAP_MAX_REGIONS: Final[int] = 38
+"""``LoRaRegionPresetMap.region_groups``' size (``mesh.pb.h``, v2.8.3)."""
+
+_MAP_MAX_GROUPS: Final[int] = 8
+"""``LoRaRegionPresetMap.groups``' size (``mesh.pb.h``, v2.8.3)."""
+
+_GROUP_MAX_PRESETS: Final[int] = 11
+"""``LoRaPresetGroup.presets``' size (``mesh.pb.h``, v2.8.3)."""
+
+
+def _map_may_be_truncated(offered: Mapping[str, RegionPresetGroup]) -> bool:
+    """Whether the firmware may have left regions out of its map for lack of room.
+
+    ``RadioInterface.cpp`` (v2.8.3) stops adding regions once
+    ``region_groups`` is full and skips a region needing a new group once
+    ``groups`` is (logging an error either way), so a full map cannot prove
+    a region is missing. 2.8.3 fills 35 of 38 region slots.
+    """
+    return len(offered) >= _MAP_MAX_REGIONS or len(set(offered.values())) >= _MAP_MAX_GROUPS
+
+
 def _offer_problem(inputs: PlanInputs) -> PlanConflictError | None:
-    """Refuse a region or preset the device's own map says it does not run."""
+    """Refuse a region or preset the device's own map says it does not run.
+
+    Only when the map is certain: a full map (see :func:`_map_may_be_truncated`)
+    or a full preset list may have dropped the very region or preset asked for.
+    """
     offered = inputs.live.region_presets
     if not offered:
         return None
     lora = inputs.template.lora
     reported = inputs.live.firmware_version or "no firmware version"
     group = offered.get(lora.region)
+    if group is None and _map_may_be_truncated(offered):
+        return None
     if group is None:
         regions = ", ".join(sorted(name for name in offered if name != _NO_REGION))
         return PlanConflictError(
@@ -163,7 +190,12 @@ def _offer_problem(inputs: PlanInputs) -> PlanConflictError | None:
             field="lora.region",
             hint="Set one of the offered regions in the template, or update the firmware.",
         )
-    if lora.use_preset and lora.modem_preset and lora.modem_preset not in group.presets:
+    if (
+        lora.use_preset
+        and lora.modem_preset
+        and lora.modem_preset not in group.presets
+        and len(group.presets) < _GROUP_MAX_PRESETS
+    ):
         return PlanConflictError(
             f"lora.modem_preset {lora.modem_preset}: the device's firmware ({reported}) does "
             f"not run it in {lora.region} (it runs {', '.join(group.presets)}) and would run "

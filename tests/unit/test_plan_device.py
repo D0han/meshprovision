@@ -144,6 +144,33 @@ def test_a_preset_the_device_does_not_run_in_the_region_is_refused() -> None:
     assert "LONG_FAST, MEDIUM_FAST" in (exc_info.value.hint or "")
 
 
+def test_a_full_region_map_never_refuses_a_missing_region() -> None:
+    """check2 #6: a full map (38 region slots) may have left the region out."""
+    template = _template("lora:\n  region: EU_868\n")
+    table = _firmware_map()
+    del table["EU_868"]
+    filler = table["US"]
+    for index in range(38 - len(table)):
+        table[f"FUTURE_{index}"] = filler
+    assert len(table) == 38
+
+    _plan(template, _live(template, region_presets=MappingProxyType(table)))
+
+
+def test_a_map_with_every_group_slot_used_never_refuses_a_missing_region() -> None:
+    template = _template("lora:\n  region: EU_868\n")
+    table = _firmware_map()
+    del table["EU_868"]
+    presets = table["US"].presets
+    for index, default in enumerate(presets[:8]):
+        table[f"FUTURE_{index}"] = RegionPresetGroup(
+            presets=presets, default_preset=default, licensed_only=True
+        )
+    assert len(set(table.values())) >= 8
+
+    _plan(template, _live(template, region_presets=MappingProxyType(table)))
+
+
 def test_an_offered_region_and_preset_pass() -> None:
     template = _template("lora:\n  region: EU_868\n  modem_preset: LONG_FAST\n")
 
