@@ -720,6 +720,7 @@ def run_provision(
         keypair=keypair,
         live=live,
         opts=opts,
+        admin_nodes=template.admin_nodes,
         pending_keypair_recovered=pending_matches,
     )
     if persisted and pending_owner not in (None, change_plan.node_id):

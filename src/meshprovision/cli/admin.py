@@ -357,7 +357,13 @@ def admin_bootstrap(
             )
 
         if result.persisted:
-            new_ref = normalized_ref if normalized_ref is not None else result.node_id.hex
+            # `--ref <its own id>` files no alias (see apply_and_persist); after a
+            # firmware 2.8 renumber the node's keys are under its new id.
+            new_ref = (
+                normalized_ref
+                if normalized_ref not in (None, result.plan.node_id.hex)
+                else result.node_id.hex
+            )
             authorized_here = tuple(result.plan.key_plan.desired_admin_key_refs)
             summaries = collect_admins(db.nodes, db.keys, template, known_bad=known_bad)
             new_summary = next((s for s in summaries if s.ref == new_ref), None)

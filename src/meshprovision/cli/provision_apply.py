@@ -33,6 +33,8 @@ from meshprovision.provisioning import plan as plan_mod
 from meshprovision.provisioning.persist import save_failure_opening
 
 if TYPE_CHECKING:
+    from collections.abc import Sequence
+
     from meshprovision.cli.common import CliContext, DbSession
     from meshprovision.crypto.redact import SecretBytes
 
@@ -163,6 +165,30 @@ def _renumber_line(outcome: apply.ApplyOutcome, *, persisted: bool, old_row: boo
     )
 
 
+def _admin_nodes_line(outcome: apply.ApplyOutcome, admin_nodes: Sequence[str]) -> str | None:
+    """Say that a template ``admin_nodes`` entry names the id a renumber moved a node from.
+
+    The database followed the node, so the entry names no key row any more: like
+    ``mesh db renumber``, the run says what to change it to.
+
+    Args:
+        outcome: The apply outcome, after the database followed it.
+        admin_nodes: The template's ``admin_nodes`` entries.
+
+    Returns:
+        One operator-facing line, or ``None`` when no renumber moved the node or
+        ``admin_nodes`` does not name its old id.
+    """
+    old = outcome.previous_node_id
+    if old is None or old.hex not in admin_nodes:
+        return None
+    return (
+        f"Your template's admin_nodes names {old.hex}, this node's id before the renumber: "
+        f"change it to {outcome.node_id.hex}, or `mesh db verify` and the next "
+        "`mesh provision` of any node refuse."
+    )
+
+
 def apply_and_persist(
     ctx: CliContext,
     db: DbSession,
@@ -172,6 +198,7 @@ def apply_and_persist(
     keypair: crypto_keys.KeyPair | None,
     live: detect.LiveConfig,
     opts: ProvisionOptions,
+    admin_nodes: Sequence[str] = (),
     pending_keypair_recovered: bool = False,
 ) -> tuple[apply.ApplyOutcome, bool]:
     """Apply a change plan to the device and persist the result to the database.
@@ -187,6 +214,8 @@ def apply_and_persist(
             private key -- read before this apply, but unchanged by it
             whenever ``keypair`` is ``None``, the case that matters.
         opts: The operator's provisioning flags.
+        admin_nodes: The template's ``admin_nodes`` entries, to remind the
+            operator when a firmware 2.8 renumber moved a node one names.
         pending_keypair_recovered: Whether this run is recovering a
             pending keypair from an earlier interrupted regenerate (see
             :mod:`meshprovision.db.pending_keys`), fed through from
@@ -223,6 +252,11 @@ def apply_and_persist(
             change_plan.key_plan, pending_recovered=pending_keypair_recovered
         )
 
+        # Compared with the id the node had: after a firmware 2.8 renumber,
+        # `--ref <its old id>` gets no alias either. A key row named after an
+        # id is that node's key, so an alias under the old id would look like
+        # a second node holding this one's key (a key clone, to `mesh db verify`
+        # and the next run alike); the admin_nodes line below says what to do.
         if (
             opts.admin_ref is not None
             and opts.admin_ref != change_plan.node_id.hex
@@ -269,6 +303,9 @@ def apply_and_persist(
         ctx.warn(_renumber_line(outcome, persisted=persisted, old_row=old_row))
     if persisted:
         ctx.success(f"Database updated: {db.path}")
+        admin_nodes_line = _admin_nodes_line(outcome, admin_nodes)
+        if admin_nodes_line is not None:
+            ctx.warn(admin_nodes_line)
         # The database and the device are now known to agree: any pending
         # keypair recorded for this node -- from this run or an earlier
         # interrupted one -- is provably no longer needed.

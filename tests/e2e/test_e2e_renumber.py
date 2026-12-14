@@ -1128,3 +1128,78 @@ def test_db_renumber_without_a_cache_directory_moves_the_row_and_no_memo(
 
     assert result.exit_code == 0, result.stderr
     assert json.loads(result.stdout)["region_memo"] is None
+
+
+# ---------------------------------------------------------------------------
+# R82 L1: a 2.8 renumber of an id admin_nodes names says to change the entry.
+# ---------------------------------------------------------------------------
+
+_ADMIN_NODES_LINE = (
+    f"Your template's admin_nodes names {_OLD.hex}, this node's id before the renumber: "
+    "change it to {new}, or `mesh db verify` and the next `mesh provision` of any node refuse."
+)
+
+
+def _last_json(stdout: str) -> dict[str, object]:
+    decoder = json.JSONDecoder()
+    documents, index = [], 0
+    while index < len(stdout):
+        document, index = decoder.raw_decode(stdout, index)
+        documents.append(document)
+        index = len(stdout) - len(stdout[index:].lstrip())
+    return documents[-1]  # type: ignore[no-any-return]
+
+
+def test_bootstrap_ref_of_the_own_id_on_firmware_2_8_names_the_new_id_to_list(
+    runner: CliRunner,
+    env: dict[str, str],
+    bus: DeviceBus,
+    db_path: Path,
+    write_template: Callable[..., Path],
+) -> None:
+    """It said only "this bootstrap registers it"; verify then failed with no hint why."""
+    env["MESHPROVISION_TEMPLATE_PATH"] = str(write_template(admin_nodes=[_OLD.hex]))
+    iface = bus.use(_device_28())
+    bootstrap = ["admin", "bootstrap", "--port", "/dev/ttyFAKE0", "--ref", _OLD.hex, "--yes"]
+
+    result = invoke(runner, [*bootstrap, "--json"], env)
+
+    assert result.exit_code == 0, result.stderr
+    new = iface.nid
+    assert new != _OLD
+    assert _last_json(result.stdout)["ref"] == new.hex
+    assert _ADMIN_NODES_LINE.format(new=new.hex) in result.stderr
+    # No key row under the old id: it would be a second node holding this key.
+    refs = {row["key_ref"] for row in ods.load_database(db_path).keys}
+    assert refs == {f"{new.hex}_pub", f"{new.hex}_priv"}
+    assert invoke(runner, ["db", "verify"], env).exit_code == ExitCode.DB
+
+    env["MESHPROVISION_TEMPLATE_PATH"] = str(write_template(admin_nodes=[new.hex]))
+    verify = invoke(runner, ["db", "verify"], env)
+
+    assert verify.exit_code == 0, verify.stdout + verify.stderr
+
+
+def test_a_2_8_renumber_of_a_listed_id_says_to_change_admin_nodes(
+    runner: CliRunner, env: dict[str, str], bus: DeviceBus, write_template: Callable[..., Path]
+) -> None:
+    env["MESHPROVISION_TEMPLATE_PATH"] = str(write_template(admin_nodes=["ADMIN1", _OLD.hex]))
+    iface = bus.use(_device_28())
+
+    result = invoke(
+        runner, ["admin", "bootstrap", "--port", "/dev/ttyFAKE0", "--ref", "ADMIN1", "--yes"], env
+    )
+
+    assert result.exit_code == 0, result.stderr
+    assert _ADMIN_NODES_LINE.format(new=iface.nid.hex) in result.stderr
+
+
+def test_a_2_8_renumber_of_an_unlisted_id_says_nothing_about_admin_nodes(
+    runner: CliRunner, env: dict[str, str], bus: DeviceBus
+) -> None:
+    bus.use(_device_28())
+
+    result = invoke(runner, ["provision", "--port", "/dev/ttyFAKE0", "--yes"], env)
+
+    assert result.exit_code == 0, result.stderr
+    assert "admin_nodes names" not in result.stderr
