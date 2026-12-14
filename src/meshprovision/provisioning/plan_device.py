@@ -17,7 +17,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Final
 
-from meshprovision.device_id import same_hardware
+from meshprovision.device_id import same_hardware, trusted_device_id
 from meshprovision.errors import PlanConflictError
 from meshprovision.lora_radio import radio_band_problem
 from meshprovision.lora_regions import REGION_BANDS
@@ -58,7 +58,8 @@ def device_id_warning(inputs: PlanInputs) -> PlanWarning | None:
         unknown, or they agree.
     """
     record = inputs.db_entry
-    if record is None or same_hardware(record.device_id, inputs.live.device_id) is not False:
+    live_id = trusted_device_id(inputs.live.device_id, inputs.live.hw_model)
+    if record is None or same_hardware(record.device_id, live_id) is not False:
         return None
     return PlanWarning(
         PlanWarningCode.DEVICE_ID_CHANGED,

@@ -53,7 +53,7 @@ from meshprovision.db import schema
 from meshprovision.db.keys import KeyRecord
 from meshprovision.db.nodes import NodeRecord
 from meshprovision.db.schema import BLE_PIN_LENGTH, KeyOrigin, KeyType, ManagementMode
-from meshprovision.device_id import same_hardware
+from meshprovision.device_id import same_hardware, trusted_device_id
 from meshprovision.errors import AdoptionRefusedError, KeyMaterialError
 from meshprovision.provisioning import detect, pipeline
 from meshprovision.provisioning.device_notices import notifications_json
@@ -691,7 +691,8 @@ def build_adoption_report(
                     "without a role value rather than guessing."
                 )
 
-    if existing is not None and same_hardware(existing.device_id, live.device_id) is False:
+    live_id = trusted_device_id(live.device_id, live.hw_model)
+    if existing is not None and same_hardware(existing.device_id, live_id) is False:
         warnings.append(
             f"device_id {live.device_id} differs from the {existing.device_id} recorded for "
             "this node: other hardware under this node id (a swapped board, or a clone), or "

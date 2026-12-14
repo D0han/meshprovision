@@ -9,7 +9,14 @@ import pytest
 from meshtastic.mesh_interface import MeshInterface
 from meshtastic.protobuf import config_pb2, mesh_pb2
 
-from meshprovision.device_id import device_id_hex, normalize_device_id, same_hardware
+from meshprovision.chipsets import CHIPSET_BY_HW_MODEL, Chipset
+from meshprovision.device_id import (
+    NATIVE_HW_MODELS,
+    device_id_hex,
+    normalize_device_id,
+    same_hardware,
+    trusted_device_id,
+)
 from meshprovision.provisioning import detect, fromradio_capture
 from meshprovision.provisioning.device_notices import (
     MESSAGE_MAX_CHARS,
@@ -56,6 +63,17 @@ def test_same_hardware_is_unknown_when_either_side_is() -> None:
     assert same_hardware("aa", "") is None
     assert same_hardware("aa", "aa") is True
     assert same_hardware("aa", "bb") is False
+
+
+def test_a_native_node_s_hardware_id_is_never_trusted() -> None:
+    assert trusted_device_id("0c" * 16, "PORTDUINO") == ""
+    assert trusted_device_id("0c" * 16, "RAK4631") == "0c" * 16
+    assert trusted_device_id("0c" * 16, "") == "0c" * 16
+
+
+def test_native_hw_models_match_the_chipset_table() -> None:
+    native = {name for name, chip in CHIPSET_BY_HW_MODEL.items() if chip is Chipset.NATIVE}
+    assert native == NATIVE_HW_MODELS
 
 
 def test_read_device_id_from_my_info() -> None:
@@ -125,6 +143,33 @@ def restore_handler(monkeypatch: pytest.MonkeyPatch) -> None:
 
 def _frame(**fields: object) -> bytes:
     return mesh_pb2.FromRadio(**fields).SerializeToString()  # type: ignore[arg-type]
+
+
+def test_a_raising_capture_never_stops_the_library_handling_the_frame(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    """check2 #4: a bug in the notification normaliser must not cost the frame."""
+    from meshprovision.provisioning import device_notices
+
+    handled: list[bytes] = []
+
+    def _library(self: object, fromRadioBytes: bytes) -> None:  # noqa: N803 - library's name
+        handled.append(fromRadioBytes)
+
+    def _boom(_message: object) -> object:
+        raise RuntimeError("normaliser bug")
+
+    monkeypatch.setattr(MeshInterface, "_handleFromRadio", _library)
+    monkeypatch.setattr(device_notices, "notification_from_protobuf", _boom)
+    fromradio_capture.install()
+    frame = _frame(clientNotification=mesh_pb2.ClientNotification(message="x"))
+
+    with fromradio_capture.collect_notifications() as log:
+        MeshInterface._handleFromRadio(object(), frame)
+
+    assert handled == [frame]
+    assert log.notifications == ()
+    assert "FromRadio capture failed" in caplog.text
 
 
 @pytest.mark.usefixtures("restore_handler")

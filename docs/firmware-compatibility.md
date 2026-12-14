@@ -221,7 +221,12 @@ the command behaviour). Nothing here was tried on a device.
   v2.8.3 and develop 1620563): re-read from the silicon at every boot,
   16 bytes: the efuse unique id on ESP32-S2/S3/C3/C6, the factory MAC
   (6 bytes, zero-padded) on a classic ESP32, the FICR device id and
-  address on nRF52; empty where the platform has no source. A build with
+  address on nRF52. On RP2040, STM32WL and nRF54 v2.8.3 has no source
+  (empty). A native (Linux/Portduino) node reports the id its configuration
+  sets, else a host network MAC (`PortduinoGlue.cpp` `getDeviceId`, VERIFIED
+  at v2.8.3), which containers on one host can share, so mesh records it
+  but never compares it: no hardware-id refusal, `device_id_changed` or
+  `duplicate_device_id` for a `PORTDUINO` node. A build with
   PhoneAPI access control zeroes it for a client that is not
   admin-authorized (`PhoneAPI::fillMyInfo`), so empty or all-zero is
   read as unknown, never as other hardware. Firmware 2.7 (VERIFIED at

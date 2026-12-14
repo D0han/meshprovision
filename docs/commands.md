@@ -534,8 +534,11 @@ the device says about itself during the connection (see [Firmware
 - **Hardware id.** `MyNodeInfo.device_id` (the ESP32 efuse id or MAC,
   the nRF52 FICR id) is recorded in the `device_id` column of the node's
   row, and kept when the device reports none (firmware locked down for
-  the client, or no source on that board); an all-zero id counts as
-  none, never as other hardware. It survives the node id change firmware
+  the client, or no source on that board: RP2040, STM32WL and nRF54 on
+  2.8.3); an all-zero id counts as none, never as other hardware. A native
+  (Linux/Portduino, `hw_model` `PORTDUINO`) node's id is configured or a
+  host MAC that containers can share: it is recorded, but never used for
+  the checks below. It survives the node id change firmware
   >= 2.8 makes when the key changes, so: a device whose id has no row but
   whose hardware id is one active row's is refused like a renumbered node
   (exit code 5), naming `mesh db renumber OLD NEW --force` (or, if the

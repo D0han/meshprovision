@@ -570,6 +570,22 @@ def test_a_device_with_a_rows_hardware_id_under_a_new_id_is_refused(
     assert caught.value.hint is not None
     assert f"`{renumber_command(_OLD, new)} --force`" in caught.value.hint
     assert "clear the device_id cell" in caught.value.hint
+    assert "firmware >= 2.8" in caught.value.message
+    assert "once it runs firmware >= 2.8" in caught.value.message
+
+
+def test_a_native_node_s_hardware_id_never_refuses(
+    make_live: Callable[..., LiveConfig],
+    nodes: NodeRepository,
+    keys: KeyRepository,
+    keypair: KeyPair,
+) -> None:
+    """check2 #3: a Portduino id is configured or a host MAC containers can share."""
+    _row(nodes, _OLD.hex, device_id=_HW)
+    new = key_derived_id(keypair.public)
+    live = dataclasses.replace(_live(make_live, keypair, new), device_id=_HW, hw_model="PORTDUINO")
+
+    refuse_renumbered(live, nodes=nodes, keys=keys)
 
 
 @pytest.mark.parametrize(

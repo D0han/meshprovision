@@ -33,6 +33,7 @@ from meshprovision.crypto import redact, weakkeys
 from meshprovision.db import observed_keys, schema
 from meshprovision.db.ods import IntegrityWarningKind
 from meshprovision.db.schema import KeyType
+from meshprovision.device_id import trusted_device_id
 from meshprovision.errors import ExitCode, KeyMaterialError, WeakKeySeverity
 
 if TYPE_CHECKING:
@@ -600,7 +601,9 @@ def _check_duplicate_device_ids(nodes: NodeRepository) -> list[DbProblem]:
     ``device_id`` comes from the silicon (see :mod:`meshprovision.device_id`),
     so two active rows sharing it are one board recorded twice: usually a
     node firmware >= 2.8 renumbered whose old row was not moved with
-    ``mesh db renumber``. Archived rows are left out.
+    ``mesh db renumber``. Archived rows are left out, and so are native
+    (Linux/Portduino) rows, whose id may be a host MAC containers share (see
+    :func:`~meshprovision.device_id.trusted_device_id`).
 
     Args:
         nodes: The already-open node repository.
@@ -610,8 +613,9 @@ def _check_duplicate_device_ids(nodes: NodeRepository) -> list[DbProblem]:
     """
     owners: dict[str, list[str]] = {}
     for record in nodes.all():
-        if record.device_id and not record.is_archived:
-            owners.setdefault(record.device_id, []).append(record.node_id)
+        device_id = trusted_device_id(record.device_id, record.hw_model)
+        if device_id and not record.is_archived:
+            owners.setdefault(device_id, []).append(record.node_id)
     return [
         DbProblem(
             kind=DbProblemKind.DUPLICATE_DEVICE_ID,

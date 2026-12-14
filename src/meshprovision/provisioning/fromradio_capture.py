@@ -15,11 +15,12 @@ a run can end before it is delivered.
 class-wide: every interface (serial, BLE, TCP) passes each frame through
 :func:`_capture` in the reader thread before the library's own handling,
 which is left untouched (a frame that does not parse is the library's to
-report). The region map lands on the interface as
+report) and always runs: :func:`_capture_safely` logs and drops anything
+the capture raises. The region map lands on the interface as
 :data:`REGION_PRESETS_ATTR`, read by
 :func:`~meshprovision.provisioning.detect.read_live_config`; each
 notification goes to every open :func:`collect_notifications` log.
-``tests/unit/test_fromradio_capture.py`` pins the wrapped method's name
+``tests/unit/test_device_facts.py`` pins the wrapped method's name
 and signature in the pinned library.
 """
 
@@ -110,11 +111,29 @@ def install() -> None:
             return
 
         def _handle_from_radio(self: Any, fromRadioBytes: Any) -> Any:  # noqa: N803 - library's name
-            _capture(self, fromRadioBytes)
+            _capture_safely(self, fromRadioBytes)
             return original(self, fromRadioBytes)
 
         setattr(_handle_from_radio, _WRAPPED_MARKER, True)
         MeshInterface._handleFromRadio = _handle_from_radio
+
+
+def _capture_safely(iface: Any, frame: Any) -> None:
+    """Run :func:`_capture`, never letting it stop the library's own handling of the frame.
+
+    Anything it raises (a bug in the normalization, a protobuf surprise) is
+    logged and dropped: losing one notification or region map is better than
+    the reader thread losing the frame, or the connection.
+
+    Args:
+        iface: The interface that received the frame.
+        frame: The frame's bytes.
+    """
+    try:
+        _capture(iface, frame)
+    except Exception:
+        _logger.warning("FromRadio capture failed on one frame; the library still handles it.")
+        _logger.debug("FromRadio capture failure", exc_info=True)
 
 
 def _capture(iface: Any, frame: Any) -> None:

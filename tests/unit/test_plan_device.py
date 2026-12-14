@@ -240,3 +240,17 @@ def test_no_hardware_warning_without_two_known_differing_ids(recorded: str, repo
 
     assert PlanWarningCode.DEVICE_ID_CHANGED not in [w.code for w in plan.warnings]
     assert plan.to_record().device_id == (reported or recorded)
+
+
+def test_a_native_node_s_changed_hardware_id_is_not_a_warning() -> None:
+    """check2 #3: a native id is recorded, never compared."""
+    template = _template()
+    row = NodeRecord(node_id="a0cb5cc4", device_id=_ID_A)
+    live = dataclasses.replace(
+        _live(template, device_id=_ID_B), node_id=row.node, hw_model="PORTDUINO"
+    )
+
+    plan = _plan(template, live, db_entry=row)
+
+    assert PlanWarningCode.DEVICE_ID_CHANGED not in [w.code for w in plan.warnings]
+    assert plan.to_record().device_id == _ID_B

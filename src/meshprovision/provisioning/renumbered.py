@@ -35,7 +35,7 @@ from typing import TYPE_CHECKING, Final
 from meshprovision.crypto.keys import public_key_matches
 from meshprovision.db.pending_keys import find_pending_holding
 from meshprovision.db.schema import KeyType, is_canonical_node_owner
-from meshprovision.device_id import same_hardware
+from meshprovision.device_id import same_hardware, trusted_device_id
 from meshprovision.errors import NodeRenumberedError, PlanConflictError
 from meshprovision.firmware import derives_node_id_from_key
 from meshprovision.nodeid import NodeId, key_derived_id
@@ -292,9 +292,11 @@ def renumbered_by_hardware(live: LiveConfig, *, nodes: NodeRepository) -> NodeRe
     Returns:
         The one live (not archived) row, other than the device's own id,
         that recorded the device's ``device_id``; ``None`` when the device
-        reports none, or no row or two or more rows recorded it.
+        reports none, is a native node (see
+        :func:`~meshprovision.device_id.trusted_device_id`), or no row or two
+        or more rows recorded it.
     """
-    if not live.device_id:
+    if not trusted_device_id(live.device_id, live.hw_model):
         return None
     rows = [
         record
@@ -311,8 +313,8 @@ def _hardware_renumbered_error(record: NodeRecord, live: LiveConfig) -> NodeRenu
     old, new = record.node, live.node_id
     return NodeRenumberedError(
         f"This is the hardware recorded for {old.display} (same device_id {live.device_id}) "
-        f"now reporting {new.display}, with another key: firmware >= 2.8 derives the node id "
-        "from the key, so a node whose key changed comes back under a new id.",
+        f"now reporting {new.display}, with another key: a node whose key changed comes back "
+        "under a new id once it runs firmware >= 2.8, which derives the node id from the key.",
         old=old.display,
         new=new.display,
         hint=(
@@ -344,7 +346,7 @@ def refuse_renumbered(live: LiveConfig, *, nodes: NodeRepository, keys: KeyRepos
     """
     record = renumbered_row(live, nodes=nodes, keys=keys)
     if record is not None:
-        hardware = same_hardware(record.device_id, live.device_id)
+        hardware = same_hardware(record.device_id, trusted_device_id(live.device_id, live.hw_model))
         if hardware is True:
             evidence = f"{SAME_KEY_EVIDENCE} and device_id"
         elif hardware is False:

@@ -13,6 +13,12 @@ zero it for a client that is not admin-authorized (``fillMyInfo``), and
 platforms without a source leave it empty, so an empty or all-zero value
 means *unknown*, never a different device.
 
+Firmware 2.8.3 has no source on RP2040, STM32WL or nRF54 (empty there),
+and a native (Linux/Portduino) node reports the id its configuration
+sets, else a host network MAC (``PortduinoGlue.cpp`` ``getDeviceId``),
+which containers on one host can share: :func:`trusted_device_id` treats a
+native node's id as unknown for every hardware-id comparison.
+
 It is a hardware fingerprint, not a secret, and is shown in full. A leaf
 module (stdlib only).
 """
@@ -24,13 +30,20 @@ from typing import Final
 
 __all__ = [
     "DEVICE_ID_MAX_BYTES",
+    "NATIVE_HW_MODELS",
     "device_id_hex",
     "normalize_device_id",
     "same_hardware",
+    "trusted_device_id",
 ]
 
 DEVICE_ID_MAX_BYTES: Final[int] = 16
 """``MyNodeInfo.device_id``'s size in the firmware (``PB_BYTES_ARRAY_T(16)``)."""
+
+NATIVE_HW_MODELS: Final[frozenset[str]] = frozenset({"PORTDUINO"})
+"""The ``hw_model`` names of native (Linux/Portduino) builds: every one that
+:data:`meshprovision.chipsets.CHIPSET_BY_HW_MODEL` maps to the native chipset
+(a unit test keeps the two in step)."""
 
 _HEX: Final[re.Pattern[str]] = re.compile(r"(?:[0-9a-f]{2}){1,16}")
 
@@ -87,3 +100,19 @@ def same_hardware(recorded: str, live: str) -> bool | None:
     if not recorded or not live:
         return None
     return recorded == live
+
+
+def trusted_device_id(device_id: str, hw_model: str) -> str:
+    """Return ``device_id`` when it identifies the board, else ``""`` (unknown).
+
+    Args:
+        device_id: A normalized device id.
+        hw_model: The node's ``hw_model`` name (``""`` when unknown).
+
+    Returns:
+        ``""`` for a native (Linux/Portduino) node, whose id is configured
+        or a host MAC (see the module docstring); ``device_id`` otherwise.
+    """
+    if hw_model.strip().upper() in NATIVE_HW_MODELS:
+        return ""
+    return device_id

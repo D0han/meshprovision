@@ -883,3 +883,20 @@ def test_one_hardware_id_on_two_active_rows_is_a_warning(
     assert found[0].severity is ProblemSeverity.WARNING
     assert found[0].ref == "deadbe01,deadbe02"
     assert "mesh db renumber" in found[0].message
+
+
+def test_native_rows_sharing_a_hardware_id_are_not_flagged(
+    nodes: NodeRepository, keys: KeyRepository, db: OdsDatabase
+) -> None:
+    """check2 #3: two containers on one host can report the same MAC."""
+    from meshprovision.db.verify import DbProblemKind
+
+    shared = "0c" * 16
+    nodes.upsert(NodeRecord(node_id="deadbe01", device_id=shared, hw_model="PORTDUINO"))
+    nodes.upsert(NodeRecord(node_id="deadbe02", device_id=shared, hw_model="PORTDUINO"))
+
+    report = verify_database(
+        path=db.path, warnings=(), nodes=nodes, keys=keys, template=None, known_bad=frozenset()
+    )
+
+    assert DbProblemKind.DUPLICATE_DEVICE_ID not in [p.kind for p in report.problems]
