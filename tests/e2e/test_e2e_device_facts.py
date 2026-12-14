@@ -71,6 +71,35 @@ def test_provision_records_the_hardware_id_and_reports_notifications(
 
 
 @pytest.mark.usefixtures("notifying_reads")
+def test_provision_without_json_ends_with_every_notification_of_the_run(
+    runner: CliRunner, env: dict[str, str], bus: DeviceBus
+) -> None:
+    """check2 #2: the later ones are not in --json, so the human output lists them all."""
+    bus.use(FakeMeshInterface("deadbe01"))
+
+    result = invoke(runner, ["provision", "--port", "/dev/ttyFAKE0", "--yes"], env)
+
+    assert result.exit_code == 0, result.stderr
+    flat = " ".join(result.stderr.split())
+    summary = flat[flat.index("Device notifications this run") :]
+    assert "before the plan" in summary
+    assert "after the writes" in summary
+
+
+@pytest.mark.usefixtures("notifying_reads")
+def test_provision_json_keeps_one_document_without_the_final_list(
+    runner: CliRunner, env: dict[str, str], bus: DeviceBus
+) -> None:
+    bus.use(FakeMeshInterface("deadbe01"))
+
+    result = invoke(runner, ["provision", "--port", "/dev/ttyFAKE0", "--yes", "--json"], env)
+
+    assert result.exit_code == 0, result.stderr
+    json.loads(result.stdout)
+    assert "Device notifications this run" not in result.stderr
+
+
+@pytest.mark.usefixtures("notifying_reads")
 def test_adopt_json_carries_the_hardware_id_and_notifications(
     runner: CliRunner, env: dict[str, str], bus: DeviceBus
 ) -> None:

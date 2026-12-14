@@ -36,6 +36,26 @@ def warn_notifications(ctx: CliContext, notifications: Sequence[DeviceNotificati
         ctx.warn(f"device notification: {notification.line()}")
 
 
+def summarize_notifications(ctx: CliContext, notifications: Sequence[DeviceNotification]) -> None:
+    """Print the run's full list of client notifications, after everything else.
+
+    Human output only: each was already printed as it arrived, but a
+    notification answering a write lands between the apply's own lines, so
+    the run ends with all of them in one place. ``--json`` keeps its one
+    document, which holds only those received before the plan.
+
+    Args:
+        ctx: The shared CLI context.
+        notifications: Every notification the device sent this run, in
+            arrival order.
+    """
+    if not notifications:
+        return
+    ctx.info(f"Device notifications this run ({len(notifications)}):")
+    for notification in notifications:
+        ctx.info(f"  {notification.line()}")
+
+
 def render_plan(
     ctx: CliContext,
     change_plan: plan_mod.ChangePlan,

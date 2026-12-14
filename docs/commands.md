@@ -560,10 +560,16 @@ the device says about itself during the connection (see [Firmware
   type (`untyped`); a type this build does not know shows as its number.
   The text is scrubbed of anything shaped like a key. `--json` adds
   `device_notifications` (a list of `type`, `type_number`, `level`,
-  `message`; `type` is `null` when untyped) to the plan document (the
-  notifications received before the plan; `mesh provision --json` keeps
-  its one document, so the later ones are on STDERR only), to `mesh admin
-  bootstrap`'s second document (all of them) and to `mesh adopt`'s.
+  `message`; `type` is `null` when untyped) to the plan document, to `mesh
+  admin bootstrap`'s second document (all of them) and to `mesh adopt`'s.
+  **Limitation:** `mesh provision --json` prints one document, before it
+  writes anything, so its `device_notifications` holds only the
+  notifications received before the plan. Those the device sends in
+  answer to the writes (a refused region, a rejected key restore) are
+  printed on STDERR only, never in the JSON; read STDERR too, or use
+  `mesh admin bootstrap --json`, whose second document lists all of them.
+  Without `--json`, a provisioning run ends with the full list
+  (`Device notifications this run (N):`).
 - **Region table.** Firmware 2.8 sends its own region -> modem preset
   table. A difference from this build's table is the
   `region_table_mismatch` warning (`region_table_differences` in

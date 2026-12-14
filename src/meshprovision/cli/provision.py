@@ -44,7 +44,11 @@ from meshprovision.cli.common import (
 from meshprovision.cli.db_discard import discard_extra_content_option
 from meshprovision.cli.help_format import MeshCommand
 from meshprovision.cli.peers_sync import sync_peers_after_provision
-from meshprovision.cli.plan_output import render_plan, warn_notifications
+from meshprovision.cli.plan_output import (
+    render_plan,
+    summarize_notifications,
+    warn_notifications,
+)
 from meshprovision.cli.provision_apply import ProvisionOptions, apply_and_persist
 from meshprovision.cli.provision_keys import (
     finalize_admin_key_rotation_error,
@@ -723,6 +727,8 @@ def run_provision(
 
     received = notifications.notifications if notifications is not None else ()
     warn_notifications(ctx, received[len(seen) :])
+    if not opts.json_output:
+        summarize_notifications(ctx, received)
     return ProvisionResult(
         node_id=outcome.node_id,
         plan=change_plan,
