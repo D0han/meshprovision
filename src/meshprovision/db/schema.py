@@ -241,6 +241,13 @@ class ColumnSpec:
             loads; the column then reads back empty (``""``) for every
             row, same as any other missing cell. Only meaningful on a
             column at the end of a sheet's column list.
+        appended_after_extra_content: Marks a ``legacy_optional`` column
+            added after operators could already keep columns of their own
+            right of a sheet's last one (the ``extra_content`` scan). A
+            header that stops before it is the older layout, so whatever
+            sits in its slot -- titled or not -- is the operator's
+            content, never this column: it is read as extra content (see
+            :func:`meshprovision.db.ods.schema_width_for_header`).
     """
 
     name: str
@@ -256,6 +263,7 @@ class ColumnSpec:
     max_value: float | None = None
     secret: bool = False
     legacy_optional: bool = False
+    appended_after_extra_content: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -658,6 +666,7 @@ NODES_SHEET_SPEC: Final[SheetSpec] = SheetSpec(
             kind=ColumnKind.DEVICE_ID,
             width="2.6in",
             legacy_optional=True,
+            appended_after_extra_content=True,
         ),
     ),
 )

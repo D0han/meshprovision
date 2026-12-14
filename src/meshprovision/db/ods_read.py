@@ -30,7 +30,7 @@ import xml.sax.handler
 import xml.sax.xmlreader
 import zipfile
 import zlib
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any, Final, NoReturn
@@ -141,6 +141,9 @@ class SheetData:
             sheet's ``schema_widths`` column (every cell, for a sheet not
             named there), or ``None`` when there is none or it was not
             asked to look.
+        width: The number of leading columns that are the schema's, as
+            :func:`read_raw`'s ``header_width`` judged them (``None`` when
+            not read against a schema): cells past it are extra content.
     """
 
     name: str
@@ -148,6 +151,7 @@ class SheetData:
     rows: tuple[tuple[CellValue, ...], ...]
     first_data_row: int = 2
     content_outside: ContentScan | None = None
+    width: int | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -239,6 +243,12 @@ def _gap_error(name: str, ods_row: int) -> DbIntegrityError:
             "then re-run `mesh db verify`."
         ),
     )
+
+
+def _header_row(table_elem: Any) -> tuple[str, ...]:
+    """Read only a sheet's first row's cell texts (empty for a sheet with no rows)."""
+    row_elems = table_elem.getElementsByType(odf_table.TableRow)
+    return tuple(cell.text for cell in _read_row_cells(row_elems[0])) if row_elems else ()
 
 
 def _read_sheet(name: str, table_elem: Any, width: int | None = None) -> SheetData:
@@ -612,7 +622,11 @@ def _preflight(path: Path, archive: zipfile.ZipFile) -> None:
 
 
 def read_raw(
-    path: Path, *, data: bytes | None = None, schema_widths: Mapping[str, int] | None = None
+    path: Path,
+    *,
+    data: bytes | None = None,
+    schema_widths: Mapping[str, int] | None = None,
+    header_width: Callable[[str, tuple[str, ...]], int] | None = None,
 ) -> DatabaseData:
     """Read an ODS file's raw sheet contents, with no schema validation.
 
@@ -630,6 +644,11 @@ def read_raw(
             that width; a sheet not named is not read into rows at all
             (nor refused for a blank-row gap), only scanned for content
             in every column. ``None`` reads every sheet into rows.
+        header_width: Given a ``schema_widths`` sheet's name and header
+            row, the width to use for it instead (an older header may
+            leave a newer trailing column's slot to the operator; see
+            :func:`meshprovision.db.ods.schema_width_for_header`). Stored
+            as :attr:`SheetData.width`.
 
     Returns:
         The raw contents of every sheet found.
@@ -679,9 +698,13 @@ def read_raw(
         if schema_widths is None:
             sheets[sheet_name] = _read_sheet(sheet_name, table_elem)
         elif sheet_name in schema_widths:
+            width = schema_widths[sheet_name]
+            if header_width is not None:
+                width = header_width(sheet_name, _header_row(table_elem))
             sheets[sheet_name] = replace(
-                _read_sheet(sheet_name, table_elem, schema_widths[sheet_name]),
-                content_outside=_scan_content(table_elem, schema_widths[sheet_name]),
+                _read_sheet(sheet_name, table_elem, width),
+                content_outside=_scan_content(table_elem, width),
+                width=width,
             )
         else:
             sheets[sheet_name] = SheetData(

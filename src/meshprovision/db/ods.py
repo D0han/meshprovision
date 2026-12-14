@@ -190,6 +190,57 @@ def _tolerated_headers(sheet_spec: schema.SheetSpec) -> tuple[tuple[str, ...], .
     return tuple(variants)
 
 
+def _stripped_header(header: Sequence[str]) -> tuple[str, ...]:
+    """Strip each header cell and drop trailing blank ones."""
+    found = tuple(cell.strip() for cell in header)
+    while found and not found[-1]:
+        found = found[:-1]
+    return found
+
+
+def _legacy_prefix(sheet_spec: schema.SheetSpec, found: tuple[str, ...]) -> int | None:
+    """The width of an older header ``found`` starts with, when operators may follow it.
+
+    Returns:
+        The length of the longest :func:`_tolerated_headers` entry that is a
+        prefix of ``found`` and drops only
+        :attr:`~meshprovision.db.schema.ColumnSpec.appended_after_extra_content`
+        columns, or ``None`` when there is none (the full header included).
+    """
+    for variant in _tolerated_headers(sheet_spec)[1:]:
+        dropped = sheet_spec.columns[len(variant) :]
+        if found[: len(variant)] == variant and all(
+            col.appended_after_extra_content for col in dropped
+        ):
+            return len(variant)
+    return None
+
+
+def schema_width_for_header(sheet_name: str, header: Sequence[str]) -> int:
+    """How many leading columns of a schema sheet are mesh's, judged by its header row.
+
+    The full column count, unless the header is an older layout that stops
+    before columns appended since operators could keep their own columns
+    right of the last one (``Nodes.device_id``): then only the older
+    header's columns are mesh's, and a cell in an appended column's slot is
+    extra content -- read as the operator's, never as that column.
+
+    Args:
+        sheet_name: ``Nodes`` or ``Keys``.
+        header: The sheet's header row cells, as read.
+
+    Returns:
+        The width to read rows and scan for extra content with.
+    """
+    spec = schema.SHEET_SPECS[sheet_name]
+    found = _stripped_header(header)
+    full = spec.column_names()
+    if found[: len(full)] == full:
+        return len(full)
+    legacy = _legacy_prefix(spec, found)
+    return legacy if legacy is not None else len(full)
+
+
 def _check_header(sheet_data: ods_read.SheetData, sheet_spec: schema.SheetSpec) -> None:
     """Confirm a sheet's header row matches its expected column order.
 
@@ -214,19 +265,18 @@ def _check_header(sheet_data: ods_read.SheetData, sheet_spec: schema.SheetSpec) 
             table as the message and a best-guess diagnosis as the hint.
     """
     expected_variants = _tolerated_headers(sheet_spec)
-    found = tuple(cell.strip() for cell in sheet_data.header)
-    while found and not found[-1]:
-        found = found[:-1]
+    found = _stripped_header(sheet_data.header)
     if found in expected_variants:
         return
     full = expected_variants[0]
-    if found[: len(full)] == full:
+    if found[: len(full)] == full or _legacy_prefix(sheet_spec, found) is not None:
         # Every column in place, then header cells of the operator's own
         # right of the last one: that is content a save would delete, so
         # the load reports it as extra_content (the scan covers row 1)
-        # rather than refusing every command. Only the full header
-        # qualifies -- after a short legacy header, an added title sits
-        # where a schema column belongs.
+        # rather than refusing every command. After a shorter legacy
+        # header only when the columns it lacks were appended after such
+        # operator columns existed (Nodes.device_id); otherwise an added
+        # title sits where a schema column belongs (Keys.origin renamed).
         return
     message, hint = header_diff.describe_header_mismatch(
         sheet=sheet_spec.name, found=found, expected=expected_variants[0]
@@ -382,7 +432,9 @@ def _load_sheet_rows(
     _check_header(sheet_data, sheet_spec)
     records: list[Mapping[str, str]] = []
     ods_row = sheet_data.first_data_row
-    for cells in sheet_data.rows:
+    for row in sheet_data.rows:
+        # Past an older header's width a cell is the operator's, not a column.
+        cells = row[: sheet_data.width] if sheet_data.width is not None else row
         raw_values, coercions = _row_values(sheet_spec, cells, ods_row)
         if all(not value.strip() for value in raw_values.values()):
             ods_row += 1
@@ -543,6 +595,7 @@ def parse_database(data: bytes, *, source: Path) -> LoadedDatabase:
         source,
         data=data,
         schema_widths={name: len(spec.columns) for name, spec in schema.SHEET_SPECS.items()},
+        header_width=schema_width_for_header,
     )
     for sheet_name in schema.SHEET_NAMES:
         if sheet_name not in raw.sheets:

@@ -12,7 +12,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Device facts (firmware 2.8; see `docs/commands.md`, Device facts). The
   node's hardware id (`MyNodeInfo.device_id`) is recorded in a new
   `device_id` column of the `Nodes` sheet (an older database loads with
-  it empty; the next save adds it) and kept when a device reports none.
+  it empty; the next save adds it; a column of the operator's own in that
+  slot of an older database stays extra content, never read as
+  `device_id`) and kept when a device reports none.
   It ties a node whose key changed, and so its id on firmware >= 2.8, to
   its row: `mesh provision` and `mesh adopt` refuse it like a renumbered
   node (exit code 5) and name `mesh db renumber OLD NEW --force`. A key

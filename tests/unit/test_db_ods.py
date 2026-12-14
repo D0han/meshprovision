@@ -2454,6 +2454,94 @@ def test_legacy_nodes_sheet_without_device_id_loads_and_the_next_save_adds_it(
     assert NodeRecord.from_row(reread.rows("Nodes")[0]).device_id == "ab" * 16
 
 
+def _legacy_db_with_operator_column(tmp_path: Path, keypair, *, title: str, value: str) -> Path:
+    """A pre-device_id database whose operator added a column in device_id's slot."""
+    node, pub, priv = _sample_records(keypair)
+    path = tmp_path / "db.ods"
+    ods_write.write_database(
+        path, nodes=[node.to_row()], keys=[pub.to_row(), priv.to_row()], backup=False
+    )
+    _drop_trailing_nodes_cells(path)
+    doc = opendocument.load(str(path))
+    table_elem = next(
+        t
+        for t in doc.spreadsheet.getElementsByType(odf_table.Table)
+        if t.getAttribute("name") == "Nodes"
+    )
+    header, first = table_elem.getElementsByType(odf_table.TableRow)[:2]
+    if title:
+        header.addElement(_text_cell(title))
+    first.addElement(_text_cell(value))
+    with path.open("wb") as fh:
+        doc.write(fh)
+    return path
+
+
+_DEVICE_ID_SLOT = f"Nodes.{schema.column_letter(schema.NODES_SHEET_SPEC.column_index('device_id'))}"
+
+
+@pytest.mark.parametrize(
+    ("title", "value", "first_cell"),
+    [
+        ("", "beef", f"{_DEVICE_ID_SLOT}2"),
+        ("", "drawer 2", f"{_DEVICE_ID_SLOT}2"),
+        ("spare", "drawer 2", f"{_DEVICE_ID_SLOT}1"),
+    ],
+    ids=["untitled-hex", "untitled-text", "titled"],
+)
+def test_an_operator_column_in_device_id_s_slot_of_a_legacy_sheet_is_extra_content(
+    tmp_path: Path, keypair, title: str, value: str, first_cell: str
+) -> None:
+    """check2 #1: as on master, never read as device_id, never a load failure."""
+    path = _legacy_db_with_operator_column(tmp_path, keypair, title=title, value=value)
+
+    db = ods.OdsDatabase(path)
+    db.load()
+
+    (row,) = db.rows("Nodes")
+    assert NodeRecord.from_row(row).device_id == ""
+    extra = [w for w in db.warnings if w.kind == ods.IntegrityWarningKind.EXTRA_CONTENT]
+    assert [w.cell for w in extra] == [first_cell]
+    with pytest.raises(DbIntegrityError) as excinfo:
+        db.refuse_if_save_would_delete_content()
+    assert "--discard-extra-content" in (excinfo.value.hint or "")
+
+
+def test_a_discarding_save_of_a_legacy_sheet_drops_the_operator_column(
+    tmp_path: Path, keypair
+) -> None:
+    path = _legacy_db_with_operator_column(tmp_path, keypair, title="spare", value="beef")
+    db = ods.OdsDatabase(path)
+    db.load()
+    record = NodeRecord.from_row(db.rows("Nodes")[0]).with_updates(notes="kept")
+    db.replace("Nodes", [record.to_row()])
+    db.save()
+
+    reread = ods.OdsDatabase(path)
+    reread.load()
+    assert reread.warnings == ()
+    assert ods_read.read_raw(path).sheets["Nodes"].header[-1] == "device_id"
+    saved = NodeRecord.from_row(reread.rows("Nodes")[0])
+    assert (saved.device_id, saved.notes) == ("", "kept")
+
+
+def test_a_header_with_device_id_reads_the_column(tmp_path: Path, keypair) -> None:
+    node, pub, priv = _sample_records(keypair)
+    path = tmp_path / "db.ods"
+    ods_write.write_database(
+        path,
+        nodes=[node.with_updates(device_id="be" * 16).to_row()],
+        keys=[pub.to_row(), priv.to_row()],
+        backup=False,
+    )
+
+    db = ods.OdsDatabase(path)
+    db.load()
+
+    assert NodeRecord.from_row(db.rows("Nodes")[0]).device_id == "be" * 16
+    assert db.warnings == ()
+
+
 def test_a_hand_edited_device_id_that_is_not_hex_is_refused_on_load(
     tmp_path: Path, keypair
 ) -> None:
