@@ -482,7 +482,8 @@ anyway) and `changes`, each with `section`, `field`, `current`,
 `firmware_value` (the value the firmware is expected to hold in place
 of `desired`, which the verify also accepts; `null` when none). Each of
 `warnings` has `code`, `message`, `section` and `field` (`null` when the
-warning has none). `discarded_extra_content` is `null`, or with
+warning has none). `device_notifications`: see
+[Client notifications](#device-facts). `discarded_extra_content` is `null`, or with
 `--discard-extra-content` over a database holding content mesh does not
 keep, `places` and `backup` (see
 [Content mesh does not keep](#content-mesh-does-not-keep)).
@@ -561,18 +562,16 @@ the device says about itself during the connection (see [Firmware
   notification: TYPE (LEVEL): message` lines: those received before the
   plan with it, the rest after the verify. Firmware before 2.8.3 sends no
   type (`untyped`); a type this build does not know shows as its number.
-  The text is scrubbed of anything shaped like a key. `--json` adds
-  `device_notifications` (a list of `type`, `type_number`, `level`,
-  `message`; `type` is `null` when untyped) to the plan document, to `mesh
-  admin bootstrap`'s second document (all of them) and to `mesh adopt`'s.
-  **Limitation:** `mesh provision --json` prints one document, before it
-  writes anything, so its `device_notifications` holds only the
-  notifications received before the plan. Those the device sends in
-  answer to the writes (a refused region, a rejected key restore) are
-  printed on STDERR only, never in the JSON; read STDERR too, or use
-  `mesh admin bootstrap --json`, whose second document lists all of them.
-  Without `--json`, a provisioning run ends with the full list
-  (`Device notifications this run (N):`).
+  The text is scrubbed of anything shaped like a key. A provisioning run
+  without `--json` ends with the full list (`Device notifications this run
+  (N):`). `--json` adds `device_notifications` (a list of `type`,
+  `type_number`, `level`, `message`; `type` is `null` when untyped) to
+  `mesh adopt`'s document and to `mesh admin bootstrap`'s second document
+  (all of them). **`mesh provision --json` is one document, printed before
+  anything is written, so its `device_notifications` holds only the
+  notifications received before the plan;** those the device sends in
+  answer to the writes (a refused region, a rejected key restore) are on
+  STDERR only.
 - **Region table.** Firmware 2.8 sends its own region -> modem preset
   table. A difference from this build's table is the
   `region_table_mismatch` warning (`region_table_differences` in

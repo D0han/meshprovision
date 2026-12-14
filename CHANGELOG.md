@@ -28,9 +28,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `LORA_REGION_REQUIRES_LICENSE` or `LOW_ENTROPY_KEY_RESTORE_REJECTED`
   from 2.8.3; untyped before) are printed during `mesh provision`,
   `mesh admin bootstrap` and `mesh adopt` (`device notification:` lines,
-  before the plan and after the verify), scrubbed of key-shaped text, and
-  added to `--json` as `device_notifications` (plan document, bootstrap's
-  second document, adopt).
+  before the plan and after the verify, and, without `--json`, once more
+  as the run's closing list), scrubbed of key-shaped text, and added to
+  `--json` as `device_notifications`: all of them in adopt's document and
+  bootstrap's second document; `mesh provision --json` stays one document
+  printed before anything is written, so it holds only those received
+  before the plan, and the later ones are on STDERR only.
 - Firmware 2.8's own region -> preset table (`FromRadio.region_presets`)
   is read: differences from this build's table are the new
   `region_table_mismatch` warning (`region_table_differences` in
