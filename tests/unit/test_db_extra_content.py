@@ -19,8 +19,9 @@ from odf import opendocument
 from odf import table as odf_table
 from odf.text import P
 
-from meshprovision.db import ods, ods_read, schema
+from meshprovision.db import content_scan, ods, ods_read, schema
 from meshprovision.errors import DbIntegrityError, SchemaError
+from tests.unit.conftest import libreoffice_round_trip
 
 pytestmark = pytest.mark.unit
 
@@ -286,20 +287,14 @@ def test_a_merge_s_hidden_cell_right_of_the_columns_is_extra_content(tmp_path: P
     assert warning.cell == f"Nodes.{schema.column_letter(_NODES_WIDTH + 1)}2"
 
 
-def test_comments_and_formatted_or_validated_empty_cells_are_not_content(
+def test_formatted_or_validated_empty_cells_and_an_empty_merge_are_not_content(
     tmp_path: Path,
 ) -> None:
-    """LibreOffice writes a shown comment as an office:annotation, never a draw:* child."""
     path = _example(tmp_path)
 
     def _decorate(table: Any) -> None:
         row = _rows(table)[1]
         _pad_to_width(row)
-        commented = odf_table.TableCell()
-        note = odf_office.Annotation(display="true")
-        note.addElement(P(text="ask Ola"))
-        commented.addElement(note)
-        row.addElement(commented)
         row.addElement(odf_table.TableCell(stylename="Default", numbercolumnsrepeated=3))
         row.addElement(odf_table.TableCell(contentvalidationname="val1"))
         row.addElement(odf_table.CoveredTableCell(numbercolumnsrepeated=2))
@@ -310,8 +305,133 @@ def test_comments_and_formatted_or_validated_empty_cells_are_not_content(
 
 
 # ---------------------------------------------------------------------------
+# fw28b B1: only Nodes.notes is the operator's; a comment or a merged-away value is not kept.
+# ---------------------------------------------------------------------------
+
+
+def _comment(text: str) -> Any:
+    note = odf_office.Annotation(display="true")
+    note.addElement(P(text=text))
+    return note
+
+
+def test_a_comment_right_of_the_columns_is_extra_content(tmp_path: Path) -> None:
+    """Before fw28b a comment was not content, and a save deleted it without a word."""
+    path = _example(tmp_path)
+
+    def _decorate(table: Any) -> None:
+        row = _rows(table)[1]
+        _pad_to_width(row)
+        commented = odf_table.TableCell()
+        commented.addElement(_comment("ask Ola"))
+        row.addElement(commented)
+
+    _edit_table(path, "Nodes", _decorate)
+
+    [warning] = _extra(path)
+    assert warning.cell == f"Nodes.{schema.column_letter(_NODES_WIDTH)}2"
+    assert "the Nodes sheet, 1 comment(s)" in warning.message()
+    assert "1 comment(s)" in _refused(path).message
+
+
+def test_a_comment_on_a_kept_data_cell_is_extra_content(tmp_path: Path) -> None:
+    path = _example(tmp_path)
+    notes = schema.NODES_SHEET_SPEC.column_index("notes")
+
+    def _decorate(table: Any) -> None:
+        cell = _rows(table)[1].getElementsByType(odf_table.TableCell)[notes]
+        cell.insertBefore(_comment("ask Ola"), cell.firstChild)
+
+    _edit_table(path, "Nodes", _decorate)
+
+    [warning] = _extra(path)
+    assert warning.cell == f"Nodes.{schema.column_letter(notes)}2"
+    assert "1 comment(s)" in warning.message()
+
+
+def test_mesh_s_own_header_comments_are_not_content_even_after_libreoffice(
+    tmp_path: Path,
+) -> None:
+    """Every header cell carries its column description as a comment; mesh rewrites them."""
+    path = _example(tmp_path)
+    libreoffice_round_trip(path)
+
+    assert _extra(path) == []
+
+
+def test_a_comment_on_an_extra_sheet_alone_is_extra_content(tmp_path: Path) -> None:
+    path = _example(tmp_path)
+    doc = opendocument.load(str(path))
+    sheet = odf_table.Table(name="Scratch")
+    row = odf_table.TableRow()
+    commented = odf_table.TableCell()
+    commented.addElement(_comment("todo"))
+    row.addElement(commented)
+    sheet.addElement(row)
+    doc.spreadsheet.addElement(sheet)
+    with path.open("wb") as fh:
+        doc.write(fh)
+
+    [warning] = _extra(path)
+    assert warning.cell == "Scratch.A1"
+    assert "sheet 'Scratch', 1 comment(s)" in warning.message()
+
+
+def test_a_value_a_merge_hid_inside_the_columns_is_extra_content(tmp_path: Path) -> None:
+    """Before fw28b mesh read the merged cell and dropped what it hid, without a warning."""
+    path = _example(tmp_path)
+
+    def _merge(table: Any) -> None:
+        row = _rows(table)[1]
+        cells = row.getElementsByType(odf_table.TableCell)
+        cells[1].setAttribute("numbercolumnsspanned", "2")
+        hidden = odf_table.CoveredTableCell(valuetype="string")
+        hidden.addElement(P(text="hidden"))
+        row.insertBefore(hidden, cells[2])
+        row.removeChild(cells[2])
+
+    _edit_table(path, "Nodes", _merge)
+
+    [warning] = _extra(path)
+    assert warning.cell == "Nodes.C2"
+    assert "the Nodes sheet, 1 value(s) hidden by a merge" in warning.message()
+
+
+def test_an_empty_cell_a_merge_covers_inside_the_columns_is_not_content(tmp_path: Path) -> None:
+    path = _example(tmp_path)
+
+    def _merge(table: Any) -> None:
+        row = _rows(table)[1]
+        cells = row.getElementsByType(odf_table.TableCell)
+        notes = schema.NODES_SHEET_SPEC.column_index("notes")
+        cells[notes - 1].setAttribute("numbercolumnsspanned", "2")
+        row.insertBefore(odf_table.CoveredTableCell(), cells[notes])
+        row.removeChild(cells[notes])
+
+    _edit_table(path, "Nodes", _merge)
+
+    assert _extra(path) == []
+
+
+# ---------------------------------------------------------------------------
 # _scan_content arithmetic (T1, T3, T5).
 # ---------------------------------------------------------------------------
+
+
+def test_scan_counts_comments_but_not_on_the_header_row_left_of_the_first_column() -> None:
+    def _commented(**attrs: Any) -> Any:
+        cell = odf_table.TableCell(**attrs)
+        cell.addElement(_comment("c"))
+        return cell
+
+    table = _table(
+        _row(_commented(numbercolumnsrepeated=3), _commented()),
+        _row(_commented(), numberrowsrepeated=2),
+    )
+
+    assert content_scan.scan_content(table, 3) == content_scan.ContentScan(
+        column=3, row=1, count=0, comments=3
+    )
 
 
 def _table(*rows: Any) -> Any:

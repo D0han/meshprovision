@@ -2,7 +2,7 @@
 
 This is the only place in the project that reads an ODS file's raw sheet
 contents via ``odfpy``, treating every cell defensively as an explicit
-string -- see :func:`_extract_cell`. It has no knowledge of
+string -- see :func:`meshprovision.db.ods_cells.extract_cell`. It has no knowledge of
 :mod:`meshprovision.db.schema`: validating and coercing this module's raw
 :class:`DatabaseData` into a fully-typed database is
 :mod:`meshprovision.db.ods`'s job, and building/writing an ODS document is
@@ -39,11 +39,18 @@ import defusedxml
 import defusedxml.ElementTree
 import defusedxml.sax
 from odf import load as odf_load
-from odf import opendocument, teletype
+from odf import opendocument
 from odf import table as odf_table
 from odf import text as odf_text
 from odf.element import Node
 
+from meshprovision.db.content_scan import ContentScan
+from meshprovision.db.content_scan import scan_content as _scan_content
+from meshprovision.db.ods_cells import COVERED_CELL_QNAME as _COVERED_CELL_QNAME
+from meshprovision.db.ods_cells import TABLE_CELL_QNAME as _TABLE_CELL_QNAME
+from meshprovision.db.ods_cells import CellValue
+from meshprovision.db.ods_cells import extract_cell as _extract_cell
+from meshprovision.db.ods_cells import int_attr as _int_attr
 from meshprovision.errors import DbIntegrityError, DbReadError, SchemaError
 
 __all__ = [
@@ -119,43 +126,6 @@ _REPAIR_HINT: Final[str] = (
     "the backups `mesh db restore` can put back."
 )
 
-_TABLE_CELL_QNAME: Final[tuple[str, str]] = (odf_table.TABLENS, "table-cell")
-_COVERED_CELL_QNAME: Final[tuple[str, str]] = (odf_table.TABLENS, "covered-table-cell")
-_SHAPES_QNAME: Final[tuple[str, str]] = (odf_table.TABLENS, "shapes")
-_DRAWNS: Final[str] = "urn:oasis:names:tc:opendocument:xmlns:drawing:1.0"
-
-
-@dataclass(frozen=True, slots=True)
-class CellValue:
-    """One cell's raw, defensively-extracted content.
-
-    Attributes:
-        text: The cell's display text -- from ``office:string-value`` when
-            the cell is explicitly typed as a string, otherwise from the
-            extracted paragraph text.
-        formula: The cell's ``table:formula`` attribute, when present.
-        value_type: The cell's ``table:value-type`` attribute, when
-            present (for example ``"string"``, ``"float"``, ``"date"``).
-        paragraph_text: The cell's own extracted paragraph text (see
-            :func:`_cell_own_text`), always populated regardless of
-            :attr:`value_type` -- unlike :attr:`text`, this is exactly
-            what a human sees on screen for the cell, and is what a
-            text-kind column's caller prefers instead of the
-            ``office:string-value``-cached :attr:`text`: XML attribute-value
-            normalization silently turns a literal tab in
-            ``office:string-value`` into a space on the next parse, a
-            corruption the paragraph's own ``text:tab`` run does not
-            suffer. Not preferred generically for every column, because a
-            formula-bearing column (for example ``key_ref``) must keep
-            reading its cached *result* text, never a stale on-screen
-            paragraph.
-    """
-
-    text: str
-    formula: str | None = None
-    value_type: str | None = None
-    paragraph_text: str = ""
-
 
 @dataclass(frozen=True, slots=True)
 class SheetData:
@@ -181,25 +151,6 @@ class SheetData:
 
 
 @dataclass(frozen=True, slots=True)
-class ContentScan:
-    """Where a sheet holds content past a given column, counted without expanding repeats.
-
-    Attributes:
-        column: 0-based column index of the first such cell (row order),
-            or ``None`` when only :attr:`shapes` were found.
-        row: Its 1-based ODS row number, or ``None`` likewise.
-        count: How many cells hold content there, repeats included.
-        shapes: How many drawing objects (a shape, an image, a chart) sit
-            on the sheet itself or are anchored left of the given column.
-    """
-
-    column: int | None
-    row: int | None
-    count: int
-    shapes: int = 0
-
-
-@dataclass(frozen=True, slots=True)
 class DatabaseData:
     """The raw contents of every sheet in one ODS file.
 
@@ -210,99 +161,6 @@ class DatabaseData:
 
     path: Path
     sheets: Mapping[str, SheetData]
-
-
-def _int_attr(elem: Any, name: str, *, default: int) -> int:
-    """Read an integer-valued ODF attribute, tolerating absence/garbage.
-
-    Args:
-        elem: The odfpy element to read from.
-        name: The attribute's Python-side (no-hyphen) name.
-        default: Value to use when the attribute is absent or unparsable.
-
-    Returns:
-        The parsed integer, or ``default``.
-    """
-    raw = elem.getAttribute(name)
-    if raw is None:
-        return default
-    try:
-        return int(raw)
-    except (TypeError, ValueError):
-        return default
-
-
-_PARAGRAPH_QNAMES: Final[frozenset[tuple[str, str]]] = frozenset(
-    {(odf_text.TEXTNS, "p"), (odf_text.TEXTNS, "h")}
-)
-"""``text:p``/``text:h`` -- the only children of a cell that hold its own text.
-
-A cell can also carry an ``office:annotation`` (a Calc comment) and, once
-LibreOffice has touched the file, ``draw:*`` shapes anchoring that
-comment's on-screen box. Neither is part of the cell's value, so
-:func:`_cell_own_text` walks only these direct children instead of
-recursing into the whole cell.
-"""
-
-
-def _cell_own_text(cell_elem: Any) -> str:
-    r"""Extract a cell's own text, ignoring any attached comment.
-
-    ``teletype.extractText`` recurses into *every* descendant, comment
-    included -- harmless for a file this project wrote (whose header
-    cells carry their column description as an ``office:annotation``,
-    see :func:`meshprovision.db.ods_write._build_header_row`) only because
-    ``_extract_cell`` prefers the cached ``office:string-value`` and never
-    reaches this function for that cell. LibreOffice, on saving the file
-    back, drops that cached ``office:string-value`` (it uses
-    ``calcext:value-type`` instead) and reorders the annotation ahead of
-    the text paragraph, so a plain "open, resize a column, save"
-    round-trip through Calc used to make every touched cell's fallback
-    path read as ``annotation-text + own-text`` -- for a header cell, the
-    column's entire description prepended to its name. Reading only the
-    cell's direct ``text:p``/``text:h`` children (still run through
-    ``teletype.extractText`` each, since that is what correctly unwraps
-    ``text:s``/``text:tab``/``text:line-break`` runs *within* one
-    paragraph) fixes both the header and a hand-added comment on a data
-    cell silently corrupting that cell's value.
-
-    Args:
-        cell_elem: The odfpy ``TableCell`` element.
-
-    Returns:
-        The cell's own paragraphs, joined with ``"\\n"`` (a cell written
-        as several ``text:p`` children is a multi-line value).
-    """
-    paragraphs = [
-        teletype.extractText(child)
-        for child in cell_elem.childNodes
-        if getattr(child, "nodeType", None) == Node.ELEMENT_NODE
-        and child.qname in _PARAGRAPH_QNAMES
-    ]
-    return "\n".join(paragraphs)
-
-
-def _extract_cell(cell_elem: Any) -> CellValue:
-    """Defensively extract one ``table:table-cell``'s content.
-
-    Prefers the cached ``office:string-value`` when the cell is
-    explicitly typed as a string; otherwise falls back to the cell's own
-    extracted paragraph text (see :func:`_cell_own_text`), which is what
-    a numeric/date-typed cell (one LibreOffice may have coerced) still
-    yields.
-
-    Args:
-        cell_elem: The odfpy ``TableCell`` element.
-
-    Returns:
-        The extracted :class:`CellValue`.
-    """
-    value_type: str | None = cell_elem.getAttribute("valuetype")
-    formula: str | None = cell_elem.getAttribute("formula")
-    string_value: str | None = cell_elem.getAttribute("stringvalue")
-    own_text = _cell_own_text(cell_elem)
-    text = string_value if value_type == "string" and string_value is not None else own_text
-    return CellValue(text=text, formula=formula, value_type=value_type, paragraph_text=own_text)
 
 
 def _read_row_cells(row_elem: Any) -> tuple[CellValue, ...]:
@@ -393,7 +251,7 @@ def _read_sheet(name: str, table_elem: Any, width: int | None = None) -> SheetDa
             longer than :data:`MAX_BLANK_ROWS` is refused only when a row
             below it holds something in its first ``width`` cells; what
             lies right of them is extra content, which
-            :func:`_scan_content` reports instead. ``None`` looks at
+            :func:`~meshprovision.db.content_scan.scan_content` reports instead. ``None`` looks at
             every cell.
 
     Returns:
@@ -461,97 +319,6 @@ def _read_sheet(name: str, table_elem: Any, width: int | None = None) -> SheetDa
             break
 
     return SheetData(name=name, header=header, rows=tuple(data_rows))
-
-
-def _holds_content(cell: CellValue) -> bool:
-    """Whether a cell holds anything: non-blank text or any formula."""
-    return bool(cell.text.strip() or cell.paragraph_text.strip() or cell.formula)
-
-
-def _is_element(node: Any) -> bool:
-    """Whether an odfpy node is an element (not text or a comment)."""
-    return bool(getattr(node, "nodeType", None) == Node.ELEMENT_NODE)
-
-
-def _cell_elem_holds_content(cell_elem: Any) -> bool:
-    """Whether a ``table-cell`` or ``covered-table-cell`` holds anything a save would drop.
-
-    Its text or formula (a covered cell keeps the contents a merge hid),
-    or a drawing object anchored to it (``draw:frame`` for an image or a
-    text box, any other ``draw:*`` shape). A comment is not content:
-    LibreOffice writes one as an ``office:annotation``, shown or not.
-    """
-    return _holds_content(_extract_cell(cell_elem)) or _count_drawings(cell_elem) > 0
-
-
-def _count_drawings(cell_elem: Any) -> int:
-    """Count the ``draw:*`` objects anchored to one cell."""
-    return sum(
-        1 for child in cell_elem.childNodes if _is_element(child) and child.qname[0] == _DRAWNS
-    )
-
-
-def _count_sheet_shapes(table_elem: Any) -> int:
-    """Count the drawing objects in a sheet's ``table:shapes`` (those not anchored to a cell)."""
-    return sum(
-        1
-        for shapes in table_elem.childNodes
-        if _is_element(shapes) and shapes.qname == _SHAPES_QNAME
-        for child in shapes.childNodes
-        if _is_element(child)
-    )
-
-
-def _scan_content(table_elem: Any, first_column: int) -> ContentScan | None:
-    """Find every cell at or right of ``first_column`` that holds content, in any row.
-
-    Unlike :func:`_read_sheet`, nothing is capped and no blank-row gap is
-    refused: row and column repeat counts are only added up, never
-    expanded, so the walk costs one step per XML element however large a
-    repeat is, and finds a value past :data:`MAX_COLUMNS` columns or below
-    any run of blank rows (LibreOffice sheets are 1024 columns wide).
-    Covered cells (the hidden part of a merge) count like any other, and
-    every drawing object on the sheet does too: in :attr:`ContentScan.count`
-    when anchored to a cell at or right of ``first_column``, else in
-    :attr:`ContentScan.shapes`.
-
-    Args:
-        table_elem: The odfpy ``Table`` element.
-        first_column: 0-based index of the first column to look at.
-
-    Returns:
-        The first such cell, the total count and the other drawing
-        objects, or ``None`` when there is none of either.
-    """
-    first: tuple[int, int] | None = None
-    count = 0
-    shapes = _count_sheet_shapes(table_elem)
-    row_number = 1
-    for row_elem in table_elem.getElementsByType(odf_table.TableRow):
-        row_repeat = max(_int_attr(row_elem, "numberrowsrepeated", default=1), 1)
-        column = 0
-        for child in row_elem.childNodes:
-            if getattr(child, "nodeType", None) != Node.ELEMENT_NODE:
-                continue
-            if child.qname not in (_TABLE_CELL_QNAME, _COVERED_CELL_QNAME):
-                continue
-            repeat = max(_int_attr(child, "numbercolumnsrepeated", default=1), 1)
-            end = column + repeat
-            if end > first_column and _cell_elem_holds_content(child):
-                start = max(column, first_column)
-                count += (end - start) * row_repeat
-                if first is None:
-                    first = (start, row_number)
-            elif column < first_column:
-                # A drawing anchored to a cell mesh keeps is not kept either.
-                shapes += _count_drawings(child) * repeat * row_repeat
-            column = end
-        row_number += row_repeat
-    if first is not None:
-        return ContentScan(column=first[0], row=first[1], count=count, shapes=shapes)
-    if shapes:
-        return ContentScan(column=None, row=None, count=0, shapes=shapes)
-    return None
 
 
 def read_db_file(path: Path) -> tuple[bytes, os.stat_result]:

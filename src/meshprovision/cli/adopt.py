@@ -41,6 +41,7 @@ from meshprovision.cli.common import (
     node_id_callback,
     pass_cli,
 )
+from meshprovision.cli.db_discard import discard_extra_content_option, discarded_json
 from meshprovision.cli.help_format import MeshCommand
 from meshprovision.cli.provision_keys import admin_key_mismatch_hint
 from meshprovision.cli.transport import (
@@ -539,6 +540,7 @@ def _refuse_admin_key_rotation(
 @click.option(
     "--json", "json_output", is_flag=True, default=False, help="Emit JSON instead of human text."
 )
+@discard_extra_content_option
 @click.option(
     "--force",
     is_flag=True,
@@ -572,6 +574,7 @@ def adopt(
     dry_run: bool,
     yes: bool,
     json_output: bool,
+    discard_extra_content: bool,
     force: bool,
     show_admin_keys: bool,
 ) -> None:
@@ -616,6 +619,8 @@ def adopt(
         dry_run: Whether to skip the database write, from ``--dry-run``.
         yes: Whether to assume yes to confirmations, from ``-y``/``--yes``.
         json_output: Whether to emit JSON, from ``--json``.
+        discard_extra_content: Whether to save over content mesh does not
+            keep, from ``--discard-extra-content``.
         force: Whether to allow re-adopting (demoting) a template-managed
             node, and to proceed despite conflicting ``--from-backup``
             node-id evidence, from ``--force``. Does **not** bypass the
@@ -674,7 +679,9 @@ def adopt(
     ctx = ctx.with_assume_yes(yes)
     template = ctx.load_template()
 
-    with ctx.open_database(for_write=not dry_run) as db:
+    with ctx.open_database(
+        for_write=not dry_run, discard_extra_content=discard_extra_content
+    ) as db:
         known_bad = ctx.known_bad_keys()
         channel: backup_mod.ChannelInfo | None = None
         fixed_position: backup_mod.FixedPosition | None = None
@@ -798,6 +805,7 @@ def adopt(
                 *duplicate_admin_key_warnings,
                 *overwrite_warnings,
             ]
+            payload["discarded_extra_content"] = discarded_json(db.discarded)
             echo_json(payload)
         else:
             for line in report.describe():

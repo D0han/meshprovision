@@ -22,6 +22,7 @@ from meshprovision.cli.common import (
     node_id_callback,
     pass_cli,
 )
+from meshprovision.cli.db_discard import discard_extra_content_option, discarded_json
 from meshprovision.cli.help_format import MeshCommand
 from meshprovision.datasources.region_memo import REGION_MEMO_FILENAME, RegionMemo
 from meshprovision.db import pending_keys
@@ -61,13 +62,21 @@ def _move_pending(ctx: CliContext, db_path: Path, old: NodeId, new: NodeId) -> P
     help="Move the row even when NEW is not the id derived from a key OLD is known to hold.",
 )
 @click.option("-y", "--yes", is_flag=True, default=False, help="Assume yes to the confirmation.")
+@discard_extra_content_option
 @click.option(
     "--json", "json_output", is_flag=True, default=False, help="Emit JSON instead of human text."
 )
 @pass_cli
 @handle_cli_errors
 def db_renumber(
-    ctx: CliContext, *, old: NodeId, new: NodeId, force: bool, yes: bool, json_output: bool
+    ctx: CliContext,
+    *,
+    old: NodeId,
+    new: NodeId,
+    force: bool,
+    yes: bool,
+    discard_extra_content: bool,
+    json_output: bool,
 ) -> None:
     """Move a node's row, keys and key references from OLD to NEW (firmware 2.8 renumbering).
 
@@ -84,6 +93,8 @@ def db_renumber(
         new: The node id it moves to.
         force: Whether to skip the key-derived-id proof, from ``--force``.
         yes: Whether to assume yes to the confirmation, from ``-y``/``--yes``.
+        discard_extra_content: Whether to save over content mesh does not
+            keep, from ``--discard-extra-content``.
         json_output: Whether to emit JSON, from ``--json``.
 
     Raises:
@@ -92,7 +103,7 @@ def db_renumber(
         click.Abort: If the operator declines the confirmation prompt.
     """
     ctx = ctx.with_assume_yes(yes)
-    with ctx.open_database(for_write=True) as db:
+    with ctx.open_database(for_write=True, discard_extra_content=discard_extra_content) as db:
         pending = pending_keys.load_pending(db.path, old)
         check_renumber(
             db.nodes,
@@ -141,5 +152,6 @@ def db_renumber(
                 "note": moved.note,
                 "pending_keypair": str(pending_path) if pending_path is not None else None,
                 "region_memo": region,
+                "discarded_extra_content": discarded_json(db.discarded),
             }
         )

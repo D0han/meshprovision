@@ -9,6 +9,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 from meshprovision.cli.common import echo_json
+from meshprovision.cli.db_discard import discarded_json
 from meshprovision.provisioning import plan_render
 from meshprovision.provisioning.device_notices import notifications_json
 
@@ -16,6 +17,7 @@ if TYPE_CHECKING:
     from collections.abc import Sequence
 
     from meshprovision.cli.common import CliContext
+    from meshprovision.cli.db_discard import DiscardedContent
     from meshprovision.provisioning import plan as plan_mod
     from meshprovision.provisioning import repair
     from meshprovision.provisioning.device_notices import DeviceNotification
@@ -41,6 +43,7 @@ def render_plan(
     drifts: Sequence[repair.Drift] = (),
     json_output: bool = False,
     notifications: Sequence[DeviceNotification] = (),
+    discarded: DiscardedContent | None = None,
 ) -> None:
     """Render a change plan (and any pre-existing drift) for the operator.
 
@@ -61,10 +64,13 @@ def render_plan(
         notifications: The client notifications the device sent before
             the plan was built (``device_notifications`` in ``--json``;
             warning lines otherwise).
+        discarded: What ``--discard-extra-content`` lets the save delete
+            (``discarded_extra_content`` in ``--json``).
     """
     if json_output:
         document = plan_render.plan_to_json_dict(change_plan, drifts=drifts)
         document["device_notifications"] = notifications_json(notifications)
+        document["discarded_extra_content"] = discarded_json(discarded)
         echo_json(document)
         return
 

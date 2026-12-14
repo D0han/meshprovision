@@ -61,6 +61,7 @@ from meshprovision.cli.common import (
     node_id_callback,
     pass_cli,
 )
+from meshprovision.cli.db_discard import discard_extra_content_option, discarded_json
 from meshprovision.cli.db_renumber import db_renumber
 from meshprovision.cli.help_format import MeshGroup
 from meshprovision.db import atomic_writer, backups, locking, ods, schema
@@ -702,12 +703,15 @@ def db_list(ctx: CliContext, *, json_output: bool) -> None:
 @db.command(name="forget")
 @click.argument("node_id", callback=node_id_callback)
 @click.option("-y", "--yes", is_flag=True, default=False, help="Assume yes to the confirmation.")
+@discard_extra_content_option
 @click.option(
     "--json", "json_output", is_flag=True, default=False, help="Emit JSON instead of human text."
 )
 @pass_cli
 @handle_cli_errors
-def db_forget(ctx: CliContext, *, node_id: NodeId, yes: bool, json_output: bool) -> None:
+def db_forget(
+    ctx: CliContext, *, node_id: NodeId, yes: bool, discard_extra_content: bool, json_output: bool
+) -> None:
     """Archive (soft-delete) a node: status/health/network leave it out, writes refuse it.
 
     mesh status, mesh health and mesh network leave it out of their default
@@ -726,6 +730,8 @@ def db_forget(ctx: CliContext, *, node_id: NodeId, yes: bool, json_output: bool)
             malformed id is a usage error, exit code 2, before the
             database is opened).
         yes: Whether to assume yes to the confirmation, from ``-y``/``--yes``.
+        discard_extra_content: Whether to save over content mesh does not
+            keep, from ``--discard-extra-content``.
         json_output: Whether to emit JSON, from ``--json``.
 
     Raises:
@@ -734,7 +740,7 @@ def db_forget(ctx: CliContext, *, node_id: NodeId, yes: bool, json_output: bool)
     """
     ctx = ctx.with_assume_yes(yes)
 
-    with ctx.open_database(for_write=True) as db:
+    with ctx.open_database(for_write=True, discard_extra_content=discard_extra_content) as db:
         record = db.nodes.get(node_id)
         display = record.node
 
@@ -756,7 +762,13 @@ def db_forget(ctx: CliContext, *, node_id: NodeId, yes: bool, json_output: bool)
 
     ctx.success(f"Archived {display.display}.")
     if json_output:
-        echo_json({"node_id": display.hex, "archived_at": schema.utc_timestamp(now)})
+        echo_json(
+            {
+                "node_id": display.hex,
+                "archived_at": schema.utc_timestamp(now),
+                "discarded_extra_content": discarded_json(db.discarded),
+            }
+        )
 
 
 db.add_command(db_renumber)

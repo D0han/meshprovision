@@ -172,3 +172,100 @@ def test_db_verify_names_the_cell_once(
     assert "  Inventory.A1: content in sheet 'Inventory'" in output
     assert "Inventory.Inventory" not in output
     assert "A1: Inventory.A1" not in output
+
+
+# ---------------------------------------------------------------------------
+# fw28b B1: --discard-extra-content saves anyway, after a backup of the file as it was.
+# ---------------------------------------------------------------------------
+
+
+def _sheets(path: Path) -> set[str]:
+    from meshprovision.db import ods_read
+
+    return set(ods_read.read_raw(path).sheets)
+
+
+def test_db_forget_with_discard_backs_up_then_saves_without_the_content(
+    runner: CliRunner, env: dict[str, str], seed_db: Callable[..., Path]
+) -> None:
+    """Before fw28b there was no way past the refusal but editing the file by hand."""
+    path = _seed_with_inventory(seed_db)
+    before = path.read_bytes()
+
+    result = invoke(
+        runner, ["db", "forget", "deadbe01", "--yes", "--discard-extra-content", "--json"], env
+    )
+
+    assert result.exit_code == 0, result.stderr
+    discarded = json.loads(result.stdout)["discarded_extra_content"]
+    assert discarded["places"] == ["Inventory.A1 (sheet 'Inventory', 4 cell(s))"]
+    backup = Path(discarded["backup"])
+    assert backup.read_bytes() == before
+    assert "Inventory" not in _sheets(path)
+    assert ods.load_database(path).nodes[0]["archived_at"]
+    assert "--discard-extra-content" in result.stderr
+    assert backup.name in "".join(result.stderr.split())
+
+
+def test_discard_reports_null_when_there_is_nothing_to_discard(
+    runner: CliRunner, env: dict[str, str], seed_db: Callable[..., Path]
+) -> None:
+    path = seed_db(nodes=[NodeRecord(node_id="deadbe01", short_name="MT00", region="EU_868")])
+    backups_before = backups.list_backups(path)
+
+    result = invoke(
+        runner, ["db", "forget", "deadbe01", "--yes", "--discard-extra-content", "--json"], env
+    )
+
+    assert result.exit_code == 0, result.stderr
+    assert json.loads(result.stdout)["discarded_extra_content"] is None
+    # Only the save's own backup, no extra one.
+    assert len(backups.list_backups(path)) == len(backups_before) + 1
+
+
+def test_db_forget_json_reports_null_without_the_flag(
+    runner: CliRunner, env: dict[str, str], seed_db: Callable[..., Path]
+) -> None:
+    seed_db(nodes=[NodeRecord(node_id="deadbe01", short_name="MT00", region="EU_868")])
+
+    result = invoke(runner, ["db", "forget", "deadbe01", "--yes", "--json"], env)
+
+    assert json.loads(result.stdout)["discarded_extra_content"] is None
+
+
+def test_provision_with_discard_writes_and_reports_it_in_the_plan_json(
+    runner: CliRunner, env: dict[str, str], seed_db: Callable[..., Path], bus: DeviceBus
+) -> None:
+    path = seed_db()
+    add_ods_sheet(path, "Inventory", [["antenna"]])
+    bus.use(FakeMeshInterface("deadbe01"))
+
+    result = invoke(
+        runner,
+        ["provision", "--port", "/dev/ttyFAKE0", "--yes", "--json", "--discard-extra-content"],
+        env,
+    )
+
+    assert result.exit_code == 0, result.stderr
+    document = json.loads(result.stdout)
+    assert document["discarded_extra_content"]["places"][0].startswith("Inventory.A1")
+    assert "Inventory" not in _sheets(path)
+
+
+@pytest.mark.parametrize(
+    "argv",
+    [
+        ["admin", "import", "--help"],
+        ["admin", "bootstrap", "--help"],
+        ["adopt", "--help"],
+        ["db", "renumber", "--help"],
+        ["db", "forget", "--help"],
+        ["provision", "--help"],
+    ],
+)
+def test_every_write_command_takes_the_flag(
+    runner: CliRunner, env: dict[str, str], argv: list[str]
+) -> None:
+    result = invoke(runner, argv, {**env, "COLUMNS": WIDE_TERMINAL_COLUMNS})
+
+    assert "--discard-extra-content" in result.stdout

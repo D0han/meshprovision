@@ -1,0 +1,159 @@
+"""Defensive extraction of one ODS cell's content, shared by the reader and the content scan.
+
+Split out of :mod:`meshprovision.db.ods_read` for size: :mod:`meshprovision.db.ods_read`
+reads rows with these helpers, and :mod:`meshprovision.db.content_scan` uses the same
+ones to decide whether a cell holds anything a save would drop. Every cell is read as
+an explicit string, never trusting odfpy's own typing -- see :func:`extract_cell`.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from typing import Any, Final
+
+from odf import table as odf_table
+from odf import teletype
+from odf import text as odf_text
+from odf.element import Node
+
+__all__ = [
+    "COVERED_CELL_QNAME",
+    "TABLE_CELL_QNAME",
+    "CellValue",
+    "cell_own_text",
+    "extract_cell",
+    "int_attr",
+    "is_element",
+]
+
+TABLE_CELL_QNAME: Final[tuple[str, str]] = (odf_table.TABLENS, "table-cell")
+COVERED_CELL_QNAME: Final[tuple[str, str]] = (odf_table.TABLENS, "covered-table-cell")
+
+
+@dataclass(frozen=True, slots=True)
+class CellValue:
+    """One cell's raw, defensively-extracted content.
+
+    Attributes:
+        text: The cell's display text -- from ``office:string-value`` when
+            the cell is explicitly typed as a string, otherwise from the
+            extracted paragraph text.
+        formula: The cell's ``table:formula`` attribute, when present.
+        value_type: The cell's ``table:value-type`` attribute, when
+            present (for example ``"string"``, ``"float"``, ``"date"``).
+        paragraph_text: The cell's own extracted paragraph text (see
+            :func:`cell_own_text`), always populated regardless of
+            :attr:`value_type` -- unlike :attr:`text`, this is exactly
+            what a human sees on screen for the cell, and is what a
+            text-kind column's caller prefers instead of the
+            ``office:string-value``-cached :attr:`text`: XML attribute-value
+            normalization silently turns a literal tab in
+            ``office:string-value`` into a space on the next parse, a
+            corruption the paragraph's own ``text:tab`` run does not
+            suffer. Not preferred generically for every column, because a
+            formula-bearing column (for example ``key_ref``) must keep
+            reading its cached *result* text, never a stale on-screen
+            paragraph.
+    """
+
+    text: str
+    formula: str | None = None
+    value_type: str | None = None
+    paragraph_text: str = ""
+
+
+def is_element(node: Any) -> bool:
+    """Whether an odfpy node is an element (not text or a comment)."""
+    return bool(getattr(node, "nodeType", None) == Node.ELEMENT_NODE)
+
+
+def int_attr(elem: Any, name: str, *, default: int) -> int:
+    """Read an integer-valued ODF attribute, tolerating absence/garbage.
+
+    Args:
+        elem: The odfpy element to read from.
+        name: The attribute's Python-side (no-hyphen) name.
+        default: Value to use when the attribute is absent or unparsable.
+
+    Returns:
+        The parsed integer, or ``default``.
+    """
+    raw = elem.getAttribute(name)
+    if raw is None:
+        return default
+    try:
+        return int(raw)
+    except (TypeError, ValueError):
+        return default
+
+
+_PARAGRAPH_QNAMES: Final[frozenset[tuple[str, str]]] = frozenset(
+    {(odf_text.TEXTNS, "p"), (odf_text.TEXTNS, "h")}
+)
+"""``text:p``/``text:h`` -- the only children of a cell that hold its own text.
+
+A cell can also carry an ``office:annotation`` (a Calc comment) and, once
+LibreOffice has touched the file, ``draw:*`` shapes anchoring that
+comment's on-screen box. Neither is part of the cell's value, so
+:func:`cell_own_text` walks only these direct children instead of
+recursing into the whole cell.
+"""
+
+
+def cell_own_text(cell_elem: Any) -> str:
+    r"""Extract a cell's own text, ignoring any attached comment.
+
+    ``teletype.extractText`` recurses into *every* descendant, comment
+    included -- harmless for a file this project wrote (whose header
+    cells carry their column description as an ``office:annotation``,
+    see :func:`meshprovision.db.ods_write._build_header_row`) only because
+    :func:`extract_cell` prefers the cached ``office:string-value`` and never
+    reaches this function for that cell. LibreOffice, on saving the file
+    back, drops that cached ``office:string-value`` (it uses
+    ``calcext:value-type`` instead) and reorders the annotation ahead of
+    the text paragraph, so a plain "open, resize a column, save"
+    round-trip through Calc used to make every touched cell's fallback
+    path read as ``annotation-text + own-text`` -- for a header cell, the
+    column's entire description prepended to its name. Reading only the
+    cell's direct ``text:p``/``text:h`` children (still run through
+    ``teletype.extractText`` each, since that is what correctly unwraps
+    ``text:s``/``text:tab``/``text:line-break`` runs *within* one
+    paragraph) fixes both the header and a hand-added comment on a data
+    cell silently corrupting that cell's value.
+
+    Args:
+        cell_elem: The odfpy ``TableCell`` element.
+
+    Returns:
+        The cell's own paragraphs, joined with ``"\\n"`` (a cell written
+        as several ``text:p`` children is a multi-line value).
+    """
+    paragraphs = [
+        teletype.extractText(child)
+        for child in cell_elem.childNodes
+        if is_element(child) and child.qname in _PARAGRAPH_QNAMES
+    ]
+    return "\n".join(paragraphs)
+
+
+def extract_cell(cell_elem: Any) -> CellValue:
+    """Defensively extract one ``table:table-cell``'s content.
+
+    Prefers the cached ``office:string-value`` when the cell is
+    explicitly typed as a string; otherwise falls back to the cell's own
+    extracted paragraph text (see :func:`cell_own_text`), which is what
+    a numeric/date-typed cell (one LibreOffice may have coerced) still
+    yields.
+
+    Args:
+        cell_elem: The odfpy ``TableCell`` element.
+
+    Returns:
+        The extracted :class:`CellValue`.
+    """
+    value_type: str | None = cell_elem.getAttribute("valuetype")
+    formula: str | None = cell_elem.getAttribute("formula")
+    string_value: str | None = cell_elem.getAttribute("stringvalue")
+    own_text = cell_own_text(cell_elem)
+    text = string_value if value_type == "string" and string_value is not None else own_text
+    return CellValue(text=text, formula=formula, value_type=value_type, paragraph_text=own_text)

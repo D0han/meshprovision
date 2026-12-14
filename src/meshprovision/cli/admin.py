@@ -27,6 +27,7 @@ from meshprovision.cli.common import (
     handle_cli_errors,
     pass_cli,
 )
+from meshprovision.cli.db_discard import discard_extra_content_option, discarded_json
 from meshprovision.cli.help_format import MeshGroup
 from meshprovision.cli.provision import (
     ProvisionOptions,
@@ -258,6 +259,7 @@ def admin_bootstrap(
     allow_weak_admin_key: bool,
     force_regenerate_key: bool,
     no_reconnect: bool,
+    discard_extra_content: bool,
     json_output: bool,
 ) -> None:
     """Provision the connected node and register it as an admin.
@@ -297,6 +299,8 @@ def admin_bootstrap(
             ``--force-regenerate-key``.
         no_reconnect: Whether to skip the reconnect-verify step, from
             ``--no-reconnect``.
+        discard_extra_content: Whether to save over content mesh does not
+            keep, from ``--discard-extra-content``.
         json_output: Whether to emit JSON, from ``--json``.
 
     Raises:
@@ -332,7 +336,9 @@ def admin_bootstrap(
     )
 
     template = ctx.load_template()
-    with ctx.open_database(for_write=not dry_run) as db:
+    with ctx.open_database(
+        for_write=not dry_run, discard_extra_content=discard_extra_content
+    ) as db:
         known_bad = ctx.known_bad_keys()
 
         backend = resolve_backend(ctx, transport_opts)
@@ -437,6 +443,7 @@ def admin_bootstrap(
     default=False,
     help="Validate and report without registering anything.",
 )
+@discard_extra_content_option
 @click.option(
     "--json", "json_output", is_flag=True, default=False, help="Emit JSON instead of human text."
 )
@@ -450,6 +457,7 @@ def admin_import(
     allow_alias: bool,
     allow_weak: bool,
     dry_run: bool,
+    discard_extra_content: bool,
     json_output: bool,
 ) -> None:
     """Register one or more admin public keys already held elsewhere.
@@ -502,6 +510,8 @@ def admin_import(
             those commands, ``import`` previously had no way to preview
             a registration's outcome (weak-key result, duplicate
             collision, ``--overwrite``) before committing it.
+        discard_extra_content: Whether to save over content mesh does not
+            keep, from ``--discard-extra-content``.
         json_output: Whether to emit JSON, from ``--json``.
 
     Raises:
@@ -519,7 +529,9 @@ def admin_import(
     registered: list[dict[str, object]] = []
     skipped: list[dict[str, object]] = []
 
-    with ctx.open_database(for_write=not dry_run) as db:
+    with ctx.open_database(
+        for_write=not dry_run, discard_extra_content=discard_extra_content
+    ) as db:
         known_bad = ctx.known_bad_keys()
 
         for raw in assignments:
@@ -629,7 +641,14 @@ def admin_import(
         ctx.info(f"  {entry['key_ref']}  {entry['fingerprint']}")
 
     if json_output:
-        echo_json({"registered": registered, "skipped": skipped, "dry_run": dry_run})
+        echo_json(
+            {
+                "registered": registered,
+                "skipped": skipped,
+                "dry_run": dry_run,
+                "discarded_extra_content": discarded_json(db.discarded),
+            }
+        )
 
 
 @admin.command(name="list")

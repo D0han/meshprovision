@@ -93,9 +93,11 @@ class IntegrityWarningKind(StrEnum):
     coerced its content."""
 
     EXTRA_CONTENT = "extra_content"
-    """A sheet other than ``Nodes``/``Keys``, or a cell right of a sheet's
-    last column, holds content. Every save rebuilds the file from the two
-    schema sheets alone, so that save would delete it."""
+    """The file holds something a save would delete: a sheet other than
+    ``Nodes``/``Keys`` with content, a cell right of a sheet's last column,
+    a drawing, a value a merge hid, or a comment. Every save rebuilds the
+    file from the two schema sheets' columns alone; only the ``notes``
+    column is there for the operator's own text."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -136,7 +138,8 @@ class IntegrityWarning:
         if self.kind == IntegrityWarningKind.EXTRA_CONTENT:
             return (
                 f"{self.cell}: content in {self.detail}, which mesh does not keep; "
-                "the next mesh command that saves this database would delete it"
+                "a save would delete it, so commands that write this database refuse it "
+                "unless run with --discard-extra-content"
             )
         return (
             f"{self.cell}: cached {self.column} value {self.cached!r} disagrees with "
@@ -394,7 +397,7 @@ def _load_sheet_rows(
 
 
 def _extra_content_warnings(raw: ods_read.DatabaseData) -> list[IntegrityWarning]:
-    """Flag content a save would delete: an extra sheet, or cells past the last column.
+    """Flag content a save would delete: an extra sheet, cells past the last column, and more.
 
     :func:`meshprovision.db.ods_write.build_document` writes only the
     schema's sheets and columns, so anything else in the file is gone
@@ -408,10 +411,12 @@ def _extra_content_warnings(raw: ods_read.DatabaseData) -> list[IntegrityWarning
 
     Returns:
         One :attr:`IntegrityWarningKind.EXTRA_CONTENT` warning per sheet
-        that holds such content: text, a formula, a merge's hidden cell or
-        a drawing object (an image, a text box, a chart). A blank cell
-        (LibreOffice's own trailing repeats included, formatted or not), a
-        comment and an empty extra sheet are not content.
+        that holds such content: text or a formula past the last column, a
+        drawing object (an image, a text box, a chart), a value a merge hid,
+        or a comment other than mesh's own header-row column descriptions
+        (see :func:`~meshprovision.db.content_scan.scan_content`). A blank
+        cell (LibreOffice's own trailing repeats included, formatted or not),
+        an empty merge and an empty extra sheet are not content.
     """
     warnings: list[IntegrityWarning] = []
     for sheet_name, sheet_data in raw.sheets.items():
@@ -448,6 +453,10 @@ def _extra_content_detail(sheet_name: str, found: ods_read.ContentScan) -> str:
     parts = [where]
     if found.count:
         parts.append(f"{found.count} cell(s)")
+    if found.hidden:
+        parts.append(f"{found.hidden} value(s) hidden by a merge")
+    if found.comments:
+        parts.append(f"{found.comments} comment(s)")
     if found.shapes:
         parts.append(f"{found.shapes} drawing object(s)")
     return ", ".join(parts)
@@ -920,16 +929,31 @@ class OdsDatabase:
         """
         return self._is_dirty
 
+    def extra_content_places(self) -> tuple[str, ...]:
+        """Name every place the last load found content a save would delete.
+
+        Returns:
+            One ``"<cell> (<detail>)"`` entry per sheet holding such content
+            (an :attr:`IntegrityWarningKind.EXTRA_CONTENT` warning), in load
+            order; empty when there is none.
+        """
+        return tuple(
+            f"{w.cell} ({w.detail})"
+            for w in self._warnings
+            if w.kind == IntegrityWarningKind.EXTRA_CONTENT
+        )
+
     def refuse_if_save_would_delete_content(self) -> None:
         """Refuse a write session over a file a save would lose content from.
 
         :meth:`save` rebuilds the file from the ``Nodes`` and ``Keys``
-        columns alone, so an extra sheet or a cell right of a sheet's last
-        column (an :attr:`IntegrityWarningKind.EXTRA_CONTENT` warning from
-        the load) would be deleted. A write command calls this right after
-        loading, before it does anything else -- never at :meth:`save`,
-        which ``mesh provision`` reaches only after it has written a
-        device.
+        columns alone, so everything else the load found (an
+        :attr:`IntegrityWarningKind.EXTRA_CONTENT` warning) would be
+        deleted. A write command calls this right after loading, before it
+        does anything else -- never at :meth:`save`, which ``mesh
+        provision`` reaches only after it has written a device. A command
+        run with ``--discard-extra-content`` skips this call instead (see
+        :mod:`meshprovision.cli.db_discard`).
 
         Raises:
             DbIntegrityError: If the last load found such content, naming
@@ -938,16 +962,18 @@ class OdsDatabase:
         extra = [w for w in self._warnings if w.kind == IntegrityWarningKind.EXTRA_CONTENT]
         if not extra:
             return
-        places = "; ".join(f"{w.cell} ({w.detail})" for w in extra)
         raise DbIntegrityError(
-            f"{self._path} holds content mesh does not keep: {places}. Saving would delete "
-            "it, so nothing was changed.",
+            f"{self._path} holds content mesh does not keep: "
+            f"{'; '.join(self.extra_content_places())}. Saving would delete it, so nothing "
+            "was changed.",
             sheet=extra[0].sheet,
             cell=extra[0].cell,
             hint=(
-                "Move that content to another file (or into the notes column), delete it "
-                "from the database in LibreOffice, save, and re-run. Read-only commands "
-                "(`mesh status`, `mesh db list`, `mesh db verify`) still work meanwhile."
+                "Move what you want to keep into the Nodes sheet's notes column or another "
+                "file, delete the rest in LibreOffice, save, and re-run. Or re-run with "
+                "--discard-extra-content: the save then deletes all of it, after a backup of "
+                "the file as it is now. Read-only commands (`mesh status`, `mesh db list`, "
+                "`mesh db verify`) still work meanwhile."
             ),
         )
 

@@ -73,6 +73,7 @@ if TYPE_CHECKING:
     from pathlib import Path
 
     from meshprovision.cache.http import CachedHTTPClient
+    from meshprovision.cli.db_discard import DiscardedContent
     from meshprovision.config.template import TemplateConfig
     from meshprovision.db.keys import KeyRepository
     from meshprovision.db.nodes import NodeRepository
@@ -552,11 +553,15 @@ class DbSession:
             ``db``.
         keys: A :class:`~meshprovision.db.keys.KeyRepository` over
             ``db``.
+        discarded: What ``--discard-extra-content`` lets this session's
+            save delete, with the backup taken first; ``None`` otherwise
+            (see :mod:`meshprovision.cli.db_discard`).
     """
 
     db: OdsDatabase
     nodes: NodeRepository
     keys: KeyRepository
+    discarded: DiscardedContent | None = None
 
     @property
     def path(self) -> Path:
@@ -1037,7 +1042,13 @@ class CliContext:
                 "refused once it notices the file changed on disk."
             )
 
-    def open_database(self, *, must_exist: bool = True, for_write: bool = False) -> DbSession:
+    def open_database(
+        self,
+        *,
+        must_exist: bool = True,
+        for_write: bool = False,
+        discard_extra_content: bool = False,
+    ) -> DbSession:
         """Open (and load) the configured ODS database.
 
         Imports the ``db`` layer function-locally so that
@@ -1074,6 +1085,10 @@ class CliContext:
                 best-effort warns (never blocks) if LibreOffice's own
                 lock-marker file is present next to the database -- see
                 :meth:`_warn_if_libreoffice_lock_marker_present`.
+            discard_extra_content: With ``for_write``, the command's
+                ``--discard-extra-content``: content a save would delete is
+                backed up and warned about instead of refused (see
+                :mod:`meshprovision.cli.db_discard`).
 
         Returns:
             A :class:`DbSession` bundling the open database and its two
@@ -1124,6 +1139,7 @@ class CliContext:
         failure is left alone -- neither is about bad file content, so
         a known-good copy isn't the relevant remedy.
         """
+        from meshprovision.cli import db_discard
         from meshprovision.db import ods_write
         from meshprovision.db.backups import refuse_unwritable_backup_dir
         from meshprovision.db.fs_primitives import refuse_unwritable_dir, resolve_path
@@ -1176,19 +1192,27 @@ class CliContext:
 
         for warning in db.warnings:
             self.warn(warning.message())
+        discarded = None
         if for_write:
             # Before the command does anything else (a device write in
             # particular): its save would delete content mesh does not keep,
             # or could not write the database or its backup at all.
             try:
-                db.refuse_if_save_would_delete_content()
+                if not discard_extra_content:
+                    db.refuse_if_save_would_delete_content()
                 refuse_unwritable_dir(resolved.parent, resolved.name, path=str(path))
                 refuse_unwritable_backup_dir(resolved, path=str(path))
+                if discard_extra_content:
+                    discarded = db_discard.discard_extra_content(db, path)
             except BaseException:
                 db.unlock()
                 raise
+            if discarded is not None:
+                self.warn(db_discard.discard_warning(path, discarded))
 
-        return DbSession(db=db, nodes=NodeRepository(db), keys=KeyRepository(db))
+        return DbSession(
+            db=db, nodes=NodeRepository(db), keys=KeyRepository(db), discarded=discarded
+        )
 
     def trusted_cache_dir(self) -> Path:
         """Return the cache directory once it passed the shared trust check.

@@ -41,6 +41,7 @@ from meshprovision.cli.common import (
     handle_cli_errors,
     pass_cli,
 )
+from meshprovision.cli.db_discard import discard_extra_content_option
 from meshprovision.cli.help_format import MeshCommand
 from meshprovision.cli.peers_sync import sync_peers_after_provision
 from meshprovision.cli.plan_output import render_plan, warn_notifications
@@ -157,6 +158,7 @@ _PROVISIONING_OPTIONS: Final = (
         default=False,
         help="Verify writes against the in-memory interface only (weaker guarantee).",
     ),
+    discard_extra_content_option,
     click.option(
         "--json",
         "json_output",
@@ -168,12 +170,14 @@ _PROVISIONING_OPTIONS: Final = (
 
 
 def provisioning_options(func: F) -> F:
-    """Apply the eight shared provisioning-behavior options to a command.
+    """Apply the nine shared provisioning-behavior options to a command.
 
     Declared once and shared by ``mesh provision`` and ``mesh admin
     bootstrap``; the option names correspond 1:1 to
     :class:`ProvisionOptions`'s fields (excluding ``admin_ref``, which
-    only ``admin bootstrap`` sets, via its own ``--ref`` option).
+    only ``admin bootstrap`` sets, via its own ``--ref`` option, and
+    ``--discard-extra-content``, which goes to
+    :meth:`~meshprovision.cli.common.CliContext.open_database`).
 
     Args:
         func: The command function to decorate.
@@ -647,7 +651,14 @@ def run_provision(
     if bootstrap_note is not None:
         ctx.info(bootstrap_note)
     seen = notifications.notifications if notifications is not None else ()
-    render_plan(ctx, change_plan, drifts=drifts, json_output=opts.json_output, notifications=seen)
+    render_plan(
+        ctx,
+        change_plan,
+        drifts=drifts,
+        json_output=opts.json_output,
+        notifications=seen,
+        discarded=db.discarded,
+    )
 
     if opts.dry_run:
         return ProvisionResult(
@@ -747,6 +758,7 @@ def provision(
     force_regenerate_key: bool,
     rename: bool,
     no_reconnect: bool,
+    discard_extra_content: bool,
     json_output: bool,
 ) -> None:
     """Provision a connected Meshtastic device from the configured template.
@@ -779,6 +791,8 @@ def provision(
         rename: Whether renaming is allowed, from ``--rename``.
         no_reconnect: Whether to skip the reconnect-verify step, from
             ``--no-reconnect``.
+        discard_extra_content: Whether to save over content mesh does not
+            keep, from ``--discard-extra-content``.
         json_output: Whether to emit JSON, from ``--json``.
 
     Raises:
@@ -806,7 +820,9 @@ def provision(
     )
 
     template = ctx.load_template()
-    with ctx.open_database(for_write=not dry_run) as db:
+    with ctx.open_database(
+        for_write=not dry_run, discard_extra_content=discard_extra_content
+    ) as db:
         backend = resolve_backend(ctx, transport_opts)
         with (
             collect_notifications() as notices,
