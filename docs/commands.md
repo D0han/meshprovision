@@ -473,7 +473,10 @@ plan is then applied (the apply's progress and verify go to STDERR):
 before the plan), and `plan`: `node_id`, `state`, `is_new`, `name_change`
 (the current and desired short name, long name and `is_unmessagable`),
 `sections`, `key_plan`, `lockdown` (`enable`, `reason`, `gates`),
-`warnings` and `ble_pin_set`. Each of `sections` has `section`, `kind`,
+`warnings`, `ble_pin_set`, `device_id` (the hardware id, `null` when
+unknown) and `region_table_differences` (one entry per region the
+device's own table lists differently, `[]` when none; see
+[Device facts](#device-facts)). Each of `sections` has `section`, `kind`,
 `reboots_device` (whether that section's own write reboots the device
 outside a settings transaction: `security` always, `lora` on firmware
 before 2.8 when a radio parameter changes; the settings commit reboots
@@ -524,7 +527,7 @@ keep, `places` and `backup` (see
 | `stale_channel_num` | The plan changes `lora.region` or `modem_preset`, the template leaves `lora.channel_num` unset, and the device keeps a slot number of its old frequency grid: set `lora.channel_num` (0 lets the firmware pick) |
 | `ble_pin_unusable` | The node's BLE PIN starts with 0 and it is a known nRF52840 board on firmware before 2.8.3, which cannot pair with such a PIN (see [Troubleshooting](troubleshooting.md#ble)) |
 | `device_id_changed` | The device's hardware id (`MyNodeInfo.device_id`) differs from the one the node's row recorded: other hardware under this node id (a swapped board, or a clone of the key), or the upgrade from firmware 2.7 changed how the firmware derives it (see [Device facts](#device-facts)). Applying the plan records the new id |
-| `region_table_mismatch` | The region -> preset table firmware 2.8 sends (`FromRadio.region_presets`) differs from this build's own table; the warning lists each region that differs (also `region_table_differences` in `--json`). The device's table decides what it accepts: a template region or preset it lacks is refused (see [Device facts](#device-facts)) |
+| `region_table_mismatch` | The region -> preset table firmware 2.8 sends (`FromRadio.region_presets`) differs from this build's own table; the warning lists each region that differs (also `region_table_differences` in `--json`: under `plan` for `mesh provision`, top level for `mesh adopt`). The device's table decides what it accepts: a template region or preset it lacks is refused (see [Device facts](#device-facts)) |
 
 ### Device facts
 
@@ -578,7 +581,9 @@ the device says about itself during the connection (see [Firmware
 - **Region table.** Firmware 2.8 sends its own region -> modem preset
   table. A difference from this build's table is the
   `region_table_mismatch` warning (`region_table_differences` in
-  `--json`, `[]` when they agree or the device sent none); a template
+  `--json`: `plan.region_table_differences` for `mesh provision`, top
+  level in `mesh adopt`'s document; `[]` when they agree or the device
+  sent none); a template
   region the device's table lacks, or a preset its region's entry lacks,
   is refused before anything is written. Not when the table is full (all
   38 region slots or all 8 preset groups used; firmware 2.8.3 then leaves
