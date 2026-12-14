@@ -402,6 +402,15 @@ moved by `mesh db renumber` and then put back on firmware < 2.8 does (the
 hint names upgrading it, or `mesh db renumber NEW OLD --force`). Either
 may also be a clone of that key (CVE-2025-52464); nothing is written.
 
+A template whose `admin_nodes` keys **all** fail the weak-key audit is
+refused before anything is written, `--dry-run` included (exit code 5,
+`WeakAdminKeysRefusedError`, naming each failing `Keys` reference and its
+finding, never key material): the run would authorize none of them and
+remove the device's other admin keys. `--allow-weak-admin-key` lets it
+proceed, except for all-zero and small-order keys, which no flag
+authorizes. `mesh admin bootstrap` inherits this for the entries it does
+not register itself. See [Security](security.md).
+
 A node whose recorded key also backs an authorized admin key is refused
 (exit code 5, `AdminKeyRotationRefusedError`, no bypass flag —
 `--force-regenerate-key`, `--allow-weak-admin-key`, `--allow-lockdown`,

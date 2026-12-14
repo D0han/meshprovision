@@ -70,6 +70,18 @@ One hard interlock on top: `is_managed=true` with **zero** authorized
 admin keys is refused outright — that combination locks the node with
 nobody able to administer it.
 
+And when `admin_nodes` lists keys and **every** one of them fails the
+weak-key audit, the run is refused too (exit code 5,
+`WeakAdminKeysRefusedError`), `is_managed` or not and `--dry-run`
+included, before anything is written: excluding them all would authorize
+none of the keys the template asks for and remove every other admin key
+the device holds. The refusal names each failing `Keys` reference and its
+audit finding, never the key itself. `--allow-weak-admin-key` lets the run
+go ahead and authorizes the flagged keys, except that it never authorizes an
+all-zero or small-order key, so a list of only those stays refused. When at
+least one listed key passes, nothing changes: that key is authorized and
+the others are reported as `resolved_admin_key_rejected`.
+
 Whoever holds a radio whose key a node lists as an admin key can
 administer that node over the mesh. Keep such a radio, a gateway for
 remote work included, like a credential: revoking a lost one's key on

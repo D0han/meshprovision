@@ -481,6 +481,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- `mesh provision` and `mesh admin bootstrap` refuse a template whose
+  `admin_nodes` keys all fail the weak-key audit (`WeakAdminKeysRefusedError`,
+  exit code 5, `--dry-run` included), before writing anything: the run used
+  to authorize none of them and remove the device's other admin keys. The
+  message names each failing `Keys` reference and its finding, never key
+  material. `--allow-weak-admin-key` lets the run proceed (never for an
+  all-zero or small-order key); a list with at least one passing key is
+  unchanged.
 - Only the `Nodes` sheet's `notes` column is kept for the operator's own
   text. A comment you add to a cell (anywhere but mesh's own header-row
   column descriptions) and a value a merge hid inside mesh's own columns
