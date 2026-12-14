@@ -475,16 +475,32 @@ def _extra_content_warnings(raw: ods_read.DatabaseData) -> list[IntegrityWarning
         found = sheet_data.content_outside
         if found is None:
             continue
+        shown = _shown_sheet_name(sheet_name)
         warnings.append(
             IntegrityWarning(
-                sheet=sheet_name,
-                cell=_extra_content_cell(sheet_name, found),
+                sheet=shown,
+                cell=_extra_content_cell(shown, found),
                 column="",
                 kind=IntegrityWarningKind.EXTRA_CONTENT,
-                detail=_extra_content_detail(sheet_name, found),
+                detail=_extra_content_detail(shown, found),
             )
         )
     return warnings
+
+
+SHOWN_SHEET_NAME_MAX_CHARS: Final[int] = 64
+"""How much of an extra sheet's name a warning, refusal or ``db verify`` problem shows.
+
+A sheet name comes from the file and has no length limit of its own (only the
+file's size bounds it); a longer one is cut to this many characters, the last an
+ellipsis."""
+
+
+def _shown_sheet_name(sheet_name: str) -> str:
+    """Cut ``sheet_name`` to :data:`SHOWN_SHEET_NAME_MAX_CHARS` characters for messages."""
+    if len(sheet_name) <= SHOWN_SHEET_NAME_MAX_CHARS:
+        return sheet_name
+    return sheet_name[: SHOWN_SHEET_NAME_MAX_CHARS - 1] + "\u2026"
 
 
 def _extra_content_cell(sheet_name: str, found: ods_read.ContentScan) -> str:

@@ -21,7 +21,7 @@ from odf.text import H, P
 
 from meshprovision.db import content_scan, ods, ods_cells, ods_read, schema
 from meshprovision.errors import DbIntegrityError, SchemaError
-from tests.unit.conftest import libreoffice_round_trip
+from tests.unit.conftest import add_ods_sheet, libreoffice_round_trip
 
 pytestmark = pytest.mark.unit
 
@@ -377,6 +377,30 @@ def test_a_comment_on_an_extra_sheet_alone_is_extra_content(tmp_path: Path) -> N
     assert "sheet 'Scratch', 1 comment(s)" in warning.message()
 
 
+@pytest.mark.parametrize(
+    ("name", "shown"),
+    [
+        ("S" * 64, "S" * 64),
+        ("S" * 65, "S" * 63 + "\u2026"),
+        ("Long" * 5000, ("Long" * 16)[:63] + "\u2026"),
+    ],
+)
+def test_a_long_extra_sheet_name_is_cut_in_every_message(
+    tmp_path: Path, name: str, shown: str
+) -> None:
+    """R82 S2: a sheet name of any length used to be printed whole."""
+    path = _example(tmp_path)
+    add_ods_sheet(path, name, [["x"]])
+
+    [warning] = _extra(path)
+    assert warning.sheet == shown
+    assert warning.cell == f"{shown}.A1"
+    assert f"sheet {shown!r}, 1 cell(s)" in warning.message()
+    refusal = _refused(path).message
+    assert f"{shown}.A1" in refusal
+    assert name not in refusal or len(name) <= ods.SHOWN_SHEET_NAME_MAX_CHARS
+
+
 def test_a_value_a_merge_hid_inside_the_columns_is_extra_content(tmp_path: Path) -> None:
     """Before fw28b mesh read the merged cell and dropped what it hid, without a warning."""
     path = _example(tmp_path)
@@ -590,6 +614,16 @@ def test_a_four_thousand_digit_repeat_is_clamped_and_still_warns(tmp_path: Path)
         ("9" * 5000, ods_cells.MAX_REPEAT),
         ("abc", 7),
         ("", 7),
+        # R82 T14: the exact bound, an 8-digit count under it, padding, other scripts.
+        ("16777216", 16_777_216),
+        ("16777217", 16_777_216),
+        ("10000000", 10_000_000),
+        (" 12 ", 12),
+        (" " + "0" * 5000 + "3 ", 3),
+        ("\u0663", 3),
+        ("\u0661\u0662", 12),
+        ("\u0669" * 5000, ods_cells.MAX_REPEAT),
+        ("\u0660" * 5000 + "\u0665", 5),
     ],
 )
 def test_int_attr_clamps_huge_counts_and_falls_back_on_garbage(raw: str, expected: int) -> None:
@@ -598,6 +632,50 @@ def test_int_attr_clamps_huge_counts_and_falls_back_on_garbage(raw: str, expecte
     cell.setAttribute("numbercolumnsrepeated", raw)
 
     assert ods_cells.int_attr(cell, "numbercolumnsrepeated", default=7) == expected
+
+
+def test_max_repeat_is_two_to_the_twenty_fourth() -> None:
+    assert ods_cells.MAX_REPEAT == 16_777_216
+
+
+def _repeated_rows(table: Any, *, elements: int, repeat: int) -> None:
+    for _ in range(elements):
+        row = odf_table.TableRow(numberrowsrepeated=repeat)
+        row.addElement(_text_cell("deadbe7f"))
+        table.addElement(row)
+
+
+def test_a_sheet_of_four_million_repeated_rows_is_refused_before_they_are_read(
+    tmp_path: Path,
+) -> None:
+    """R82 S1: 4000 row elements x 1024 repeats used to exhaust memory."""
+    path = _example(tmp_path)
+    _edit_table(path, "Nodes", lambda table: _repeated_rows(table, elements=4000, repeat=1024))
+
+    with pytest.raises(DbIntegrityError, match=f"more than {ods_read.MAX_DATA_ROWS} data rows"):
+        ods.load_database(path)
+
+
+def test_the_row_bound_counts_repeats_and_allows_exactly_the_maximum(tmp_path: Path) -> None:
+    rows_before = len(ods.load_database(_example(tmp_path)).nodes)
+    raw_before = len(ods_read.read_raw(_example(tmp_path)).sheets["Nodes"].rows)
+    assert raw_before == rows_before
+    fill = ods_read.MAX_DATA_ROWS - raw_before
+
+    def _at_bound(table: Any) -> None:
+        _repeated_rows(
+            table, elements=fill // ods_read.MAX_ROW_REPEAT, repeat=ods_read.MAX_ROW_REPEAT
+        )
+        _repeated_rows(table, elements=1, repeat=fill % ods_read.MAX_ROW_REPEAT)
+
+    at_bound = _example(tmp_path)
+    _edit_table(at_bound, "Nodes", _at_bound)
+    assert len(ods_read.read_raw(at_bound).sheets["Nodes"].rows) == ods_read.MAX_DATA_ROWS
+
+    _edit_table(at_bound, "Nodes", lambda table: _repeated_rows(table, elements=1, repeat=1))
+    with pytest.raises(DbIntegrityError, match="data rows") as excinfo:
+        ods_read.read_raw(at_bound)
+    assert excinfo.value.cell == f"Nodes.A{ods_read.MAX_DATA_ROWS + 2}"
 
 
 # ---------------------------------------------------------------------------

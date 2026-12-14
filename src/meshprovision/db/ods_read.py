@@ -56,6 +56,7 @@ from meshprovision.errors import DbIntegrityError, DbReadError, SchemaError
 __all__ = [
     "MAX_BLANK_ROWS",
     "MAX_COLUMNS",
+    "MAX_DATA_ROWS",
     "MAX_DOCUMENT_SPACES",
     "MAX_ROW_REPEAT",
     "MAX_SPACE_RUN",
@@ -78,6 +79,15 @@ MAX_BLANK_ROWS: Final[int] = 64
 MAX_ROW_REPEAT: Final[int] = 1024
 """Above this ``table:number-rows-repeated`` count, a blank row is treated as
 LibreOffice's giant trailing filler row and read stops immediately."""
+
+MAX_DATA_ROWS: Final[int] = 100_000
+"""Upper bound on the data rows read from one sheet, repeats counted.
+
+A real fleet database holds a few hundred rows. Every row element may repeat up to
+:data:`MAX_ROW_REPEAT` times and a small file can hold thousands of them, so
+unbounded, a 400 KB file expanded to millions of rows and exhausted memory
+validating them. The count is checked before a row's repeats are added, so the
+refusal costs no more than reading the row elements."""
 
 MAX_UNPACKED_BYTES: Final[int] = 64 * 1024 * 1024
 """Upper bound on the summed uncompressed size of an ODF zip's members.
@@ -245,6 +255,28 @@ def _gap_error(name: str, ods_row: int) -> DbIntegrityError:
     )
 
 
+def _too_many_rows_error(name: str, ods_row: int) -> DbIntegrityError:
+    """Build the "more than :data:`MAX_DATA_ROWS` data rows" error.
+
+    Args:
+        name: The sheet's name.
+        ods_row: The 1-based ODS row number of the row that would pass the bound.
+
+    Returns:
+        The constructed :class:`DbIntegrityError`, not yet raised.
+    """
+    return DbIntegrityError(
+        f"{name} sheet has more than {MAX_DATA_ROWS} data rows (counting repeated "
+        f"rows) by row {ods_row}; stopped reading rather than run out of memory.",
+        sheet=name,
+        cell=f"{name}.A{ods_row}",
+        hint=(
+            "This is not a file mesh wrote. Restore a backup with `mesh db restore`, "
+            "or open the file in LibreOffice Calc and delete the repeated rows."
+        ),
+    )
+
+
 def _header_row(table_elem: Any) -> tuple[str, ...]:
     """Read only a sheet's first row's cell texts (empty for a sheet with no rows)."""
     row_elems = table_elem.getElementsByType(odf_table.TableRow)
@@ -268,9 +300,10 @@ def _read_sheet(name: str, table_elem: Any, width: int | None = None) -> SheetDa
         The sheet's header and data rows.
 
     Raises:
-        DbIntegrityError: If a run of more than :data:`MAX_BLANK_ROWS`
-            consecutive blank rows is hit with non-blank rows still
-            following it below -- whether that run is encoded as many
+        DbIntegrityError: If a non-blank row would take the sheet past
+            :data:`MAX_DATA_ROWS` data rows, repeats counted; or if a run
+            of more than :data:`MAX_BLANK_ROWS` consecutive blank rows is
+            hit with non-blank rows still following it below -- whether that run is encoded as many
             separate blank row elements or as one element with a large
             ``table:number-rows-repeated`` count (including one above
             :data:`MAX_ROW_REPEAT`) -- see :data:`MAX_BLANK_ROWS`'s own
@@ -301,6 +334,11 @@ def _read_sheet(name: str, table_elem: Any, width: int | None = None) -> SheetDa
             break
 
         count = min(repeat, MAX_ROW_REPEAT)
+        # Checked before a non-blank row's repeats are added, against every row
+        # read so far (blank ones included); a blank run ends after
+        # MAX_BLANK_ROWS rows anyway, so the list never passes the bound by more.
+        if not is_blank and len(data_rows) + count > MAX_DATA_ROWS:
+            raise _too_many_rows_error(name, len(data_rows) + 2)
         exhausted = False
         for _ in range(count):
             if is_blank:

@@ -353,3 +353,42 @@ def test_a_hostile_repeat_count_warns_instead_of_crashing_every_command(
     assert "Scratch.A1" in listed.stderr
     for result in (verify, listed):
         assert "Traceback" not in result.stdout + result.stderr
+
+
+def _add_four_million_rows(path: Path) -> None:
+    """R82 S1: 4000 Nodes rows each repeated 1024 times (a ~400 KB file)."""
+    doc = opendocument.load(str(path))
+    nodes = next(
+        t
+        for t in doc.spreadsheet.getElementsByType(odf_table.Table)
+        if t.getAttribute("name") == "Nodes"
+    )
+    for _ in range(4000):
+        row = odf_table.TableRow(numberrowsrepeated=1024)
+        cell = odf_table.TableCell(valuetype="string", stringvalue="deadbe02")
+        cell.addElement(P(text="deadbe02"))
+        row.addElement(cell)
+        nodes.addElement(row)
+    with path.open("wb") as fh:
+        doc.write(fh)
+
+
+def test_millions_of_repeated_rows_are_refused_cleanly_by_every_command(
+    runner: CliRunner, env: dict[str, str], seed_db: Callable[..., Path]
+) -> None:
+    """R82 S1: db verify ran two minutes, used 2.4 GB, then died with MemoryError."""
+    path = seed_db(nodes=[NodeRecord(node_id="deadbe01", short_name="MT00", region="EU_868")])
+    _add_four_million_rows(path)
+    before = path.read_bytes()
+
+    results = [
+        invoke(runner, ["db", "verify"], env),
+        invoke(runner, ["db", "list"], env),
+        invoke(runner, ["db", "forget", "deadbe01", "--yes"], env),
+    ]
+
+    for result in results:
+        assert result.exit_code == 4, result.stderr
+        assert "more than 100000 data rows" in result.stderr
+        assert "Traceback" not in result.stdout + result.stderr
+    assert path.read_bytes() == before

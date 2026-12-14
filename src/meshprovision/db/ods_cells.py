@@ -8,6 +8,7 @@ an explicit string, never trusting odfpy's own typing -- see :func:`extract_cell
 
 from __future__ import annotations
 
+import unicodedata
 from dataclasses import dataclass
 from typing import Any, Final
 
@@ -83,9 +84,11 @@ _MAX_REPEAT_DIGITS: Final[int] = len(str(MAX_REPEAT))
 def int_attr(elem: Any, name: str, *, default: int) -> int:
     """Read a repeat-count ODF attribute, tolerating absence/garbage, at most :data:`MAX_REPEAT`.
 
-    A run of more decimal digits than :data:`MAX_REPEAT` has is clamped without
-    being parsed: :func:`int` refuses a string of over 4300 digits, which would
-    otherwise turn a huge count into ``default``.
+    Any run of decimal digits (ASCII or another script's, as :meth:`str.isdecimal`
+    accepts) is read as a count: leading zeros are dropped first, and a count with
+    more digits left than :data:`MAX_REPEAT` has is clamped without being parsed.
+    :func:`int` refuses a string of over 4300 digits, leading zeros included, which
+    would otherwise turn a huge count into ``default``.
 
     Args:
         elem: The odfpy element to read from.
@@ -99,8 +102,11 @@ def int_attr(elem: Any, name: str, *, default: int) -> int:
     if raw is None:
         return default
     text = str(raw).strip()
-    if text.isascii() and text.isdigit() and len(text.lstrip("0")) > _MAX_REPEAT_DIGITS:
-        return MAX_REPEAT
+    if text.isdecimal():
+        digits = "".join(str(unicodedata.decimal(char)) for char in text).lstrip("0")
+        if len(digits) > _MAX_REPEAT_DIGITS:
+            return MAX_REPEAT
+        return min(int(digits or "0"), MAX_REPEAT)
     try:
         return min(int(text), MAX_REPEAT)
     except (TypeError, ValueError):
