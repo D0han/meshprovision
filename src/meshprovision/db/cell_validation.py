@@ -23,6 +23,7 @@ from typing import Final
 from meshprovision import enums
 from meshprovision.crypto.keys import decode_key, encode_key
 from meshprovision.db import schema
+from meshprovision.device_id import normalize_device_id
 from meshprovision.errors import (
     DbValidationError,
     EnumMappingError,
@@ -447,6 +448,34 @@ def _validate_pin(sheet: str, row: int, spec: schema.ColumnSpec, stripped: str) 
     return stripped
 
 
+def _validate_device_id(sheet: str, row: int, spec: schema.ColumnSpec, stripped: str) -> str:
+    """Validate a ``DEVICE_ID`` cell.
+
+    Args:
+        sheet: Name of the sheet containing the cell.
+        row: 1-indexed row number of the cell.
+        spec: The column's spec.
+        stripped: The already-stripped, non-empty cell text.
+
+    Returns:
+        The lowercase hex form, ``""`` for an all-zero value (unknown).
+
+    Raises:
+        DbValidationError: If ``stripped`` is not 1 to 16 bytes of hex.
+    """
+    try:
+        return normalize_device_id(stripped)
+    except ValueError as exc:
+        raise DbValidationError(
+            f"{spec.name!r} is not a valid device id: {exc}",
+            sheet=sheet,
+            row=row,
+            column=spec.name,
+            value=stripped,
+            hint="Clear the cell; the next mesh provision or mesh adopt records it again.",
+        ) from exc
+
+
 def validate_cell(*, sheet: str, row: int, spec: schema.ColumnSpec, value: str) -> str:
     """Validate and normalize one cell's raw text against its column spec.
 
@@ -503,6 +532,8 @@ def validate_cell(*, sheet: str, row: int, spec: schema.ColumnSpec, value: str) 
         return _validate_key_ref_list(sheet, row, spec, stripped)
     if spec.kind is schema.ColumnKind.PIN:
         return _validate_pin(sheet, row, spec, stripped)
+    if spec.kind is schema.ColumnKind.DEVICE_ID:
+        return _validate_device_id(sheet, row, spec, stripped)
     raise SchemaError(  # pragma: no cover - exhaustive over ColumnKind members
         f"Unhandled column kind: {spec.kind!r}", sheet=sheet, column=spec.name
     )

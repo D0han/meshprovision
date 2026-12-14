@@ -545,3 +545,94 @@ def test_only_a_foreign_plan_warns_about_same_name_rows(
     )
 
     assert all(w.code != "name_matches_active_row" for w in build_plan(inputs).warnings)
+
+
+_HW: Final = "0123456789abcdef" * 2
+_OTHER_HW: Final = "fedcba9876543210" * 2
+
+
+def test_a_device_with_a_rows_hardware_id_under_a_new_id_is_refused(
+    make_live: Callable[..., LiveConfig],
+    nodes: NodeRepository,
+    keys: KeyRepository,
+    keypair: KeyPair,
+) -> None:
+    """Its key changed (lost, or rewritten elsewhere): only the hardware id ties it."""
+    _row(nodes, _OLD.hex, device_id=_HW)
+    new = key_derived_id(keypair.public)
+    live = dataclasses.replace(_live(make_live, keypair, new), device_id=_HW)
+
+    with pytest.raises(NodeRenumberedError) as caught:
+        refuse_renumbered(live, nodes=nodes, keys=keys)
+
+    assert (caught.value.old, caught.value.new) == (_OLD.display, new.display)
+    assert f"same device_id {_HW}" in caught.value.message
+    assert caught.value.hint is not None
+    assert f"`{renumber_command(_OLD, new)} --force`" in caught.value.hint
+    assert "clear the device_id cell" in caught.value.hint
+
+
+@pytest.mark.parametrize(
+    ("rows", "reported"),
+    [
+        pytest.param({"deadbe01": _HW}, "", id="device-reports-none"),
+        pytest.param({"deadbe01": _OTHER_HW}, _HW, id="no-row-has-it"),
+        pytest.param({"deadbe01": _HW, "deadbe02": _HW}, _HW, id="two-rows-have-it"),
+    ],
+)
+def test_no_hardware_renumber_without_exactly_one_matching_row(
+    make_live: Callable[..., LiveConfig],
+    nodes: NodeRepository,
+    keys: KeyRepository,
+    keypair: KeyPair,
+    rows: dict[str, str],
+    reported: str,
+) -> None:
+    for node, device_id in rows.items():
+        _row(nodes, node, device_id=device_id)
+    live = dataclasses.replace(
+        _live(make_live, keypair, key_derived_id(keypair.public)), device_id=reported
+    )
+
+    refuse_renumbered(live, nodes=nodes, keys=keys)
+
+
+def test_an_archived_rows_hardware_id_is_no_renumber(
+    make_live: Callable[..., LiveConfig],
+    nodes: NodeRepository,
+    keys: KeyRepository,
+    keypair: KeyPair,
+) -> None:
+    _row(nodes, _OLD.hex, device_id=_HW, archived_at=_EARLIER)
+    live = dataclasses.replace(
+        _live(make_live, keypair, key_derived_id(keypair.public)), device_id=_HW
+    )
+
+    refuse_renumbered(live, nodes=nodes, keys=keys)
+
+
+@pytest.mark.parametrize(
+    ("recorded", "expected"),
+    [
+        pytest.param(_HW, f"{SAME_KEY_EVIDENCE} and device_id", id="corroborated"),
+        pytest.param(_OTHER_HW, "it is a clone of the key", id="other-hardware"),
+    ],
+)
+def test_a_key_match_says_what_the_hardware_id_adds(
+    make_live: Callable[..., LiveConfig],
+    nodes: NodeRepository,
+    keys: KeyRepository,
+    keypair: KeyPair,
+    recorded: str,
+    expected: str,
+) -> None:
+    _row(nodes, _OLD.hex, device_id=recorded)
+    _key(keys, _OLD.hex, keypair.public)
+    live = dataclasses.replace(
+        _live(make_live, keypair, key_derived_id(keypair.public)), device_id=_HW
+    )
+
+    with pytest.raises(NodeRenumberedError) as caught:
+        refuse_renumbered(live, nodes=nodes, keys=keys)
+
+    assert expected in caught.value.message

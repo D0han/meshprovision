@@ -53,9 +53,12 @@ from meshprovision.db import schema
 from meshprovision.db.keys import KeyRecord
 from meshprovision.db.nodes import NodeRecord
 from meshprovision.db.schema import BLE_PIN_LENGTH, KeyOrigin, KeyType, ManagementMode
+from meshprovision.device_id import same_hardware
 from meshprovision.errors import AdoptionRefusedError, KeyMaterialError
 from meshprovision.provisioning import detect, pipeline
+from meshprovision.provisioning.device_notices import notifications_json
 from meshprovision.provisioning.key_registry import adopt_canonical_ref, register_observed_key
+from meshprovision.provisioning.plan_device import region_table_differences
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
@@ -66,6 +69,7 @@ if TYPE_CHECKING:
     from meshprovision.db.nodes import NodeRepository
     from meshprovision.nodeid import NodeId
     from meshprovision.provisioning.backup import ChannelInfo
+    from meshprovision.provisioning.device_notices import DeviceNotification
 
 __all__ = [
     "AdoptionReport",
@@ -313,6 +317,13 @@ class AdoptionReport:
             export carries no admin keys, so :attr:`admin_keys` is empty
             for want of data, not because the node holds none, and a
             re-adopt keeps the recorded ones (see :func:`adopted_record`).
+        device_id: The device's hardware id (``MyNodeInfo.device_id``),
+            ``""`` when unknown; recorded when set.
+        region_table_differences: How the device's own region table
+            differs from this build's (see
+            :func:`~meshprovision.provisioning.plan_device.region_table_differences`).
+        device_notifications: The client notifications the device sent
+            while connected (set by the CLI layer; ``()`` for a backup).
     """
 
     node_id: NodeId
@@ -337,6 +348,9 @@ class AdoptionReport:
     channel_name_to_record: str | None = None
     source: str = "device"
     admin_keys_reported: bool = True
+    device_id: str = ""
+    region_table_differences: tuple[str, ...] = ()
+    device_notifications: tuple[DeviceNotification, ...] = ()
 
     def describe(self) -> tuple[str, ...]:
         """Render this report as ready-to-print inventory lines.
@@ -399,6 +413,7 @@ class AdoptionReport:
             )
 
         lines.extend(self.warnings)
+        lines.extend(f"device notification: {n.line()}" for n in self.device_notifications)
 
         if self.source != "device":
             lines.append(f"source: {self.source}")
@@ -452,6 +467,9 @@ class AdoptionReport:
             "channel_name_to_record": self.channel_name_to_record,
             "warnings": list(self.warnings),
             "source": self.source,
+            "device_id": self.device_id or None,
+            "region_table_differences": list(self.region_table_differences),
+            "device_notifications": notifications_json(self.device_notifications),
         }
 
 
@@ -673,6 +691,19 @@ def build_adoption_report(
                     "without a role value rather than guessing."
                 )
 
+    if existing is not None and same_hardware(existing.device_id, live.device_id) is False:
+        warnings.append(
+            f"device_id {live.device_id} differs from the {existing.device_id} recorded for "
+            "this node: other hardware under this node id (a swapped board, or a clone), or "
+            "the firmware upgrade from 2.7 changed how it derives the id; the new id is "
+            "recorded."
+        )
+    differences = region_table_differences(live.region_presets)
+    if differences:
+        warnings.append(
+            "the device's own region table differs from this build's: " + " | ".join(differences)
+        )
+
     own_private_key_captured = _own_private_key_proven(live)
     if live.security.has_private_key and not own_private_key_captured:
         warnings.append(
@@ -696,6 +727,8 @@ def build_adoption_report(
         warnings=tuple(warnings),
         own_public_key_captured=live.security.has_public_key,
         own_private_key_captured=own_private_key_captured,
+        device_id=live.device_id,
+        region_table_differences=differences,
     )
 
 
@@ -858,6 +891,8 @@ def adopted_record(
         changes["gps_lon"] = report.gps_lon
     if report.gps_alt is not None:
         changes["gps_alt"] = report.gps_alt
+    if report.device_id:
+        changes["device_id"] = report.device_id
 
     return base.with_updates(**changes).touched(now=now)
 

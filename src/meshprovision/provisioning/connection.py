@@ -40,7 +40,7 @@ from meshprovision.errors import (
     NonInteractiveError,
     UnsupportedTransportError,
 )
-from meshprovision.provisioning import discovery
+from meshprovision.provisioning import discovery, fromradio_capture
 
 if TYPE_CHECKING:
     from meshtastic.mesh_interface import MeshInterface
@@ -265,6 +265,7 @@ class SerialBackend:
         from meshtastic.mesh_interface import MeshInterface
         from meshtastic.serial_interface import SerialInterface
 
+        fromradio_capture.install()
         _logger.debug("Connecting over serial to %s (timeout=%ss).", self.port, self.timeout)
         try:
             iface = SerialInterface(devPath=self.port, timeout=self.timeout)
@@ -361,6 +362,7 @@ class BLEBackend:
                 hint=discovery.BLE_UNAVAILABLE_HINT,
             ) from exc
 
+        fromradio_capture.install()
         _logger.debug("Connecting over BLE to %s (timeout=%ss).", self.address, self.timeout)
         # Built in two steps so a failed __init__ still leaves this frame
         # the half-open object to close (see _close_half_open_ble).
@@ -430,6 +432,7 @@ class TCPBackend:
         from meshtastic.mesh_interface import MeshInterface
         from meshtastic.tcp_interface import TCPInterface
 
+        fromradio_capture.install()
         _logger.debug("Connecting over TCP to %s (timeout=%ss).", self.target, self.timeout)
         try:
             iface = TCPInterface(hostname=self.host, portNumber=self.port, timeout=self.timeout)

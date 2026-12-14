@@ -61,6 +61,8 @@ class PlanWarningCode(StrEnum):
     PRIMARY_NAME_MOVES_SLOT = "primary_name_moves_slot"
     BLE_PIN_UNUSABLE = "ble_pin_unusable"
     STALE_CHANNEL_NUM = "stale_channel_num"
+    DEVICE_ID_CHANGED = "device_id_changed"
+    REGION_TABLE_MISMATCH = "region_table_mismatch"
 
 
 @dataclass(frozen=True, slots=True)

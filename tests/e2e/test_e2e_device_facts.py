@@ -1,0 +1,100 @@
+"""End to end: the device facts provision and adopt read (hardware id, notifications)."""
+
+from __future__ import annotations
+
+import json
+from pathlib import Path
+from typing import TYPE_CHECKING
+
+import pytest
+from meshtastic.protobuf import mesh_pb2
+
+from meshprovision.db import ods
+from meshprovision.db.nodes import NodeRecord
+from meshprovision.provisioning import detect, fromradio_capture
+from tests.e2e.conftest import FakeMeshInterface, invoke
+
+if TYPE_CHECKING:
+    from click.testing import CliRunner
+
+    from tests.e2e.conftest import DeviceBus
+
+pytestmark = pytest.mark.e2e
+
+_HW = b"\x5a" * 16
+
+
+def _emit(message: str, kind: int) -> None:
+    """Deliver one client notification as the reader thread would."""
+    frame = mesh_pb2.FromRadio(
+        clientNotification=mesh_pb2.ClientNotification(
+            level=mesh_pb2.LogRecord.Level.ERROR, message=message, type=kind
+        )
+    ).SerializeToString()
+    fromradio_capture._capture(object(), frame)
+
+
+@pytest.fixture
+def notifying_reads(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The device sends one notification before the plan, and one at each later read."""
+    original = detect.read_live_config
+    calls = {"n": 0}
+
+    def _read(iface: object) -> detect.LiveConfig:
+        calls["n"] += 1
+        kind = mesh_pb2.ClientNotification.LORA_REGION_REQUIRES_LICENSE
+        _emit("before the plan" if calls["n"] == 1 else "after the writes", kind)
+        return original(iface)  # type: ignore[arg-type]
+
+    monkeypatch.setattr(detect, "read_live_config", _read)
+
+
+@pytest.mark.usefixtures("notifying_reads")
+def test_provision_records_the_hardware_id_and_reports_notifications(
+    runner: CliRunner, env: dict[str, str], bus: DeviceBus
+) -> None:
+    iface = bus.use(FakeMeshInterface("deadbe01"))
+    iface.myInfo.device_id = _HW
+
+    result = invoke(runner, ["provision", "--port", "/dev/ttyFAKE0", "--yes", "--json"], env)
+
+    assert result.exit_code == 0, result.stderr
+    document = json.loads(result.stdout)
+    assert document["plan"]["device_id"] == _HW.hex()
+    assert [n["message"] for n in document["device_notifications"]] == ["before the plan"]
+    assert document["device_notifications"][0]["type"] == "LORA_REGION_REQUIRES_LICENSE"
+    assert "device notification: LORA_REGION_REQUIRES_LICENSE (ERROR): after the writes" in (
+        result.stderr
+    )
+    loaded = ods.load_database(Path(env["MESHPROVISION_DB_PATH"]))
+    assert NodeRecord.from_row(loaded.nodes[0]).device_id == _HW.hex()
+
+
+@pytest.mark.usefixtures("notifying_reads")
+def test_adopt_json_carries_the_hardware_id_and_notifications(
+    runner: CliRunner, env: dict[str, str], bus: DeviceBus
+) -> None:
+    iface = bus.use(FakeMeshInterface("deadbe01", short_name="AB01", long_name="Adopted 01"))
+    iface.myInfo.device_id = _HW
+
+    result = invoke(runner, ["adopt", "--port", "/dev/ttyFAKE0", "--yes", "--json"], env)
+
+    assert result.exit_code == 0, result.stderr
+    document = json.loads(result.stdout)
+    assert document["device_id"] == _HW.hex()
+    assert [n["message"] for n in document["device_notifications"]] == ["before the plan"]
+    loaded = ods.load_database(Path(env["MESHPROVISION_DB_PATH"]))
+    assert NodeRecord.from_row(loaded.nodes[0]).device_id == _HW.hex()
+
+
+def test_a_new_id_on_a_recorded_board_is_refused_as_renumbered(
+    runner: CliRunner, env: dict[str, str], bus: DeviceBus, seed_db
+) -> None:
+    seed_db(nodes=[NodeRecord(node_id="deadbe01", device_id=_HW.hex())])
+    iface = bus.use(FakeMeshInterface("cafe0002"))
+    iface.myInfo.device_id = _HW
+
+    result = invoke(runner, ["provision", "--port", "/dev/ttyFAKE0", "--dry-run"], env)
+
+    assert result.exit_code == 5, result.stderr
+    assert "mesh db renumber deadbe01 cafe0002 --force" in result.stderr

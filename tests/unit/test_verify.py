@@ -858,3 +858,28 @@ def test_check_template_refs_reports_a_missing_entry_after_a_registered_one(
     )
 
     assert [p.ref for p in problems] == ["ADMIN2"]
+
+
+def test_one_hardware_id_on_two_active_rows_is_a_warning(
+    nodes: NodeRepository, keys: KeyRepository, db: OdsDatabase
+) -> None:
+    from datetime import UTC, datetime
+
+    from meshprovision.db.verify import DbProblemKind, ProblemSeverity
+
+    shared = "0c" * 16
+    nodes.upsert(NodeRecord(node_id="deadbe01", device_id=shared))
+    nodes.upsert(NodeRecord(node_id="deadbe02", device_id=shared))
+    archived = datetime(2026, 1, 1, tzinfo=UTC)
+    nodes.upsert(NodeRecord(node_id="deadbe03", device_id=shared, archived_at=archived))
+    nodes.upsert(NodeRecord(node_id="deadbe04", device_id="0d" * 16))
+
+    report = verify_database(
+        path=db.path, warnings=(), nodes=nodes, keys=keys, template=None, known_bad=frozenset()
+    )
+
+    found = [p for p in report.problems if p.kind is DbProblemKind.DUPLICATE_DEVICE_ID]
+    assert len(found) == 1
+    assert found[0].severity is ProblemSeverity.WARNING
+    assert found[0].ref == "deadbe01,deadbe02"
+    assert "mesh db renumber" in found[0].message

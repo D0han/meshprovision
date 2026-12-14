@@ -943,6 +943,8 @@ def test_admin_bootstrap_json_output(
     assert document["ref"] == "ADMIN1"
     assert document["authorized_on_this_node"] == []
     assert document["pending"] == []
+    assert document["device_notifications"] == []
+    assert json.loads(documents[0])["device_notifications"] == []
 
 
 def test_admin_bootstrap_inherits_the_enroll_gate(

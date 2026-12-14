@@ -1359,3 +1359,63 @@ def test_persist_adoption_refuses_a_stale_private_key_before_writing(
     assert keys.get(f"{_STALE_NODE}_pub").material() == old.public
     assert keys.get(f"{_STALE_NODE}_priv").secret().reveal() == old.private.reveal()
     assert nodes.find(live.node_id) is None
+
+
+# ---------------------------------------------------------------------------
+# device facts: hardware id, region table, notifications
+# ---------------------------------------------------------------------------
+
+_HW_A = "0a" * 16
+_HW_B = "0b" * 16
+
+
+def test_adopt_records_the_hardware_id_and_reports_a_change(make_live, template) -> None:
+    from meshprovision.provisioning.device_notices import DeviceNotification
+
+    live = dataclasses.replace(make_live(template, security=make_security()), device_id=_HW_B)
+    existing = NodeRecord(node_id=live.node_id.hex, device_id=_HW_A)
+
+    report = build_adoption_report(
+        live, existing=existing, public_keys={}, template=template, known_bad=frozenset()
+    )
+    notice = DeviceNotification(type_number=0, type=None, level="INFO", message="hi")
+    report = dataclasses.replace(report, device_notifications=(notice,))
+
+    assert any(f"device_id {_HW_B} differs from the {_HW_A}" in w for w in report.warnings)
+    assert adopted_record(report, now=datetime(2026, 1, 1, tzinfo=UTC)).device_id == _HW_B
+    document = report.to_json_dict()
+    assert document["device_id"] == _HW_B
+    assert document["region_table_differences"] == []
+    assert document["device_notifications"] == [
+        {"type": None, "type_number": 0, "level": "INFO", "message": "hi"}
+    ]
+    assert "device notification: untyped (INFO): hi" in report.describe()
+
+
+def test_adopt_keeps_a_recorded_hardware_id_the_device_does_not_report(make_live, template) -> None:
+    live = make_live(template, security=make_security())
+    existing = NodeRecord(node_id=live.node_id.hex, device_id=_HW_A)
+
+    report = build_adoption_report(
+        live, existing=existing, public_keys={}, template=template, known_bad=frozenset()
+    )
+
+    assert not any("device_id" in w for w in report.warnings)
+    assert report.to_json_dict()["device_id"] is None
+    assert adopted_record(report, now=datetime(2026, 1, 1, tzinfo=UTC)).device_id == _HW_A
+
+
+def test_adopt_reports_a_differing_region_table(make_live, template) -> None:
+    from types import MappingProxyType
+
+    from meshprovision.provisioning.detect import RegionPresetGroup
+
+    table = MappingProxyType({"US": RegionPresetGroup(("LONG_FAST",), "LONG_FAST")})
+    live = dataclasses.replace(make_live(template, security=make_security()), region_presets=table)
+
+    report = build_adoption_report(
+        live, existing=None, public_keys={}, template=template, known_bad=frozenset()
+    )
+
+    assert report.region_table_differences
+    assert any(w.startswith("the device's own region table differs") for w in report.warnings)

@@ -54,6 +54,8 @@ from meshprovision.errors import (
 )
 from meshprovision.provisioning import connection
 from meshprovision.provisioning.admin_custody import build_admin_table, collect_admins
+from meshprovision.provisioning.device_notices import notifications_json
+from meshprovision.provisioning.fromradio_capture import collect_notifications
 from meshprovision.provisioning.key_registry import adopt_canonical_ref
 
 if TYPE_CHECKING:
@@ -334,8 +336,19 @@ def admin_bootstrap(
         known_bad = ctx.known_bad_keys()
 
         backend = resolve_backend(ctx, transport_opts)
-        with device_session(ctx, backend, no_reconnect=no_reconnect) as session:
-            result = run_provision(ctx, session, db, template, opts, transport=backend.transport)
+        with (
+            collect_notifications() as notices,
+            device_session(ctx, backend, no_reconnect=no_reconnect) as session,
+        ):
+            result = run_provision(
+                ctx,
+                session,
+                db,
+                template,
+                opts,
+                transport=backend.transport,
+                notifications=notices,
+            )
 
         if result.persisted:
             new_ref = normalized_ref if normalized_ref is not None else result.node_id.hex
@@ -390,6 +403,7 @@ def admin_bootstrap(
                         "ref": new_ref,
                         "authorized_on_this_node": list(authorized_here),
                         "pending": list(pending_lines),
+                        "device_notifications": notifications_json(result.notifications),
                     }
                 )
 

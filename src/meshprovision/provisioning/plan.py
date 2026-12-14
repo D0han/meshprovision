@@ -71,6 +71,12 @@ from meshprovision.provisioning.plan_bluetooth import (
     ble_pin_leading_zero_warning,
     plan_bluetooth_section,
 )
+from meshprovision.provisioning.plan_device import (
+    device_id_warning,
+    device_lora_refusal,
+    region_table_differences,
+    region_table_warning,
+)
 from meshprovision.provisioning.plan_diff import diff_fields, values_equal
 from meshprovision.provisioning.plan_firmware import firmware_adjustments, role_change_warning
 from meshprovision.provisioning.plan_firmware_refusals import (
@@ -623,7 +629,8 @@ def build_plan(inputs: PlanInputs) -> ChangePlan:
             parameter of 0 (see
             :func:`~meshprovision.provisioning.plan_firmware_refusals.custom_modem_refusal`),
             or a region or preset the device's firmware cannot run (see
-            :func:`~meshprovision.provisioning.plan_lora.lora_firmware_refusal`).
+            :func:`~meshprovision.provisioning.plan_lora.lora_firmware_refusal`
+            and :func:`~meshprovision.provisioning.plan_device.device_lora_refusal`).
     """
     live = inputs.live
     template = inputs.template
@@ -644,6 +651,7 @@ def build_plan(inputs: PlanInputs) -> ChangePlan:
         local_admin_refusal(inputs, writes_device=writes_device),
         custom_modem_refusal(inputs, writes_lora=writes_lora),
         lora_firmware_refusal(inputs, writes_lora=writes_lora),
+        device_lora_refusal(inputs, writes_lora=writes_lora),
     ):
         if refusal is not None:
             raise refusal
@@ -660,6 +668,8 @@ def build_plan(inputs: PlanInputs) -> ChangePlan:
             primary_name_slot_warning(inputs),
             stale_channel_num_warning(inputs),
             ble_pin_leading_zero_warning(inputs),
+            device_id_warning(inputs),
+            region_table_warning(inputs),
         )
         if w is not None
     )
@@ -763,5 +773,7 @@ def build_plan(inputs: PlanInputs) -> ChangePlan:
         firmware_version=live.firmware_version,
         role=template.device.role,
         region=template.lora.region,
+        device_id=live.device_id,
+        region_table_differences=region_table_differences(live.region_presets),
         db_entry=inputs.db_entry,
     )

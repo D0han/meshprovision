@@ -32,6 +32,7 @@ __all__ = [
     "LiveConfig",
     "LiveSecurity",
     "NodeState",
+    "RegionPresetGroup",
     "SectionKind",
 ]
 
@@ -239,6 +240,25 @@ class LiveChannel:
 
 
 @dataclass(frozen=True, slots=True)
+class RegionPresetGroup:
+    """What the device's firmware says it runs in one region (``LoRaPresetGroup``).
+
+    Attributes:
+        presets: The modem presets the firmware accepts there, as enum
+            names, in the firmware's order. For ``EU_868``, ``EU_866`` and
+            ``EU_N_868`` it lists the three regions' presets together
+            (firmware ``PRESETS_EU_SUPERSET``: it switches region for a
+            sibling's preset).
+        default_preset: The preset it runs in place of another.
+        licensed_only: Whether only a licensed owner may set the region.
+    """
+
+    presets: tuple[str, ...]
+    default_preset: str
+    licensed_only: bool = False
+
+
+@dataclass(frozen=True, slots=True)
 class LiveConfig:
     """The full live device state, normalized out of protobuf form.
 
@@ -299,6 +319,15 @@ class LiveConfig:
             ``packet_signature_policy`` as ``COMPATIBLE`` whatever is
             written). ``None`` when the device sent no metadata or the
             source has none (a backup, a test double).
+        device_id: ``MyNodeInfo.device_id`` as lowercase hex, ``""`` when
+            the device reported none or an all-zero one (see
+            :mod:`meshprovision.device_id`).
+        region_presets: ``FromRadio.region_presets`` (firmware 2.8 and
+            later, sent once per connection): the regions the firmware
+            has a plan for, each with its :class:`RegionPresetGroup`, by
+            region name (a number the protobufs do not name, as text).
+            ``None`` when the device sent none (older firmware, a backup,
+            a test double, or an empty map).
         security: The live ``config.security`` section.
         sections: ``{section_name: {field_name: value}}`` for every
             non-``security`` name in :data:`CONFIG_SECTIONS` the device
@@ -352,6 +381,8 @@ class LiveConfig:
     role_raw: str | None = None
     firmware_version: str = ""
     has_xeddsa: bool | None = None
+    device_id: str = ""
+    region_presets: Mapping[str, RegionPresetGroup] | None = None
     security: LiveSecurity = field(default_factory=LiveSecurity)
     sections: Mapping[str, Mapping[str, object]] = field(
         default_factory=lambda: MappingProxyType({})
@@ -437,7 +468,8 @@ class LiveConfig:
             f"LiveConfig(node_id={self.node_id!r}, short_name={self.short_name!r}, "
             f"long_name={self.long_name!r}, hw_model={self.hw_model!r}, "
             f"hw_model_raw={self.hw_model_raw!r}, role_raw={self.role_raw!r}, "
-            f"firmware_version={self.firmware_version!r}, security={self.security!r}, "
+            f"firmware_version={self.firmware_version!r}, device_id={self.device_id!r}, "
+            f"security={self.security!r}, "
             f"sections={_redacted_sections(self.sections)!r}, "
             f"module_sections={_redacted_sections(self.module_sections)!r}, "
             f"module_enabled={dict(self.module_enabled)!r}, "

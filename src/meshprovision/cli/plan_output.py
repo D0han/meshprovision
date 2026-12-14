@@ -1,0 +1,78 @@
+"""Printing a change plan and the device's client notifications.
+
+Split out of :mod:`meshprovision.cli.provision` for size; that module
+re-exports :func:`render_plan` unchanged.
+"""
+
+from __future__ import annotations
+
+from typing import TYPE_CHECKING
+
+from meshprovision.cli.common import echo_json
+from meshprovision.provisioning import plan_render
+from meshprovision.provisioning.device_notices import notifications_json
+
+if TYPE_CHECKING:
+    from collections.abc import Sequence
+
+    from meshprovision.cli.common import CliContext
+    from meshprovision.provisioning import plan as plan_mod
+    from meshprovision.provisioning import repair
+    from meshprovision.provisioning.device_notices import DeviceNotification
+
+__all__ = ["render_plan", "warn_notifications"]
+
+
+def warn_notifications(ctx: CliContext, notifications: Sequence[DeviceNotification]) -> None:
+    """Print each client notification the device sent, one warning line each.
+
+    Args:
+        ctx: The shared CLI context.
+        notifications: The notifications, in arrival order.
+    """
+    for notification in notifications:
+        ctx.warn(f"device notification: {notification.line()}")
+
+
+def render_plan(
+    ctx: CliContext,
+    change_plan: plan_mod.ChangePlan,
+    *,
+    drifts: Sequence[repair.Drift] = (),
+    json_output: bool = False,
+    notifications: Sequence[DeviceNotification] = (),
+) -> None:
+    """Render a change plan (and any pre-existing drift) for the operator.
+
+    A thin dispatcher: the actual line-building is pure and lives in
+    :mod:`meshprovision.provisioning.plan_render`, so it is reusable and
+    testable without a :class:`CliContext`.
+
+    Args:
+        ctx: The shared CLI context.
+        change_plan: The plan to render.
+        drifts: Drifts detected against the database before the plan was
+            built, when the node was already provisioned.
+        json_output: When ``True``, emit a single JSON document on STDOUT
+            and nothing else there; otherwise render human text, mostly
+            to STDERR (the change-list lines themselves go to STDOUT via
+            :meth:`~meshprovision.cli.common.CliContext.print_out`, so a
+            ``--dry-run`` plan stays diffable without ``--json``).
+        notifications: The client notifications the device sent before
+            the plan was built (``device_notifications`` in ``--json``;
+            warning lines otherwise).
+    """
+    if json_output:
+        document = plan_render.plan_to_json_dict(change_plan, drifts=drifts)
+        document["device_notifications"] = notifications_json(notifications)
+        echo_json(document)
+        return
+
+    warn_notifications(ctx, notifications)
+    for line in plan_render.describe_plan(change_plan, drifts=drifts):
+        if line.kind is plan_render.PlanLineKind.WARNING:
+            ctx.warn(line.text)
+        elif line.kind is plan_render.PlanLineKind.CHANGE:
+            ctx.print_out(line.text)
+        else:
+            ctx.info(line.text)

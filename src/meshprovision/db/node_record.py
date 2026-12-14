@@ -38,6 +38,7 @@ from meshprovision import chipsets
 from meshprovision.crypto.keys import decode_key, encode_key
 from meshprovision.db import schema
 from meshprovision.db.schema import BLE_PIN_LENGTH, FirmwareType, KeyType, ManagementMode
+from meshprovision.device_id import normalize_device_id
 from meshprovision.enums import hw_model_table, region_table, role_table
 from meshprovision.nodeid import NodeId
 
@@ -136,6 +137,9 @@ class NodeRecord(BaseModel):
             :attr:`notes`, is preserved for audit history -- but
             :attr:`is_archived` gates whether commands that act on a
             live device should touch it.
+        device_id: The node's hardware id (``MyNodeInfo.device_id``) as
+            lowercase hex, ``""`` when never reported (see
+            :mod:`meshprovision.device_id`). Kept across a renumber.
     """
 
     model_config = ConfigDict(
@@ -162,6 +166,7 @@ class NodeRecord(BaseModel):
     management: ManagementMode = ManagementMode.OBSERVED
     unregistered_admin_keys: tuple[SecretStr, ...] = ()
     archived_at: datetime | None = None
+    device_id: str = ""
 
     @field_validator("node_id")
     @classmethod
@@ -232,6 +237,22 @@ class NodeRecord(BaseModel):
         if not value:
             return value
         return hw_model_table().to_name(value)
+
+    @field_validator("device_id")
+    @classmethod
+    def _validate_device_id(cls, value: str) -> str:
+        """Normalize ``device_id`` (see :func:`~meshprovision.device_id.normalize_device_id`).
+
+        Args:
+            value: The raw ``device_id`` value.
+
+        Returns:
+            The lowercase hex form, ``""`` when empty or all zero.
+
+        Raises:
+            ValueError: If ``value`` is not 1 to 16 bytes of hex.
+        """
+        return normalize_device_id(value)
 
     @field_validator("ble_pin")
     @classmethod
@@ -368,7 +389,7 @@ class NodeRecord(BaseModel):
         set via :meth:`with_updates` can never reach disk.
 
         Returns:
-            The full ``{column_name: text}`` row, covering exactly the 23
+            The full ``{column_name: text}`` row, covering exactly the 24
             :data:`~meshprovision.db.schema.NODES_SHEET_SPEC` columns.
         """
         return {
@@ -403,6 +424,7 @@ class NodeRecord(BaseModel):
             "archived_at": (
                 "" if self.archived_at is None else schema.utc_timestamp(self.archived_at)
             ),
+            "device_id": self.device_id,
         }
 
     @classmethod
@@ -470,6 +492,7 @@ class NodeRecord(BaseModel):
                 for item in schema.normalize_ref_list(row.get("unregistered_admin_keys", ""))
             ),
             archived_at=schema.parse_timestamp(archived_raw) if archived_raw else None,
+            device_id=row.get("device_id", ""),
         )
 
     def with_updates(self, **changes: object) -> NodeRecord:

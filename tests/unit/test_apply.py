@@ -7,7 +7,7 @@ import dataclasses
 import errno
 import logging
 from collections.abc import Callable
-from typing import Final
+from typing import Any, Final
 
 import pytest
 from meshtastic.protobuf import channel_pb2, localonly_pb2, mesh_pb2
@@ -2585,3 +2585,46 @@ def test_verify_flags_a_regenerated_key_the_nodedb_still_reports_differently(mak
     assert key_results[0].status is WriteStatus.UNCONFIRMED
     assert key_results[0].actual == redact.fingerprint(_NODEDB_ONLY_PUBLIC_KEY)
     assert outcome.may_update_database is False
+
+
+def _reopened_with_device_id(node_num: int, device_id: bytes) -> Any:
+    """An ``on_refresh`` callback: the device under ``node_num``, reporting ``device_id``."""
+
+    def _refresh(_n: Any, cur: Any) -> Any:
+        fresh = cur.reopened(node_num=node_num)
+        fresh.myInfo.device_id = device_id
+        return fresh
+
+    return _refresh
+
+
+@pytest.mark.parametrize(
+    ("reported", "follows"),
+    [
+        pytest.param(b"\x01" * 16, True, id="same-hardware"),
+        pytest.param(bytes(16), True, id="hardware-id-hidden"),
+        pytest.param(b"\x02" * 16, False, id="other-hardware"),
+    ],
+)
+def test_apply_plan_final_verify_compares_the_hardware_id(
+    make_live, reported: bytes, follows: bool
+) -> None:
+    """The reconnect in the same run reports another device_id: another device, stopped."""
+    plan = dataclasses.replace(_security_only_regenerate_plan(make_live), device_id="01" * 16)
+    kp = generate_keypair()
+    derived = key_derived_id(kp.public)
+    session = _FakeSessionTracksRefresh(
+        FakeIfaceForApply(), _reopened_with_device_id(derived.num, reported)
+    )
+
+    outcome = apply_plan(plan, session, keypair=kp)  # type: ignore[arg-type]
+
+    assert outcome.may_update_database is follows
+    if follows:
+        assert outcome.record is not None
+        assert outcome.record.device_id == "01" * 16
+    else:
+        verify_result = next(r for r in outcome.results if r.section == "<verify>")
+        assert verify_result.status == WriteStatus.FAILED
+        assert verify_result.message.startswith("reconnected to other hardware")
+        assert outcome.record is None

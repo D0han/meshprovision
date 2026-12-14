@@ -69,6 +69,7 @@ class DbProblemKind(StrEnum):
     TEMPLATE_UNAVAILABLE = "template_unavailable"
     UNIMPORTED_ADMIN_KEY = "unimported_admin_key"
     NON_CANONICAL_NODE_OWNER = "non_canonical_node_owner"
+    DUPLICATE_DEVICE_ID = "duplicate_device_id"
 
 
 class ProblemSeverity(StrEnum):
@@ -304,6 +305,7 @@ def verify_database(
         *_check_duplicate_keys(keys),
         *_check_duplicate_observed_refs(nodes),
         *_check_unregistered_duplicate_keys(nodes, keys),
+        *_check_duplicate_device_ids(nodes),
     ]
 
     return VerifyReport(
@@ -590,6 +592,41 @@ def _check_duplicate_keys(keys: KeyRepository) -> list[DbProblem]:
                 )
             )
     return problems
+
+
+def _check_duplicate_device_ids(nodes: NodeRepository) -> list[DbProblem]:
+    """Detect one hardware id recorded on two or more active rows.
+
+    ``device_id`` comes from the silicon (see :mod:`meshprovision.device_id`),
+    so two active rows sharing it are one board recorded twice: usually a
+    node firmware >= 2.8 renumbered whose old row was not moved with
+    ``mesh db renumber``. Archived rows are left out.
+
+    Args:
+        nodes: The already-open node repository.
+
+    Returns:
+        One WARNING :class:`DbProblem` per shared hardware id.
+    """
+    owners: dict[str, list[str]] = {}
+    for record in nodes.all():
+        if record.device_id and not record.is_archived:
+            owners.setdefault(record.device_id, []).append(record.node_id)
+    return [
+        DbProblem(
+            kind=DbProblemKind.DUPLICATE_DEVICE_ID,
+            severity=ProblemSeverity.WARNING,
+            message=(
+                f"device_id {device_id} is recorded on {len(ids)} active nodes "
+                f"({', '.join(sorted(ids))}): one board recorded twice, usually a renumbered "
+                "node whose old row was not moved (`mesh db renumber OLD NEW`)."
+            ),
+            sheet="Nodes",
+            ref=",".join(sorted(ids)),
+        )
+        for device_id, ids in sorted(owners.items())
+        if len(ids) > 1
+    ]
 
 
 def _check_duplicate_observed_refs(nodes: NodeRepository) -> list[DbProblem]:

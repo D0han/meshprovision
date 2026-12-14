@@ -9,6 +9,35 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Device facts (firmware 2.8; see `docs/commands.md`, Device facts). The
+  node's hardware id (`MyNodeInfo.device_id`) is recorded in a new
+  `device_id` column of the `Nodes` sheet (an older database loads with
+  it empty; the next save adds it) and kept when a device reports none.
+  It ties a node whose key changed, and so its id on firmware >= 2.8, to
+  its row: `mesh provision` and `mesh adopt` refuse it like a renumbered
+  node (exit code 5) and name `mesh db renumber OLD NEW --force`. A key
+  match on other hardware says it may be a clone; a changed hardware id
+  under the same node id is the new `device_id_changed` plan warning (an
+  adopt warning too); the verify stops when the reconnect reaches other
+  hardware; `mesh db verify` reports one hardware id on two active rows
+  (`duplicate_device_id`). `--json` adds `plan.device_id` and adopt's
+  `device_id`.
+- The firmware's client notifications (typed refusals such as
+  `LORA_REGION_REQUIRES_LICENSE` or `LOW_ENTROPY_KEY_RESTORE_REJECTED`
+  from 2.8.3; untyped before) are printed during `mesh provision`,
+  `mesh admin bootstrap` and `mesh adopt` (`device notification:` lines,
+  before the plan and after the verify), scrubbed of key-shaped text, and
+  added to `--json` as `device_notifications` (plan document, bootstrap's
+  second document, adopt).
+- Firmware 2.8's own region -> preset table (`FromRadio.region_presets`)
+  is read: differences from this build's table are the new
+  `region_table_mismatch` warning (`region_table_differences` in
+  `--json`), and a template region the device does not offer, or a preset
+  its region does not run, is refused before anything is written.
+- A template region the board's radio cannot tune is refused: 2.4 GHz on
+  a sub-GHz-only board (`RAK4631`, `HELTEC_V3`, `HELTEC_WSL_V3`,
+  `HELTEC_MESH_NODE_T114`, `T_ECHO`, `TBEAM`, `TRACKER_T1000_E`), sub-GHz
+  on `BETAFPV_2400_TX`. Other boards are not checked.
 - `mesh remote diff --dry-run NODE`: an offline estimate of what reading a
   node's configuration over the mesh would cost and whether it would be
   allowed. It sends nothing and opens no device or network connection: it

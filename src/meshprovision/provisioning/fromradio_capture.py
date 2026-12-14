@@ -1,0 +1,152 @@
+"""Capture the two ``FromRadio`` messages the meshtastic library drops or defers.
+
+Firmware 2.8 sends ``FromRadio.region_presets`` (its own region -> modem
+preset map, ``PhoneAPI`` ``STATE_SEND_REGION_PRESETS``, every 2.8 tag to
+develop 1620563) once per config handshake, and a
+``FromRadio.clientNotification`` whenever it refuses or changes something
+a client asked for (typed from 2.8.3, ``ClientNotification.type``). The
+pinned library (meshtastic/python c02cc55) has no handler for
+``region_presets`` (``MeshInterface._handleFromRadio`` logs "Unexpected
+FromRadio payload") and publishes ``clientNotification`` on pubsub from
+its publishing thread, later than the reader thread that received it, so
+a run can end before it is delivered.
+
+:func:`install` therefore wraps ``MeshInterface._handleFromRadio`` once,
+class-wide: every interface (serial, BLE, TCP) passes each frame through
+:func:`_capture` in the reader thread before the library's own handling,
+which is left untouched (a frame that does not parse is the library's to
+report). The region map lands on the interface as
+:data:`REGION_PRESETS_ATTR`, read by
+:func:`~meshprovision.provisioning.detect.read_live_config`; each
+notification goes to every open :func:`collect_notifications` log.
+``tests/unit/test_fromradio_capture.py`` pins the wrapped method's name
+and signature in the pinned library.
+"""
+
+from __future__ import annotations
+
+import logging
+import threading
+from collections.abc import Iterator
+from contextlib import contextmanager
+from typing import TYPE_CHECKING, Any, Final
+
+if TYPE_CHECKING:
+    from meshprovision.provisioning.device_notices import DeviceNotification
+
+__all__ = [
+    "REGION_PRESETS_ATTR",
+    "NotificationLog",
+    "collect_notifications",
+    "install",
+]
+
+_logger = logging.getLogger(__name__)
+
+REGION_PRESETS_ATTR: Final[str] = "_meshprovision_region_presets"
+"""The interface attribute holding the last ``LoRaRegionPresetMap`` the device sent."""
+
+_WRAPPED_MARKER: Final[str] = "_meshprovision_capture"
+
+_lock = threading.Lock()
+_open_logs: list[NotificationLog] = []
+
+
+class NotificationLog:
+    """The client notifications received while one :func:`collect_notifications` is open.
+
+    Thread-safe: the reader threads of every interface append, the caller
+    reads :attr:`notifications` once the device conversation is over.
+    """
+
+    def __init__(self) -> None:
+        """Start an empty log."""
+        self._items: list[DeviceNotification] = []
+        self._lock = threading.Lock()
+
+    def add(self, notification: DeviceNotification) -> None:
+        """Record one notification.
+
+        Args:
+            notification: The normalized notification.
+        """
+        with self._lock:
+            self._items.append(notification)
+
+    @property
+    def notifications(self) -> tuple[DeviceNotification, ...]:
+        """Every notification recorded so far, in arrival order."""
+        with self._lock:
+            return tuple(self._items)
+
+
+@contextmanager
+def collect_notifications() -> Iterator[NotificationLog]:
+    """Record every client notification any interface receives meanwhile.
+
+    Installs the capture (see :func:`install`) when it is not yet.
+
+    Yields:
+        The log, still readable after the block ends.
+    """
+    install()
+    log = NotificationLog()
+    with _lock:
+        _open_logs.append(log)
+    try:
+        yield log
+    finally:
+        with _lock:
+            _open_logs.remove(log)
+
+
+def install() -> None:
+    """Wrap ``MeshInterface._handleFromRadio`` once (idempotent)."""
+    from meshtastic.mesh_interface import MeshInterface
+
+    with _lock:
+        original = MeshInterface._handleFromRadio
+        if getattr(original, _WRAPPED_MARKER, False):
+            return
+
+        def _handle_from_radio(self: Any, fromRadioBytes: Any) -> Any:  # noqa: N803 - library's name
+            _capture(self, fromRadioBytes)
+            return original(self, fromRadioBytes)
+
+        setattr(_handle_from_radio, _WRAPPED_MARKER, True)
+        MeshInterface._handleFromRadio = _handle_from_radio
+
+
+def _capture(iface: Any, frame: Any) -> None:
+    """Keep the region map and notifications out of one raw ``FromRadio`` frame.
+
+    Never raises for a frame it cannot read: the library parses the same
+    bytes next and reports a malformed frame itself.
+
+    Args:
+        iface: The interface that received the frame.
+        frame: The frame's bytes.
+    """
+    from google.protobuf.message import DecodeError
+    from meshtastic.protobuf import mesh_pb2
+
+    from meshprovision.provisioning.device_notices import notification_from_protobuf
+
+    message = mesh_pb2.FromRadio()
+    try:
+        message.ParseFromString(bytes(frame))
+    except (DecodeError, TypeError, ValueError) as exc:
+        _logger.debug("FromRadio capture skipped an unreadable frame: %s", type(exc).__name__)
+        return
+    variant = message.WhichOneof("payload_variant")
+    if variant == "region_presets":
+        preset_map = mesh_pb2.LoRaRegionPresetMap()
+        preset_map.CopyFrom(message.region_presets)
+        setattr(iface, REGION_PRESETS_ATTR, preset_map)
+    elif variant == "clientNotification":
+        notification = notification_from_protobuf(message.clientNotification)
+        _logger.debug("Device notification: %s", notification.line())
+        with _lock:
+            logs = tuple(_open_logs)
+        for log in logs:
+            log.add(notification)

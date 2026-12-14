@@ -51,6 +51,7 @@ from typing import TYPE_CHECKING, Any, Final
 
 from meshprovision import enums
 from meshprovision.crypto.redact import SecretBytes
+from meshprovision.device_id import device_id_hex
 from meshprovision.enums import MODULE_SECTIONS
 from meshprovision.errors import DetectionError, NodeIdError
 from meshprovision.nodeid import NodeId
@@ -63,6 +64,7 @@ from meshprovision.provisioning.detect_types import (
     LiveConfig,
     LiveSecurity,
     NodeState,
+    RegionPresetGroup,
     SectionKind,
 )
 
@@ -90,8 +92,10 @@ __all__ = [
     "is_factory_long_name",
     "is_factory_short_name",
     "live_config_from_protobufs",
+    "read_device_id",
     "read_live_config",
     "read_node_id",
+    "read_region_presets",
 ]
 
 _logger = logging.getLogger(__name__)
@@ -329,6 +333,8 @@ def live_config_from_protobufs(
     role_raw: str | None = None,
     firmware_version: str = "",
     has_xeddsa: bool | None = None,
+    device_id: str = "",
+    region_presets: Mapping[str, RegionPresetGroup] | None = None,
     default_channel: Mapping[str, object] = MappingProxyType({}),
     channels: tuple[LiveChannel, ...] = (),
 ) -> LiveConfig:
@@ -351,6 +357,8 @@ def live_config_from_protobufs(
             live-device read.
         firmware_version: Firmware version string.
         has_xeddsa: See :attr:`LiveConfig.has_xeddsa`.
+        device_id: See :attr:`LiveConfig.device_id`.
+        region_presets: See :attr:`LiveConfig.region_presets`.
         default_channel: See :attr:`LiveConfig.default_channel`. The
             actual channel read happens in the caller (mirrors how
             ``hw_model``/``firmware_version`` are resolved by the caller
@@ -402,6 +410,10 @@ def live_config_from_protobufs(
         role_raw=role_raw,
         firmware_version=firmware_version,
         has_xeddsa=has_xeddsa,
+        device_id=device_id,
+        region_presets=(
+            MappingProxyType(dict(region_presets)) if region_presets is not None else None
+        ),
         security=security,
         sections=MappingProxyType(sections),
         module_sections=MappingProxyType(module_sections),
@@ -451,6 +463,62 @@ def read_node_id(iface: MeshInterface) -> NodeId:
             f"Failed to read the device's node id: {exc}",
             hint="Reconnect; the config handshake may not have completed.",
         ) from exc
+
+
+def read_device_id(iface: MeshInterface) -> str:
+    """Read a connected device's ``MyNodeInfo.device_id``, as hex.
+
+    Args:
+        iface: A connected, already-handshaked ``MeshInterface``.
+
+    Returns:
+        The lowercase hex id, or ``""`` when the device sent no
+        ``my_info``, or an empty, all-zero or malformed id (see
+        :func:`~meshprovision.device_id.device_id_hex`).
+    """
+    raw = getattr(getattr(iface, "myInfo", None), "device_id", None)
+    return device_id_hex(raw) if isinstance(raw, bytes | bytearray) else ""
+
+
+def _enum_number_name(table: enums.EnumTable, number: int) -> str:
+    """Name an enum number, or keep it as text when this build does not know it."""
+    return table.try_name(number) or str(number)
+
+
+def read_region_presets(iface: MeshInterface) -> Mapping[str, RegionPresetGroup] | None:
+    """Read the region -> preset map firmware 2.8 sent during the handshake.
+
+    Captured by :mod:`~meshprovision.provisioning.fromradio_capture`.
+
+    Args:
+        iface: A connected, already-handshaked ``MeshInterface``.
+
+    Returns:
+        ``{region name: group}``, or ``None`` when the device sent no map
+        or one without a region (older firmware). A region whose group
+        index points past the groups is left out.
+    """
+    from meshprovision.provisioning.fromradio_capture import REGION_PRESETS_ATTR
+
+    preset_map = getattr(iface, REGION_PRESETS_ATTR, None)
+    if preset_map is None or not len(preset_map.region_groups):
+        return None
+    regions_table = enums.region_table()
+    presets_table = enums.modem_preset_table()
+    groups = [
+        RegionPresetGroup(
+            presets=tuple(_enum_number_name(presets_table, int(p)) for p in group.presets),
+            default_preset=_enum_number_name(presets_table, int(group.default_preset)),
+            licensed_only=bool(group.licensed_only),
+        )
+        for group in preset_map.groups
+    ]
+    result: dict[str, RegionPresetGroup] = {}
+    for entry in preset_map.region_groups:
+        if int(entry.group_index) < len(groups):
+            region = _enum_number_name(regions_table, int(entry.region))
+            result[region] = groups[int(entry.group_index)]
+    return MappingProxyType(result) if result else None
 
 
 def read_live_config(iface: MeshInterface) -> LiveConfig:
@@ -516,6 +584,8 @@ def read_live_config(iface: MeshInterface) -> LiveConfig:
             hw_model_raw=hw_model_raw,
             firmware_version=firmware_version,
             has_xeddsa=has_xeddsa,
+            device_id=read_device_id(iface),
+            region_presets=read_region_presets(iface),
             default_channel=default_channel,
             channels=_read_channels(iface),
         )

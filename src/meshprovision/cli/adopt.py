@@ -63,6 +63,7 @@ from meshprovision.nodeid import NodeId
 from meshprovision.provisioning import adopt as adopt_mod
 from meshprovision.provisioning import backup as backup_mod
 from meshprovision.provisioning import connection, detect
+from meshprovision.provisioning.fromradio_capture import collect_notifications
 from meshprovision.provisioning.pipeline import adopt_would_rotate_admin_key, node_key_admin_refs
 from meshprovision.provisioning.renumbered import (
     refuse_key_held_elsewhere,
@@ -75,6 +76,7 @@ if TYPE_CHECKING:
     from meshprovision.config.template import TemplateConfig
     from meshprovision.db.keys import KeyRepository
     from meshprovision.db.nodes import NodeRepository
+    from meshprovision.provisioning.device_notices import DeviceNotification
 
 __all__ = ["adopt"]
 
@@ -677,6 +679,7 @@ def adopt(
         channel: backup_mod.ChannelInfo | None = None
         fixed_position: backup_mod.FixedPosition | None = None
         extra_warnings: tuple[str, ...] = ()
+        notifications: tuple[DeviceNotification, ...] = ()
         admin_keys_reported = True
 
         if backup_paths:
@@ -707,8 +710,9 @@ def adopt(
             )
             backend = resolve_backend(ctx, transport_opts)
 
-            with connected_with_progress(ctx, backend) as iface:
+            with collect_notifications() as notices, connected_with_progress(ctx, backend) as iface:
                 live = detect.read_live_config(iface)
+            notifications = notices.notifications
 
         extra_warnings = (*extra_warnings, *_own_keypair_warnings(live, known_bad=known_bad))
 
@@ -759,7 +763,11 @@ def adopt(
                 admin_keys_reported=admin_keys_reported,
             )
         else:
-            report = dataclasses.replace(report, warnings=(*report.warnings, *extra_warnings))
+            report = dataclasses.replace(
+                report,
+                warnings=(*report.warnings, *extra_warnings),
+                device_notifications=notifications,
+            )
 
         duplicate_warnings = _duplicate_name_warnings(
             db.nodes,

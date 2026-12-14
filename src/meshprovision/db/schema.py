@@ -165,6 +165,7 @@ class ColumnKind(StrEnum):
     KEY_REF = "key_ref"
     KEY_REF_LIST = "key_ref_list"
     PIN = "pin"
+    DEVICE_ID = "device_id"
 
 
 KEY_REF_SUFFIXES: Final[Mapping[KeyType, str]] = MappingProxyType(
@@ -643,6 +644,20 @@ NODES_SHEET_SPEC: Final[SheetSpec] = SheetSpec(
             ),
             kind=ColumnKind.TIMESTAMP,
             width="1.5in",
+        ),
+        ColumnSpec(
+            name="device_id",
+            description=(
+                "The node's hardware id (MyNodeInfo.device_id) as lowercase hex, as "
+                "mesh provision and mesh adopt last read it, or empty when the device "
+                "reported none (firmware locked down for the client, or no source on "
+                "that platform). It survives the node id change firmware 2.8 makes when "
+                "the key changes, so it tells a renumbered node from another device. "
+                "A hardware fingerprint, not a secret."
+            ),
+            kind=ColumnKind.DEVICE_ID,
+            width="2.6in",
+            legacy_optional=True,
         ),
     ),
 )

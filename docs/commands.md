@@ -509,6 +509,60 @@ warning has none).
 | `primary_name_moves_slot` | The primary channel's name puts a preset with two frequency slots on another slot than an unnamed primary does (see [Configuration](configuration.md)) |
 | `stale_channel_num` | The plan changes `lora.region` or `modem_preset`, the template leaves `lora.channel_num` unset, and the device keeps a slot number of its old frequency grid: set `lora.channel_num` (0 lets the firmware pick) |
 | `ble_pin_unusable` | The node's BLE PIN starts with 0 and it is a known nRF52840 board on firmware before 2.8.3, which cannot pair with such a PIN (see [Troubleshooting](troubleshooting.md#ble)) |
+| `device_id_changed` | The device's hardware id (`MyNodeInfo.device_id`) differs from the one the node's row recorded: other hardware under this node id (a swapped board, or a clone of the key), or the upgrade from firmware 2.7 changed how the firmware derives it (see [Device facts](#device-facts)). Applying the plan records the new id |
+| `region_table_mismatch` | The region -> preset table firmware 2.8 sends (`FromRadio.region_presets`) differs from this build's own table; the warning lists each region that differs (also `region_table_differences` in `--json`). The device's table decides what it accepts: a template region or preset it lacks is refused (see [Device facts](#device-facts)) |
+
+### Device facts
+
+`mesh provision`, `mesh admin bootstrap` and `mesh adopt` also read what
+the device says about itself during the connection (see [Firmware
+2.8](firmware-compatibility.md#device-facts) for the firmware sources):
+
+- **Hardware id.** `MyNodeInfo.device_id` (the ESP32 efuse id or MAC,
+  the nRF52 FICR id) is recorded in the `device_id` column of the node's
+  row, and kept when the device reports none (firmware locked down for
+  the client, or no source on that board); an all-zero id counts as
+  none, never as other hardware. It survives the node id change firmware
+  >= 2.8 makes when the key changes, so: a device whose id has no row but
+  whose hardware id is one active row's is refused like a renumbered node
+  (exit code 5), naming `mesh db renumber OLD NEW --force` (or, if the
+  board now serves as another node, clearing that row's `device_id`
+  cell); a device holding a row's key but reporting another hardware id
+  is still refused, and the message says it may be a clone of the key; a
+  hardware id that differs from the row's under the same node id is the
+  `device_id_changed` warning (not a refusal: firmware 2.7 derived the id
+  differently on some boards); and the final verify stops, with the
+  database not updated, when the device that answers the reconnect
+  reports another hardware id than before the writes. `mesh db verify`
+  reports one hardware id on two active rows (`duplicate_device_id`).
+  `--json` has it as `plan.device_id` (provision) and `device_id` (adopt),
+  `null` when unknown.
+- **Client notifications.** What the firmware tells the client when it
+  refuses or changes part of a write (`LORA_REGION_REQUIRES_LICENSE`,
+  `LOW_ENTROPY_KEY_RESTORE_REJECTED`, `MANAGED_MODE_REQUIRES_ADMIN_KEY`,
+  `ROUTER_REBROADCAST_NONE_REJECTED`, `PUBLIC_CHANNEL_POSITION_PRECISION_REDUCED`,
+  `LICENSED_IDENTITY_WILL_CHANGE`, ...) is printed as `device
+  notification: TYPE (LEVEL): message` lines: those received before the
+  plan with it, the rest after the verify. Firmware before 2.8.3 sends no
+  type (`untyped`); a type this build does not know shows as its number.
+  The text is scrubbed of anything shaped like a key. `--json` adds
+  `device_notifications` (a list of `type`, `type_number`, `level`,
+  `message`; `type` is `null` when untyped) to the plan document (the
+  notifications received before the plan; `mesh provision --json` keeps
+  its one document, so the later ones are on STDERR only), to `mesh admin
+  bootstrap`'s second document (all of them) and to `mesh adopt`'s.
+- **Region table.** Firmware 2.8 sends its own region -> modem preset
+  table. A difference from this build's table is the
+  `region_table_mismatch` warning (`region_table_differences` in
+  `--json`, `[]` when they agree or the device sent none); a template
+  region the device's table lacks, or a preset its region's entry lacks,
+  is refused before anything is written.
+- **Radio.** A template region the board's radio cannot tune is refused:
+  2.4 GHz (`LORA_24`) on a board with a sub-GHz radio only (`RAK4631`,
+  `HELTEC_V3`, `HELTEC_WSL_V3`, `HELTEC_MESH_NODE_T114`, `T_ECHO`, `TBEAM`,
+  `TRACKER_T1000_E`), and a sub-GHz region on `BETAFPV_2400_TX` (SX1280
+  only). Other boards are not checked: one hardware model can ship with
+  different radios.
 
 ## `mesh adopt`
 

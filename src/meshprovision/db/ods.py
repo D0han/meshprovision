@@ -74,6 +74,7 @@ _TEXT_LIKE_KINDS: Final[frozenset[schema.ColumnKind]] = frozenset(
         schema.ColumnKind.KEY_REF_LIST,
         schema.ColumnKind.PIN,
         schema.ColumnKind.BASE64_KEY,
+        schema.ColumnKind.DEVICE_ID,
     }
 )
 _COERCED_VALUE_TYPES: Final[frozenset[str]] = frozenset(

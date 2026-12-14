@@ -1,0 +1,220 @@
+"""Tests for the device facts read off a connection: hardware id, region table, notifications."""
+
+from __future__ import annotations
+
+import inspect
+from types import SimpleNamespace
+
+import pytest
+from meshtastic.mesh_interface import MeshInterface
+from meshtastic.protobuf import config_pb2, mesh_pb2
+
+from meshprovision.device_id import device_id_hex, normalize_device_id, same_hardware
+from meshprovision.provisioning import detect, fromradio_capture
+from meshprovision.provisioning.device_notices import (
+    MESSAGE_MAX_CHARS,
+    notification_from_protobuf,
+    notifications_json,
+)
+
+pytestmark = pytest.mark.unit
+
+_REGION = config_pb2.Config.LoRaConfig.RegionCode
+_PRESET = config_pb2.Config.LoRaConfig.ModemPreset
+_TYPE = mesh_pb2.ClientNotification
+
+
+# --- device_id text ------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("raw", "expected"),
+    [
+        pytest.param(None, "", id="none"),
+        pytest.param(b"", "", id="empty"),
+        pytest.param(bytes(16), "", id="all-zero-lockdown"),
+        pytest.param(bytes(17), "", id="too-long"),
+        pytest.param(b"\xaa\xbb\xcc\xdd\xee\xff" + bytes(10), "aabbccddeeff" + "00" * 10, id="mac"),
+    ],
+)
+def test_device_id_hex(raw: bytes | None, expected: str) -> None:
+    assert device_id_hex(raw) == expected
+
+
+def test_normalize_device_id_lowercases_and_treats_zero_as_unknown() -> None:
+    assert normalize_device_id(" AABB ") == "aabb"
+    assert normalize_device_id("0000") == ""
+    assert normalize_device_id("") == ""
+    for bad in ("abc", "zz", "00" * 17):
+        with pytest.raises(ValueError, match="device_id must be") as exc_info:
+            normalize_device_id(bad)
+        assert bad not in str(exc_info.value)
+
+
+def test_same_hardware_is_unknown_when_either_side_is() -> None:
+    assert same_hardware("", "aa") is None
+    assert same_hardware("aa", "") is None
+    assert same_hardware("aa", "aa") is True
+    assert same_hardware("aa", "bb") is False
+
+
+def test_read_device_id_from_my_info() -> None:
+    my_info = mesh_pb2.MyNodeInfo(my_node_num=0xA0CB5CC4, device_id=b"\x01" * 16)
+
+    assert detect.read_device_id(SimpleNamespace(myInfo=my_info)) == "01" * 16  # type: ignore[arg-type]
+    assert detect.read_device_id(SimpleNamespace(myInfo=None)) == ""  # type: ignore[arg-type]
+    locked = mesh_pb2.MyNodeInfo(my_node_num=1, device_id=bytes(16))
+    assert detect.read_device_id(SimpleNamespace(myInfo=locked)) == ""  # type: ignore[arg-type]
+
+
+# --- region table ----------------------------------------------------------------
+
+
+def _preset_map() -> mesh_pb2.LoRaRegionPresetMap:
+    preset_map = mesh_pb2.LoRaRegionPresetMap()
+    std = preset_map.groups.add(default_preset=_PRESET.LONG_FAST)
+    std.presets.extend([_PRESET.LONG_FAST, _PRESET.MEDIUM_FAST])
+    ham = preset_map.groups.add(default_preset=_PRESET.TINY_FAST, licensed_only=True)
+    ham.presets.extend([_PRESET.TINY_FAST, _PRESET.TINY_SLOW])
+    preset_map.region_groups.add(region=_REGION.US, group_index=0)
+    preset_map.region_groups.add(region=_REGION.ITU1_2M, group_index=1)
+    preset_map.region_groups.add(region=99, group_index=0)
+    preset_map.region_groups.add(region=_REGION.JP, group_index=7)
+    return preset_map
+
+
+def test_read_region_presets_normalizes_the_captured_map() -> None:
+    iface = SimpleNamespace(**{fromradio_capture.REGION_PRESETS_ATTR: _preset_map()})
+
+    table = detect.read_region_presets(iface)  # type: ignore[arg-type]
+
+    assert table is not None
+    assert table["US"].presets == ("LONG_FAST", "MEDIUM_FAST")
+    assert table["US"].default_preset == "LONG_FAST"
+    assert table["ITU1_2M"].licensed_only is True
+    assert table["99"].presets == ("LONG_FAST", "MEDIUM_FAST")
+    assert "JP" not in table  # group index past the groups
+
+
+def test_no_or_empty_map_reads_as_none() -> None:
+    assert detect.read_region_presets(SimpleNamespace()) is None  # type: ignore[arg-type]
+    empty_map = mesh_pb2.LoRaRegionPresetMap()
+    empty = SimpleNamespace(**{fromradio_capture.REGION_PRESETS_ATTR: empty_map})
+    assert detect.read_region_presets(empty) is None  # type: ignore[arg-type]
+
+
+# --- capture hook ----------------------------------------------------------------
+
+
+def test_the_wrapped_library_method_is_still_there_and_not_overridden() -> None:
+    """Pins the hook point in the pinned library; a pin bump that moves it fails here."""
+    from meshtastic.serial_interface import SerialInterface
+    from meshtastic.stream_interface import StreamInterface
+    from meshtastic.tcp_interface import TCPInterface
+
+    original = inspect.unwrap(MeshInterface._handleFromRadio)
+    assert list(inspect.signature(original).parameters) == ["self", "fromRadioBytes"]
+    for subclass in (StreamInterface, SerialInterface, TCPInterface):
+        assert "_handleFromRadio" not in vars(subclass)
+
+
+@pytest.fixture
+def restore_handler(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(MeshInterface, "_handleFromRadio", MeshInterface._handleFromRadio)
+
+
+def _frame(**fields: object) -> bytes:
+    return mesh_pb2.FromRadio(**fields).SerializeToString()  # type: ignore[arg-type]
+
+
+@pytest.mark.usefixtures("restore_handler")
+def test_install_is_idempotent_and_captures_through_the_library_handler() -> None:
+    fromradio_capture.install()
+    wrapped = MeshInterface._handleFromRadio
+    fromradio_capture.install()
+    assert MeshInterface._handleFromRadio is wrapped
+
+    iface = MeshInterface(noProto=True)
+    try:
+        with fromradio_capture.collect_notifications() as log:
+            iface._handleFromRadio(_frame(region_presets=_preset_map()))
+            iface._handleFromRadio(
+                _frame(
+                    clientNotification=mesh_pb2.ClientNotification(
+                        level=mesh_pb2.LogRecord.Level.ERROR,
+                        message="Region ITU1_2M requires licensed mode",
+                        type=_TYPE.LORA_REGION_REQUIRES_LICENSE,
+                    )
+                )
+            )
+            # Unreadable: left to the library, which raises on it itself.
+            fromradio_capture._capture(iface, b"\xff\xff\xff")
+    finally:
+        iface.close()
+
+    table = detect.read_region_presets(iface)
+    assert table is not None and "US" in table
+    assert [n.type for n in log.notifications] == ["LORA_REGION_REQUIRES_LICENSE"]
+
+
+@pytest.mark.usefixtures("restore_handler")
+def test_a_notification_outside_any_log_is_not_kept_and_logs_are_independent() -> None:
+    fromradio_capture.install()
+    iface = SimpleNamespace()
+    notice = _frame(clientNotification=mesh_pb2.ClientNotification(message="x"))
+    fromradio_capture._capture(iface, notice)
+    with fromradio_capture.collect_notifications() as outer:
+        with fromradio_capture.collect_notifications() as inner:
+            fromradio_capture._capture(iface, notice)
+        fromradio_capture._capture(iface, notice)
+    assert len(inner.notifications) == 1
+    assert len(outer.notifications) == 2
+
+
+# --- notifications ---------------------------------------------------------------
+
+
+def test_an_untyped_notification_from_older_firmware() -> None:
+    notification = notification_from_protobuf(
+        mesh_pb2.ClientNotification(level=mesh_pb2.LogRecord.Level.WARNING, message="hello")
+    )
+
+    assert notification.type is None
+    assert notification.type_number == 0
+    assert notification.line() == "untyped (WARNING): hello"
+
+
+def test_an_unknown_type_is_shown_by_number() -> None:
+    message = mesh_pb2.ClientNotification(message="new")
+    message.type = 4321  # open enum: an unknown number round-trips
+
+    notification = notification_from_protobuf(message)
+
+    assert notification.type == "4321"
+    assert notification.type_number == 4321
+    assert notification.level == "UNSET"
+
+
+def test_key_material_and_controls_never_reach_the_message() -> None:
+    key = "A" * 43 + "="
+    hex_key = "ab" * 32
+    message = mesh_pb2.ClientNotification(
+        message=f"key {key} or {hex_key}\x1b[31m" + "x" * 500,
+        type=_TYPE.LOW_ENTROPY_KEY_RESTORE_REJECTED,
+    )
+
+    notification = notification_from_protobuf(message)
+    document = notifications_json([notification])
+
+    assert key not in notification.message
+    assert hex_key not in notification.message
+    assert "\x1b" not in notification.message
+    assert len(notification.message) == MESSAGE_MAX_CHARS
+    assert document == [
+        {
+            "type": "LOW_ENTROPY_KEY_RESTORE_REJECTED",
+            "type_number": int(_TYPE.LOW_ENTROPY_KEY_RESTORE_REJECTED),
+            "level": "UNSET",
+            "message": notification.message,
+        }
+    ]

@@ -29,7 +29,7 @@ raw key bytes. Identification always goes through
 
 from __future__ import annotations
 
-from collections.abc import Callable, Sequence
+from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any, Final, NamedTuple, TypeVar
@@ -38,12 +38,12 @@ import click
 
 from meshprovision.cli.common import (
     CONTEXT_SETTINGS,
-    echo_json,
     handle_cli_errors,
     pass_cli,
 )
 from meshprovision.cli.help_format import MeshCommand
 from meshprovision.cli.peers_sync import sync_peers_after_provision
+from meshprovision.cli.plan_output import render_plan, warn_notifications
 from meshprovision.cli.provision_apply import ProvisionOptions, apply_and_persist
 from meshprovision.cli.provision_keys import (
     finalize_admin_key_rotation_error,
@@ -71,8 +71,9 @@ from meshprovision.firmware import derives_node_id_from_key
 from meshprovision.network.maintenance import maintenance_note
 from meshprovision.network.store import NETWORK_DIRNAME
 from meshprovision.nodeid import NodeId
-from meshprovision.provisioning import apply, connection, detect, plan_render, repair
+from meshprovision.provisioning import apply, connection, detect, repair
 from meshprovision.provisioning import plan as plan_mod
+from meshprovision.provisioning.fromradio_capture import collect_notifications
 from meshprovision.provisioning.pipeline import (
     alias_would_rotate_admin_key,
     allocate_names,
@@ -101,6 +102,8 @@ if TYPE_CHECKING:
     from meshprovision.cli.common import CliContext, DbSession
     from meshprovision.config.template import TemplateConfig
     from meshprovision.db.pending_keys import PendingKeypair
+    from meshprovision.provisioning.device_notices import DeviceNotification
+    from meshprovision.provisioning.fromradio_capture import NotificationLog
 
 __all__ = [
     "ProvisionOptions",
@@ -194,49 +197,15 @@ class ProvisionResult:
             applied.
         persisted: Whether the database was updated.
         exit_code: The process exit code this run should produce.
+        notifications: The client notifications the device sent during
+            the run, in arrival order.
     """
 
     node_id: NodeId
     plan: plan_mod.ChangePlan
     persisted: bool
     exit_code: int
-
-
-def render_plan(
-    ctx: CliContext,
-    change_plan: plan_mod.ChangePlan,
-    *,
-    drifts: Sequence[repair.Drift] = (),
-    json_output: bool = False,
-) -> None:
-    """Render a change plan (and any pre-existing drift) for the operator.
-
-    A thin dispatcher: the actual line-building is pure and lives in
-    :mod:`meshprovision.provisioning.plan_render`, so it is reusable and
-    testable without a :class:`CliContext`.
-
-    Args:
-        ctx: The shared CLI context.
-        change_plan: The plan to render.
-        drifts: Drifts detected against the database before the plan was
-            built, when the node was already provisioned.
-        json_output: When ``True``, emit a single JSON document on STDOUT
-            and nothing else there; otherwise render human text, mostly
-            to STDERR (the change-list lines themselves go to STDOUT via
-            :meth:`~meshprovision.cli.common.CliContext.print_out`, so a
-            ``--dry-run`` plan stays diffable without ``--json``).
-    """
-    if json_output:
-        echo_json(plan_render.plan_to_json_dict(change_plan, drifts=drifts))
-        return
-
-    for line in plan_render.describe_plan(change_plan, drifts=drifts):
-        if line.kind is plan_render.PlanLineKind.WARNING:
-            ctx.warn(line.text)
-        elif line.kind is plan_render.PlanLineKind.CHANGE:
-            ctx.print_out(line.text)
-        else:
-            ctx.info(line.text)
+    notifications: tuple[DeviceNotification, ...] = ()
 
 
 class _GatheredPlanInputs(NamedTuple):
@@ -568,6 +537,7 @@ def run_provision(
     opts: ProvisionOptions,
     *,
     transport: connection.Transport,
+    notifications: NotificationLog | None = None,
 ) -> ProvisionResult:
     """Run the full provisioning pipeline against an already-open device session.
 
@@ -588,6 +558,11 @@ def run_provision(
         opts: The operator's provisioning flags.
         transport: The transport ``session`` is connected over, for the
             serial-API refusal.
+        notifications: The log collecting the device's client
+            notifications (see
+            :func:`~meshprovision.provisioning.fromradio_capture.collect_notifications`):
+            those received before the plan go with it, the later ones
+            are printed after the verify. ``None`` reports none.
 
     Returns:
         The full :class:`ProvisionResult`.
@@ -671,7 +646,8 @@ def run_provision(
 
     if bootstrap_note is not None:
         ctx.info(bootstrap_note)
-    render_plan(ctx, change_plan, drifts=drifts, json_output=opts.json_output)
+    seen = notifications.notifications if notifications is not None else ()
+    render_plan(ctx, change_plan, drifts=drifts, json_output=opts.json_output, notifications=seen)
 
     if opts.dry_run:
         return ProvisionResult(
@@ -679,6 +655,7 @@ def run_provision(
             plan=change_plan,
             persisted=False,
             exit_code=int(ExitCode.OK),
+            notifications=seen,
         )
 
     if not change_plan.is_empty:
@@ -733,11 +710,14 @@ def run_provision(
         # (apply_and_persist already cleared the one under the node's id).
         pending_keys.clear_pending(db.path, pending_owner)
 
+    received = notifications.notifications if notifications is not None else ()
+    warn_notifications(ctx, received[len(seen) :])
     return ProvisionResult(
         node_id=outcome.node_id,
         plan=change_plan,
         persisted=persisted,
         exit_code=outcome.exit_code,
+        notifications=received,
     )
 
 
@@ -828,8 +808,19 @@ def provision(
     template = ctx.load_template()
     with ctx.open_database(for_write=not dry_run) as db:
         backend = resolve_backend(ctx, transport_opts)
-        with device_session(ctx, backend, no_reconnect=no_reconnect) as session:
-            result = run_provision(ctx, session, db, template, opts, transport=backend.transport)
+        with (
+            collect_notifications() as notices,
+            device_session(ctx, backend, no_reconnect=no_reconnect) as session,
+        ):
+            result = run_provision(
+                ctx,
+                session,
+                db,
+                template,
+                opts,
+                transport=backend.transport,
+                notifications=notices,
+            )
             if template.sync_peers and not dry_run and not result.exit_code:
                 sync_peers_after_provision(ctx, db, session)
 

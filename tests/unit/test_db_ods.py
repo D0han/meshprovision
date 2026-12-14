@@ -2412,3 +2412,73 @@ def test_the_nodes_sheet_blank_gap_rule_is_unchanged(tmp_path: Path, keypair) ->
 
     with pytest.raises(DbIntegrityError, match="consecutive blank rows"):
         ods.load_database(path)
+
+
+def _drop_trailing_nodes_cells(path: Path) -> None:
+    """Remove the last cell from every ``Nodes`` row: a file from before ``device_id``."""
+    doc = opendocument.load(str(path))
+    table_elem = next(
+        t
+        for t in doc.spreadsheet.getElementsByType(odf_table.Table)
+        if t.getAttribute("name") == "Nodes"
+    )
+    for row in table_elem.getElementsByType(odf_table.TableRow):
+        cells = row.getElementsByType(odf_table.TableCell)
+        if cells:
+            row.removeChild(cells[-1])
+    with path.open("wb") as fh:
+        doc.write(fh)
+
+
+def test_legacy_nodes_sheet_without_device_id_loads_and_the_next_save_adds_it(
+    tmp_path: Path, keypair
+) -> None:
+    node, pub, priv = _sample_records(keypair)
+    path = tmp_path / "db.ods"
+    ods_write.write_database(
+        path, nodes=[node.to_row()], keys=[pub.to_row(), priv.to_row()], backup=False
+    )
+    _drop_trailing_nodes_cells(path)
+    assert ods_read.read_raw(path).sheets["Nodes"].header[-1] == "archived_at"
+
+    db = ods.OdsDatabase(path)
+    db.load()
+    (row,) = db.rows("Nodes")
+    assert NodeRecord.from_row(row).device_id == ""
+
+    updated = NodeRecord.from_row(row).with_updates(device_id="AB" * 16)
+    ods_write.write_database(path, nodes=[updated.to_row()], keys=db.rows("Keys"), backup=False)
+    reread = ods.OdsDatabase(path)
+    reread.load()
+    assert ods_read.read_raw(path).sheets["Nodes"].header[-1] == "device_id"
+    assert NodeRecord.from_row(reread.rows("Nodes")[0]).device_id == "ab" * 16
+
+
+def test_a_hand_edited_device_id_that_is_not_hex_is_refused_on_load(
+    tmp_path: Path, keypair
+) -> None:
+    node, pub, priv = _sample_records(keypair)
+    path = tmp_path / "db.ods"
+    ods_write.write_database(
+        path, nodes=[node.to_row()], keys=[pub.to_row(), priv.to_row()], backup=False
+    )
+    edit_ods_cell(path, "Nodes", "device_id", 2, "not-hex")
+
+    with pytest.raises(DbValidationError, match="not a valid device id") as exc_info:
+        ods.OdsDatabase(path).load()
+
+    assert exc_info.value.column == "device_id"
+
+
+def test_an_all_zero_device_id_cell_reads_as_unknown(tmp_path: Path, keypair) -> None:
+    node, pub, priv = _sample_records(keypair)
+    path = tmp_path / "db.ods"
+    ods_write.write_database(
+        path, nodes=[node.to_row()], keys=[pub.to_row(), priv.to_row()], backup=False
+    )
+    edit_ods_cell(path, "Nodes", "device_id", 2, "00" * 16)
+
+    db = ods.OdsDatabase(path)
+    db.load()
+
+    assert NodeRecord.from_row(db.rows("Nodes")[0]).device_id == ""

@@ -61,6 +61,7 @@ from typing import TYPE_CHECKING, Final
 
 from meshprovision.crypto import redact
 from meshprovision.crypto.keys import KeyPair
+from meshprovision.device_id import same_hardware
 from meshprovision.errors import (
     ConnectionBackendError,
     DetectionError,
@@ -584,6 +585,18 @@ def _verify_after_apply(
                 "<verify>",
                 WriteStatus.FAILED,
                 f"Reconnected, but could not read back the device state to verify: {exc}",
+            )
+        )
+        return _stopped(plan, results, security_attempted=security_attempted)
+
+    if same_hardware(plan.device_id, live_after.device_id) is False:
+        # Same session, same firmware: a different hardware id is a different device.
+        results.append(
+            WriteResult(
+                "<verify>",
+                WriteStatus.FAILED,
+                f"reconnected to other hardware (device_id {live_after.device_id}, not "
+                f"{plan.device_id}); stopped; the database was NOT updated",
             )
         )
         return _stopped(plan, results, security_attempted=security_attempted)

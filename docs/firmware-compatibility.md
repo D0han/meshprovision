@@ -210,6 +210,57 @@ the largest window, which gives about 1.4 to 1.8 times the round trip of
 the intended window over two or more hops. It was not measured on a
 Raspberry Pi.
 
+## Device facts
+
+What a device says about itself during the connection, and how
+meshprovision uses it (see [Device facts](commands.md#device-facts) for
+the command behaviour). Nothing here was tried on a device.
+
+- **`MyNodeInfo.device_id`, the hardware id.** VERIFIED in the firmware
+  source (`NodeDB.cpp`, `main-esp32.cpp`, `main-nrf52.cpp`, v2.8.0 to
+  v2.8.3 and develop 1620563): re-read from the silicon at every boot,
+  16 bytes: the efuse unique id on ESP32-S2/S3/C3/C6, the factory MAC
+  (6 bytes, zero-padded) on a classic ESP32, the FICR device id and
+  address on nRF52; empty where the platform has no source. A build with
+  PhoneAPI access control zeroes it for a client that is not
+  admin-authorized (`PhoneAPI::fillMyInfo`), so empty or all-zero is
+  read as unknown, never as other hardware. Firmware 2.7 (VERIFIED at
+  v2.7.9) had only the ESP32-C3/S3, nRF52 and native sources and
+  otherwise reported what its state file held, so an id first recorded
+  on 2.7 can change at the upgrade: a changed id under the same node id
+  is a warning, not a refusal. Android uses the same field to follow a
+  node across a renumber (per the Android analysis; UNVERIFIED here).
+- **`FromRadio.clientNotification`.** VERIFIED (firmware 51ac6ea7b,
+  v2.8.3): every notification carries a `type`; 2.8.0 to 2.8.2 send it
+  untyped. The pinned library publishes it on pubsub from its publishing
+  thread, so meshprovision reads it in the reader thread instead (below).
+- **`FromRadio.region_presets`.** VERIFIED (`PhoneAPI.cpp`
+  `STATE_SEND_REGION_PRESETS` and `getRegionPresetMap` in
+  `RadioInterface.cpp`, v2.8.0 to v2.8.3): sent once per connection,
+  even to a client that is not authorized, as groups of presets with a
+  default preset and a licensed-only flag, and the regions mapped to
+  them; `EU_868`, `EU_866` and `EU_N_868` advertise their three preset
+  lists together (the firmware switches region for a sibling's preset);
+  a build pinning a preset adds an `UNSET` entry, which is ignored. The
+  pinned library (c02cc55) drops it ("Unexpected FromRadio payload").
+- **Radio and region.** VERIFIED (`checkConfigRegion`,
+  `RadioInterface.cpp` v2.8.0 to v2.8.3): a 2.4 GHz region needs a radio
+  with `wideLora()` (SX128x, LR1120, LR1121, LR2021), a sub-GHz region a
+  radio with `supportsSubGhz()` (all but SX128x); the refused region
+  change drops the whole `lora` write and sends
+  `LORA_REGION_UNSUPPORTED_BY_RADIO`. 2.7.9 reverts `LORA_24` to `UNSET`
+  at boot on a radio that is not wide (`main.cpp`). The device reports no
+  radio chip, so meshprovision refuses only for the hardware models every
+  v2.8.3 variant of which has one kind of radio (`lora_radio.py`).
+
+How the two `FromRadio` messages are read: meshprovision wraps the
+pinned library's `MeshInterface._handleFromRadio` once (class-wide, so
+every transport): each frame is parsed in the reader thread before the
+library's own handling, which is unchanged; the region table is kept on
+the interface, and notifications go to the open run's log. A unit test
+pins that method in the pinned library, so a pin bump that renames it
+fails the suite.
+
 ## Node identity: the node id follows the key
 
 Firmware 2.8 derives a node's id from its public key. This changes what

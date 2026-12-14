@@ -35,6 +35,7 @@ from typing import TYPE_CHECKING, Final
 from meshprovision.crypto.keys import public_key_matches
 from meshprovision.db.pending_keys import find_pending_holding
 from meshprovision.db.schema import KeyType, is_canonical_node_owner
+from meshprovision.device_id import same_hardware
 from meshprovision.errors import NodeRenumberedError, PlanConflictError
 from meshprovision.firmware import derives_node_id_from_key
 from meshprovision.nodeid import NodeId, key_derived_id
@@ -62,6 +63,7 @@ __all__ = [
     "refuse_renumbered_pending",
     "region_first_refusal",
     "renumber_command",
+    "renumbered_by_hardware",
     "renumbered_error",
     "renumbered_pending",
     "renumbered_row",
@@ -275,8 +277,60 @@ def same_name_rows(live: LiveConfig, *, nodes: NodeRepository) -> tuple[NameMatc
     return tuple(matches)
 
 
+def renumbered_by_hardware(live: LiveConfig, *, nodes: NodeRepository) -> NodeRecord | None:
+    """Find the row a device reporting an unknown id was, by its hardware id.
+
+    For a node whose key changed (lost, or rewritten elsewhere), so that
+    :func:`renumbered_row` cannot tie it: ``MyNodeInfo.device_id`` comes
+    from the silicon and survives the renumber (see
+    :mod:`meshprovision.device_id`).
+
+    Args:
+        live: The device's live configuration.
+        nodes: The node repository.
+
+    Returns:
+        The one live (not archived) row, other than the device's own id,
+        that recorded the device's ``device_id``; ``None`` when the device
+        reports none, or no row or two or more rows recorded it.
+    """
+    if not live.device_id:
+        return None
+    rows = [
+        record
+        for record in nodes.all()
+        if not record.is_archived
+        and record.node_id != live.node_id.hex
+        and same_hardware(record.device_id, live.device_id)
+    ]
+    return rows[0] if len(rows) == 1 else None
+
+
+def _hardware_renumbered_error(record: NodeRecord, live: LiveConfig) -> NodeRenumberedError:
+    """Build the refusal for a device whose hardware id is ``record``'s, under another id."""
+    old, new = record.node, live.node_id
+    return NodeRenumberedError(
+        f"This is the hardware recorded for {old.display} (same device_id {live.device_id}) "
+        f"now reporting {new.display}, with another key: firmware >= 2.8 derives the node id "
+        "from the key, so a node whose key changed comes back under a new id.",
+        old=old.display,
+        new=new.display,
+        hint=(
+            f"If it is still {old.display}, move its row: `{renumber_command(old, new)} "
+            "--force` (the key no longer proves it), then re-run. If this board now serves "
+            f"as another node, clear the device_id cell of {old.display}'s row in the Nodes "
+            "sheet first."
+        ),
+    )
+
+
 def refuse_renumbered(live: LiveConfig, *, nodes: NodeRepository, keys: KeyRepository) -> None:
-    """Refuse a device that is a renumbered database node (see :func:`renumbered_row`).
+    """Refuse a device that is a renumbered database node.
+
+    By its public key (:func:`renumbered_row`), else by its hardware id
+    (:func:`renumbered_by_hardware`). A key match whose recorded hardware
+    id differs from the device's still refuses, saying so: it may be a
+    clone of the key on other hardware.
 
     Call only when the device's id has no row of its own.
 
@@ -290,7 +344,21 @@ def refuse_renumbered(live: LiveConfig, *, nodes: NodeRepository, keys: KeyRepos
     """
     record = renumbered_row(live, nodes=nodes, keys=keys)
     if record is not None:
-        raise renumbered_error(record.node, live.node_id, evidence=SAME_KEY_EVIDENCE)
+        hardware = same_hardware(record.device_id, live.device_id)
+        if hardware is True:
+            evidence = f"{SAME_KEY_EVIDENCE} and device_id"
+        elif hardware is False:
+            evidence = (
+                f"{SAME_KEY_EVIDENCE}, but device_id {live.device_id}, not the recorded "
+                f"{record.device_id}: if it is not the same board, it is a clone of the key "
+                "(CVE-2025-52464), and the row must not move"
+            )
+        else:
+            evidence = SAME_KEY_EVIDENCE
+        raise renumbered_error(record.node, live.node_id, evidence=evidence)
+    by_hardware = renumbered_by_hardware(live, nodes=nodes)
+    if by_hardware is not None:
+        raise _hardware_renumbered_error(by_hardware, live)
 
 
 def renumbered_pending(
