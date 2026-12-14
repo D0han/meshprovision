@@ -484,9 +484,7 @@ class ChangePlan:
             for :meth:`to_record`.
         device_id: The device's hardware id (``MyNodeInfo.device_id``,
             ``""`` when unknown), carried through for :meth:`to_record`.
-        region_table_differences: How the device's own region table
-            differs from this build's (see
-            :func:`~meshprovision.provisioning.plan_device.region_table_differences`).
+        region_table_differences: See :mod:`~meshprovision.provisioning.plan_device`.
         db_entry: The database row this plan was built against, used as
             :meth:`to_record`'s default baseline.
     """
@@ -775,8 +773,7 @@ class ChangePlan:
             "firmware_version": self.firmware_version or base.firmware_version,
             "role": self.role,
             "region": self.region,
-            # Blank is "not reported" (locked down, or no source): keep it.
-            "device_id": self.device_id or base.device_id,
+            "device_id": self.device_id or base.device_id,  # blank: not reported
             "management": ManagementMode.TEMPLATE,
         }
         if self.key_plan.desired_admin_key_refs or self.key_plan.rejected_admin_key_refs:
