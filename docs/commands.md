@@ -172,7 +172,12 @@ as `mesh db renumber` would move them (with a `node id was !OLD until
 <date>` note), a first provisioning is recorded under the new id with the
 same note, and the region memo entry moves too. It prints `Node !OLD now
 reports !NEW (firmware >= 2.8 derives the node id from the public key);
-the database follows it.` When the new id is proven but another field is
+the database follows it.` When the template's `admin_nodes` names the old
+id, it adds `Your template's admin_nodes names OLD, this node's id before
+the renumber: change it to NEW, ...`: until then `mesh db verify` and every
+`mesh provision` refuse the entry, which names no key row any more (`mesh
+admin bootstrap --ref OLD` files no alias under the old id, and reports
+`NEW` as its `ref`). When the new id is proven but another field is
 not confirmed, the database is not updated and this run's keypair stays in
 its pending file under the old id. For a node with a row the line says
 the database was not updated and names `mesh db renumber OLD NEW`, which
@@ -542,14 +547,15 @@ the device says about itself during the connection (see [Firmware
   failed efuse read); an all-zero id counts as none, never as other
   hardware. A native (Linux/Portduino, `hw_model` `PORTDUINO`) node's id is
   configured or a host MAC, which containers on one host or on different
-  hosts can share: it is recorded, but never used for the checks below. It survives the node id change firmware
-  >= 2.8 makes when the key changes, so: a device whose id has no row but
+  hosts can share: it is recorded, but never used for the checks below.
+  It survives the node id change firmware >= 2.8 makes when the key
+  changes, so: a device whose id has no row but
   whose hardware id is one active row's is refused like a renumbered node
   (exit code 5), naming `mesh db renumber OLD NEW --force` (or, if the
   board now serves as another node, clearing that row's `device_id`
   cell), unless it holds that row's pending keypair: then the refusal is
-  the interrupted run's, naming the command without `--force`; a device holding a row's key but reporting another hardware id
-  is still refused, and the message says it may be a clone of the key; a
+  the interrupted run's, naming the command without `--force`; a device
+  holding a row's key but reporting another hardware id is still refused, and the message says it may be a clone of the key; a
   hardware id that differs from the row's under the same node id is the
   `device_id_changed` warning (not a refusal: firmware 2.7 derived the id
   differently on some boards); and the final verify stops, with the
@@ -577,7 +583,8 @@ the device says about itself during the connection (see [Firmware
   answer to the writes (a refused region, a rejected key restore) are on
   STDERR only. A run keeps the first 100 notifications; any more are
   only counted, as one `... and N more device notification(s), not kept`
-  warning (in `mesh adopt`'s `warnings`).
+  warning (in `mesh adopt`'s `warnings`; on STDERR for `mesh provision`
+  and `mesh admin bootstrap`, `--json` or not).
 - **Region table.** Firmware 2.8 sends its own region -> modem preset
   table. A difference from this build's table is the
   `region_table_mismatch` warning (`region_table_differences` in
@@ -1993,7 +2000,8 @@ gets to one, deletes the content. With `--json`, the command's document
 reports `discarded_extra_content`: `null` when nothing is discarded (the
 flag not given, `--dry-run`, or nothing to discard; no backup is taken
 then), else `places` (each `"<cell> (<what>)"`, as the refusal names
-them) and `backup` (the copy's path).
+them) and `backup` (the copy's path). A sheet name longer than 64
+characters is cut to 63 and `…` wherever it is named.
 
 ## `mesh peers`
 

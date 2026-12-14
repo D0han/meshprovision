@@ -17,10 +17,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `device_id`) and kept when a device reports none.
   It ties a node whose key changed, and so its id on firmware >= 2.8, to
   its row: `mesh provision` and `mesh adopt` refuse it like a renumbered
-  node (exit code 5) and name `mesh db renumber OLD NEW --force`. A key
-  match on other hardware says it may be a clone; a changed hardware id
-  under the same node id is the new `device_id_changed` plan warning (an
-  adopt warning too); the verify stops when the reconnect reaches other
+  node (exit code 5) and name `mesh db renumber OLD NEW --force`; one
+  that holds the pending keypair of an interrupted key write is refused
+  for that instead, and the hint leaves out `--force` (the keypair proves
+  the key). A key match on other hardware says it may be a clone; a
+  changed hardware id under the same node id is the new
+  `device_id_changed` plan warning (an adopt warning too); the verify
+  stops when the reconnect reaches other
   hardware; `mesh db verify` reports one hardware id on two active rows
   (`duplicate_device_id`). `--json` adds `plan.device_id` and adopt's
   `device_id`.
@@ -33,11 +36,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `--json` as `device_notifications`: all of them in adopt's document and
   bootstrap's second document; `mesh provision --json` stays one document
   printed before anything is written, so it holds only those received
-  before the plan, and the later ones are on STDERR only.
+  before the plan, and the later ones are on STDERR only. A run keeps the
+  first 100; any more are only counted, in one `... and N more device
+  notification(s), not kept` warning (in adopt's `warnings`; on STDERR
+  for provision and bootstrap, `--json` or not).
 - Firmware 2.8's own region -> preset table (`FromRadio.region_presets`)
   is read: differences from this build's table are the new
   `region_table_mismatch` warning (`region_table_differences` in
-  `--json`), and a template region the device does not offer, or a preset
+  `--json`: `plan.region_table_differences` for `mesh provision`, top
+  level in `mesh adopt`'s document), and a template region the device does not offer, or a preset
   its region does not run, is refused before anything is written.
 - A template region the board's radio cannot tune is refused: 2.4 GHz on
   a sub-GHz-only board (`RAK4631`, `HELTEC_V3`, `HELTEC_WSL_V3`,
@@ -359,7 +366,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `hw_model` -> chipset lookup, protobuf enum <-> name mapping, and a dedicated
   exception hierarchy rooted at `MeshprovisionError` with mapped exit codes.
 - Pydantic template and settings models, with byte-accurate name-length
-  validation (4-byte `short_name`, 25-byte `long_name`) and namespace-capacity
+  validation (4-byte `short_name`, 24-byte `long_name`) and namespace-capacity
   computation, warning and exhaustion handling.
 - TTL disk cache wrapping every outbound HTTP request, with TLS verification,
   timeouts, and retry with exponential backoff on 5xx/network errors only.
@@ -881,6 +888,27 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- A database whose sheets claim huge repeat counts no longer crashes or
+  exhausts memory. A repeat count of thousands of digits made `mesh db
+  verify`, `mesh db list` and every other command die with a `ValueError`
+  traceback (5000 digits, or a count in non-ASCII digits, fell back to 1
+  instead); every count is now read as a number at most 2^24 (leading
+  zeros ignored). A sheet of thousands of rows each repeated 1024 times
+  (a 400 KB file) expanded to millions of rows and ran out of memory; a
+  sheet past 100000 data rows is now refused (exit code 4) before they
+  are read.
+- An extra sheet's name is cut to 64 characters in its warning, its `mesh
+  db verify` problem and the write refusal; it was printed whole, at any
+  length.
+- A tab in a text cell (`notes`) survives a LibreOffice save of the
+  database; it came back as a space. Cells without a tab are written
+  exactly as before.
+- When firmware 2.8 renumbers a node during `mesh provision` or `mesh
+  admin bootstrap` and the template's `admin_nodes` names the node's old
+  id, the run says to change the entry to the new id (as `mesh db
+  renumber` does); until then `mesh db verify` and every provision
+  refuse the entry. `mesh admin bootstrap --ref <its own id>` now reports
+  the new id as its `ref`.
 - A template without `lora.channel_num` that changes the region or preset
   kept the device's own slot number unannounced. Such a plan now warns
   `stale_channel_num`, and on firmware 2.8 (or an unknown version) a
@@ -912,11 +940,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   A row whose PIN starts with 0 on a known nRF52840 board before 2.8.3
   gets the new `ble_pin_unusable` plan warning, which says to update the
   firmware or clear the row's `ble_pin`.
-- `long_name` is limited to 24 UTF-8 bytes, not 25: firmware 2.8's
+- `long_name` is limited to 24 UTF-8 bytes, down from 39 (an earlier
+  change to 25 was still one too many): firmware 2.8's
   `MAX_LONG_NAME_BYTES` is 24 at every release from 2.8.0 to 2.8.3 and on
-  `develop`, so a 25-byte name was cut by the device and its verify
-  reported it unconfirmed. A template whose widest long name renders at
-  25 bytes no longer loads. A database row that already holds a 25-byte
+  `develop`, so a longer name was cut by the device and its verify
+  reported it unconfirmed. 24 bytes is safe for 2.7.x devices too. A
+  template whose widest long name renders at 25 bytes or more no longer
+  loads. A database row that already holds a 25-byte
   name still loads and provisions with the `name_truncation_risk` warning;
   the verify accepts the device's cut, also the `?` that 2.8.0 to 2.8.3
   put in place of each byte of a split multi-byte character, and the
@@ -2308,10 +2338,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   material}` into `{material: ref}`, silently keeping only one alias; it
   now preserves every matching ref, the same alias-aware logic `mesh
   adopt` already used.
-- `long_name`'s enforced limit is now 25 UTF-8 bytes, down from 39, matching
-  firmware 2.8's tightened limit. A template that validated cleanly under
-  the old limit could render a name that firmware 2.8 silently truncates on
-  write. 25 bytes is safe for 2.7.x devices too.
 - `mesh adopt` no longer reports a node as "not vulnerable" to
   CVE-2025-52464 when its firmware version is missing or unparseable; it
   now warns that the vulnerability status is unknown, matching the same
