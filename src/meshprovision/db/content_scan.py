@@ -143,7 +143,9 @@ def scan_content(table_elem: Any, first_column: int) -> ContentScan | None:
 
     Unlike :func:`meshprovision.db.ods_read._read_sheet`, nothing is capped and no
     blank-row gap is refused: row and column repeat counts are only added up, never
-    expanded, so the walk costs one step per XML element however large a repeat is,
+    expanded, so the walk costs one step per XML element however large a repeat is
+    (each read at most :data:`~meshprovision.db.ods_cells.MAX_REPEAT`, which keeps a
+    hostile file's counts small enough to print),
     and finds a value past :data:`~meshprovision.db.ods_read.MAX_COLUMNS` columns or
     below any run of blank rows (LibreOffice sheets are 1024 columns wide). Covered
     cells right of ``first_column`` count like any other; see :func:`_cell_finding`

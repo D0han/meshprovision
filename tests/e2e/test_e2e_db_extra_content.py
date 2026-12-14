@@ -12,9 +12,13 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 import pytest
+from odf import opendocument
+from odf import table as odf_table
+from odf.text import P
 
 from meshprovision.db import backups, ods
 from meshprovision.db.nodes import NodeRecord
+from meshprovision.db.ods_cells import MAX_REPEAT
 from tests.conftest import WIDE_TERMINAL_COLUMNS
 from tests.e2e.conftest import FakeMeshInterface, invoke
 from tests.unit.conftest import add_ods_sheet, append_ods_cells
@@ -312,3 +316,40 @@ def test_device_id_and_notes_survive_a_discarding_save_and_only_the_extra_sheet_
     assert row["notes"] == "mast on the barn"
     assert row["archived_at"]
     assert "Inventory" not in _sheets(path)
+
+
+def _add_huge_repeat_sheet(path: Path) -> None:
+    """R81 S1: a sheet whose one row and cell claim 4000-digit repeat counts."""
+    doc = opendocument.load(str(path))
+    sheet = odf_table.Table(name="Scratch")
+    row = odf_table.TableRow()
+    row.setAttribute("numberrowsrepeated", "9" * 4000)
+    cell = odf_table.TableCell(valuetype="string", stringvalue="x")
+    cell.addElement(P(text="x"))
+    cell.setAttribute("numbercolumnsrepeated", "9" * 4000)
+    row.addElement(cell)
+    sheet.addElement(row)
+    doc.spreadsheet.addElement(sheet)
+    with path.open("wb") as fh:
+        doc.write(fh)
+
+
+def test_a_hostile_repeat_count_warns_instead_of_crashing_every_command(
+    runner: CliRunner, env: dict[str, str], seed_db: Callable[..., Path]
+) -> None:
+    """R81 S1: db verify and db list used to die with a ValueError traceback."""
+    path = seed_db(nodes=[NodeRecord(node_id="deadbe01", short_name="MT00", region="EU_868")])
+    _add_huge_repeat_sheet(path)
+
+    verify = invoke(runner, ["db", "verify", "--json"], env)
+    listed = invoke(runner, ["db", "list", "--json"], env)
+
+    assert verify.exit_code == 4
+    [problem] = [p for p in json.loads(verify.stdout)["problems"] if p["kind"] == "extra_content"]
+    assert problem["ref"] == "Scratch.A1"
+    assert f"{MAX_REPEAT**2} cell(s)" in problem["message"]
+    assert listed.exit_code == 0
+    assert json.loads(listed.stdout)["nodes"][0]["node_id"] == "deadbe01"
+    assert "Scratch.A1" in listed.stderr
+    for result in (verify, listed):
+        assert "Traceback" not in result.stdout + result.stderr

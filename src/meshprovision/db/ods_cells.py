@@ -18,6 +18,7 @@ from odf.element import Node
 
 __all__ = [
     "COVERED_CELL_QNAME",
+    "MAX_REPEAT",
     "TABLE_CELL_QNAME",
     "CellValue",
     "cell_own_text",
@@ -67,8 +68,24 @@ def is_element(node: Any) -> bool:
     return bool(getattr(node, "nodeType", None) == Node.ELEMENT_NODE)
 
 
+MAX_REPEAT: Final[int] = 1 << 24
+"""Upper bound on any repeat count read from a file (16 777 216).
+
+Larger than any sheet LibreOffice or Excel can hold (about a million rows,
+16 384 columns), so no real file is affected. A hostile or corrupt file can
+claim thousands of digits: unbounded, the counts :mod:`meshprovision.db.content_scan`
+multiplies out grow past what Python will turn back into a string, and every
+command loading the file would crash instead of warning."""
+
+_MAX_REPEAT_DIGITS: Final[int] = len(str(MAX_REPEAT))
+
+
 def int_attr(elem: Any, name: str, *, default: int) -> int:
-    """Read an integer-valued ODF attribute, tolerating absence/garbage.
+    """Read a repeat-count ODF attribute, tolerating absence/garbage, at most :data:`MAX_REPEAT`.
+
+    A run of more decimal digits than :data:`MAX_REPEAT` has is clamped without
+    being parsed: :func:`int` refuses a string of over 4300 digits, which would
+    otherwise turn a huge count into ``default``.
 
     Args:
         elem: The odfpy element to read from.
@@ -76,13 +93,16 @@ def int_attr(elem: Any, name: str, *, default: int) -> int:
         default: Value to use when the attribute is absent or unparsable.
 
     Returns:
-        The parsed integer, or ``default``.
+        The parsed integer capped at :data:`MAX_REPEAT`, or ``default``.
     """
     raw = elem.getAttribute(name)
     if raw is None:
         return default
+    text = str(raw).strip()
+    if text.isascii() and text.isdigit() and len(text.lstrip("0")) > _MAX_REPEAT_DIGITS:
+        return MAX_REPEAT
     try:
-        return int(raw)
+        return min(int(text), MAX_REPEAT)
     except (TypeError, ValueError):
         return default
 

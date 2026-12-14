@@ -19,7 +19,7 @@ from odf import opendocument
 from odf import table as odf_table
 from odf.text import P
 
-from meshprovision.db import content_scan, ods, ods_read, schema
+from meshprovision.db import content_scan, ods, ods_cells, ods_read, schema
 from meshprovision.errors import DbIntegrityError, SchemaError
 from tests.unit.conftest import libreoffice_round_trip
 
@@ -544,3 +544,57 @@ def test_a_hundred_truly_blank_rows_above_a_real_row_are_still_refused(tmp_path:
 
     with pytest.raises(DbIntegrityError, match="consecutive blank rows"):
         ods.load_database(path)
+
+
+# ---------------------------------------------------------------------------
+# R81 S1: a hostile repeat count is clamped, never a crash.
+# ---------------------------------------------------------------------------
+
+_HUGE = "9" * 4000
+
+
+def _huge_repeat_sheet(path: Path) -> None:
+    """Add a sheet holding one cell repeated 4000-digit times in 4000-digit rows."""
+    doc = opendocument.load(str(path))
+    sheet = odf_table.Table(name="Scratch")
+    row = odf_table.TableRow()
+    row.setAttribute("numberrowsrepeated", _HUGE)
+    cell = _text_cell("x")
+    cell.setAttribute("numbercolumnsrepeated", _HUGE)
+    row.addElement(cell)
+    sheet.addElement(row)
+    doc.spreadsheet.addElement(sheet)
+    with path.open("wb") as fh:
+        doc.write(fh)
+
+
+def test_a_four_thousand_digit_repeat_is_clamped_and_still_warns(tmp_path: Path) -> None:
+    """Unclamped, 'N cell(s)' had over 4300 digits and str() raised ValueError."""
+    path = _example(tmp_path)
+    _huge_repeat_sheet(path)
+
+    [warning] = _extra(path)
+    assert warning.cell == "Scratch.A1"
+    assert f"sheet 'Scratch', {ods_cells.MAX_REPEAT**2} cell(s)" in warning.message()
+    assert "Scratch.A1" in _refused(path).message
+
+
+@pytest.mark.parametrize(
+    ("raw", "expected"),
+    [
+        ("3", 3),
+        ("00000000003", 3),
+        (str(ods_cells.MAX_REPEAT), ods_cells.MAX_REPEAT),
+        (str(ods_cells.MAX_REPEAT + 1), ods_cells.MAX_REPEAT),
+        ("9" * 4000, ods_cells.MAX_REPEAT),
+        ("9" * 5000, ods_cells.MAX_REPEAT),
+        ("abc", 7),
+        ("", 7),
+    ],
+)
+def test_int_attr_clamps_huge_counts_and_falls_back_on_garbage(raw: str, expected: int) -> None:
+    """5000 digits used to fall back to the default (int() refuses), not clamp."""
+    cell = odf_table.TableCell()
+    cell.setAttribute("numbercolumnsrepeated", raw)
+
+    assert ods_cells.int_attr(cell, "numbercolumnsrepeated", default=7) == expected
