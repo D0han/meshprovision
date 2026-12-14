@@ -31,6 +31,7 @@ if TYPE_CHECKING:
 pytestmark = pytest.mark.e2e
 
 _HW = b"\x5a" * 16
+_MORE = "... and 5 more device notification(s), not kept"
 
 
 def _emit(message: str, kind: int) -> None:
@@ -186,3 +187,64 @@ def test_an_interrupted_2_8_key_write_on_a_recorded_board_tells_the_pending_key_
     assert f"`mesh db renumber {old.hex} {new.hex}`" in result.stderr
     assert "--force" not in result.stderr
     assert "hardware recorded for" not in result.stderr
+
+
+@pytest.fixture
+def flooding_reads(monkeypatch: pytest.MonkeyPatch) -> None:
+    """R81 N1: the device sends 105 notifications before the plan, and 3 at each later read."""
+    original = detect.read_live_config
+    calls = {"n": 0}
+
+    def _read(iface: object) -> detect.LiveConfig:
+        calls["n"] += 1
+        for index in range(105 if calls["n"] == 1 else 3):
+            _emit(f"flood {index}", mesh_pb2.ClientNotification.LORA_REGION_REQUIRES_LICENSE)
+        return original(iface)  # type: ignore[arg-type]
+
+    monkeypatch.setattr(detect, "read_live_config", _read, raising=True)
+
+
+@pytest.mark.usefixtures("flooding_reads")
+def test_provision_json_keeps_a_hundred_notifications_and_says_how_many_more(
+    runner: CliRunner, env: dict[str, str], bus: DeviceBus
+) -> None:
+    bus.use(FakeMeshInterface("deadbe01"))
+
+    result = invoke(
+        runner, ["provision", "--port", "/dev/ttyFAKE0", "--yes", "--dry-run", "--json"], env
+    )
+
+    assert result.exit_code == 0, result.stderr
+    assert len(json.loads(result.stdout)["device_notifications"]) == 100
+    assert result.stderr.count(_MORE) == 1
+
+
+@pytest.mark.usefixtures("flooding_reads")
+def test_provision_keeps_a_hundred_notifications_and_says_how_many_more(
+    runner: CliRunner, env: dict[str, str], bus: DeviceBus
+) -> None:
+    bus.use(FakeMeshInterface("deadbe01"))
+
+    result = invoke(runner, ["provision", "--port", "/dev/ttyFAKE0", "--yes"], env)
+
+    assert result.exit_code == 0, result.stderr
+    assert "flood 99" in result.stderr
+    assert "flood 100" not in result.stderr
+    assert f"warning: {_MORE}\n" in result.stderr  # before the plan
+    assert "warning: ... and 3 more device notification(s), not kept\n" in result.stderr
+    assert "Device notifications this run (108):" in result.stderr
+    assert "  ... and 8 more device notification(s), not kept\n" in result.stderr
+
+
+@pytest.mark.usefixtures("flooding_reads")
+def test_adopt_keeps_a_hundred_notifications_and_warns_how_many_more(
+    runner: CliRunner, env: dict[str, str], bus: DeviceBus
+) -> None:
+    bus.use(FakeMeshInterface("deadbe01", short_name="AB01", long_name="Adopted 01"))
+
+    result = invoke(runner, ["adopt", "--port", "/dev/ttyFAKE0", "--yes", "--json"], env)
+
+    assert result.exit_code == 0, result.stderr
+    document = json.loads(result.stdout)
+    assert len(document["device_notifications"]) == 100
+    assert _MORE in document["warnings"]

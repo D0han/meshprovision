@@ -11,7 +11,7 @@ from typing import TYPE_CHECKING
 from meshprovision.cli.common import echo_json
 from meshprovision.cli.db_discard import discarded_json
 from meshprovision.provisioning import plan_render
-from meshprovision.provisioning.device_notices import notifications_json
+from meshprovision.provisioning.device_notices import more_notifications_line, notifications_json
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
@@ -25,18 +25,25 @@ if TYPE_CHECKING:
 __all__ = ["render_plan", "summarize_notifications", "warn_notifications"]
 
 
-def warn_notifications(ctx: CliContext, notifications: Sequence[DeviceNotification]) -> None:
+def warn_notifications(
+    ctx: CliContext, notifications: Sequence[DeviceNotification], *, dropped: int = 0
+) -> None:
     """Print each client notification the device sent, one warning line each.
 
     Args:
         ctx: The shared CLI context.
         notifications: The notifications, in arrival order.
+        dropped: How many more arrived than the log kept (one closing line).
     """
     for notification in notifications:
         ctx.warn(f"device notification: {notification.line()}")
+    if dropped:
+        ctx.warn(more_notifications_line(dropped))
 
 
-def summarize_notifications(ctx: CliContext, notifications: Sequence[DeviceNotification]) -> None:
+def summarize_notifications(
+    ctx: CliContext, notifications: Sequence[DeviceNotification], *, dropped: int = 0
+) -> None:
     """Print the run's full list of client notifications, after everything else.
 
     Human output only: each was already printed as it arrived, but a
@@ -46,14 +53,17 @@ def summarize_notifications(ctx: CliContext, notifications: Sequence[DeviceNotif
 
     Args:
         ctx: The shared CLI context.
-        notifications: Every notification the device sent this run, in
+        notifications: Every notification the log kept this run, in
             arrival order.
+        dropped: How many more arrived than the log kept (one closing line).
     """
     if not notifications:
         return
-    ctx.info(f"Device notifications this run ({len(notifications)}):")
+    ctx.info(f"Device notifications this run ({len(notifications) + dropped}):")
     for notification in notifications:
         ctx.info(f"  {notification.line()}")
+    if dropped:
+        ctx.info(f"  {more_notifications_line(dropped)}")
 
 
 def render_plan(
@@ -63,6 +73,7 @@ def render_plan(
     drifts: Sequence[repair.Drift] = (),
     json_output: bool = False,
     notifications: Sequence[DeviceNotification] = (),
+    dropped_notifications: int = 0,
     discarded: DiscardedContent | None = None,
 ) -> None:
     """Render a change plan (and any pre-existing drift) for the operator.
@@ -84,6 +95,8 @@ def render_plan(
         notifications: The client notifications the device sent before
             the plan was built (``device_notifications`` in ``--json``;
             warning lines otherwise).
+        dropped_notifications: How many more arrived than the log kept
+            (one warning line on STDERR, ``--json`` or not).
         discarded: What ``--discard-extra-content`` lets the save delete
             (``discarded_extra_content`` in ``--json``).
     """
@@ -91,10 +104,12 @@ def render_plan(
         document = plan_render.plan_to_json_dict(change_plan, drifts=drifts)
         document["device_notifications"] = notifications_json(notifications)
         document["discarded_extra_content"] = discarded_json(discarded)
+        if dropped_notifications:
+            ctx.warn(more_notifications_line(dropped_notifications))
         echo_json(document)
         return
 
-    warn_notifications(ctx, notifications)
+    warn_notifications(ctx, notifications, dropped=dropped_notifications)
     for line in plan_render.describe_plan(change_plan, drifts=drifts):
         if line.kind is plan_render.PlanLineKind.WARNING:
             ctx.warn(line.text)

@@ -655,12 +655,14 @@ def run_provision(
     if bootstrap_note is not None:
         ctx.info(bootstrap_note)
     seen = notifications.notifications if notifications is not None else ()
+    seen_dropped = notifications.dropped if notifications is not None else 0
     render_plan(
         ctx,
         change_plan,
         drifts=drifts,
         json_output=opts.json_output,
         notifications=seen,
+        dropped_notifications=seen_dropped,
         discarded=db.discarded,
     )
 
@@ -726,9 +728,10 @@ def run_provision(
         pending_keys.clear_pending(db.path, pending_owner)
 
     received = notifications.notifications if notifications is not None else ()
-    warn_notifications(ctx, received[len(seen) :])
+    dropped = notifications.dropped if notifications is not None else 0
+    warn_notifications(ctx, received[len(seen) :], dropped=dropped - seen_dropped)
     if not opts.json_output:
-        summarize_notifications(ctx, received)
+        summarize_notifications(ctx, received, dropped=dropped)
     return ProvisionResult(
         node_id=outcome.node_id,
         plan=change_plan,

@@ -36,6 +36,7 @@ if TYPE_CHECKING:
     from meshprovision.provisioning.device_notices import DeviceNotification
 
 __all__ = [
+    "MAX_NOTIFICATIONS",
     "REGION_PRESETS_ATTR",
     "NotificationLog",
     "collect_notifications",
@@ -47,6 +48,13 @@ _logger = logging.getLogger(__name__)
 REGION_PRESETS_ATTR: Final[str] = "_meshprovision_region_presets"
 """The interface attribute holding the last ``LoRaRegionPresetMap`` the device sent."""
 
+MAX_NOTIFICATIONS: Final[int] = 100
+"""Most notifications one :class:`NotificationLog` keeps; later ones are only counted.
+
+A real device sends a handful per run. The cap stops a rogue TCP peer
+sending ``clientNotification`` frames for the whole connection from growing
+the log, and the lines printed from it, without bound."""
+
 _WRAPPED_MARKER: Final[str] = "_meshprovision_capture"
 
 _lock = threading.Lock()
@@ -57,28 +65,39 @@ class NotificationLog:
     """The client notifications received while one :func:`collect_notifications` is open.
 
     Thread-safe: the reader threads of every interface append, the caller
-    reads :attr:`notifications` once the device conversation is over.
+    reads :attr:`notifications` once the device conversation is over. Keeps
+    the first :data:`MAX_NOTIFICATIONS`; :attr:`dropped` counts the rest.
     """
 
     def __init__(self) -> None:
         """Start an empty log."""
         self._items: list[DeviceNotification] = []
+        self._dropped = 0
         self._lock = threading.Lock()
 
     def add(self, notification: DeviceNotification) -> None:
-        """Record one notification.
+        """Record one notification, or only count it once the log is full.
 
         Args:
             notification: The normalized notification.
         """
         with self._lock:
-            self._items.append(notification)
+            if len(self._items) >= MAX_NOTIFICATIONS:
+                self._dropped += 1
+            else:
+                self._items.append(notification)
 
     @property
     def notifications(self) -> tuple[DeviceNotification, ...]:
         """Every notification recorded so far, in arrival order."""
         with self._lock:
             return tuple(self._items)
+
+    @property
+    def dropped(self) -> int:
+        """How many notifications arrived after the log was full, and were not kept."""
+        with self._lock:
+            return self._dropped
 
 
 @contextmanager

@@ -28,6 +28,7 @@ if TYPE_CHECKING:
 __all__ = [
     "MESSAGE_MAX_CHARS",
     "DeviceNotification",
+    "more_notifications_line",
     "notification_from_protobuf",
     "notifications_json",
 ]
@@ -127,3 +128,16 @@ def notifications_json(notifications: Sequence[DeviceNotification]) -> list[dict
         One dict per notification.
     """
     return [notification.to_json_dict() for notification in notifications]
+
+
+def more_notifications_line(dropped: int) -> str:
+    """Say how many notifications a full log did not keep.
+
+    Args:
+        dropped: How many (see
+            :attr:`~meshprovision.provisioning.fromradio_capture.NotificationLog.dropped`).
+
+    Returns:
+        For example ``"... and 12 more device notification(s), not kept"``.
+    """
+    return f"... and {dropped} more device notification(s), not kept"

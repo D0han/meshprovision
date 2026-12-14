@@ -572,7 +572,9 @@ the device says about itself during the connection (see [Firmware
   anything is written, so its `device_notifications` holds only the
   notifications received before the plan;** those the device sends in
   answer to the writes (a refused region, a rejected key restore) are on
-  STDERR only.
+  STDERR only. A run keeps the first 100 notifications; any more are
+  only counted, as one `... and N more device notification(s), not kept`
+  warning (in `mesh adopt`'s `warnings`).
 - **Region table.** Firmware 2.8 sends its own region -> modem preset
   table. A difference from this build's table is the
   `region_table_mismatch` warning (`region_table_differences` in

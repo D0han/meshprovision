@@ -20,6 +20,7 @@ from meshprovision.device_id import (
 from meshprovision.provisioning import detect, fromradio_capture
 from meshprovision.provisioning.device_notices import (
     MESSAGE_MAX_CHARS,
+    more_notifications_line,
     notification_from_protobuf,
     notifications_json,
 )
@@ -214,6 +215,41 @@ def test_a_notification_outside_any_log_is_not_kept_and_logs_are_independent() -
         fromradio_capture._capture(iface, notice)
     assert len(inner.notifications) == 1
     assert len(outer.notifications) == 2
+
+
+def test_collect_notifications_installs_the_capture_itself(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """R81 T10: without install() a fresh process collected nothing, silently."""
+    handled: list[bytes] = []
+
+    def _library(self: object, fromRadioBytes: bytes) -> None:  # noqa: N803 - library's name
+        handled.append(fromRadioBytes)
+
+    monkeypatch.setattr(MeshInterface, "_handleFromRadio", _library)
+    frame = _frame(clientNotification=mesh_pb2.ClientNotification(message="x"))
+
+    with fromradio_capture.collect_notifications() as log:
+        MeshInterface._handleFromRadio(object(), frame)
+
+    assert handled == [frame]
+    assert [n.message for n in log.notifications] == ["x"]
+
+
+@pytest.mark.usefixtures("restore_handler")
+def test_a_log_keeps_the_first_hundred_and_counts_the_rest() -> None:
+    """R81 N1: a rogue peer flooding notifications grew the log without bound."""
+    notice = _frame(clientNotification=mesh_pb2.ClientNotification(message="flood"))
+    cap = fromradio_capture.MAX_NOTIFICATIONS
+
+    with fromradio_capture.collect_notifications() as log:
+        for _ in range(cap + 7):
+            fromradio_capture._capture(SimpleNamespace(), notice)
+
+    assert cap == 100
+    assert len(log.notifications) == cap
+    assert log.dropped == 7
+    assert more_notifications_line(7) == "... and 7 more device notification(s), not kept"
 
 
 # --- notifications ---------------------------------------------------------------
