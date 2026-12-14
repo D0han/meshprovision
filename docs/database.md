@@ -153,32 +153,35 @@ otherwise reported by fingerprint only, never its raw material;
   the link are still found through that same link, and age out or are
   replaced from there.
 - Opening the database in LibreOffice Calc, resizing columns, and saving
-  is safe — including adding your own comments to a cell, which will not
-  corrupt that cell's value. Every header cell carries its column's
-  description as a built-in Calc comment (visible on hover); that
-  comment is documentation only. A comment you add to a cell is ignored
-  *and not preserved*: the next `mesh` command that saves the file
-  rebuilds every cell from scratch, silently dropping it. Write anything
-  you want to keep into the `notes` column instead — that value round-trips
-  normally, like any other cell.
-- The same rebuild keeps only the `Nodes` and `Keys` sheets and their
-  columns, so mesh will not save over anything else: a sheet you added; a
-  value in a cell right of a sheet's last column, however far down,
-  including a column you gave a title in row 1; a drawing, image, text
-  box or chart; or the hidden cells of a merge right of the last column. A
-  command that only reads the database loads it and warns, naming the
-  sheet or cell (for example `Inventory.A1`, or just `Nodes` for a
-  drawing), and `mesh db verify` reports it as an `extra_content` error.
-  Every command that writes the database refuses it with exit code 4 when
-  it opens the file, before it changes anything or talks to a device: move
-  that content to another file (or into `notes`), save, and run the
-  command again. An empty sheet, blank cells (formatted or not) and
-  comments do not count. `mesh db restore` still works, since it keeps the
-  file it replaces as a backup. A column inserted between mesh's own
-  columns, or one of them renamed or moved, is still a header error that
-  every command refuses. Merging cells inside mesh's own columns is not
-  flagged: mesh reads the merged cell's value and drops what the merge
-  hid, without a warning.
+  is safe. Every header cell carries its column's description as a
+  built-in Calc comment (visible on hover); that comment is documentation
+  only, and mesh writes it afresh on every save. A comment you add to a
+  cell does not corrupt that cell's value, but it is not kept either:
+  write anything you want to keep into the `notes` column instead — that
+  value round-trips normally, like any other cell.
+- The `notes` column is the only place in the file for your own content.
+  Every save rebuilds the file from the `Nodes` and `Keys` columns alone,
+  so mesh will not save over anything else: a sheet you added; a value in
+  a cell right of a sheet's last column, however far down, including a
+  column you gave a title in row 1; a comment you added (anywhere); a
+  drawing, image, text box or chart; or a value a merge hid (inside or
+  right of mesh's columns: mesh reads the merged cell and nothing it
+  covers). A command that only reads the database loads it and warns,
+  naming the sheet or cell (for example `Inventory.A1`, or just `Nodes`
+  for a drawing), and `mesh db verify` reports it as an `extra_content`
+  error. Every command that writes the database refuses it with exit code
+  4 when it opens the file, before it changes anything or talks to a
+  device: move what you want to keep into `notes` or another file, delete
+  the rest, save, and run the command again. Or run the command with
+  `--discard-extra-content`: it first copies the file as it is into the
+  backup directory (pruning nothing), says what its save will delete and
+  where the copy is, and its save then deletes that content (see
+  [Content mesh does not keep](commands.md#content-mesh-does-not-keep)).
+  An empty sheet, blank cells (formatted or not) and an empty merge do
+  not count. `mesh db restore` still works, since it keeps the file it
+  replaces as a backup. A column inserted between mesh's own columns, or
+  one of them renamed or moved, is still a header error that every
+  command refuses.
 
 ### Recovering from a bad hand-edit
 

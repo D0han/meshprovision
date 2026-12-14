@@ -232,6 +232,7 @@ mesh provision --port /dev/ttyUSB0 --enroll
 | `--force-regenerate-key` | Regenerate the node keypair unconditionally |
 | `--rename` | Allow renaming an already-provisioned node |
 | `--no-reconnect` | Verify writes against the in-memory interface only (weaker guarantee) |
+| `--discard-extra-content` | Save even though the database holds content mesh does not keep; the save deletes it, after a backup of the file as it is now (see [Content mesh does not keep](#content-mesh-does-not-keep)) |
 | `--json` | Emit JSON instead of human text |
 
 `--no-reconnect` is a deliberately **weaker** guarantee: writes are
@@ -472,7 +473,10 @@ anyway) and `changes`, each with `section`, `field`, `current`,
 `firmware_value` (the value the firmware is expected to hold in place
 of `desired`, which the verify also accepts; `null` when none). Each of
 `warnings` has `code`, `message`, `section` and `field` (`null` when the
-warning has none).
+warning has none). `discarded_extra_content` is `null`, or with
+`--discard-extra-content` over a database holding content mesh does not
+keep, `places` and `backup` (see
+[Content mesh does not keep](#content-mesh-does-not-keep)).
 
 **Plan warnings.** Every warning the plan prints has one of these codes
 (`warnings[].code` in `--json`); none of them stops the run:
@@ -594,8 +598,12 @@ mesh adopt --from-backup profile.cfg --from-backup nodedb.json --yes
 | `--dry-run` | Print the report without writing to the database |
 | `-y`, `--yes` | Assume yes to every confirmation |
 | `--json` | Emit JSON instead of human text |
+| `--discard-extra-content` | Save even though the database holds content mesh does not keep; the save deletes it, after a backup of the file as it is now (see [Content mesh does not keep](#content-mesh-does-not-keep)) |
 | `--force` | Re-adopt (demote) a node that is currently `management=template`; with `--from-backup`, also proceeds despite conflicting node-id evidence (see below) |
 | `--show-admin-keys` | Print the `mesh admin import` command (and the raw base64) for each admin key the device reports that isn't already registered under a real ref |
+
+With `--json`, the report document also carries `discarded_extra_content`
+(see [Content mesh does not keep](#content-mesh-does-not-keep)).
 
 `mesh adopt` also records the node's own keypair — its public half
 always, and its private half too when the device exposes one — the same
@@ -1720,7 +1728,8 @@ mesh admin list --json
   accepts and honors every option in `mesh provision`'s table above
   except `--rename`
   (`--dry-run`, `--enroll`, `--allow-lockdown`, `--allow-weak-admin-key`,
-  `--force-regenerate-key`, `--no-reconnect`, `-y`/`--yes`, `--json`) in
+  `--force-regenerate-key`, `--no-reconnect`, `--discard-extra-content`,
+  `-y`/`--yes`, `--json`) in
   addition to its own `--ref`
   -- including the admin-key-rotation refusal above: bootstrapping a node
   whose recorded key already backs an admin ref is refused the same way,
@@ -1776,7 +1785,10 @@ mesh admin list --json
   runs on them again. `--dry-run` runs every one of those checks and
   reports the outcome (including a refusal) without registering anything,
   matching `provision`/`adopt`/`admin bootstrap`'s existing `--dry-run`
-  convention.
+  convention. `--discard-extra-content` saves over content mesh does not
+  keep (see [Content mesh does not keep](#content-mesh-does-not-keep)).
+  `--json` prints `registered` (each `ref`, `key_ref`, `fingerprint`),
+  `skipped`, `dry_run` and `discarded_extra_content`.
 - `list` covers the template's `admin_nodes`, plus any other admin ref an
   active (not archived) node authorizes; a key registered with `import`
   that neither lists is not shown (`mesh db verify` still audits it). It
@@ -1822,6 +1834,7 @@ mesh db renumber deadbe01 3a7c19e2
 | `--known-good` (`restore`) | Restore the known-good safety copy instead of naming a `BACKUP` path — mutually exclusive with it. Refused, before touching the database, when the copy's recorded provenance is not verified (see [Recovering from a bad hand-edit](database.md#recovering-from-a-bad-hand-edit)); a `BACKUP` path is never provenance-checked |
 | `-y`/`--yes` (`restore`, `forget`, `renumber`) | Assume yes to the confirmation |
 | `--force` (`renumber`) | Move the row even when `NEW` is not the id derived from a key `OLD` is known to hold (the other guards still apply) |
+| `--discard-extra-content` (`forget`, `renumber`) | Save even though the database holds content mesh does not keep; the save deletes it, after a backup of the file as it is now (see [Content mesh does not keep](#content-mesh-does-not-keep)) |
 | `--json` | Emit JSON instead of human text |
 
 With `--json`, each subcommand prints one document. A path is printed as
@@ -1836,7 +1849,7 @@ them with care:
 | `backup --list` | `backups` (each `path`, `created_at`, `size_bytes`); `known_good` (the same and `provenance`) when there is one; `legacy_backup_notice` when backups sit in an old location |
 | `restore` | `target`, `restored_from`, `pre_restore_backup` |
 | `list` | `nodes` (each `node_id`, `short_name`, `long_name`, `hw_model`, `firmware_type`, `firmware_version`, `management`, `region`, `role`, `authorized_admin_keys`, `notes`, `archived_at`) |
-| `forget` | `node_id`, `archived_at` |
+| `forget` | `node_id`, `archived_at`, `discarded_extra_content` |
 | `renumber` | see below |
 
 - `verify` layers cross-reference checks, a weak-key audit over every key
@@ -1861,9 +1874,10 @@ them with care:
   critical, else `4` for an error (or, with `--strict`, a warning), else
   `0`. Content outside the `Nodes`/`Keys`
   columns (a sheet you added, a cell right of a sheet's last column, a
-  drawing or image) is an **error**, `extra_content`: a save would delete it, so every command
-  that writes the database refuses it (see
-  [Hand-editing tips](database.md#hand-editing-tips)).
+  comment, a drawing or image, a value a merge hid) is an **error**,
+  `extra_content`: a save would delete it, so every command that writes
+  the database refuses it unless run with `--discard-extra-content` (see
+  [Content mesh does not keep](#content-mesh-does-not-keep)).
 - `backup` writes only into the backup directory and never rewrites the
   database itself.
 - `restore` replaces the live database with another file, so unlike
@@ -1927,7 +1941,31 @@ them with care:
   newer than `OLD`'s is kept.
   `--json`: `old`, `new`, `keys`, `referencing` (the rows whose
   references changed), `note`, `pending_keypair` (its new path or
-  `null`) and `region_memo` (the region moved or `null`).
+  `null`), `region_memo` (the region moved or `null`) and
+  `discarded_extra_content`.
+
+### Content mesh does not keep
+
+Every save rebuilds the database from the `Nodes` and `Keys` columns. The
+`Nodes` sheet's `notes` column is the place for your own text; anything
+else is deleted by the next save: another sheet with content, a cell
+right of a sheet's last column, a comment (other than the column
+descriptions mesh writes on the header row), a drawing, image, text box
+or chart, or a value a merge hid. Read-only commands load such a file and
+warn; `mesh db verify` reports it as an `extra_content` error. Every
+command that writes the database (`mesh provision`, `mesh admin
+bootstrap`, `mesh admin import`, `mesh adopt`, `mesh db forget`, `mesh db
+renumber`) refuses it with exit code `4` when it opens the file, before
+it changes anything or talks to a device, unless run with
+`--discard-extra-content`. With that flag, the command first copies the
+file as it is into its backup directory (the same place and naming as
+`mesh db backup`, and pruning nothing), warns which content the save
+deletes and where that copy is, and then runs as usual: its save, if it
+gets to one, deletes the content. With `--json`, the command's document
+reports `discarded_extra_content`: `null` when nothing is discarded (the
+flag not given, `--dry-run`, or nothing to discard; no backup is taken
+then), else `places` (each `"<cell> (<what>)"`, as the refusal names
+them) and `backup` (the copy's path).
 
 ## `mesh peers`
 

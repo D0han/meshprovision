@@ -38,6 +38,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   a sub-GHz-only board (`RAK4631`, `HELTEC_V3`, `HELTEC_WSL_V3`,
   `HELTEC_MESH_NODE_T114`, `T_ECHO`, `TBEAM`, `TRACKER_T1000_E`), sub-GHz
   on `BETAFPV_2400_TX`. Other boards are not checked.
+- `--discard-extra-content` on every command that writes the database
+  (`mesh provision`, `mesh admin bootstrap`, `mesh admin import`, `mesh
+  adopt`, `mesh db forget`, `mesh db renumber`): instead of refusing a
+  database holding content mesh does not keep, the command first copies the
+  file as it is into its backup directory (pruning nothing), warns what its
+  save will delete and where the copy is, and its save then deletes it.
+  `--json` reports `discarded_extra_content` (`null`, or `places` and
+  `backup`). The refusal's hint names the flag.
 - `mesh remote diff --dry-run NODE`: an offline estimate of what reading a
   node's configuration over the mesh would cost and whether it would be
   allowed. It sends nothing and opens no device or network connection: it
@@ -473,6 +481,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- Only the `Nodes` sheet's `notes` column is kept for the operator's own
+  text. A comment you add to a cell (anywhere but mesh's own header-row
+  column descriptions) and a value a merge hid inside mesh's own columns
+  are now `extra_content` too: read commands warn, `mesh db verify`
+  reports an error, and write commands refuse the database unless run with
+  `--discard-extra-content`. A save deleted both before, without a word.
 - [Firmware 2.8](docs/firmware-compatibility.md) is checked against the
   firmware source at release 2.8.3 and `develop` 1620563: the node-identity
   points are re-verified there, and it records what is new (a renumbered
