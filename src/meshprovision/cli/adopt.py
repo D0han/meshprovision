@@ -69,7 +69,6 @@ from meshprovision.provisioning.pipeline import adopt_would_rotate_admin_key, no
 from meshprovision.provisioning.renumbered import (
     refuse_key_held_elsewhere,
     refuse_renumbered,
-    refuse_renumbered_pending,
 )
 
 if TYPE_CHECKING:
@@ -725,8 +724,7 @@ def adopt(
 
         existing = db.nodes.find(live.node_id)
         if existing is None:
-            refuse_renumbered(live, nodes=db.nodes, keys=db.keys)
-            refuse_renumbered_pending(live, db_path=db.path, nodes=db.nodes)
+            refuse_renumbered(live, nodes=db.nodes, keys=db.keys, db_path=db.path)
             refuse_key_held_elsewhere(live, nodes=db.nodes, keys=db.keys)
         if existing is not None and existing.is_archived:
             raise NodeArchivedError(

@@ -326,13 +326,19 @@ def _hardware_renumbered_error(record: NodeRecord, live: LiveConfig) -> NodeRenu
     )
 
 
-def refuse_renumbered(live: LiveConfig, *, nodes: NodeRepository, keys: KeyRepository) -> None:
+def refuse_renumbered(
+    live: LiveConfig, *, nodes: NodeRepository, keys: KeyRepository, db_path: Path
+) -> None:
     """Refuse a device that is a renumbered database node.
 
-    By its public key (:func:`renumbered_row`), else by its hardware id
-    (:func:`renumbered_by_hardware`). A key match whose recorded hardware
-    id differs from the device's still refuses, saying so: it may be a
-    clone of the key on other hardware.
+    By its public key (:func:`renumbered_row`), else by the pending keypair
+    of a live row it holds (:func:`refuse_renumbered_pending`), else by its
+    hardware id (:func:`renumbered_by_hardware`). A key match whose recorded
+    hardware id differs from the device's still refuses, saying so: it may
+    be a clone of the key on other hardware. The pending keypair comes
+    before the hardware id: an interrupted key write leaves the row's
+    device_id matching too, and only the pending story says the key is
+    proven (``mesh db renumber`` without ``--force``).
 
     Call only when the device's id has no row of its own.
 
@@ -340,6 +346,7 @@ def refuse_renumbered(live: LiveConfig, *, nodes: NodeRepository, keys: KeyRepos
         live: The device's live configuration.
         nodes: The node repository.
         keys: The key repository.
+        db_path: The database's path (the pending keypairs sit beside it).
 
     Raises:
         NodeRenumberedError: If the device is one.
@@ -358,6 +365,7 @@ def refuse_renumbered(live: LiveConfig, *, nodes: NodeRepository, keys: KeyRepos
         else:
             evidence = SAME_KEY_EVIDENCE
         raise renumbered_error(record.node, live.node_id, evidence=evidence)
+    refuse_renumbered_pending(live, db_path=db_path, nodes=nodes)
     by_hardware = renumbered_by_hardware(live, nodes=nodes)
     if by_hardware is not None:
         raise _hardware_renumbered_error(by_hardware, live)

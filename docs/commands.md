@@ -544,7 +544,8 @@ the device says about itself during the connection (see [Firmware
   whose hardware id is one active row's is refused like a renumbered node
   (exit code 5), naming `mesh db renumber OLD NEW --force` (or, if the
   board now serves as another node, clearing that row's `device_id`
-  cell); a device holding a row's key but reporting another hardware id
+  cell), unless it holds that row's pending keypair: then the refusal is
+  the interrupted run's, naming the command without `--force`; a device holding a row's key but reporting another hardware id
   is still refused, and the message says it may be a clone of the key; a
   hardware id that differs from the row's under the same node id is the
   `device_id_changed` warning (not a refusal: firmware 2.7 derived the id

@@ -330,7 +330,7 @@ def _gather_plan_inputs(
 
     record = db.nodes.find(live.node_id)
     if record is None:
-        refuse_renumbered(live, nodes=db.nodes, keys=db.keys)
+        refuse_renumbered(live, nodes=db.nodes, keys=db.keys, db_path=db.path)
         refuse_key_held_elsewhere(live, nodes=db.nodes, keys=db.keys)
     detection = detect.classify(live, db_entry=record)
     ctx.info(detection.summary())

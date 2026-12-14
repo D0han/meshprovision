@@ -3,20 +3,29 @@
 from __future__ import annotations
 
 import json
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import TYPE_CHECKING
 
 import pytest
 from meshtastic.protobuf import mesh_pb2
 
-from meshprovision.db import ods
+from meshprovision.crypto.keys import generate_keypair
+from meshprovision.db import ods, pending_keys
+from meshprovision.db.keys import KeyRecord
 from meshprovision.db.nodes import NodeRecord
+from meshprovision.db.schema import KeyOrigin, ManagementMode
+from meshprovision.nodeid import NodeId, key_derived_id
 from meshprovision.provisioning import detect, fromradio_capture
+from meshprovision.provisioning.renumbered import PENDING_KEY_EVIDENCE
 from tests.e2e.conftest import FakeMeshInterface, invoke
 
 if TYPE_CHECKING:
+    from collections.abc import Callable
+
     from click.testing import CliRunner
 
+    from meshprovision.crypto.keys import KeyPair
     from tests.e2e.conftest import DeviceBus
 
 pytestmark = pytest.mark.e2e
@@ -127,3 +136,53 @@ def test_a_new_id_on_a_recorded_board_is_refused_as_renumbered(
 
     assert result.exit_code == 5, result.stderr
     assert "mesh db renumber deadbe01 cafe0002 --force" in result.stderr
+
+
+@pytest.mark.parametrize("command", ["provision", "adopt"])
+def test_an_interrupted_2_8_key_write_on_a_recorded_board_tells_the_pending_key_story(
+    runner: CliRunner,
+    env: dict[str, str],
+    bus: DeviceBus,
+    seed_db: Callable[..., Path],
+    keypair: KeyPair,
+    command: str,
+) -> None:
+    """R81 L1: the matching device_id hid the pending keypair and steered to --force."""
+    old = NodeId.from_hex("deadbe01")
+    pub, priv = KeyRecord.for_keypair(old.hex, keypair, origin=KeyOrigin.GENERATED)
+    db_path = seed_db(
+        nodes=[
+            NodeRecord(
+                node_id=old.hex,
+                management=ManagementMode.TEMPLATE,
+                short_name="MT01",
+                long_name="Roof MT01",
+                device_id=_HW.hex(),
+            )
+        ],
+        keys=[pub, priv],
+    )
+    pending = generate_keypair()
+    pending_keys.write_pending(db_path, old, pending, now=datetime.now(UTC))
+    new = key_derived_id(pending.public)
+    iface = bus.use(
+        FakeMeshInterface(
+            new.hex,
+            short_name="MT01",
+            long_name="Roof MT01",
+            firmware_version="2.8.0.47db0e3",
+            derive_id_from_key=True,
+        )
+    )
+    iface.localNode.localConfig.security.public_key = pending.public
+    iface.localNode.localConfig.security.private_key = pending.private.reveal()
+    iface.localNode.localConfig.lora.region = 3
+    iface.myInfo.device_id = _HW
+
+    result = invoke(runner, [command, "--port", "/dev/ttyFAKE0", "--dry-run"], env)
+
+    assert result.exit_code == 5, result.stderr
+    assert PENDING_KEY_EVIDENCE in result.stderr
+    assert f"`mesh db renumber {old.hex} {new.hex}`" in result.stderr
+    assert "--force" not in result.stderr
+    assert "hardware recorded for" not in result.stderr

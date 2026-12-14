@@ -9,6 +9,7 @@ from typing import TYPE_CHECKING, Final
 
 import pytest
 
+from meshprovision.db import pending_keys
 from meshprovision.db.keys import KeyRecord, KeyRepository
 from meshprovision.db.nodes import NodeRecord, NodeRepository
 from meshprovision.db.pending_keys import PendingKeypair
@@ -45,6 +46,7 @@ pytestmark = pytest.mark.unit
 
 _OLD: Final = NodeId.from_hex("deadbe01")
 _EARLIER: Final = datetime(2026, 1, 1, tzinfo=UTC)
+_NO_DB: Final = Path("/nonexistent/nodes_db.ods")
 
 
 def _live(
@@ -106,7 +108,7 @@ def test_the_row_holding_the_devices_key_under_its_old_id_is_found(
     assert record is not None
     assert record.short_name == "AB01"
     with pytest.raises(NodeRenumberedError) as caught:
-        refuse_renumbered(live, nodes=nodes, keys=keys)
+        refuse_renumbered(live, nodes=nodes, keys=keys, db_path=_NO_DB)
     assert caught.value.old == _OLD.display
     assert caught.value.new == key_derived_id(keypair.public).display
     assert SAME_KEY_EVIDENCE in caught.value.message
@@ -124,7 +126,7 @@ def test_a_device_whose_id_is_not_derived_from_its_key_is_no_renumber(
     live = _live(make_live, keypair, NodeId.from_hex("cafe0002"))
 
     assert renumbered_row(live, nodes=nodes, keys=keys) is None
-    refuse_renumbered(live, nodes=nodes, keys=keys)
+    refuse_renumbered(live, nodes=nodes, keys=keys, db_path=_NO_DB)
 
 
 def test_a_device_without_a_key_is_no_renumber(
@@ -563,7 +565,7 @@ def test_a_device_with_a_rows_hardware_id_under_a_new_id_is_refused(
     live = dataclasses.replace(_live(make_live, keypair, new), device_id=_HW)
 
     with pytest.raises(NodeRenumberedError) as caught:
-        refuse_renumbered(live, nodes=nodes, keys=keys)
+        refuse_renumbered(live, nodes=nodes, keys=keys, db_path=_NO_DB)
 
     assert (caught.value.old, caught.value.new) == (_OLD.display, new.display)
     assert f"same device_id {_HW}" in caught.value.message
@@ -585,7 +587,7 @@ def test_a_native_node_s_hardware_id_never_refuses(
     new = key_derived_id(keypair.public)
     live = dataclasses.replace(_live(make_live, keypair, new), device_id=_HW, hw_model="PORTDUINO")
 
-    refuse_renumbered(live, nodes=nodes, keys=keys)
+    refuse_renumbered(live, nodes=nodes, keys=keys, db_path=_NO_DB)
 
 
 @pytest.mark.parametrize(
@@ -610,7 +612,7 @@ def test_no_hardware_renumber_without_exactly_one_matching_row(
         _live(make_live, keypair, key_derived_id(keypair.public)), device_id=reported
     )
 
-    refuse_renumbered(live, nodes=nodes, keys=keys)
+    refuse_renumbered(live, nodes=nodes, keys=keys, db_path=_NO_DB)
 
 
 def test_an_archived_rows_hardware_id_is_no_renumber(
@@ -624,7 +626,7 @@ def test_an_archived_rows_hardware_id_is_no_renumber(
         _live(make_live, keypair, key_derived_id(keypair.public)), device_id=_HW
     )
 
-    refuse_renumbered(live, nodes=nodes, keys=keys)
+    refuse_renumbered(live, nodes=nodes, keys=keys, db_path=_NO_DB)
 
 
 @pytest.mark.parametrize(
@@ -649,6 +651,28 @@ def test_a_key_match_says_what_the_hardware_id_adds(
     )
 
     with pytest.raises(NodeRenumberedError) as caught:
-        refuse_renumbered(live, nodes=nodes, keys=keys)
+        refuse_renumbered(live, nodes=nodes, keys=keys, db_path=_NO_DB)
 
     assert expected in caught.value.message
+
+
+def test_a_held_pending_keypair_outranks_a_matching_hardware_id(
+    make_live: Callable[..., LiveConfig],
+    nodes: NodeRepository,
+    keys: KeyRepository,
+    keypair: KeyPair,
+    tmp_path: Path,
+) -> None:
+    """R81 L1: an interrupted key write leaves device_id matching too; the key is proven."""
+    db_path = tmp_path / "nodes_db.ods"
+    _row(nodes, _OLD.hex, device_id=_HW)
+    pending_keys.write_pending(db_path, _OLD, keypair, now=_EARLIER)
+    new = key_derived_id(keypair.public)
+    live = dataclasses.replace(_live(make_live, keypair, new), device_id=_HW)
+
+    with pytest.raises(NodeRenumberedError) as caught:
+        refuse_renumbered(live, nodes=nodes, keys=keys, db_path=db_path)
+
+    assert PENDING_KEY_EVIDENCE in caught.value.message
+    assert caught.value.hint is not None
+    assert caught.value.hint.endswith(f"`{renumber_command(_OLD, new)}`")
