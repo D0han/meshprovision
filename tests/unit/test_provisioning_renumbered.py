@@ -547,8 +547,8 @@ def test_only_a_foreign_plan_warns_about_same_name_rows(
     assert all(w.code != "name_matches_active_row" for w in build_plan(inputs).warnings)
 
 
-_HW: Final = "0123456789abcdef" * 2
-_OTHER_HW: Final = "fedcba9876543210" * 2
+_HW: Final = "0123456789abcdef" * 2  # pragma: allowlist secret
+_OTHER_HW: Final = "fedcba9876543210" * 2  # pragma: allowlist secret
 
 
 def test_a_device_with_a_rows_hardware_id_under_a_new_id_is_refused(
