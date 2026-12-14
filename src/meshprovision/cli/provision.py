@@ -97,7 +97,6 @@ from meshprovision.provisioning.renumbered import (
     refuse_key_held_elsewhere,
     refuse_renumbered,
     region_first_refusal,
-    renumbered_pending,
     same_name_rows,
 )
 
@@ -238,7 +237,12 @@ class _GatheredPlanInputs(NamedTuple):
 
 
 def _load_pending(
-    ctx: CliContext, db: DbSession, live: detect.LiveConfig, *, has_row: bool
+    ctx: CliContext,
+    db: DbSession,
+    live: detect.LiveConfig,
+    *,
+    has_row: bool,
+    renumbered: PendingKeypair | None,
 ) -> PendingKeypair | None:
     """Load the node's pending keypair, or one it holds that is filed under its old id.
 
@@ -250,6 +254,9 @@ def _load_pending(
             filed under another id is taken only when that id has no row
             at all (``mesh db renumber`` moved the row but could not move
             the file), and is never a reason to refuse.
+        renumbered: For a node without a row, what
+            :func:`~meshprovision.provisioning.renumbered.refuse_renumbered`
+            already found, so the pending files are searched once.
 
     Returns:
         The pending keypair filed under the node's id; else one it holds
@@ -259,20 +266,16 @@ def _load_pending(
         :func:`~meshprovision.provisioning.renumbered.renumbered_pending`
         and :func:`~meshprovision.provisioning.renumbered.left_behind_pending`);
         else ``None``.
-
-    Raises:
-        NodeRenumberedError: If the node has no row and the keypair it holds
-            is filed under an id that still has a live row.
     """
     pending = pending_keys.load_pending(db.path, live.node_id)
     public, private = live.security.real_public_key, live.security.real_private_key
     if pending is not None or public is None or private is None:
         return pending
-    held = pending_keys.find_pending_holding(db.path, public=public, private=private)
     if has_row:
+        held = pending_keys.find_pending_holding(db.path, public=public, private=private)
         found = left_behind_pending(live, held, nodes=db.nodes)
     else:
-        found = renumbered_pending(live, held, nodes=db.nodes)
+        found = renumbered
     if found is not None:
         ctx.info(
             f"The device holds the pending keypair of {found.node_id.display} and reports the id "
@@ -329,8 +332,9 @@ def _gather_plan_inputs(
     live = detect.read_live_config(iface)
 
     record = db.nodes.find(live.node_id)
+    renumbered: PendingKeypair | None = None
     if record is None:
-        refuse_renumbered(live, nodes=db.nodes, keys=db.keys, db_path=db.path)
+        renumbered = refuse_renumbered(live, nodes=db.nodes, keys=db.keys, db_path=db.path)
         refuse_key_held_elsewhere(live, nodes=db.nodes, keys=db.keys)
     detection = detect.classify(live, db_entry=record)
     ctx.info(detection.summary())
@@ -375,7 +379,7 @@ def _gather_plan_inputs(
     # have left a keypair on disk that the device still holds. Both halves
     # must match exactly -- the private half is what proves this is the
     # device the pending keypair was actually written to.
-    pending = _load_pending(ctx, db, live, has_row=record is not None)
+    pending = _load_pending(ctx, db, live, has_row=record is not None, renumbered=renumbered)
     pending_matches = (
         pending is not None
         and live.security.public_key is not None

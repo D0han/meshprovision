@@ -25,6 +25,7 @@ from meshprovision.db.schema import KeyOrigin, KeyType, ManagementMode
 from meshprovision.errors import AtomicWriteError, ExitCode
 from meshprovision.nodeid import NodeId, key_derived_id
 from meshprovision.provisioning import apply as apply_mod
+from meshprovision.provisioning import renumbered as renumbered_mod
 from tests.e2e.conftest import FakeMeshInterface, db_fingerprint, invoke
 
 if TYPE_CHECKING:
@@ -371,7 +372,18 @@ def test_an_interrupted_factory_provisioning_is_recovered_under_the_new_id(
     env: dict[str, str],
     bus: DeviceBus,
     db_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    searches: list[Path] = []
+    search = pending_keys.find_pending_holding
+
+    def _counted(path: Path, **kwargs: bytes) -> object:
+        searches.append(path)
+        return search(path, **kwargs)  # type: ignore[arg-type]
+
+    # R82: refuse_renumbered's search is reused, never repeated.
+    monkeypatch.setattr(pending_keys, "find_pending_holding", _counted)
+    monkeypatch.setattr(renumbered_mod, "find_pending_holding", _counted)
     pending = generate_keypair()
     pending_keys.write_pending(db_path, _OLD, pending, now=datetime.now(tz=UTC))
     new = key_derived_id(pending.public)
@@ -382,6 +394,7 @@ def test_an_interrupted_factory_provisioning_is_recovered_under_the_new_id(
 
     assert result.exit_code == 0, result.stderr
     assert f"holds the pending keypair of {_OLD.display}" in result.stderr
+    assert len(searches) == 1
     loaded = ods.load_database(db_path)
     assert [row["node_id"] for row in loaded.nodes] == [new.hex]
     records = {row["key_ref"]: KeyRecord.from_row(row) for row in loaded.keys}

@@ -328,7 +328,7 @@ def _hardware_renumbered_error(record: NodeRecord, live: LiveConfig) -> NodeRenu
 
 def refuse_renumbered(
     live: LiveConfig, *, nodes: NodeRepository, keys: KeyRepository, db_path: Path
-) -> None:
+) -> PendingKeypair | None:
     """Refuse a device that is a renumbered database node.
 
     By its public key (:func:`renumbered_row`), else by the pending keypair
@@ -348,6 +348,11 @@ def refuse_renumbered(
         keys: The key repository.
         db_path: The database's path (the pending keypairs sit beside it).
 
+    Returns:
+        The pending keypair to recover under the device's id, as
+        :func:`refuse_renumbered_pending` finds it, so a caller need not
+        search the pending files again; ``None`` when there is none.
+
     Raises:
         NodeRenumberedError: If the device is one.
     """
@@ -365,10 +370,11 @@ def refuse_renumbered(
         else:
             evidence = SAME_KEY_EVIDENCE
         raise renumbered_error(record.node, live.node_id, evidence=evidence)
-    refuse_renumbered_pending(live, db_path=db_path, nodes=nodes)
+    recovered = refuse_renumbered_pending(live, db_path=db_path, nodes=nodes)
     by_hardware = renumbered_by_hardware(live, nodes=nodes)
     if by_hardware is not None:
         raise _hardware_renumbered_error(by_hardware, live)
+    return recovered
 
 
 def renumbered_pending(
@@ -492,25 +498,32 @@ def _keeps_its_id(plan: ChangePlan, live: LiveConfig) -> bool:
     )
 
 
-def refuse_renumbered_pending(live: LiveConfig, *, db_path: Path, nodes: NodeRepository) -> None:
+def refuse_renumbered_pending(
+    live: LiveConfig, *, db_path: Path, nodes: NodeRepository
+) -> PendingKeypair | None:
     """Refuse a device that holds the pending keypair of a live row and reports its derived id.
 
-    For ``mesh adopt``, which never recovers a pending keypair: a device
-    an interrupted ``mesh provision`` renumbered is that row's node, and
-    adopting it would record one device under two rows. Call only when the
-    device's id has no row of its own.
+    Part of :func:`refuse_renumbered`, for ``mesh provision`` and ``mesh adopt``
+    alike: a device an interrupted ``mesh provision`` renumbered is that row's
+    node, and treating it as a new one would record one device under two rows.
+    Call only when the device's id has no row of its own.
 
     Args:
         live: The device's live configuration.
         db_path: The database's path (the pending keypairs sit beside it).
         nodes: The node repository.
 
+    Returns:
+        The pending keypair to recover under the device's id (see
+        :func:`renumbered_pending`), or ``None``. ``mesh provision`` recovers
+        it; ``mesh adopt`` never recovers a pending keypair.
+
     Raises:
         NodeRenumberedError: If the device is one (see :func:`renumbered_pending`).
     """
     public, private = live.security.real_public_key, live.security.real_private_key
     if public is None or private is None:
-        return
-    renumbered_pending(
+        return None
+    return renumbered_pending(
         live, find_pending_holding(db_path, public=public, private=private), nodes=nodes
     )
