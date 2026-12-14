@@ -42,6 +42,8 @@ _TYPE = mesh_pb2.ClientNotification
         pytest.param(b"", "", id="empty"),
         pytest.param(bytes(16), "", id="all-zero-lockdown"),
         pytest.param(bytes(17), "", id="too-long"),
+        pytest.param(b"\x01" * 16, "01" * 16, id="sixteen-bytes"),
+        pytest.param(b"\x01" * 17, "", id="seventeen-nonzero-bytes"),
         pytest.param(b"\xaa\xbb\xcc\xdd\xee\xff" + bytes(10), "aabbccddeeff" + "00" * 10, id="mac"),
     ],
 )

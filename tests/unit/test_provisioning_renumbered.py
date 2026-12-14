@@ -676,3 +676,49 @@ def test_a_held_pending_keypair_outranks_a_matching_hardware_id(
     assert PENDING_KEY_EVIDENCE in caught.value.message
     assert caught.value.hint is not None
     assert caught.value.hint.endswith(f"`{renumber_command(_OLD, new)}`")
+
+
+@pytest.mark.parametrize("recorded", [_HW, _OTHER_HW])
+def test_a_native_node_s_key_match_never_cites_its_hardware_id(
+    make_live: Callable[..., LiveConfig],
+    nodes: NodeRepository,
+    keys: KeyRepository,
+    keypair: KeyPair,
+    recorded: str,
+) -> None:
+    """R81 T7: a Portduino id proves nothing, so neither corroboration nor a clone claim."""
+    _row(nodes, _OLD.hex, device_id=recorded)
+    _key(keys, _OLD.hex, keypair.public)
+    live = dataclasses.replace(
+        _live(make_live, keypair, key_derived_id(keypair.public)),
+        device_id=_HW,
+        hw_model="PORTDUINO",
+    )
+
+    with pytest.raises(NodeRenumberedError) as caught:
+        refuse_renumbered(live, nodes=nodes, keys=keys, db_path=_NO_DB)
+
+    assert f"({SAME_KEY_EVIDENCE}) now reporting" in caught.value.message
+
+
+def test_a_key_match_on_other_hardware_says_the_row_must_not_move(
+    make_live: Callable[..., LiveConfig],
+    nodes: NodeRepository,
+    keys: KeyRepository,
+    keypair: KeyPair,
+) -> None:
+    """R81 T8: the whole clone warning, CVE and all."""
+    _row(nodes, _OLD.hex, device_id=_OTHER_HW)
+    _key(keys, _OLD.hex, keypair.public)
+    live = dataclasses.replace(
+        _live(make_live, keypair, key_derived_id(keypair.public)), device_id=_HW
+    )
+
+    with pytest.raises(NodeRenumberedError) as caught:
+        refuse_renumbered(live, nodes=nodes, keys=keys, db_path=_NO_DB)
+
+    assert (
+        f"({SAME_KEY_EVIDENCE}, but device_id {_HW}, not the recorded {_OTHER_HW}: if it is "
+        "not the same board, it is a clone of the key (CVE-2025-52464), and the row must not "
+        "move) now reporting"
+    ) in caught.value.message

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import dataclasses
 import json
 
 import pytest
@@ -18,7 +19,11 @@ from meshprovision.provisioning.plan import (
     PlanInputs,
     build_plan,
 )
-from meshprovision.provisioning.plan_admin_keys import ResolvedAdminKey
+from meshprovision.provisioning.plan_admin_keys import (
+    ResolvedAdminKey,
+    plan_admin_key_material,
+    refuse_no_usable_admin_key,
+)
 from meshprovision.provisioning.plan_types import ChangePlan
 from tests.unit.conftest import make_security, with_admin_and_lockdown
 
@@ -946,3 +951,54 @@ def test_all_weak_under_lockdown_keeps_the_lockdown_refusal(
 
     with pytest.raises(LockdownRefusedError):
         build_plan(inputs)
+
+
+_OFFER_FLAG = (
+    "Replace those keys (`mesh admin import --overwrite <REF>=<BASE64>`) or list an admin key "
+    "that passes in admin_nodes; or pass --allow-weak-admin-key to authorize them anyway (never "
+    "an all-zero or small-order key)."
+)
+_NO_FLAG = (
+    "Replace those keys (`mesh admin import --overwrite <REF>=<BASE64>`) or list an admin key "
+    "that passes in admin_nodes; no flag authorizes an all-zero or small-order key."
+)
+
+
+def test_a_mixed_weak_set_offers_the_flag_when_any_key_could_take_it(
+    make_live, template, make_admin_key
+) -> None:
+    """R81 T11: one overridable key is enough for the flag to help (any, not all)."""
+    weak = make_admin_key("WEAK", audit_ok=False, audit_overridable=True)
+    zero = make_admin_key("ZERO", audit_ok=False, audit_overridable=False)
+
+    with pytest.raises(WeakAdminKeysRefusedError) as excinfo:
+        build_plan(_all_weak_inputs(make_live, template, weak, zero))
+
+    assert excinfo.value.overridable is True
+    assert excinfo.value.hint == _OFFER_FLAG
+
+
+def test_the_refusal_never_offers_the_flag_it_was_given(
+    make_live, template, make_admin_key
+) -> None:
+    """R81 T11: a plan the flag did not rescue must not suggest the flag again."""
+    weak = make_admin_key("WEAK", audit_ok=False, audit_overridable=True)
+    without = _all_weak_inputs(make_live, template, weak)
+    with_flag = dataclasses.replace(without, allow_weak_admin_key=True)
+
+    with pytest.raises(WeakAdminKeysRefusedError) as excinfo:
+        refuse_no_usable_admin_key(with_flag, plan_admin_key_material(without))
+
+    assert excinfo.value.hint == _NO_FLAG
+
+
+def test_a_key_without_an_audit_summary_is_named_as_flagged(
+    make_live, template, make_admin_key
+) -> None:
+    """R81 T12."""
+    weak = make_admin_key("WEAK", audit_ok=False, audit_summary="")
+
+    with pytest.raises(WeakAdminKeysRefusedError) as excinfo:
+        build_plan(_all_weak_inputs(make_live, template, weak))
+
+    assert "WEAK_pub (flagged as compromised)" in excinfo.value.message

@@ -11,7 +11,11 @@ import pytest
 from meshprovision.config.template import TemplateConfig, load_template_text
 from meshprovision.db.node_record import NodeRecord
 from meshprovision.errors import PlanConflictError
-from meshprovision.lora_radio import SUB_GHZ_ONLY_HW_MODELS, radio_band_problem
+from meshprovision.lora_radio import (
+    SUB_GHZ_ONLY_HW_MODELS,
+    WIDE_ONLY_HW_MODELS,
+    radio_band_problem,
+)
 from meshprovision.lora_regions import REGION_BANDS
 from meshprovision.provisioning import detect, plan_device
 from meshprovision.provisioning.detect import LiveChannel, LiveConfig, RegionPresetGroup
@@ -281,3 +285,127 @@ def test_a_native_node_s_changed_hardware_id_is_not_a_warning() -> None:
 
     assert PlanWarningCode.DEVICE_ID_CHANGED not in [w.code for w in plan.warnings]
     assert plan.to_record().device_id == _ID_B
+
+
+# --- R81 T1-T4, T6: boundaries and every listed board -----------------------------
+
+_SUB_GHZ_ONLY = (
+    "RAK4631",
+    "HELTEC_V3",
+    "HELTEC_WSL_V3",
+    "HELTEC_MESH_NODE_T114",
+    "T_ECHO",
+    "TBEAM",
+    "TRACKER_T1000_E",
+)
+
+
+def _refusal(
+    template: TemplateConfig,
+    table: dict[str, RegionPresetGroup] | None = None,
+    *,
+    hw_model: str = "",
+) -> PlanConflictError | None:
+    inputs = PlanInputs(
+        live=_live(
+            template,
+            hw_model=hw_model,
+            region_presets=MappingProxyType(table) if table is not None else None,
+        ),
+        template=template,
+        state=detect.NodeState.PROVISIONED,
+    )
+    return plan_device.device_lora_refusal(inputs, writes_lora=True)
+
+
+def _with_lora(template: TemplateConfig, **fields: object) -> TemplateConfig:
+    """Set lora fields past the template's own validation."""
+    return template.model_copy(update={"lora": template.lora.model_copy(update=fields)})
+
+
+@pytest.mark.parametrize("hw_model", _SUB_GHZ_ONLY)
+def test_every_sub_ghz_only_board_is_refused_2_4_ghz_and_takes_sub_ghz(hw_model: str) -> None:
+    """T1: a board dropped from the list would let firmware 2.8 drop the lora write."""
+    wide = _refusal(_template("lora:\n  region: LORA_24\n"), hw_model=hw_model)
+    sub_ghz = _refusal(_template("lora:\n  region: EU_868\n"), hw_model=hw_model)
+
+    assert wide is not None
+    assert f"a {hw_model} has a sub-GHz radio only" in wide.message
+    assert sub_ghz is None
+
+
+@pytest.mark.parametrize("hw_model", ["BETAFPV_2400_TX"])
+def test_every_wide_only_board_is_refused_sub_ghz_and_takes_2_4_ghz(hw_model: str) -> None:
+    sub_ghz = _refusal(_template("lora:\n  region: EU_868\n"), hw_model=hw_model)
+    wide = _refusal(_template("lora:\n  region: LORA_24\n"), hw_model=hw_model)
+
+    assert sub_ghz is not None
+    assert f"a {hw_model} has a 2.4 GHz (SX128x) radio only" in sub_ghz.message
+    assert wide is None
+
+
+def test_the_board_lists_are_exactly_the_verified_ones() -> None:
+    assert frozenset(_SUB_GHZ_ONLY) == SUB_GHZ_ONLY_HW_MODELS
+    assert frozenset({"BETAFPV_2400_TX"}) == WIDE_ONLY_HW_MODELS
+
+
+def test_an_unlisted_board_is_refused_neither_band() -> None:
+    for region in ("LORA_24", "EU_868"):
+        assert _refusal(_template(f"lora:\n  region: {region}\n"), hw_model="HELTEC_V4") is None
+
+
+def _groups(count: int) -> dict[str, RegionPresetGroup]:
+    """``count`` regions, each in a group of its own (a distinct default preset)."""
+    return {
+        f"R{index}": RegionPresetGroup(presets=("LONG_FAST",), default_preset=f"P{index}")
+        for index in range(count)
+    }
+
+
+@pytest.mark.parametrize(("groups", "refused"), [(7, True), (8, False)])
+def test_a_missing_region_is_refused_below_eight_groups_only(groups: int, refused: bool) -> None:
+    """T2: at 8 groups the firmware may have skipped the region for lack of a slot."""
+    table = _groups(groups)
+    assert len(table) < 38
+
+    error = _refusal(_template("lora:\n  region: EU_868\n"), table)
+
+    assert (error is not None) is refused
+
+
+def _us_presets(count: int) -> dict[str, RegionPresetGroup]:
+    table = _firmware_map()
+    presets = tuple(f"FUTURE_{index}" for index in range(count))
+    table["US"] = dataclasses.replace(table["US"], presets=presets)
+    return table
+
+
+@pytest.mark.parametrize(("presets", "refused"), [(10, True), (11, False)])
+def test_a_missing_preset_is_refused_below_eleven_presets_only(presets: int, refused: bool) -> None:
+    """T3: a full list of 11 may have dropped the very preset asked for."""
+    template = _template("lora:\n  region: US\n  modem_preset: LONG_SLOW\n")
+
+    error = _refusal(template, _us_presets(presets))
+
+    assert (error is not None) is refused
+
+
+@pytest.mark.parametrize(
+    "fields",
+    [
+        pytest.param({"use_preset": False}, id="preset-not-used"),
+        pytest.param({"modem_preset": ""}, id="no-preset"),
+    ],
+)
+def test_a_preset_not_used_is_never_checked(fields: dict[str, object]) -> None:
+    """T4: a custom-radio template does not run its modem_preset."""
+    template = _with_lora(_template("lora:\n  region: US\n  modem_preset: LONG_SLOW\n"), **fields)
+
+    assert _refusal(template, _us_presets(2)) is None
+
+
+def test_a_region_this_build_has_no_band_for_is_not_a_crash() -> None:
+    """T6: REGION_BANDS lacks it, so the radio check is skipped, never a KeyError/None access."""
+    template = _with_lora(_template(), region="FUTURE_REGION")
+
+    assert _refusal(template, hw_model="RAK4631") is None

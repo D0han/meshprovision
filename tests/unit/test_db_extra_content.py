@@ -17,7 +17,7 @@ from odf import draw as odf_draw
 from odf import office as odf_office
 from odf import opendocument
 from odf import table as odf_table
-from odf.text import P
+from odf.text import H, P
 
 from meshprovision.db import content_scan, ods, ods_cells, ods_read, schema
 from meshprovision.errors import DbIntegrityError, SchemaError
@@ -598,3 +598,102 @@ def test_int_attr_clamps_huge_counts_and_falls_back_on_garbage(raw: str, expecte
     cell.setAttribute("numbercolumnsrepeated", raw)
 
     assert ods_cells.int_attr(cell, "numbercolumnsrepeated", default=7) == expected
+
+
+# ---------------------------------------------------------------------------
+# R81 T13-T19, T22: scan arithmetic at its edges.
+# ---------------------------------------------------------------------------
+
+
+def _drawn(**attrs: Any) -> Any:
+    cell = odf_table.TableCell(**attrs)
+    cell.addElement(_rect("d"))
+    return cell
+
+
+def test_a_drawing_in_the_last_kept_column_is_a_shape_not_a_cell() -> None:
+    """T13: the cell ends exactly at the first column mesh does not keep."""
+    table = _table(_row(odf_table.TableCell(numbercolumnsrepeated=2), _drawn()))
+
+    assert content_scan.scan_content(table, 3) == content_scan.ContentScan(
+        column=None, row=None, count=0, shapes=1
+    )
+
+
+def test_drawings_count_once_per_repeated_column_and_row() -> None:
+    """T14: 2 columns x 3 rows of one drawing each."""
+    table = _table(_row(_drawn(numbercolumnsrepeated=2), numberrowsrepeated=3))
+
+    assert content_scan.scan_content(table, 5) == content_scan.ContentScan(
+        column=None, row=None, count=0, shapes=6
+    )
+
+
+def _covered(**attrs: Any) -> Any:
+    hidden = odf_table.CoveredTableCell(valuetype="string", **attrs)
+    hidden.addElement(P(text="hidden"))
+    return hidden
+
+
+def test_hidden_values_count_once_per_repeated_column_and_row() -> None:
+    """T15: 2 covered columns x 3 rows, all left of the first column."""
+    table = _table(
+        _row(_text_cell("merged"), _covered(numbercolumnsrepeated=2), numberrowsrepeated=3)
+    )
+
+    assert content_scan.scan_content(table, 5) == content_scan.ContentScan(
+        column=1, row=1, count=0, hidden=6
+    )
+
+
+def test_comments_count_once_per_repeated_column_and_row() -> None:
+    """T16: 3 commented columns x 2 rows, below the header row."""
+    commented = odf_table.TableCell(numbercolumnsrepeated=3)
+    commented.addElement(_comment("c"))
+    table = _table(_row(odf_table.TableCell()), _row(commented, numberrowsrepeated=2))
+
+    assert content_scan.scan_content(table, 5) == content_scan.ContentScan(
+        column=0, row=2, count=0, comments=6
+    )
+
+
+def test_a_formula_a_merge_hid_is_a_hidden_value() -> None:
+    """T17: a covered cell holding only a formula."""
+    table = _table(_row(_text_cell("merged"), odf_table.CoveredTableCell(formula="of:=1")))
+
+    assert content_scan.scan_content(table, 5) == content_scan.ContentScan(
+        column=1, row=1, count=0, hidden=1
+    )
+
+
+def test_whitespace_between_sheet_shapes_is_not_a_shape() -> None:
+    """T18: a pretty-printed table:shapes holds text nodes between its drawings."""
+    shapes = odf_table.Shapes()
+    shapes.addText("\n  ", check_grammar=False)
+    shapes.addElement(_rect("page note"))
+    shapes.addText("\n", check_grammar=False)
+    table = _table(_row(odf_table.TableCell()))
+    table.insertBefore(shapes, table.firstChild)
+
+    assert content_scan.scan_content(table, 5) == content_scan.ContentScan(
+        column=None, row=None, count=0, shapes=1
+    )
+
+
+def test_a_zero_repeat_counts_as_one() -> None:
+    """T19: repeated="0" on a cell or a row still takes one column or row."""
+    zero_column = _text_cell("a")
+    zero_column.setAttribute("numbercolumnsrepeated", "0")
+    zero_row = _row(zero_column, _text_cell("x"))
+    zero_row.setAttribute("numberrowsrepeated", "0")
+    table = _table(zero_row, _row(odf_table.TableCell(), _text_cell("y")))
+
+    assert content_scan.scan_content(table, 1) == content_scan.ContentScan(column=1, row=1, count=2)
+
+
+def test_a_heading_paragraph_is_cell_text() -> None:
+    """T22: a cell may hold text:h, not only text:p."""
+    cell = odf_table.TableCell()
+    cell.addElement(H(outlinelevel=1, text="title"))
+
+    assert ods_cells.extract_cell(cell).paragraph_text == "title"
