@@ -216,17 +216,24 @@ What a device says about itself during the connection, and how
 meshprovision uses it (see [Device facts](commands.md#device-facts) for
 the command behaviour). Nothing here was tried on a device.
 
-- **`MyNodeInfo.device_id`, the hardware id.** VERIFIED in the firmware
-  source (`NodeDB.cpp`, `main-esp32.cpp`, `main-nrf52.cpp`, v2.8.0 to
-  v2.8.3 and develop 1620563): re-read from the silicon at every boot,
-  16 bytes: the efuse unique id on ESP32-S2/S3/C3/C6, the factory MAC
-  (6 bytes, zero-padded) on a classic ESP32, the FICR device id and
-  address on nRF52. On RP2040, STM32WL and nRF54 v2.8.3 has no source
-  (empty). A native (Linux/Portduino) node reports the id its configuration
-  sets, else a host network MAC (`PortduinoGlue.cpp` `getDeviceId`, VERIFIED
-  at v2.8.3), which containers on one host can share, so mesh records it
-  but never compares it: no hardware-id refusal, `device_id_changed` or
-  `duplicate_device_id` for a `PORTDUINO` node. A build with
+- **`MyNodeInfo.device_id`, the hardware id.** Re-read at every boot
+  through each platform's `getDeviceId` (`NodeDB.cpp`), 16 bytes, zero-padded
+  where the source is shorter. VERIFIED at v2.8.3 by reading each
+  implementation (every platform defines one at v2.8.0 and develop 1620563
+  too; their bodies there are UNVERIFIED):
+  - Stable: the efuse unique id on ESP32-S2/S3/C3/C6 (`main-esp32.cpp`),
+    the factory MAC on a classic ESP32 (same file), the FICR device id and
+    address on nRF52 (`main-nrf52.cpp`) and nRF54 (`main-nrf54.cpp:166`),
+    the 64-bit unique board id on RP2040/RP2350 (`main-rp2xx0.cpp:135`),
+    the 96-bit UID on STM32WL (`main-stm32wl.cpp:134`).
+  - Unreliable: native (Linux/Portduino) reports the id its configuration
+    sets, else a host network MAC (`PortduinoGlue.cpp:449`). Containers
+    can share a MAC, on one host or on different hosts (a MAC fixed in a
+    container or VM configuration), so mesh records it but never compares
+    it: no hardware-id refusal, `device_id_changed` or
+    `duplicate_device_id` for a `PORTDUINO` node.
+  - None (empty): native with no MAC source (all-zero MAC,
+    `getMacAddrDeviceId`), or an ESP32-S/C efuse read that fails. A build with
   PhoneAPI access control zeroes it for a client that is not
   admin-authorized (`PhoneAPI::fillMyInfo`), so empty or all-zero is
   read as unknown, never as other hardware. Firmware 2.7 (VERIFIED at

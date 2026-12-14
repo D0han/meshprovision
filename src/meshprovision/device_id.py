@@ -1,11 +1,12 @@
 """The device's hardware id (``MyNodeInfo.device_id``), as text.
 
-Firmware derives ``device_id`` from the silicon at every boot, not from
-the key, so it survives the node-number change firmware >= 2.8 makes when
-a node's key changes (verified in firmware source, ``NodeDB.cpp``
-v2.8.0 to v2.8.3 and develop 1620563): the ESP32-S2/S3/C3/C6 efuse unique
-id, the factory MAC on a classic ESP32, the nRF52 FICR device id and
-address. Firmware 2.7 had only the ESP32-C3/S3, nRF52 and native sources
+Firmware re-reads ``device_id`` at every boot (``NodeDB.cpp``) through a
+per-platform ``getDeviceId``, not from the key, so it survives the
+node-number change firmware >= 2.8 makes when a node's key changes.
+Stable silicon or factory ids at v2.8.3 (verified in firmware source): the
+ESP32-S2/S3/C3/C6 efuse unique id, the factory MAC on a classic ESP32, the
+nRF52 and nRF54 FICR device id and address, the RP2040/RP2350 unique board
+id, the STM32WL 96-bit UID. Firmware 2.7 had only the ESP32-C3/S3, nRF52 and native sources
 and otherwise reported whatever its state file held (2.7.9 ``NodeDB.cpp``),
 so a value first seen on 2.7 may change at the upgrade: a difference is
 reported, never refused on its own. Builds with PhoneAPI access control
@@ -13,11 +14,13 @@ zero it for a client that is not admin-authorized (``fillMyInfo``), and
 platforms without a source leave it empty, so an empty or all-zero value
 means *unknown*, never a different device.
 
-Firmware 2.8.3 has no source on RP2040, STM32WL or nRF54 (empty there),
-and a native (Linux/Portduino) node reports the id its configuration
-sets, else a host network MAC (``PortduinoGlue.cpp`` ``getDeviceId``),
-which containers on one host can share: :func:`trusted_device_id` treats a
-native node's id as unknown for every hardware-id comparison.
+Unreliable: a native (Linux/Portduino) node reports the id its
+configuration sets, else a host network MAC (``PortduinoGlue.cpp``
+``getDeviceId``), and containers can share a MAC, on one host or on
+different hosts (a MAC fixed in the container or VM configuration):
+:func:`trusted_device_id` treats a native node's id as unknown for every
+hardware-id comparison. None: a native node with no MAC source, or an
+ESP32-S/C efuse that cannot be read, leaves it empty.
 
 It is a hardware fingerprint, not a secret, and is shown in full. A leaf
 module (stdlib only).
