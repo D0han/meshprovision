@@ -2628,3 +2628,19 @@ def test_apply_plan_final_verify_compares_the_hardware_id(
         assert verify_result.status == WriteStatus.FAILED
         assert verify_result.message.startswith("reconnected to other hardware")
         assert outcome.record is None
+
+
+def test_apply_plan_final_verify_never_compares_a_native_node_s_hardware_id(make_live) -> None:
+    """check2 re-check #3: a Portduino id is configured or a host MAC, as elsewhere."""
+    plan = dataclasses.replace(
+        _security_only_regenerate_plan(make_live), device_id="01" * 16, hw_model="PORTDUINO"
+    )
+    kp = generate_keypair()
+    derived = key_derived_id(kp.public)
+    session = _FakeSessionTracksRefresh(
+        FakeIfaceForApply(), _reopened_with_device_id(derived.num, b"\x02" * 16)
+    )
+
+    outcome = apply_plan(plan, session, keypair=kp)  # type: ignore[arg-type]
+
+    assert outcome.may_update_database is True

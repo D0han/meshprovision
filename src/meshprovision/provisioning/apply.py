@@ -61,7 +61,7 @@ from typing import TYPE_CHECKING, Final
 
 from meshprovision.crypto import redact
 from meshprovision.crypto.keys import KeyPair
-from meshprovision.device_id import same_hardware
+from meshprovision.device_id import same_hardware, trusted_device_id
 from meshprovision.errors import (
     ConnectionBackendError,
     DetectionError,
@@ -589,8 +589,15 @@ def _verify_after_apply(
         )
         return _stopped(plan, results, security_attempted=security_attempted)
 
-    if same_hardware(plan.device_id, live_after.device_id) is False:
-        # Same session, same firmware: a different hardware id is a different device.
+    if (
+        same_hardware(
+            trusted_device_id(plan.device_id, plan.hw_model),
+            trusted_device_id(live_after.device_id, live_after.hw_model),
+        )
+        is False
+    ):
+        # Same session, same firmware: a different hardware id is a different device
+        # (a native node's id is configured or a host MAC: never compared).
         results.append(
             WriteResult(
                 "<verify>",
