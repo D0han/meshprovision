@@ -29,6 +29,8 @@ from meshprovision.health.rules import (
     Finding,
     Verdict,
 )
+from meshprovision.network.freshness import RegionAge
+from meshprovision.network.keycheck import FleetKeySummary
 from meshprovision.nodeid import NodeId
 from meshprovision.status import timefmt
 from meshprovision.status.cadence import Cadence, CadenceSource
@@ -943,3 +945,61 @@ def test_a_learned_cadence_without_a_role_is_not_called_the_role_default() -> No
 
     assert "(learned from its history)" in text
     assert "role is unknown" not in text
+
+
+def _keys(critical: int) -> FleetKeySummary:
+    return FleetKeySummary(
+        our_key_elsewhere=critical,
+        clones_with_ours=0,
+        other_key_on_ours=0,
+        critical=critical,
+        findings=(),
+        ages=(RegionAge("PL", _NOW.timestamp() - 2 * 86400, stale=False),),
+        checked=True,
+    )
+
+
+def test_the_caption_carries_the_keys_line_and_its_notes_before_the_failures() -> None:
+    status = StatusReport(
+        generated_at=_NOW,
+        nodes=(),
+        thresholds=Thresholds(),
+        failures=(SourceFailure("loranet", "down"),),
+    )
+    report = _report(
+        _health(), keys=_keys(1), key_notes=("PL key data is 9 days old",), status=status
+    )
+
+    caption = str(render.build_table(report).caption)
+
+    assert (
+        "Keys: 1 of our keys advertised by another id, 0 clone(s) with our nodes, 0 of our "
+        "ids with another key (1 critical); PL data 2 days old. See `mesh network keys`."
+    ) in caption
+    assert "PL key data is 9 days old" in caption
+    assert caption.index("Keys: ") < caption.index("loranet: down")
+
+
+def test_without_a_summary_the_caption_has_no_keys_line_but_keeps_its_notes() -> None:
+    report = _report(_health(), key_notes=("Key summary skipped: untrusted",))
+
+    caption = str(render.build_table(report).caption)
+
+    assert "Keys: " not in caption
+    assert "Key summary skipped: untrusted" in caption
+
+
+def test_the_json_carries_the_keys_and_their_notes() -> None:
+    document = render.health_to_json_dict(_report(_health(), keys=_keys(0), key_notes=("a note",)))
+
+    keys = document["keys"]
+    assert isinstance(keys, dict)
+    assert (keys["checked"], keys["critical"], keys["notes"]) == (True, 0, ["a note"])
+    assert document["key_notes"] == ["a note"]
+
+
+def test_the_json_keys_are_null_without_a_summary() -> None:
+    document = render.health_to_json_dict(_report(_health(), key_notes=("skipped",)))
+
+    assert document["keys"] is None
+    assert document["key_notes"] == ["skipped"]

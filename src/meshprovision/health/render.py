@@ -43,6 +43,7 @@ from meshprovision.health.rules import (
     Verdict,
     chatty_limit,
 )
+from meshprovision.network.render_keycheck import fleet_summary_json, fleet_summary_line
 from meshprovision.nodeid import NODE_ID_COLUMN_WIDTH
 from meshprovision.status import timefmt
 from meshprovision.status.cadence import CadenceSource, interval_text
@@ -259,10 +260,22 @@ def _caption(report: HealthReport) -> Text:
         text.append("; history only, nothing fetched")
     elif report.refresh is not None:
         text.append_text(_refresh_summary(report.refresh, report.network_requests))
+    text.append_text(_keys_lines(report))
     for failure in report.source_failures:
         text.append(f"\n{failure.source}: {failure.message}", style="dim red")
     if report.refresh is not None:
         text.append_text(_refresh_problems(report.refresh))
+    return text
+
+
+def _keys_lines(report: HealthReport) -> Text:
+    """Render the fleet key summary line and the key data's notes, each on its own line."""
+    text = Text()
+    if report.keys is not None:
+        text.append("\n")
+        text.append_text(fleet_summary_line(report.keys, now=report.generated_at.timestamp()))
+    for note in report.key_notes:
+        text.append(f"\n{terminal_safe(note)}", style="dim")
     return text
 
 
@@ -782,7 +795,8 @@ def health_to_json_dict(report: HealthReport) -> dict[str, object]:
 
     Returns:
         ``generated_at``, ``days``, ``fetched``, ``network_requests``,
-        ``failures``, ``refresh`` and ``nodes`` (each node's identity, its
+        ``failures``, ``refresh``, ``keys`` (the fleet key summary, ``null``
+        when it could not be made), ``key_notes`` and ``nodes`` (each node's identity, its
         expected interval and thresholds, its modem preset and the nodes
         online around it, plus
         :func:`node_health_to_json_dict`), with insertion-ordered keys.
@@ -802,6 +816,8 @@ def health_to_json_dict(report: HealthReport) -> dict[str, object]:
             for f in report.refresh_failures
         ],
         "refresh": None if refresh is None else _refresh_json(refresh),
+        "keys": None if report.keys is None else fleet_summary_json(report.keys, report.key_notes),
+        "key_notes": list(report.key_notes),
         "nodes": [
             {
                 "node_id": health.node.node_id.hex,

@@ -9,6 +9,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Mesh key check (see `docs/commands.md`, Mesh key check). `mesh provision`,
+  `mesh admin bootstrap` and `mesh adopt` look the device's public key up in
+  the key data `mesh network` stored for our regions and report a
+  migration, a hand-over, an ambiguous case or a clone (another node id
+  holding the key and heard at the same time). Before, only our own `Keys`
+  sheet was compared, so a clone outside the fleet went unnoticed. New
+  plan warning `mesh_key_elsewhere`; `--json` adds `mesh_key_check`; new
+  `--no-fetch` on all three (unrelated to adopt's `--no-lookup`). `mesh
+  health` adds a fleet `Keys:` line and `keys`/`key_notes` in `--json`;
+  its exit code is unchanged. `mesh network keys` adds a coverage line
+  (`coverage` and `stale` in `--json`).
+
 - Device facts (firmware 2.8; see `docs/commands.md`, Device facts). The
   node's hardware id (`MyNodeInfo.device_id`) is recorded in a new
   `device_id` column of the `Nodes` sheet (an older database loads with
@@ -492,6 +504,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   default) is a silent no-op.
 
 ### Changed
+
+- `mesh network` catches up on at most the last 24 hours of a region's raw
+  packets (before: everything since the previous fetch, up to 30 days, in
+  halving windows). The keys view replaces its "N node(s) advertised a key
+  (of M in lorastats' node list)" line with a coverage line saying no
+  finding is not proof of clean, and says when a region's data is more than
+  a week old. `mesh health` may now fetch raw packets for our regions whose
+  key data is more than a week old (before: it never fetched raw packets).
 
 - `mesh provision` and `mesh admin bootstrap` refuse a template whose
   `admin_nodes` keys all fail the weak-key audit (`WeakAdminKeysRefusedError`,
@@ -2493,6 +2513,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   with every location that was searched.
 
 ### Security
+
+- A mesh clone of an ordinary node's key regenerates it, with a regenerate
+  reason naming the mesh evidence. For a node that backs admin keys it is a
+  critical plan warning only, never a refusal nor a key rotation: a public
+  key can be replayed by anyone, so mesh evidence alone cannot force either.
+  The `Keys` sheet duplicate refusal is unchanged and takes precedence.
+  The check never stores or prints key bytes, only digests.
 
 - The database header diagnosis (a data row pasted into row 1, say) no
   longer repeats secret-looking cells on every command: a cell with four

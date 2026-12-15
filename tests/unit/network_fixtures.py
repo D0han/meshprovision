@@ -18,6 +18,7 @@ from meshtastic.protobuf import mesh_pb2, portnums_pb2
 
 from meshprovision.crypto.known_bad_keys import SMALL_ORDER_POINTS
 from meshprovision.datasources.lorastats_packets import since_param
+from meshprovision.network.keys import KeySeen
 
 BROADCAST: Final[int] = 0xFFFFFFFF
 NOW: Final[float] = datetime(2026, 10, 20, 21, 0, tzinfo=UTC).timestamp()
@@ -303,3 +304,38 @@ def mini_region_nodes(now: float) -> list[dict[str, object]]:
         {"NodeId": ROUTER, "ShortName": "Rtr", "Role": 2, "LastSeen": seen},
         {"NodeId": MUTE, "ShortName": "Mute", "Role": 1, "LastSeen": seen},
     ]
+
+
+FRIEND_NOW: Final[float] = datetime(2026, 12, 10, 21, 0, tzinfo=UTC).timestamp()
+"""The clock of the friend regression: 2026-12-10 21:00 UTC."""
+
+FRIEND_IDS: Final[tuple[str, ...]] = tuple(f"f00000{n:02x}" for n in range(1, 14))
+"""Thirteen made-up ids that all advertised one key (the reported real-world case)."""
+
+_FRIEND_START: Final[float] = datetime(2026, 11, 20, 12, 0, tzinfo=UTC).timestamp()
+_FRIEND_DAY: Final[int] = 24 * 3600
+
+
+def friend_sightings(digest: str, ids: tuple[str, ...] = FRIEND_IDS) -> tuple[KeySeen, ...]:
+    """Return one key heard on every id in ``ids`` from 2026-11-20 to 2026-12-10.
+
+    Id ``n`` (0-based) is first heard ``n`` days after 2026-11-20 12:00 UTC
+    and then daily at 12:00 until 2026-12-10: every pair shares that last
+    hour, with overlapping first-to-last sightings, so it is a clone. The
+    ids are returned oldest first.
+    """
+    last_hour = _FRIEND_START + 20 * _FRIEND_DAY
+    seen = []
+    for n, node in enumerate(ids):
+        start = _FRIEND_START + n * _FRIEND_DAY
+        hours = tuple(int(start) + day * _FRIEND_DAY for day in range(21 - n))
+        seen.append(
+            KeySeen(
+                node=node,
+                digest=digest,
+                first=start + 60 * n + 10,
+                last=last_hour + 60 * n + 20,
+                hours=hours,
+            )
+        )
+    return tuple(seen)

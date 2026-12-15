@@ -151,7 +151,11 @@ def test_the_key_scan_reports_outsiders_and_exits_zero(
     assert result.exit_code == 0, result.output
     out = result.stdout
     assert "Key scan: PL, last 30 days (data as of " in out
-    assert "10 node(s) advertised a key (of 2 in lorastats' node list)." in out
+    assert (
+        "Coverage: 2 of 2 listed nodes visible (only default-channel NodeInfo carries a key); "
+        "10 node(s) advertised a key in the window. No finding is not proof of clean."
+    ) in out
+    assert "older than a week" not in out
     assert "Our nodes: 1 of 3 advertised a key; no finding involves them." in out
     assert "CRITICAL  clone (outsiders)" in out
     assert "2 nodes heard at the same time: c1000001 Cl1, c2000002 Cl2" in out
@@ -262,6 +266,7 @@ def test_json_names_every_finding_by_its_key_digest(
     }
     (region,) = document["regions"]
     assert sorted(region) == [
+        "coverage",
         "data_as_of",
         "derived_ids",
         "findings",
@@ -269,8 +274,16 @@ def test_json_names_every_finding_by_its_key_digest(
         "nodes_listed",
         "nodes_with_key",
         "region",
+        "stale",
     ]
     assert (region["region"], region["nodes_with_key"], region["nodes_listed"]) == ("PL", 10, 2)
+    assert region["coverage"] == {
+        "listed": 2,
+        "listed_visible": 2,
+        "with_key": 10,
+        "note": "Only default-channel NodeInfo is visible; no finding is not proof of clean.",
+    }
+    assert region["stale"] is False
     assert region["fleet_seen"] == [mini.OURS_ONE]
     assert region["derived_ids"] == [mini.MIGRATION_NEW]
     clone = region["findings"][0]
@@ -392,6 +405,25 @@ def test_no_fetch_asks_nothing_and_needs_no_contact(
     assert (lorastats.raw, lorastats.listed) == ([], [])
     assert "Nothing fetched (--no-fetch): stored data only." in result.stdout
     assert "CRITICAL  clone (outsiders)" in result.stdout
+
+
+def test_no_fetch_on_a_store_older_than_a_week_says_the_data_is_stale(
+    runner: CliRunner, env: dict[str, str], seed_db: Callable[..., Path]
+) -> None:
+    _seed(seed_db)
+    _run(runner, env, ["keys", "--region", "PL"])
+    _age_the_store(env, 9 * 86400)
+
+    result, lorastats = _run(runner, env, ["keys", "--region", "PL", "--no-fetch"])
+    as_json, _ = _run(runner, env, ["keys", "--region", "PL", "--no-fetch", "--json"])
+
+    assert result.exit_code == 0, result.output
+    assert lorastats.raw == [] and lorastats.listed == []
+    assert "PL data is 9 days old (older than a week); findings may be out of date" in (
+        result.stdout
+    )
+    assert "lorastats' node list not available" in result.stdout
+    assert json.loads(as_json.stdout)["regions"][0]["stale"] is True
 
 
 def test_no_fetch_ignores_a_placeholder_contact_it_never_sends(

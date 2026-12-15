@@ -69,6 +69,8 @@ class ProvisionOptions:
             additionally file this node's keys under.
         enroll: Whether to bring an observed node under template
             management, from --enroll.
+        no_fetch: Whether the pre-flight mesh key check asks lorastats
+            nothing (stored data only), from ``--no-fetch``.
     """
 
     dry_run: bool = False
@@ -80,6 +82,7 @@ class ProvisionOptions:
     json_output: bool = False
     admin_ref: str | None = None
     enroll: bool = False
+    no_fetch: bool = False
 
 
 def record_proven_private_key(

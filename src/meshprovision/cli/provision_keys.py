@@ -27,7 +27,7 @@ from typing import TYPE_CHECKING, Final, NamedTuple
 
 from meshprovision.crypto import keys as crypto_keys
 from meshprovision.crypto.redact import SecretBytes, fingerprint
-from meshprovision.crypto.weakkeys import DUPLICATE_KEY_REASON
+from meshprovision.crypto.weakkeys import DUPLICATE_KEY_REASON, MESH_CLONE_KEY_REASON
 from meshprovision.db import observed_keys, schema
 from meshprovision.db.keys import KeyRecord
 from meshprovision.db.schema import KeyOrigin, KeyType
@@ -750,6 +750,19 @@ def finalize_admin_key_rotation_error(
             "CVE-2025-52464 vendor key-cloning failure mode -- compare the fingerprint "
             'with the one the device itself shows, and see the "Duplicate (cloned) keys" '
             "section of docs/security.md."
+        )
+    elif exc.reason == MESH_CLONE_KEY_REASON:
+        # Exact match before the CVE substring branch, as for the
+        # duplicate reason. Mesh evidence does not raise this refusal
+        # itself (it is replayable); this keeps the hint right if it ever
+        # reaches here.
+        reported_fingerprint = _reported_fingerprint(live)
+        hint = (
+            f"The connected device's key (fingerprint {reported_fingerprint}) is advertised "
+            "on the mesh by another node id at the same time. Compare the fingerprint with "
+            "the one the device itself shows and run `mesh network keys`: anyone can replay "
+            "a public key, so mesh evidence alone does not prove the private key leaked. "
+            'See the "Duplicate (cloned) keys" section of docs/security.md.'
         )
     elif exc.reason == "capture":
         reported_fingerprint = _reported_fingerprint(live)

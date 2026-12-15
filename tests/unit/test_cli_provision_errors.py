@@ -6,6 +6,7 @@ Covers the admin-key-rotation error finalizer and what
 
 from __future__ import annotations
 
+import base64
 import dataclasses
 from pathlib import Path
 from types import SimpleNamespace
@@ -17,6 +18,7 @@ from meshprovision.cli import provision_keys
 from meshprovision.cli.provision_apply import ProvisionOptions, apply_and_persist
 from meshprovision.cli.provision_keys import finalize_admin_key_rotation_error
 from meshprovision.config.template import load_template_text
+from meshprovision.crypto.weakkeys import MESH_CLONE_KEY_REASON
 from meshprovision.errors import AdminKeyRotationRefusedError
 from meshprovision.provisioning import apply, detect
 from meshprovision.provisioning.apply_session import ApplyOutcome, WriteResult, WriteStatus
@@ -59,6 +61,32 @@ def test_finalize_capture_reason_hint_names_cve_and_ref_flag(keypair) -> None:
     assert "than the one recorded" not in finalized.hint
     assert finalized.reported_fingerprint is not None
     assert "sha256:" in finalized.reported_fingerprint
+
+
+def test_finalize_mesh_clone_reason_gets_its_own_hint_not_the_firmware_one(keypair) -> None:
+    """The mesh reason contains the CVE text, so it is matched exactly and first.
+
+    Under the Q4 decision mesh evidence never raises this refusal itself; the
+    branch keeps a mesh reason from ever getting the "upgrade firmware" hint.
+    """
+    template = load_template_text("version: 1\n")
+    live = live_config_from_template(template, security=make_security(keypair=keypair))
+    exc = AdminKeyRotationRefusedError(
+        "refused", reason=MESH_CLONE_KEY_REASON, admin_refs=("ADMIN1_pub",)
+    )
+
+    finalized = finalize_admin_key_rotation_error(exc, live)
+
+    assert "CVE-2025-52464" in MESH_CLONE_KEY_REASON
+    assert finalized.hint is not None
+    assert "Upgrade the node's firmware" not in finalized.hint
+    assert finalized.reported_fingerprint is not None
+    assert finalized.reported_fingerprint in finalized.hint
+    assert "`mesh network keys`" in finalized.hint
+    assert "replay" in finalized.hint
+    assert '"Duplicate (cloned) keys"' in finalized.hint
+    assert base64.b64encode(keypair.public).decode("ascii") not in finalized.hint
+    assert keypair.public.hex() not in finalized.hint
 
 
 def _adopt_refusal(

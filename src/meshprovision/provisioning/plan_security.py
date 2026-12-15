@@ -40,6 +40,7 @@ from meshprovision.provisioning.plan_warnings import PlanWarning, PlanWarningCod
 
 __all__ = [
     "evaluate_lockdown",
+    "mesh_key_warnings",
     "packet_signature_policy_warning",
     "plan_node_keypair",
     "plan_security_section",
@@ -203,6 +204,28 @@ def plan_node_keypair(inputs: PlanInputs) -> tuple[bool, str, bool, tuple[PlanWa
         )
 
     return regenerate, reason, adopt, warnings
+
+
+def mesh_key_warnings(inputs: PlanInputs) -> tuple[PlanWarning, ...]:
+    """Turn the pre-flight mesh key check's notes into plan warnings.
+
+    The caller (``mesh provision``) rendered them from digests only; this
+    module adds no text of its own. Whether a mesh clone regenerates the
+    key is decided by the caller too (through :attr:`PlanInputs.node_key_compromised`,
+    never for a node backing admin keys: mesh evidence is replayable).
+
+    Args:
+        inputs: The plan inputs.
+
+    Returns:
+        One ``mesh_key_elsewhere`` warning per note.
+    """
+    return tuple(
+        PlanWarning(
+            PlanWarningCode.MESH_KEY_ELSEWHERE, note, section="security", field="public_key"
+        )
+        for note in inputs.mesh_key_notes
+    )
 
 
 def evaluate_lockdown(

@@ -7,9 +7,13 @@ saves, replaces, upserts or deletes anything in it
 (``tests/unit/test_readonly_status_boundary.py`` walks it for those
 operations). Besides what ``mesh status`` writes (the HTTP cache, the
 lorastats region list and memo), it writes only the per-node health
-history files (:mod:`meshprovision.health.store`). It also reads, never
-fetches, what ``mesh network`` stored (:func:`~meshprovision.network.
-maintenance.stored_impacts`), for how much each node's region relies on it.
+history files (:mod:`meshprovision.health.store`). It also reads what
+``mesh network`` stored (:func:`~meshprovision.network.maintenance.stored_impacts`),
+for how much each node's region relies on it, and sums up the fleet's key
+findings (:mod:`meshprovision.health.keys`): for that it may fetch region
+raw packets, but only for our regions whose stored key data is more than a
+week old (never with ``--no-fetch``), writing the network stores. The key
+summary never changes the exit code.
 """
 
 from __future__ import annotations
@@ -36,6 +40,7 @@ from meshprovision.health.importance import (
     RegionImportance,
     rank_importance,
 )
+from meshprovision.health.keys import fleet_key_summary
 from meshprovision.health.metrics import NodeMetrics, compute_metrics
 from meshprovision.health.refresh import HealthRefresher, RefreshFailure, RefreshOutcome
 from meshprovision.health.rules import (
@@ -68,6 +73,7 @@ if TYPE_CHECKING:
     from meshprovision.cache.http import CachedHTTPClient
     from meshprovision.config.settings import Settings
     from meshprovision.datasources.lorastats_regions import RegionList
+    from meshprovision.network.keycheck import FleetKeySummary
 
 __all__ = [
     "DEFAULT_DAYS",
@@ -168,6 +174,9 @@ class HealthReport:
         status: The ``mesh status`` report behind it (``None`` without fetching).
         refresh: What the history refresh did (``None`` without fetching).
         network_requests: Network requests made by the whole run.
+        keys: The fleet's key findings (``None`` when they could not be
+            summed up); never part of the exit code.
+        key_notes: Notes about the key data (stale, not refreshed, skipped).
     """
 
     generated_at: datetime
@@ -177,6 +186,8 @@ class HealthReport:
     status: StatusReport | None = None
     refresh: RefreshOutcome | None = None
     network_requests: int = 0
+    keys: FleetKeySummary | None = None
+    key_notes: tuple[str, ...] = ()
 
     @property
     def source_failures(self) -> tuple[SourceFailure, ...]:
@@ -196,7 +207,8 @@ class HealthReport:
             failed or, when the sources were asked, a database node's (not
             archived) verdict is unknown (no history heard it and no source
             gives a last-seen time for it), else 0. Drift from the database
-            (:attr:`NodeHealth.drift`) never changes it.
+            (:attr:`NodeHealth.drift`) and key findings (:attr:`keys`) never
+            change it.
         """
         critical = any(node.verdict is Verdict.CRIT for node in self.nodes)
         unseen = self.fetched and any(
@@ -580,6 +592,9 @@ def run_health(
         node_id: refreshed[node_id] if node_id in refreshed else store.load(node_id)
         for node_id in fleet
     }
+    keys, key_notes = fleet_key_summary(
+        settings, active=active, fetch=options.fetch, client=client, now=time.time()
+    )
     generated_at = datetime.now(tz=UTC)
     now = generated_at.timestamp()
     return HealthReport(
@@ -597,4 +612,6 @@ def run_health(
         status=status,
         refresh=outcome,
         network_requests=client.stats.network_requests - before,
+        keys=keys,
+        key_notes=key_notes,
     )

@@ -37,7 +37,13 @@ documented here rather than buried.
    per region (once a minute with `--refresh`) and always from `since=`
    once a region has been fetched
    (about 0.6 MB per hour instead of 25 MB per day), keeping only hourly
-   counts; see [`mesh network`](commands.md#mesh-network).
+   counts; see [`mesh network`](commands.md#mesh-network). A region not
+   fetched for more than a day catches up on its last 24 hours only. `mesh
+   provision`, `mesh admin bootstrap`, `mesh adopt` and `mesh health` fetch
+   a region's raw packets too, for the [mesh key
+   check](commands.md#mesh-key-check), but only when its stored key data
+   is more than a week old (never the node list, never with `--no-fetch`):
+   at most one request per region per week in steady use.
 4. **`odfpy` directly, not `pandas`.** pandas type-coerces cells, and a
    hex node id like `1234567e8` is silently parsed as a float in
    scientific notation, corrupting the primary key. Every cell is read

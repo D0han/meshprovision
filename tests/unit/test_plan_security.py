@@ -6,6 +6,7 @@ import dataclasses
 
 import pytest
 
+from meshprovision.crypto.weakkeys import MESH_CLONE_KEY_REASON
 from meshprovision.db.nodes import NodeRecord
 from meshprovision.errors import (
     AdminKeyRotationRefusedError,
@@ -852,3 +853,57 @@ def test_a_compatible_template_on_a_build_without_xeddsa_is_silent(
 
     _assert_policy_not_planned(plan)
     assert all(w.code != PlanWarningCode.FIELD_UNSUPPORTED_BY_FIRMWARE for w in plan.warnings)
+
+
+# ---------------------------------------------------------------------------
+# The pre-flight mesh key check's notes and its clone reason.
+# ---------------------------------------------------------------------------
+
+
+def test_mesh_key_notes_become_mesh_key_elsewhere_warnings(make_live, template, keypair) -> None:
+    live = make_live(template, security=make_security(keypair=keypair))
+    notes = ("Mesh key check: sha256:0123abcd was advertised by 1 other id(s)", "second note")
+    inputs = PlanInputs(
+        live=live, template=template, state=detect.NodeState.FOREIGN, mesh_key_notes=notes
+    )
+
+    plan = build_plan(inputs)
+
+    found = [w for w in plan.warnings if w.code is PlanWarningCode.MESH_KEY_ELSEWHERE]
+    assert [w.message for w in found] == list(notes)
+    assert {(w.section, w.field) for w in found} == {("security", "public_key")}
+    assert plan.key_plan.regenerate is False
+
+
+def test_no_mesh_key_notes_no_mesh_warning(make_live, template, keypair) -> None:
+    live = make_live(template, security=make_security(keypair=keypair))
+    plan = build_plan(PlanInputs(live=live, template=template, state=detect.NodeState.FOREIGN))
+
+    assert PlanWarningCode.MESH_KEY_ELSEWHERE not in {w.code for w in plan.warnings}
+
+
+def test_a_mesh_clone_on_an_ordinary_node_regenerates_with_the_mesh_reason(
+    make_live, template, keypair
+) -> None:
+    live = make_live(template, security=make_security(keypair=keypair))
+    record = NodeRecord(node_id="deadbe01", short_name=live.short_name, long_name=live.long_name)
+    inputs = PlanInputs(
+        live=live,
+        template=template,
+        db_entry=record,
+        state=detect.NodeState.PROVISIONED,
+        node_key_compromised=True,
+        node_key_reason=MESH_CLONE_KEY_REASON,
+    )
+
+    plan = build_plan(inputs)
+
+    assert plan.key_plan.regenerate is True
+    assert plan.key_plan.regenerate_reason == MESH_CLONE_KEY_REASON
+
+
+def test_mesh_key_notes_never_show_in_the_repr_as_anything_but_text(make_live, template) -> None:
+    live = make_live(template, security=make_security(empty=True))
+    inputs = PlanInputs(live=live, template=template, mesh_key_notes=("a note",))
+
+    assert "mesh_key_notes=('a note',)" in repr(inputs)

@@ -17,6 +17,12 @@ always from ``since`` once the region has been fetched, so a refresh
 costs about 0.6 MB per hour since the previous one; and one ``Nodes``
 request, served from the HTTP cache for at least an hour (see
 :class:`~meshprovision.datasources.lorastats_region.LorastatsRegionFeed`).
+With ``max_age`` (the pre-flight mesh key check of ``mesh provision``,
+``mesh admin bootstrap`` and ``mesh adopt``, and ``mesh health``) a
+region is fetched only once its stored data is stale
+(:func:`~meshprovision.network.freshness.is_stale`: more than a week
+old, or never fetched), and with ``node_lists=False`` no ``Nodes``
+request is made at all.
 A 429 answer makes the client refuse every further request to
 lorastats.pl for its cool-down.
 
@@ -29,8 +35,11 @@ or over-large body) does not stop the others.
 
 **Incremental, idempotent.** As for a node's health history
 (:mod:`meshprovision.health.refresh`): each refresh asks from one hour
-before the start of the hour of the previous one and replaces that hour
-onwards (see :func:`~meshprovision.network.buckets.merge`). The extra hour
+before the start of the hour of the previous one, but never from more
+than a day back (:func:`~meshprovision.network.freshness.catchup_since`:
+lorastats keeps about a day, so asking for a longer gap would only stream
+an answer up to the size cap; the hours between stay unanswered), and
+replaces that hour onwards (see :func:`~meshprovision.network.buckets.merge`). The extra hour
 keeps a ``since`` from missing rows where its naive Warsaw time is
 ambiguous (the autumn fold hour, which lorastats may read as either pass).
 It does not place that hour's rows: a naive time there is always read as
@@ -62,6 +71,7 @@ from meshprovision.health.history import HOUR_SECONDS, floor_hour
 from meshprovision.health.packets import FUTURE_SKEW_SECONDS
 from meshprovision.health.refresh import SINCE_MARGIN_SECONDS
 from meshprovision.network.buckets import summarize
+from meshprovision.network.freshness import catchup_since, is_stale
 from meshprovision.network.keys import observe
 from meshprovision.network.rawpackets import parse_raw
 
@@ -191,6 +201,8 @@ class RegionRefresher:
         keys: KeyStore,
         known_bad: Collection[bytes],
         force: bool = False,
+        max_age: float | None = None,
+        node_lists: bool = True,
         clock: Callable[[], float] = time.time,
     ) -> None:
         """Initialize the refresher.
@@ -203,13 +215,25 @@ class RegionRefresher:
                 every key seen (while it is still in memory).
             force: Fetch once per :data:`NETWORK_FORCED_REFRESH_INTERVAL_SECONDS`
                 instead of :data:`NETWORK_REFRESH_INTERVAL_SECONDS`.
+            max_age: Fetch a region only when its stored data is stale by
+                :func:`~meshprovision.network.freshness.is_stale` with this
+                age, instead of after the interval.
+            node_lists: Ask each region's node list (``Nodes``); without
+                it only raw packets are asked.
             clock: Callable returning the current unix epoch seconds.
+
+        Raises:
+            ValueError: If both ``force`` and ``max_age`` are given.
         """
+        if force and max_age is not None:
+            raise ValueError("force and max_age cannot both be set")
         self._store = store
         self._feed = feed
         self._keys = keys
         self._known_bad = known_bad
         self._force = force
+        self._max_age = max_age
+        self._steps: tuple[str, ...] = ("raw", "nodes") if node_lists else ("raw",)
         self._clock = clock
 
     def refresh(self, regions: Sequence[str]) -> NetworkRefresh:
@@ -228,7 +252,7 @@ class RegionRefresher:
         down: DataSourceError | None = None
         skipped = 0
         for region in regions:
-            for step in ("raw", "nodes"):
+            for step in self._steps:
                 if step == "raw" and not self._due(self._store.state(region)):
                     continue
                 if down is not None:
@@ -290,6 +314,8 @@ class RegionRefresher:
     def _due(self, state: RegionState) -> bool:
         """Tell whether a region with this state may be fetched now."""
         now = self._clock()
+        if self._max_age is not None:
+            return is_stale(state.fetched_at, now=now, max_age=self._max_age)
         interval = (
             NETWORK_FORCED_REFRESH_INTERVAL_SECONDS
             if self._force
@@ -309,7 +335,7 @@ class RegionRefresher:
         """
         now = self._clock()
         previous = self._store.state(region).fetched_at
-        since = None if previous is None else floor_hour(min(previous, now))
+        since = catchup_since(previous, now=now)
         rows: list[Any] | None = None
         while rows is None:
             asked = None if since is None else since - SINCE_MARGIN_SECONDS
@@ -345,9 +371,10 @@ class RegionRefresher:
 def _narrower_since(since: int | None, now: float) -> int | None:
     """Return a shorter window start after an answer was too large, or ``None`` to give up.
 
-    Asking for everything, or more than two days, retries with the last
-    day (lorastats keeps about a day of raw packets, and every refused
-    answer streams up to the size cap first); a shorter window is halved,
+    Asking for everything retries with the last day (lorastats keeps about
+    a day of raw packets, and every refused answer streams up to the size
+    cap first); a window (never more than about a day: see
+    :func:`~meshprovision.network.freshness.catchup_since`) is halved,
     until it is shorter than the hour the next one would need. The hours
     left out stay unanswered (see
     :func:`~meshprovision.health.history.answered_hours`), so the gap is

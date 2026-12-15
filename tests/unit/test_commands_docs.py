@@ -53,7 +53,7 @@ def test_every_plan_warning_code_has_a_row() -> None:
 
 _JSON_KEY_WRITERS: dict[str, tuple[str, ...]] = {
     "## `mesh status`": ("status/render.py", "status/merge.py", "health/render.py"),
-    "## `mesh health`": ("health/render.py", "health/drift.py"),
+    "## `mesh health`": ("health/render.py", "health/drift.py", "network/render_keycheck.py"),
     "## `mesh network`": (
         "network/render.py",
         "network/render_common.py",

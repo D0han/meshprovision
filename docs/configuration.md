@@ -60,6 +60,10 @@ of write entries for others, or use `--env-file`.
 identifiable contact information in every request and bans IP addresses
 that send missing, dummy, or third-party contact details — a default
 would make someone else wear your traffic.
+Commands that only fetch as an extra (the [mesh key
+check](commands.md#mesh-key-check) of `mesh provision`, `mesh admin
+bootstrap` and `mesh adopt`) do not need it: without it they use the stored
+key data and say so in a line.
 
 The contact must be an email address (with `@`) or an `http://`/`https://`
 URL, in printable ASCII since it travels in an HTTP header (write an

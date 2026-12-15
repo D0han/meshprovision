@@ -14,7 +14,7 @@ from meshprovision.provisioning import plan_render
 from meshprovision.provisioning.device_notices import more_notifications_line, notifications_json
 
 if TYPE_CHECKING:
-    from collections.abc import Sequence
+    from collections.abc import Mapping, Sequence
 
     from meshprovision.cli.common import CliContext
     from meshprovision.cli.db_discard import DiscardedContent
@@ -75,6 +75,7 @@ def render_plan(
     notifications: Sequence[DeviceNotification] = (),
     dropped_notifications: int = 0,
     discarded: DiscardedContent | None = None,
+    mesh_key_check: Mapping[str, object] | None = None,
 ) -> None:
     """Render a change plan (and any pre-existing drift) for the operator.
 
@@ -99,11 +100,15 @@ def render_plan(
             (one warning line on STDERR, ``--json`` or not).
         discarded: What ``--discard-extra-content`` lets the save delete
             (``discarded_extra_content`` in ``--json``).
+        mesh_key_check: The pre-flight mesh key check
+            (``mesh_key_check`` in ``--json``, ``null`` when it did not run;
+            its text lines were already printed).
     """
     if json_output:
         document = plan_render.plan_to_json_dict(change_plan, drifts=drifts)
         document["device_notifications"] = notifications_json(notifications)
         document["discarded_extra_content"] = discarded_json(discarded)
+        document["mesh_key_check"] = None if mesh_key_check is None else dict(mesh_key_check)
         if dropped_notifications:
             ctx.warn(more_notifications_line(dropped_notifications))
         echo_json(document)

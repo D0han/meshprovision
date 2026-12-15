@@ -246,6 +246,34 @@ that overrides this; see ["Rotating an admin node's
 key"](#rotating-an-admin-nodes-key)) rather than silently minting a new
 keypair for an admin-bearing node.
 
+The `Keys` sheet only knows our own nodes. `mesh provision`, `mesh admin
+bootstrap` and `mesh adopt` therefore also run the [mesh key
+check](commands.md#mesh-key-check): the device's public key is looked up in
+the key data `mesh network` stored for our regions (refreshed first when more
+than a week old, unless `--no-fetch`). Another node id heard with the same
+key at the same time as the device's own id, or alternating with it, or any
+other id active in the 12 hours before the data was fetched, is a mesh
+**clone**, the CVE-2025-52464 failure mode on hardware outside our fleet:
+
+- an ordinary node's key is regenerated (`regenerate_reason` says the key is
+  advertised on the mesh by another node id);
+- a node that backs admin keys is **only warned about**, never refused and
+  never re-keyed: a public key is public, and anyone can replay a node-info
+  packet carrying it, so mesh evidence alone must not be able to force an
+  admin key rotation (or block provisioning). If the clone is real, rotate
+  the key as ["Rotating an admin node's key"](#rotating-an-admin-nodes-key)
+  says;
+- `mesh adopt` only warns: it records what the device holds, and the next
+  `mesh provision --enroll` regenerates the key.
+
+The `Keys` sheet duplicate above keeps precedence. A key not seen elsewhere,
+or not checked at all (no stored data, `--no-fetch` on old data, a failed
+fetch: each said in a line), is **not proof of a clean key**: only nodes
+whose node info travels on the default channel advertise their key in a
+form lorastats can see, and a clone heard after the data's last fetch is
+not seen. `mesh health` sums up the same findings for the whole fleet (a
+`Keys:` line) without changing its exit code.
+
 ### The firmware-window check converges once meshprovision generates the key
 
 The CVE is a *device-side* RNG failure: firmware in `[2.5.0, 2.6.11)` may

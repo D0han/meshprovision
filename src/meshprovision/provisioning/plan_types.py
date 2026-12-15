@@ -391,6 +391,10 @@ class PlanInputs:
             default names excluded), found by the caller: on firmware
             >= 2.8 such a device may be one of them, renumbered after it
             lost its key.
+        mesh_key_notes: The pre-flight mesh key check's finding about the
+            device's key, already rendered by the caller (digests only,
+            never a key), one ``mesh_key_elsewhere`` warning each; empty
+            when the check found nothing or did not run.
     """
 
     live: detect.LiveConfig
@@ -412,6 +416,7 @@ class PlanInputs:
     node_key_admin_refs: tuple[str, ...] = ()
     pending_keypair_recovered: bool = False
     same_name_rows: tuple[NameMatch, ...] = ()
+    mesh_key_notes: tuple[str, ...] = ()
 
     def __repr__(self) -> str:
         """Return a repr that never exposes :attr:`ble_pin` or :attr:`db_public_key`.
@@ -438,7 +443,8 @@ class PlanInputs:
             f"allow_weak_admin_key={self.allow_weak_admin_key!r}, "
             f"node_key_admin_refs={self.node_key_admin_refs!r}, "
             f"pending_keypair_recovered={self.pending_keypair_recovered!r}, "
-            f"same_name_rows={self.same_name_rows!r})"
+            f"same_name_rows={self.same_name_rows!r}, "
+            f"mesh_key_notes={self.mesh_key_notes!r})"
         )
 
 

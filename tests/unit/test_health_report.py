@@ -41,6 +41,7 @@ from meshprovision.health.rules import (
 )
 from meshprovision.health.store import HISTORY_DIRNAME, HistoryStore
 from meshprovision.network.impact import Dependant, Level, NodeImpact
+from meshprovision.network.keycheck import FleetKeySummary
 from meshprovision.network.maintenance import StoredImpact
 from meshprovision.network.resolve import Confidence, Resolution
 from meshprovision.nodeid import NodeId
@@ -529,3 +530,51 @@ def test_drift_without_fetching_uses_the_stored_node_info() -> None:
     (health,) = _assess([node], _renamed())
 
     assert [d.field for d in health.drift] == ["long_name"]
+
+
+def test_a_critical_fleet_key_finding_leaves_the_exit_code_alone() -> None:
+    """Q3: health reports key findings but never exits 7 for them (`mesh network keys` exits 6)."""
+    keys = FleetKeySummary(
+        our_key_elsewhere=1,
+        clones_with_ours=1,
+        other_key_on_ours=0,
+        critical=2,
+        findings=(),
+        ages=(),
+        checked=True,
+    )
+    (health,) = _report(Verdict.OK).nodes
+
+    report = HealthReport(
+        generated_at=_NOW,
+        days=7,
+        fetched=False,
+        nodes=(health,),
+        keys=keys,
+        key_notes=("PL: key data not refreshed: 503",),
+    )
+
+    assert report.exit_code() == 0
+
+
+def test_run_health_without_fetching_carries_a_key_summary(tmp_path: Path, empty_ods: Path) -> None:
+    ods_write.write_database(
+        empty_ods,
+        nodes=[NodeRecord(node_id=_A.hex, short_name="A", long_name="Alpha").to_row()],
+        keys=[],
+        backup=False,
+    )
+    settings = _settings(tmp_path, empty_ods)
+    client = CachedHTTPClient(
+        cache_dir=settings.cache_dir, user_agent="mp/1 (+d0hanzibi+t@gmail.com)"
+    )
+
+    report = run_health(settings, HealthOptions(fetch=False, node_ids=(_A,)), client=client)
+
+    assert report.keys is not None
+    assert report.keys.checked is False
+    assert report.network_requests == 0
+    assert report.key_notes == (
+        "no lorastats region is known for our nodes (run `mesh status` once): "
+        "key data not refreshed",
+    )

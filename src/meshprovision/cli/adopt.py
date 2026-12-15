@@ -43,6 +43,7 @@ from meshprovision.cli.common import (
 )
 from meshprovision.cli.db_discard import discard_extra_content_option, discarded_json
 from meshprovision.cli.help_format import MeshCommand
+from meshprovision.cli.mesh_keycheck import NO_FETCH_HELP, adopt_mesh_lines, preflight_key_data
 from meshprovision.cli.provision_keys import admin_key_mismatch_hint
 from meshprovision.cli.transport import (
     TransportOptions,
@@ -524,6 +525,7 @@ def _refuse_admin_key_rotation(
     default=False,
     help="With --from-backup, skip the loranet long-name lookup used to suggest --node-id.",
 )
+@click.option("--no-fetch", is_flag=True, default=False, help=NO_FETCH_HELP)
 @click.option(
     "--no-channel-psk",
     is_flag=True,
@@ -570,6 +572,7 @@ def adopt(
     backup_paths: tuple[Path, ...],
     node_id_opt: NodeId | None,
     no_lookup: bool,
+    no_fetch: bool,
     no_channel_psk: bool,
     dry_run: bool,
     yes: bool,
@@ -614,6 +617,8 @@ def adopt(
             :func:`~meshprovision.cli.common.node_id_callback`, or ``None``.
         no_lookup: Whether to skip the loranet long-name suggestion, from
             ``--no-lookup``.
+        no_fetch: Whether the mesh key check uses stored data only (asks
+            lorastats nothing), from ``--no-fetch``. Unrelated to ``--no-lookup``.
         no_channel_psk: Whether to skip recording a decoded channel PSK,
             from ``--no-channel-psk``.
         dry_run: Whether to skip the database write, from ``--dry-run``.
@@ -678,6 +683,7 @@ def adopt(
 
     ctx = ctx.with_assume_yes(yes)
     template = ctx.load_template()
+    mesh = preflight_key_data(ctx, no_fetch=no_fetch)
 
     with ctx.open_database(
         for_write=not dry_run, discard_extra_content=discard_extra_content
@@ -750,6 +756,8 @@ def adopt(
             own_private_secret=own_private_secret,
         )
         adopt_mod.check_stale_private_key(db.keys, live)
+        mesh_warnings, mesh_json = adopt_mesh_lines(ctx, mesh, live)
+        extra_warnings = (*extra_warnings, *mesh_warnings)
 
         public_keys = db.keys.public_key_map()
         report = adopt_mod.build_adoption_report(
@@ -807,6 +815,7 @@ def adopt(
                 *overwrite_warnings,
             ]
             payload["discarded_extra_content"] = discarded_json(db.discarded)
+            payload["mesh_key_check"] = None if mesh_json is None else dict(mesh_json)
             echo_json(payload)
         else:
             for line in report.describe():

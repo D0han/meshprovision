@@ -29,7 +29,7 @@ raw key bytes. Identification always goes through
 
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any, Final, NamedTuple, TypeVar
@@ -43,6 +43,12 @@ from meshprovision.cli.common import (
 )
 from meshprovision.cli.db_discard import discard_extra_content_option
 from meshprovision.cli.help_format import MeshCommand
+from meshprovision.cli.mesh_keycheck import (
+    NO_FETCH_HELP,
+    MeshPreflight,
+    preflight_key_data,
+    provision_mesh_decision,
+)
 from meshprovision.cli.peers_sync import sync_peers_after_provision
 from meshprovision.cli.plan_output import (
     render_plan,
@@ -164,6 +170,7 @@ _PROVISIONING_OPTIONS: Final = (
         help="Verify writes against the in-memory interface only (weaker guarantee).",
     ),
     discard_extra_content_option,
+    click.option("--no-fetch", is_flag=True, default=False, help=NO_FETCH_HELP),
     click.option(
         "--json",
         "json_output",
@@ -175,7 +182,7 @@ _PROVISIONING_OPTIONS: Final = (
 
 
 def provisioning_options(func: F) -> F:
-    """Apply the nine shared provisioning-behavior options to a command.
+    """Apply the ten shared provisioning-behavior options to a command.
 
     Declared once and shared by ``mesh provision`` and ``mesh admin
     bootstrap``; the option names correspond 1:1 to
@@ -228,6 +235,7 @@ class _GatheredPlanInputs(NamedTuple):
     firmware 2.8 renumbered it after the key write. ``bootstrap_note`` is
     :func:`~meshprovision.cli.provision_keys.template_for_bootstrap`'s
     note, printed only once every refusal before the plan has passed.
+    ``mesh_key_json`` is the pre-flight mesh key check's ``--json`` form.
     """
 
     inputs: plan_mod.PlanInputs
@@ -236,6 +244,7 @@ class _GatheredPlanInputs(NamedTuple):
     pending_path: Path
     pending_owner: NodeId | None
     bootstrap_note: str | None
+    mesh_key_json: Mapping[str, object] | None = None
 
 
 def _load_pending(
@@ -292,6 +301,7 @@ def _gather_plan_inputs(
     db: DbSession,
     template: TemplateConfig,
     opts: ProvisionOptions,
+    mesh: MeshPreflight | None = None,
 ) -> _GatheredPlanInputs:
     """Read the device and the database, and assemble the plan's inputs.
 
@@ -306,6 +316,8 @@ def _gather_plan_inputs(
         db: The already-open database session.
         template: The validated provisioning template.
         opts: The operator's provisioning flags.
+        mesh: The pre-flight mesh key data (see
+            :mod:`meshprovision.cli.mesh_keycheck`), ``None`` when skipped.
 
     Returns:
         The plan inputs, the detection, any drift, and the path of this
@@ -456,6 +468,14 @@ def _gather_plan_inputs(
         )
         admin_refs = tuple(sorted({*admin_refs, *identity_conflict_refs}))
 
+    mesh_key = provision_mesh_decision(
+        ctx,
+        mesh,
+        live,
+        compromised=node_key_compromised,
+        reason=node_key_reason,
+        admin_refs=admin_refs,
+    )
     inputs = plan_mod.PlanInputs(
         live=live,
         template=plan_template,
@@ -467,8 +487,8 @@ def _gather_plan_inputs(
         desired_short_name=desired_short,
         desired_long_name=desired_long,
         ble_pin=ble_pin,
-        node_key_compromised=node_key_compromised,
-        node_key_reason=node_key_reason,
+        node_key_compromised=mesh_key.compromised,
+        node_key_reason=mesh_key.reason,
         db_public_key=db_public_key,
         force_regenerate_key=opts.force_regenerate_key,
         allow_lockdown=opts.allow_lockdown,
@@ -480,6 +500,7 @@ def _gather_plan_inputs(
             if detection.state is detect.NodeState.FOREIGN
             else ()
         ),
+        mesh_key_notes=mesh_key.plan_notes,
     )
     # The recovered file's own path, which may carry an older spelling of
     # the database's name (see pending_keys.load_pending).
@@ -493,6 +514,7 @@ def _gather_plan_inputs(
         pending_path=pending_path,
         pending_owner=pending.node_id if pending is not None else None,
         bootstrap_note=bootstrap_note,
+        mesh_key_json=mesh_key.json,
     )
 
 
@@ -556,6 +578,7 @@ def run_provision(
     *,
     transport: connection.Transport,
     notifications: NotificationLog | None = None,
+    mesh: MeshPreflight | None = None,
 ) -> ProvisionResult:
     """Run the full provisioning pipeline against an already-open device session.
 
@@ -581,6 +604,8 @@ def run_provision(
             :func:`~meshprovision.provisioning.fromradio_capture.collect_notifications`):
             those received before the plan go with it, the later ones
             are printed after the verify. ``None`` reports none.
+        mesh: The pre-flight mesh key data, loaded before the database
+            lock (see :func:`~meshprovision.cli.mesh_keycheck.preflight_key_data`).
 
     Returns:
         The full :class:`ProvisionResult`.
@@ -610,9 +635,8 @@ def run_provision(
             anything is written, ``--dry-run`` included.
         click.Abort: If the operator declines the confirmation prompt.
     """
-    inputs, detection, drifts, pending_path, pending_owner, bootstrap_note = _gather_plan_inputs(
-        ctx, session, db, template, opts
-    )
+    gathered = _gather_plan_inputs(ctx, session, db, template, opts, mesh)
+    inputs, detection, drifts, pending_path, pending_owner, bootstrap_note, _ = gathered
     live = inputs.live
     db_public_key = inputs.db_public_key
     pending_matches = inputs.pending_keypair_recovered
@@ -680,6 +704,7 @@ def run_provision(
         notifications=seen,
         dropped_notifications=seen_dropped,
         discarded=db.discarded,
+        mesh_key_check=gathered.mesh_key_json,
     )
 
     if opts.dry_run:
@@ -785,6 +810,7 @@ def provision(
     rename: bool,
     no_reconnect: bool,
     discard_extra_content: bool,
+    no_fetch: bool,
     json_output: bool,
 ) -> None:
     """Provision a connected Meshtastic device from the configured template.
@@ -819,6 +845,8 @@ def provision(
             ``--no-reconnect``.
         discard_extra_content: Whether to save over content mesh does not
             keep, from ``--discard-extra-content``.
+        no_fetch: Whether the mesh key check uses stored data only, from
+            ``--no-fetch``.
         json_output: Whether to emit JSON, from ``--json``.
 
     Raises:
@@ -843,9 +871,11 @@ def provision(
         rename=rename,
         no_reconnect=no_reconnect,
         json_output=json_output,
+        no_fetch=no_fetch,
     )
 
     template = ctx.load_template()
+    mesh = preflight_key_data(ctx, no_fetch=no_fetch)
     with ctx.open_database(
         for_write=not dry_run, discard_extra_content=discard_extra_content
     ) as db:
@@ -862,6 +892,7 @@ def provision(
                 opts,
                 transport=backend.transport,
                 notifications=notices,
+                mesh=mesh,
             )
             if template.sync_peers and not dry_run and not result.exit_code:
                 sync_peers_after_provision(ctx, db, session)

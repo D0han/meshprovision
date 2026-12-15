@@ -29,6 +29,7 @@ from meshprovision.cli.common import (
 )
 from meshprovision.cli.db_discard import discard_extra_content_option, discarded_json
 from meshprovision.cli.help_format import MeshGroup
+from meshprovision.cli.mesh_keycheck import preflight_key_data
 from meshprovision.cli.provision import (
     ProvisionOptions,
     provisioning_options,
@@ -260,6 +261,7 @@ def admin_bootstrap(
     force_regenerate_key: bool,
     no_reconnect: bool,
     discard_extra_content: bool,
+    no_fetch: bool,
     json_output: bool,
 ) -> None:
     """Provision the connected node and register it as an admin.
@@ -301,6 +303,8 @@ def admin_bootstrap(
             ``--no-reconnect``.
         discard_extra_content: Whether to save over content mesh does not
             keep, from ``--discard-extra-content``.
+        no_fetch: Whether the mesh key check uses stored data only, from
+            ``--no-fetch``.
         json_output: Whether to emit JSON, from ``--json``.
 
     Raises:
@@ -333,9 +337,11 @@ def admin_bootstrap(
         no_reconnect=no_reconnect,
         json_output=json_output,
         admin_ref=normalized_ref,
+        no_fetch=no_fetch,
     )
 
     template = ctx.load_template()
+    mesh = preflight_key_data(ctx, no_fetch=no_fetch)
     with ctx.open_database(
         for_write=not dry_run, discard_extra_content=discard_extra_content
     ) as db:
@@ -354,6 +360,7 @@ def admin_bootstrap(
                 opts,
                 transport=backend.transport,
                 notifications=notices,
+                mesh=mesh,
             )
 
         if result.persisted:

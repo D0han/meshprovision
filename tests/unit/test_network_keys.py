@@ -16,10 +16,13 @@ from meshprovision.network.keys import (
     FindingKind,
     FleetKey,
     KeyAudit,
+    KeyCoverage,
     KeyFinding,
     KeySeen,
     Severity,
+    coverage,
     fleet_key,
+    heard_together,
     merge_seen,
     observe,
     scan_keys,
@@ -27,7 +30,7 @@ from meshprovision.network.keys import (
 )
 from meshprovision.network.rawpackets import AdvertisedKey
 from meshprovision.nodeid import NodeId, key_derived_id
-from tests.unit.network_fixtures import NOW
+from tests.unit.network_fixtures import FRIEND_IDS, FRIEND_NOW, NOW, friend_sightings
 
 pytestmark = pytest.mark.unit
 
@@ -561,3 +564,65 @@ def test_an_other_key_heard_until_the_database_key_appears_is_still_reported() -
     assert _kinds(other, current, fleet=(FleetKey("a", _DIGEST),)) == [
         ("our-id-other-key", "warning", ("a",), True)
     ]
+
+
+def test_one_key_on_thirteen_outsider_ids_is_one_clone_of_all_of_them() -> None:
+    seen = friend_sightings(_DIGEST)
+
+    scan = scan_keys(seen, (), start=FRIEND_NOW - 30 * 24 * 3600)
+
+    assert scan.findings == (
+        KeyFinding(FindingKind.CLONE, Severity.CRITICAL, _DIGEST, FRIEND_IDS, fleet=False),
+    )
+    assert not scan.fleet_critical
+    assert scan.nodes == 13
+
+
+def test_thirteen_ids_with_one_of_our_database_keys_are_our_key_elsewhere() -> None:
+    seen = friend_sightings(_DIGEST)
+
+    scan = scan_keys(seen, (FleetKey("d0000a01", _DIGEST),), start=FRIEND_NOW - 30 * 24 * 3600)
+
+    assert [(f.kind, f.severity, f.nodes) for f in scan.findings] == [
+        (FindingKind.OUR_KEY_ELSEWHERE, Severity.CRITICAL, ("d0000a01", node))
+        for node in FRIEND_IDS
+    ]
+    assert scan.fleet_critical
+
+
+def test_heard_together_is_the_scans_clone_rule() -> None:
+    same_hour = (_seen("a", _DIGEST, _H), _seen("b", _DIGEST, _H))
+    alternating = (
+        _seen("a", _DIGEST, _H - 3 * HOUR_SECONDS, _H - HOUR_SECONDS),
+        _seen("b", _DIGEST, _H - 2 * HOUR_SECONDS),
+    )
+    one_after_another = (
+        _seen("a", _DIGEST, _H - 3 * HOUR_SECONDS, _H - 2 * HOUR_SECONDS),
+        _seen("b", _DIGEST, _H - HOUR_SECONDS, _H),
+    )
+
+    assert heard_together(same_hour)
+    assert heard_together(alternating)
+    assert not heard_together(one_after_another)
+    assert not heard_together((_seen("a"),))
+    assert not heard_together(())
+
+
+def test_coverage_counts_listed_nodes_that_advertised_a_key() -> None:
+    scan = scan_keys((_seen("a"), _seen("b", "sha256:" + "1" * 16)), (), start=_START)
+
+    assert coverage(scan, {"a", "c", "d"}) == KeyCoverage(with_key=2, listed=3, listed_visible=1)
+
+
+def test_coverage_never_shows_more_visible_than_listed() -> None:
+    scan = scan_keys(tuple(_seen(n, "sha256:" + n * 16) for n in "abcd"), (), start=_START)
+
+    found = coverage(scan, {"a"})
+
+    assert found == KeyCoverage(with_key=4, listed=1, listed_visible=1)
+
+
+def test_coverage_without_a_node_list() -> None:
+    scan = scan_keys((_seen("a"),), (), start=_START)
+
+    assert coverage(scan, None) == KeyCoverage(with_key=1, listed=None, listed_visible=None)

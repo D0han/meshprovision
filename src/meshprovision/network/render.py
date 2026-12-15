@@ -21,7 +21,15 @@ from rich.console import JustifyMethod, RenderableType
 from rich.table import Table
 from rich.text import Text
 
-from meshprovision.network.keys import FindingKind, KeyFinding, Severity, short_digest
+from meshprovision.network.freshness import age_text, is_stale
+from meshprovision.network.keys import (
+    FindingKind,
+    KeyCoverage,
+    KeyFinding,
+    Severity,
+    coverage,
+    short_digest,
+)
 from meshprovision.network.relays import (
     DEVICE_METRICS_FRESH_SECONDS,
     DeviceHealth,
@@ -45,6 +53,7 @@ from meshprovision.network.render_common import (
     text_cell,
     time_text,
 )
+from meshprovision.network.render_keycheck import COVERAGE_CAVEAT
 from meshprovision.termsafe import json_dumps_safe, terminal_safe
 
 if TYPE_CHECKING:
@@ -79,9 +88,6 @@ _KIND_LABELS: Final[dict[FindingKind, str]] = {
     FindingKind.MIGRATION: "migration",
     FindingKind.KEY_CHANGED: "key changed",
 }
-_COVERAGE_NOTE: Final[str] = (
-    "Only nodes whose node info travels unencrypted (the default channel) can be seen."
-)
 
 
 def _finding_text(finding: KeyFinding, known: Mapping[str, str]) -> str:
@@ -138,13 +144,44 @@ def _finding_line(finding: KeyFinding, known: Mapping[str, str]) -> Text:
     return line
 
 
+def _coverage(region: RegionReport) -> KeyCoverage:
+    """Count what the region's key scan could see of lorastats' node list."""
+    listed = {obs.node_id.hex for obs in region.nodes} if region.nodes else None
+    return coverage(region.keys, listed)
+
+
+def _coverage_line(seen: KeyCoverage) -> Text:
+    """Say how much of the region the key scan saw, and that nothing found proves nothing."""
+    if seen.listed is None:
+        return Text(
+            f"Coverage: {seen.with_key} node(s) advertised a key; lorastats' node list not "
+            f"available. {COVERAGE_CAVEAT}"
+        )
+    return Text(
+        f"Coverage: {seen.listed_visible} of {seen.listed} listed nodes visible (only "
+        f"default-channel NodeInfo carries a key); {seen.with_key} node(s) advertised a key "
+        "in the window. No finding is not proof of clean."
+    )
+
+
+def _stale(report: NetworkReport, region: RegionReport) -> bool:
+    """Tell whether the region's stored data is more than a week old (or was never fetched)."""
+    return is_stale(region.fetched_at, now=report.generated_at)
+
+
 def _keys_lines(report: NetworkReport, region: RegionReport) -> Iterable[Text]:
     """Render one region's key scan."""
     scan = region.keys
     known = names(report, region)
-    of = f" (of {len(region.nodes)} in lorastats' node list)" if region.nodes else ""
     yield data_line(report, region, "Key scan")
-    yield Text(f"{scan.nodes} node(s) advertised a key{of}. {_COVERAGE_NOTE}")
+    if region.fetched_at is not None and _stale(report, region):
+        age = age_text(region.fetched_at, now=report.generated_at)
+        yield Text(
+            f"{terminal_safe(region.region)} data is {age} (older than a week); findings may "
+            "be out of date",
+            style="dim",
+        )
+    yield _coverage_line(_coverage(region))
     ours = sum(1 for finding in scan.findings if finding.fleet)
     yield Text(
         f"Our nodes: {len(scan.fleet_seen)} of {len(report.fleet)} advertised a key; "
@@ -187,12 +224,20 @@ def keys_to_json_dict(report: NetworkReport) -> dict[str, object]:
     regions = []
     for region in report.regions:
         scan = region.keys
+        seen = _coverage(region)
         regions.append(
             {
                 "region": region.region,
                 "data_as_of": iso(region.fetched_at),
                 "nodes_with_key": scan.nodes,
                 "nodes_listed": len(region.nodes) if region.nodes else None,
+                "coverage": {
+                    "listed": seen.listed,
+                    "listed_visible": seen.listed_visible,
+                    "with_key": seen.with_key,
+                    "note": COVERAGE_CAVEAT,
+                },
+                "stale": _stale(report, region),
                 "fleet_seen": list(scan.fleet_seen),
                 "derived_ids": list(scan.derived),
                 "findings": [

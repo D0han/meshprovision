@@ -30,6 +30,7 @@ from meshprovision.errors import (
 from meshprovision.health.history import HOUR_SECONDS, floor_hour
 from meshprovision.health.refresh import SINCE_MARGIN_SECONDS
 from meshprovision.network import store as store_module
+from meshprovision.network.freshness import KEY_DATA_MAX_AGE_SECONDS
 from meshprovision.network.keystore import KeyStore
 from meshprovision.network.refresh import (
     NETWORK_DEFAULT_MAX_REGIONS,
@@ -79,7 +80,11 @@ class _Feed:
 
 
 def _setup(
-    tmp_path: Path, *, force: bool = False
+    tmp_path: Path,
+    *,
+    force: bool = False,
+    max_age: float | None = None,
+    node_lists: bool = True,
 ) -> tuple[RegionRefresher, _Feed, RegionStore, list[float]]:
     now = [NOW]
     store = RegionStore(tmp_path / "network", clock=lambda: now[0])
@@ -90,6 +95,8 @@ def _setup(
         keys=KeyStore(tmp_path / "network", clock=lambda: now[0]),
         known_bad=frozenset(),
         force=force,
+        max_age=max_age,
+        node_lists=node_lists,
         clock=lambda: now[0],
     )
     return refresher, feed, store, now
@@ -387,8 +394,8 @@ def test_a_first_refresh_too_large_for_everything_asks_for_the_last_day(tmp_path
     assert store.state("Zachód") == RegionState(fetched_at=NOW)
 
 
-@pytest.mark.parametrize("days_ago", [2.5, 7, 60])
-def test_a_long_window_too_large_starts_over_from_the_last_day(
+@pytest.mark.parametrize("days_ago", [1.25, 2.5, 7, 60])
+def test_a_long_window_asks_only_the_last_day_and_halves_it_when_too_large(
     tmp_path: Path, days_ago: float
 ) -> None:
     refresher, feed, _store, now = _setup(tmp_path)
@@ -400,10 +407,79 @@ def test_a_long_window_too_large_starts_over_from_the_last_day(
     refresher.refresh(["Zachód"])
 
     asked = [since for kind, _, since in feed.calls if kind == "raw"]
+    # The gap beyond a day is clamped up front (lorastats keeps about a
+    # day), so no answer streams the whole gap up to the size cap first.
     assert asked == [
-        NOW - SINCE_MARGIN_SECONDS,
-        *(now[0] - hours * HOUR_SECONDS - SINCE_MARGIN_SECONDS for hours in (24, 12, 6, 3)),
+        now[0] - hours * HOUR_SECONDS - SINCE_MARGIN_SECONDS for hours in (24, 12, 6, 3)
     ]
+
+
+def test_a_catch_up_after_weeks_asks_from_the_hour_a_day_ago(tmp_path: Path) -> None:
+    refresher, feed, _store, now = _setup(tmp_path)
+    refresher.refresh(["Zachód"])
+    now[0] = NOW + 21 * 24 * HOUR_SECONDS + 1234
+    feed.calls.clear()
+
+    refresher.refresh(["Zachód"])
+
+    asked = [since for kind, _, since in feed.calls if kind == "raw"]
+    assert asked == [floor_hour(now[0] - 24 * HOUR_SECONDS) - SINCE_MARGIN_SECONDS]
+
+
+@pytest.mark.parametrize(
+    ("age", "asked"),
+    [
+        (None, True),
+        (6 * 24 * HOUR_SECONDS, False),
+        (KEY_DATA_MAX_AGE_SECONDS, False),
+        (8 * 24 * HOUR_SECONDS, True),
+    ],
+)
+def test_with_a_max_age_only_stale_regions_are_fetched(
+    tmp_path: Path, age: float | None, asked: bool
+) -> None:
+    refresher, feed, store, _ = _setup(tmp_path, max_age=KEY_DATA_MAX_AGE_SECONDS)
+    if age is not None:
+        store.update("Zachód", [], fetched_at=NOW - age)
+
+    outcome = refresher.refresh(["Zachód"])
+
+    assert ("raw" in {call[0] for call in feed.calls}) is asked
+    assert outcome.refreshed == (("Zachód",) if asked else ())
+
+
+def test_a_max_age_ignores_the_fifteen_minute_interval(tmp_path: Path) -> None:
+    refresher, feed, _, now = _setup(tmp_path, max_age=KEY_DATA_MAX_AGE_SECONDS)
+    refresher.refresh(["Zachód"])
+    feed.calls.clear()
+    now[0] = NOW + 3 * NETWORK_REFRESH_INTERVAL_SECONDS
+
+    refresher.refresh(["Zachód"])
+
+    assert [call[0] for call in feed.calls] == ["nodes"]
+
+
+def test_without_node_lists_no_nodes_request_is_sent(tmp_path: Path) -> None:
+    refresher, feed, _, _ = _setup(tmp_path, node_lists=False)
+
+    outcome = refresher.refresh(["A", "B"])
+
+    assert feed.calls == [("raw", "A", None), ("raw", "B", None)]
+    assert outcome.refreshed == ("A", "B")
+    assert dict(outcome.nodes) == {}
+
+
+def test_without_node_lists_a_fresh_region_costs_no_request(tmp_path: Path) -> None:
+    refresher, feed, store, _ = _setup(tmp_path, max_age=KEY_DATA_MAX_AGE_SECONDS, node_lists=False)
+    store.update("Zachód", [], fetched_at=NOW - 60)
+
+    assert refresher.refresh(["Zachód"]) == NetworkRefresh()
+    assert feed.calls == []
+
+
+def test_force_and_max_age_cannot_both_be_set(tmp_path: Path) -> None:
+    with pytest.raises(ValueError, match="force"):
+        _setup(tmp_path, force=True, max_age=KEY_DATA_MAX_AGE_SECONDS)
 
 
 def test_a_window_too_large_is_halved_until_it_is_too_short_to_try(tmp_path: Path) -> None:

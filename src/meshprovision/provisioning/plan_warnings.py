@@ -63,6 +63,7 @@ class PlanWarningCode(StrEnum):
     STALE_CHANNEL_NUM = "stale_channel_num"
     DEVICE_ID_CHANGED = "device_id_changed"
     REGION_TABLE_MISMATCH = "region_table_mismatch"
+    MESH_KEY_ELSEWHERE = "mesh_key_elsewhere"
 
 
 @dataclass(frozen=True, slots=True)

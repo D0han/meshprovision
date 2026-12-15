@@ -101,6 +101,17 @@ Part of the meshprovision docs — see the [README](../README.md).
 
 ## General
 
+- `Mesh key check: ... is advertised by N other id(s) ... (critical)` during
+  `mesh provision` or `mesh adopt`? Another node id on the mesh holds the
+  device's public key (see [Mesh key check](commands.md#mesh-key-check)).
+  Compare the 8-digit fingerprint with what `mesh network keys` lists; an
+  ordinary node's key is regenerated, an admin node's is not (see
+  [Security](security.md#duplicate-cloned-keys)). A line such as `PL key
+  data is 9 days old (fetch failed); a clone heard since then is not seen`
+  means the check ran on old data: re-run when lorastats answers, or run
+  `mesh network keys` once. `no lorastats region is known for our nodes`
+  goes away after one `mesh status`.
+
 - Add `-v` (before the subcommand) to see this tool's own HTTP fetch
   trace, or `--log-level debug` for a full trace of its own logic. Key
   material is redacted at every log level.

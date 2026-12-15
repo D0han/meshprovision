@@ -99,6 +99,7 @@ from meshprovision.provisioning.plan_lora import (
 )
 from meshprovision.provisioning.plan_security import (
     evaluate_lockdown,
+    mesh_key_warnings,
     packet_signature_policy_warning,
     plan_node_keypair,
     plan_security_section,
@@ -694,6 +695,7 @@ def build_plan(inputs: PlanInputs) -> ChangePlan:
 
     regenerate, regenerate_reason, adopt_device_key, keypair_warnings = plan_node_keypair(inputs)
     warnings.extend(keypair_warnings)
+    warnings.extend(mesh_key_warnings(inputs))
 
     key_plan = KeyPlan(
         regenerate=regenerate,

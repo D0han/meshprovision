@@ -48,7 +48,7 @@ to that.
 from __future__ import annotations
 
 from collections import defaultdict
-from collections.abc import Collection, Iterable, Mapping
+from collections.abc import Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from enum import StrEnum
 from itertools import combinations, pairwise
@@ -67,11 +67,14 @@ __all__ = [
     "FindingKind",
     "FleetKey",
     "KeyAudit",
+    "KeyCoverage",
     "KeyFinding",
     "KeyScan",
     "KeySeen",
     "Severity",
+    "coverage",
     "fleet_key",
+    "heard_together",
     "merge_seen",
     "observe",
     "scan_keys",
@@ -233,6 +236,43 @@ class KeyScan:
     def fleet_critical(self) -> bool:
         """Whether a critical finding involves one of our nodes (exit code 6)."""
         return any(f.severity is Severity.CRITICAL and f.fleet for f in self.findings)
+
+
+@dataclass(frozen=True, slots=True)
+class KeyCoverage:
+    """How much of a region a key scan could see.
+
+    Attributes:
+        with_key: Nodes that advertised a key in the window.
+        listed: Nodes in lorastats' node list, ``None`` without one.
+        listed_visible: Listed nodes among those that advertised a key,
+            ``None`` without a node list (never more than ``listed``).
+    """
+
+    with_key: int
+    listed: int | None
+    listed_visible: int | None
+
+
+def coverage(scan: KeyScan, listed: Collection[str] | None) -> KeyCoverage:
+    """Tell how many of the listed nodes the key scan saw advertise a key.
+
+    Args:
+        scan: A region's key scan.
+        listed: The hex ids in lorastats' current node list, ``None``
+            when it is not available.
+
+    Returns:
+        The counts: the window's key-holders, and, with a node list, how
+        many listed nodes there are and how many of them held a key.
+    """
+    holders = {entry.node for entry in scan.seen}
+    if listed is None:
+        return KeyCoverage(with_key=len(holders), listed=None, listed_visible=None)
+    names = set(listed)
+    return KeyCoverage(
+        with_key=len(holders), listed=len(names), listed_visible=len(holders & names)
+    )
 
 
 def short_digest(digest: str) -> str:
@@ -499,7 +539,7 @@ def _classify(digest: str, members: list[KeySeen], *, fleet: bool) -> KeyFinding
     """Tell a clone from a migration from a hand-over (see the module docs)."""
     by_first = sorted(members, key=lambda entry: (entry.first, entry.node))
     nodes = tuple(dict.fromkeys(entry.node for entry in by_first))
-    if _concurrent(members):
+    if heard_together(members):
         return KeyFinding(FindingKind.CLONE, Severity.CRITICAL, digest, nodes, fleet)
     newest = by_first[-1]
     earlier = [entry for entry in members if entry.node != newest.node]
@@ -516,15 +556,22 @@ def _classify(digest: str, members: list[KeySeen], *, fleet: bool) -> KeyFinding
     )
 
 
-def _concurrent(members: list[KeySeen]) -> bool:
+def heard_together(members: Sequence[KeySeen]) -> bool:
     """Tell whether two ids were heard with a key at the same time, or alternated.
+
+    The scan's clone rule, shared with the pre-flight mesh key check
+    (:mod:`meshprovision.network.keycheck`). ``members`` are sightings of
+    one key.
 
     At the same time: in a common hour, with overlapping first-to-last
     sightings (one id last heard at 10:05 and the other first at 10:40 share
     the hour but not the time: a hand-over). Alternated: the hourly
     sightings, in time order, switch ids more often than a chain of
-    hand-overs can.
+    hand-overs can. Fewer than two ids never are.
     """
+    ids = {entry.node for entry in members}
+    if len(ids) < 2:
+        return False
     for a, b in combinations(members, 2):
         overlap = a.first <= b.last and b.first <= a.last
         if a.node != b.node and overlap and set(a.hours) & set(b.hours):
@@ -532,7 +579,7 @@ def _concurrent(members: list[KeySeen]) -> bool:
     events = sorted((hour, entry.first, entry.node) for entry in members for hour in entry.hours)
     sequence = [node for _, _, node in events]
     switches = sum(1 for a, b in pairwise(sequence) if a != b)
-    return switches > len({entry.node for entry in members}) - 1
+    return switches > len(ids) - 1
 
 
 def _changed_keys(window: tuple[KeySeen, ...], ours: Mapping[str, FleetKey]) -> list[KeyFinding]:

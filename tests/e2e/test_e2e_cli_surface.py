@@ -131,6 +131,7 @@ def test_provision_and_bootstrap_share_an_identical_transport_surface() -> None:
         "allow_lockdown",
         "force_regenerate_key",
         "no_reconnect",
+        "no_fetch",
         "json_output",
     }
     for command in (provision, admin_bootstrap):
@@ -140,7 +141,7 @@ def test_provision_and_bootstrap_share_an_identical_transport_surface() -> None:
 def test_adopt_help_lists_the_from_backup_surface(runner: CliRunner, env: dict[str, str]) -> None:
     result = invoke(runner, ["adopt", "--help"], env)
     assert result.exit_code == 0
-    for flag in ("--from-backup", "--node-id", "--no-lookup", "--no-channel-psk"):
+    for flag in ("--from-backup", "--node-id", "--no-lookup", "--no-channel-psk", "--no-fetch"):
         assert flag in result.output
 
 

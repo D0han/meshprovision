@@ -239,6 +239,7 @@ mesh provision --port /dev/ttyUSB0 --enroll
 | `--rename` | Allow renaming an already-provisioned node |
 | `--no-reconnect` | Verify writes against the in-memory interface only (weaker guarantee) |
 | `--discard-extra-content` | Save even though the database holds content mesh does not keep; the save deletes it, after a backup of the file as it is now (see [Content mesh does not keep](#content-mesh-does-not-keep)) |
+| `--no-fetch` | Ask lorastats nothing: check the device's key against stored mesh data only (see [Mesh key check](#mesh-key-check)) |
 | `--json` | Emit JSON instead of human text |
 
 `--no-reconnect` is a deliberately **weaker** guarantee: writes are
@@ -496,6 +497,8 @@ warning has none). `device_notifications`: see
 `--discard-extra-content` over a database holding content mesh does not
 keep, `places` and `backup` (see
 [Content mesh does not keep](#content-mesh-does-not-keep)).
+`mesh_key_check` is the [mesh key check](#mesh-key-check)'s result, `null`
+when it did not run.
 
 **Plan warnings.** Every warning the plan prints has one of these codes
 (`warnings[].code` in `--json`); none of them stops the run:
@@ -534,6 +537,46 @@ keep, `places` and `backup` (see
 | `ble_pin_unusable` | The node's BLE PIN starts with 0 and it is a known nRF52840 board on firmware before 2.8.3, which cannot pair with such a PIN (see [Troubleshooting](troubleshooting.md#ble)) |
 | `device_id_changed` | The device's hardware id (`MyNodeInfo.device_id`) differs from the one the node's row recorded: other hardware under this node id (a swapped board, or a clone of the key), or the upgrade from firmware 2.7 changed how the firmware derives it (see [Device facts](#device-facts)). Applying the plan records the new id |
 | `region_table_mismatch` | The region -> preset table firmware 2.8 sends (`FromRadio.region_presets`) differs from this build's own table; the warning lists each region that differs (also `region_table_differences` in `--json`: under `plan` for `mesh provision`, top level for `mesh adopt`). The device's table decides what it accepts: a template region or preset it lacks is refused (see [Device facts](#device-facts)) |
+| `mesh_key_elsewhere` | The pre-flight mesh key check found the device's public key advertised on the mesh by another node id (in the stored lorastats raw packets): a migration (info), a hand-over or an ambiguous case (warning), or a clone (critical). A clone regenerates the key of an ordinary node; for a node that backs admin keys it is only this warning (anyone can replay a public key, so mesh evidence never refuses). The message names the key by its 8-digit digest (see [Mesh key check](#mesh-key-check)) |
+
+### Mesh key check
+
+Before it locks the database or connects, `mesh provision` (and `mesh admin
+bootstrap`, `mesh adopt`) loads the key data `mesh network` stored for our
+nodes' regions (the region memo, as `mesh network` picks them). A region whose
+data is more than a week old, or was never fetched, is fetched first: raw
+packets only, from at most 24 hours back (one request per region, never the
+node list), under the same budget, lock and 429 cool-down as `mesh network`.
+`--no-fetch`, a missing `MESHPROVISION_CONTACT`, a failed or busy fetch or no
+known region never stop the run: the stored data is used, with a line such as
+`PL key data is 9 days old (fetch failed); a clone heard since then is not seen`.
+
+Once connected, the device's public key is looked up (as its 64-bit digest,
+never the key) among the ids that advertised it on the default channel:
+
+| Verdict | When | Effect |
+|---|---|---|
+| No data (`no-data`) | No stored key data for any region | info line: not checked (not proof of clean) |
+| Not seen (`not-seen`) | No other id advertised the key | info line |
+| Migration (`migration`) | One other id, quiet before the device's key-derived id (firmware 2.8) was first heard, at most a week before | info, plan warning `mesh_key_elsewhere` |
+| Hand-over (`handover`) | Other ids, none heard in the 12 hours before the data's last fetch | warning, plan warning |
+| Ambiguous (`ambiguous`) | One other id (not key-derived) still active while the device's derived id was never heard: probably a migration the data has not seen yet | warning, plan warning |
+| Clone (`clone`) | Another id heard at the same time as the device's own id, or alternating with it, or any other id active within those 12 hours | critical, plan warning; see below |
+
+A clone is the CVE-2025-52464 failure mode: two nodes holding one keypair can
+read each other's direct messages. For an ordinary node `mesh provision`
+regenerates the key (`regenerate_reason` names the mesh evidence). For a node
+that backs admin keys it does **not**: anyone can replay a public key on the
+mesh, so mesh evidence alone never rotates an admin node's key nor refuses
+the run; the plan warning says so (rotate it as
+[Security](security.md#rotating-an-admin-nodes-key) says if the clone is
+real). A key the database already holds under another row is refused as
+before; that refusal comes first. `mesh adopt` only warns (exit 0) and records
+the node; `mesh provision --enroll` then regenerates the key. Only default-
+channel node info carries a key: no finding is not proof of clean. Text shows
+the 8-digit digest, `--json` (`mesh_key_check`: `verdict`, `severity`, `key`,
+`others`, `fleet_others`, `first_heard`, `last_heard`, `regions`,
+`data_as_of`, `stale_regions`, `notes`) the 16-digit one.
 
 ### Device facts
 
@@ -635,11 +678,14 @@ mesh adopt --from-backup profile.cfg --from-backup nodedb.json --yes
 | `-y`, `--yes` | Assume yes to every confirmation |
 | `--json` | Emit JSON instead of human text |
 | `--discard-extra-content` | Save even though the database holds content mesh does not keep; the save deletes it, after a backup of the file as it is now (see [Content mesh does not keep](#content-mesh-does-not-keep)) |
+| `--no-fetch` | Ask lorastats nothing: check the device's key against stored mesh data only (see [Mesh key check](#mesh-key-check)); unrelated to `--no-lookup` |
 | `--force` | Re-adopt (demote) a node that is currently `management=template`; with `--from-backup`, also proceeds despite conflicting node-id evidence (see below) |
 | `--show-admin-keys` | Print the `mesh admin import` command (and the raw base64) for each admin key the device reports that isn't already registered under a real ref |
 
 With `--json`, the report document also carries `discarded_extra_content`
-(see [Content mesh does not keep](#content-mesh-does-not-keep)).
+(see [Content mesh does not keep](#content-mesh-does-not-keep)) and
+`mesh_key_check` (see [Mesh key check](#mesh-key-check); its lines are
+report `warnings`, a clone included: `mesh adopt` never refuses for it).
 
 `mesh adopt` also records the node's own keypair — its public half
 always, and its private half too when the device exposes one — the same
@@ -1129,6 +1175,18 @@ failed, or (unless `--no-fetch`) a database node that is not archived is
 `unknown` (no history and no source has heard it, as `mesh status` counts it),
 else `0`.
 
+**Keys.** Below the table a `Keys:` line sums up the fleet's findings of
+[`mesh network keys`](#mesh-network-keys) over its 30-day window: how many of
+our keys another id advertises, clones with our nodes, our ids with another
+key, how many are critical, and how old each region's data is. Our regions'
+key data more than a week old (or never fetched) is fetched first, raw
+packets of at most the last 24 hours (not with `--no-fetch`); a failure is a
+dim note, never a failure of the run. `--json` has `keys` (`checked`,
+`our_key_elsewhere`, `clones_with_ours`, `other_key_on_ours`, `critical`,
+`findings`, `data_as_of`, `stale_regions`, `notes`; `null` when it could not
+be made) and `key_notes`. Key findings never change the exit code: `mesh
+network keys` exits `6` for them.
+
 **What it asks, and how often.** `mesh health` first runs the collection of
 `mesh status` for the reported nodes (same requests, same caching, see above).
 Then, for every reported node that lorastats reported in a region (a node whose
@@ -1401,7 +1459,7 @@ notes](design-notes.md)), so it keeps to a budget. Per selected region:
 
 | Request | When | Size |
 |---|---|---|
-| `/API/{region}/PacketsRaw/JSON` | at most once every 15 minutes (once a minute with `--refresh`); with `since=` once the region has been fetched | about 25 MB for a busy region's first day, then about 0.6 MB per hour since the previous fetch |
+| `/API/{region}/PacketsRaw/JSON` | at most once every 15 minutes (once a minute with `--refresh`); with `since=` once the region has been fetched, never more than 24 hours back (a region not fetched for longer catches up on its last day only) | about 25 MB for a busy region's first day, then about 0.6 MB per hour since the previous fetch |
 | `/API/{region}/Nodes/JSON` (no `node=`) | kept in the HTTP cache for at least an hour | 0.1-2 MB |
 | `--no-fetch` | nothing | |
 
@@ -1476,7 +1534,7 @@ Example (the synthetic region of the end-to-end tests):
 
 ```text
 Key scan: PL, last 30 days (data as of 2026-11-01 01:05:16)
-10 node(s) advertised a key (of 2 in lorastats' node list). Only nodes whose node info travels unencrypted (the default channel) can be seen.
+Coverage: 2 of 2 listed nodes visible (only default-channel NodeInfo carries a key); 10 node(s) advertised a key in the window. No finding is not proof of clean.
 Our nodes: 1 of 3 advertised a key; no finding involves them.
 CRITICAL  clone (outsiders)  sha256:5cc7e745  2 nodes heard at the same time: c1000001 Cl1, c2000002 Cl2; their direct messages can be read by each other (CVE-2025-52464)
 CRITICAL  weak key (outsiders)  sha256:01d0fabd  5e000001 Weak: blocklist, low_entropy, small_order
@@ -1488,7 +1546,9 @@ Info: 1 node(s) use a key-derived id (firmware >= 2.8).
 Keys are shown by the usual 8-digit fingerprint; `--json` gives each
 finding's `kind`, `severity`, `key` (the 16-digit digest), `nodes`, `fleet`,
 `checks` and `last_heard`, per region with `data_as_of`, `nodes_with_key`,
-`nodes_listed`, `fleet_seen` and `derived_ids`, plus `refresh` and
+`nodes_listed`, `fleet_seen`, `derived_ids`, `coverage` (`listed`,
+`listed_visible`, `with_key`, `note`) and `stale` (the data is more than a
+week old: the text says so in a dim line), plus `refresh` and
 `exit_code`. Exit code `6` only for a critical finding involving one of our
 nodes: findings about other people's devices are reported in full, but we
 cannot fix them, and a permanently failing exit code would only teach to
@@ -1765,7 +1825,7 @@ mesh admin list --json
   except `--rename`
   (`--dry-run`, `--enroll`, `--allow-lockdown`, `--allow-weak-admin-key`,
   `--force-regenerate-key`, `--no-reconnect`, `--discard-extra-content`,
-  `-y`/`--yes`, `--json`) in
+  `--no-fetch`, `-y`/`--yes`, `--json`) in
   addition to its own `--ref`
   -- including the admin-key-rotation refusal above: bootstrapping a node
   whose recorded key already backs an admin ref is refused the same way,
