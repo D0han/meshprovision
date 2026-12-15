@@ -263,3 +263,16 @@ def test_a_region_another_process_is_fetching_is_a_busy_note(env: _Env) -> None:
         "PL key data is 9 days old (another process is fetching it); "
         "a clone heard since then is not seen",
     )
+
+
+def test_a_region_that_is_not_valid_text_leaves_the_good_ones_checked(env: _Env) -> None:
+    env.seed("PL", age=2 * DAY_SECONDS, seen=(_SEEN,))
+    planted = env.directory / "r-0123456789abcdef"
+    planted.mkdir()
+    (planted / "state.json").write_text('{"version": 1, "region": "\\ud800", "fetched_at": 1}')
+
+    data = env.load()
+
+    assert data.notes == ()
+    assert data.seen == {"PL": (_SEEN,)}
+    assert data.ages == (RegionAge("PL", NOW - 2 * DAY_SECONDS, stale=False),)

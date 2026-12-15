@@ -555,3 +555,18 @@ def test_the_fetch_lock_creates_the_region_directory_owner_only(tmp_path: Path) 
         os.umask(old_umask)
 
     assert stat.S_IMODE(store.path_for("Alpha").stat().st_mode) == 0o700
+
+
+def _plant_lone_surrogate_region(directory: Path) -> None:
+    """A state file naming a region that is not valid text (JSON accepts a lone surrogate)."""
+    planted = directory / "r-0123456789abcdef"
+    planted.mkdir(parents=True)
+    (planted / "state.json").write_text('{"version": 1, "region": "\\ud800", "fetched_at": 1}')
+
+
+def test_a_region_that_is_not_valid_text_is_skipped_and_the_others_listed(tmp_path: Path) -> None:
+    store = _store(tmp_path)
+    store.update("PL", [], fetched_at=NOW)
+    _plant_lone_surrogate_region(tmp_path / "network")
+
+    assert store.regions() == ("PL",)

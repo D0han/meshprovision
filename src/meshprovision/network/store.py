@@ -159,6 +159,18 @@ def region_dirname(region: str) -> str:
     return f"r-{hashlib.sha256(name).hexdigest()[:16]}"
 
 
+def _names_directory(region: str, directory: Path) -> bool:
+    """Tell whether ``region`` is stored under ``directory``.
+
+    A state file may name a region that is not valid text (JSON accepts a
+    lone surrogate): it names no directory, so that region alone is skipped.
+    """
+    try:
+        return region_dirname(region) == directory.name
+    except UnicodeEncodeError:
+        return False
+
+
 class RegionStore:
     """The per-region traffic files under one directory."""
 
@@ -200,7 +212,7 @@ class RegionStore:
                 directory / _STATE_FILENAME, max_bytes=_STATE_MAX_BYTES, what=_WHAT
             )
             region = document.get("region") if isinstance(document, dict) else None
-            if isinstance(region, str) and region_dirname(region) == directory.name:
+            if isinstance(region, str) and _names_directory(region, directory):
                 found.append(region)
         return tuple(sorted(found))
 
