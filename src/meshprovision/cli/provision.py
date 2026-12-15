@@ -132,7 +132,13 @@ F = TypeVar("F", bound=Callable[..., Any])
 
 _PROVISIONING_OPTIONS: Final = (
     click.option(
-        "--dry-run", is_flag=True, default=False, help="Print the plan without writing anything."
+        "--dry-run",
+        is_flag=True,
+        default=False,
+        help=(
+            "Print the plan; write nothing to the database or the device (key data more "
+            "than a week old is still fetched unless --no-fetch)."
+        ),
     ),
     click.option(
         "-y", "--yes", is_flag=True, default=False, help="Assume yes to every confirmation."

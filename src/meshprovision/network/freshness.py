@@ -43,7 +43,11 @@ KEY_DATA_MAX_AGE_SECONDS: Final[float] = 7.0 * DAY_SECONDS
 """Stored key data older than this (one week) is stale and fetched again when allowed."""
 
 CATCHUP_MAX_SPAN_SECONDS: Final[float] = 24.0 * HOUR_SECONDS
-"""The furthest back a refresh asks (lorastats keeps about one day of raw packets)."""
+"""The furthest back a catch-up asks (lorastats keeps about one day of raw packets).
+
+A first fetch (never fetched) sends no ``since`` and so asks for everything
+lorastats keeps; only its retry after a too-large answer narrows to a day.
+"""
 
 
 @dataclass(frozen=True, slots=True)
@@ -98,14 +102,16 @@ def region_ages(states: Mapping[str, float | None], *, now: float) -> tuple[Regi
 
 
 def catchup_since(previous: float | None, *, now: float) -> int | None:
-    """Return the hour a refresh asks from, at most :data:`CATCHUP_MAX_SPAN_SECONDS` back.
+    """Return the hour a catch-up asks from, at most :data:`CATCHUP_MAX_SPAN_SECONDS` back.
 
     Args:
         previous: The region's previous fetch, ``None`` when never fetched.
         now: The current time, epoch seconds.
 
     Returns:
-        ``None`` for a first fetch (ask for everything, as before); else the
+        ``None`` for a first fetch: no ``since``, so it asks for everything
+        lorastats keeps (no 24 h bound; a too-large answer is retried for
+        the last day, see :mod:`meshprovision.network.refresh`); else the
         start of the hour of the previous fetch (never later than now), but
         no earlier than the start of the hour a day before now. The hours
         between an older previous fetch and that start stay unanswered.

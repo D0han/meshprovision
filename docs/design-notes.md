@@ -38,7 +38,9 @@ documented here rather than buried.
    once a region has been fetched
    (about 0.6 MB per hour instead of 25 MB per day), keeping only hourly
    counts; see [`mesh network`](commands.md#mesh-network). A region not
-   fetched for more than a day catches up on its last 24 hours only. `mesh
+   fetched for more than a day catches up on its last 24 hours only; one
+   never fetched sends no `since` and gets everything lorastats keeps
+   (about a day), retried for the last 24 hours if that is too large. `mesh
    provision`, `mesh admin bootstrap`, `mesh adopt` and `mesh health` fetch
    a region's raw packets too, for the [mesh key
    check](commands.md#mesh-key-check), but only when its stored key data

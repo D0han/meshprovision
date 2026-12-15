@@ -23,7 +23,10 @@ from [loranet.pl](https://loranet.pl) and [lorastats.pl](https://lorastats.pl).
 - **Read-only monitoring.** `mesh status`, `mesh health` and `mesh
   network` read loranet.pl and lorastats.pl, which ban IP addresses that
   send no or a dummy contact address: set your own in
-  `MESHPROVISION_CONTACT`.
+  `MESHPROVISION_CONTACT`. `mesh provision`, `mesh admin bootstrap` and
+  `mesh adopt` (`--dry-run` too) also ask lorastats.pl for raw packets,
+  with that contact, when our regions' stored key data is more than a week
+  old (the mesh key check); `--no-fetch` asks nothing.
 
 ## What it does
 

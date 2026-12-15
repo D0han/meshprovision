@@ -34,8 +34,10 @@ failure without being sent. A failure of one answer (a 404, an unusable
 or over-large body) does not stop the others.
 
 **Incremental, idempotent.** As for a node's health history
-(:mod:`meshprovision.health.refresh`): each refresh asks from one hour
-before the start of the hour of the previous one, but never from more
+(:mod:`meshprovision.health.refresh`): a region's first refresh sends no
+``since`` (it asks for everything lorastats keeps, and retries for the
+last day only if that answer is too large); each later one asks from one
+hour before the start of the hour of the previous one, but never from more
 than a day back (:func:`~meshprovision.network.freshness.catchup_since`:
 lorastats keeps about a day, so asking for a longer gap would only stream
 an answer up to the size cap; the hours between stay unanswered), and

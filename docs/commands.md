@@ -230,7 +230,7 @@ mesh provision --port /dev/ttyUSB0 --enroll
 |---|---|
 | `--timeout` | Connect timeout, in seconds |
 | `--ble-scan-timeout` | BLE scan duration, in seconds |
-| `--dry-run` | Print the plan without writing anything |
+| `--dry-run` | Print the plan; write nothing to the database or the device. The [mesh key check](#mesh-key-check) may still fetch key data more than a week old and store it in the cache, unless `--no-fetch` |
 | `-y`, `--yes` | Assume yes to every confirmation |
 | `--enroll` | Bring an observed (`mesh adopt`-recorded) node under template management |
 | `--allow-lockdown` | Explicitly authorize enabling `security.is_managed` when the safety gates pass |
@@ -545,8 +545,10 @@ Before it locks the database or connects, `mesh provision` (and `mesh admin
 bootstrap`, `mesh adopt`) loads the key data `mesh network` stored for our
 nodes' regions (the region memo, as `mesh network` picks them). A region whose
 data is more than a week old, or was never fetched, is fetched first: raw
-packets only, from at most 24 hours back (one request per region, never the
-node list), under the same budget, lock and 429 cool-down as `mesh network`.
+packets only (one request per region, never the node list; a region
+fetched before asks from its previous fetch but at most 24 hours back, a
+region never fetched asks for everything lorastats keeps, about a day, and
+an answer too large is retried for the last 24 hours), under the same budget, lock and 429 cool-down as `mesh network`.
 `--no-fetch`, a missing `MESHPROVISION_CONTACT`, a failed or busy fetch or no
 known region never stop the run: the stored data is used, with a line such as
 `PL key data is 9 days old (fetch failed); a clone heard since then is not seen`.
@@ -566,7 +568,8 @@ never the key) among the ids that advertised it on the default channel:
 A clone is the CVE-2025-52464 failure mode: two nodes holding one keypair can
 read each other's direct messages. For an ordinary node `mesh provision`
 regenerates the key (`regenerate_reason` names the mesh evidence). For a node
-that backs admin keys it does **not**: anyone can replay a public key on the
+that backs admin keys (an admin ref in the database registers its key, the
+`--ref` of `mesh admin bootstrap` included) it does **not**: anyone can replay a public key on the
 mesh, so mesh evidence alone never rotates an admin node's key nor refuses
 the run; the plan warning says so (rotate it as
 [Security](security.md#rotating-an-admin-nodes-key) says if the clone is
@@ -574,7 +577,10 @@ real). A key the database already holds under another row is refused as
 before; that refusal comes first. `mesh adopt` only warns (exit 0) and records
 the node; `mesh provision --enroll` then regenerates the key. Only default-
 channel node info carries a key: no finding is not proof of clean. Text shows
-the 8-digit digest, `--json` (`mesh_key_check`: `verdict`, `severity`, `key`,
+no severity level (the line reads `Mesh key check: <digest> is advertised by N
+other id(s) heard at the same time or still on the air: ...` for a clone,
+`... was advertised by ...` for a migration or a hand-over), and the 8-digit
+digest; `--json` (`mesh_key_check`: `verdict`, `severity`, `key`,
 `others`, `fleet_others`, `first_heard`, `last_heard`, `regions`,
 `data_as_of`, `stale_regions`, `notes`) the 16-digit one.
 
@@ -1180,11 +1186,13 @@ else `0`.
 our keys another id advertises, clones with our nodes, our ids with another
 key, how many are critical, and how old each region's data is. Our regions'
 key data more than a week old (or never fetched) is fetched first, raw
-packets of at most the last 24 hours (not with `--no-fetch`); a failure is a
+packets only (at most the last 24 hours for a region fetched before;
+everything lorastats keeps, about a day, for one never fetched; not with
+`--no-fetch`); a failure is a
 dim note, never a failure of the run. `--json` has `keys` (`checked`,
 `our_key_elsewhere`, `clones_with_ours`, `other_key_on_ours`, `critical`,
-`findings`, `data_as_of`, `stale_regions`, `notes`; `null` when it could not
-be made) and `key_notes`. Key findings never change the exit code: `mesh
+`findings`, `data_as_of`, `stale_regions`, `note` (the coverage caveat),
+`notes`; `null` when it could not be made) and `key_notes`. Key findings never change the exit code: `mesh
 network keys` exits `6` for them.
 
 **What it asks, and how often.** `mesh health` first runs the collection of
@@ -1206,8 +1214,9 @@ attempt even if it failed or could not be stored. So, beyond `mesh status`:
 | a node without a known lorastats region | 0 |
 | a due node | 2 |
 | a due node with `mesh health NODE` | 3 (the gateway check at most once an hour) |
+| a region of ours whose key data is more than a week old (or never fetched), for the `Keys:` line | 1 raw-packets request (`/API/{region}/PacketsRaw/JSON`; up to about 25 MB for a busy region never fetched) |
 | `--no-fetch` | 0 (and no other request either) |
-| worst case, `N` due nodes | `2 N`, `3 N` with `NODE` arguments |
+| worst case, `N` due nodes, `R` stale regions (at most 4) | `2 N + R`, `3 N + R` with `NODE` arguments |
 
 plus the HTTP client's usual retries of a request that failed with a 5xx or
 transport error. One such failure (after its retries), or a 429, stops the
@@ -1269,7 +1278,7 @@ database, and the limits below. `--json` carries all of it:
 
 | Level | Keys |
 |---|---|
-| top | `generated_at`, `days`, `fetched`, `network_requests`, `failures` (per source or node), `refresh` (`refreshed`, `no_region`, `skipped_rows`; `null` with `--no-fetch`), `nodes` |
+| top | `generated_at`, `days`, `fetched`, `network_requests`, `failures` (per source or node), `refresh` (`refreshed`, `no_region`, `skipped_rows`; `null` with `--no-fetch`), `keys`, `key_notes` (see Keys above), `nodes` |
 | each node | `node_id`, `display`, `short_name`, `long_name`, `lorastats_region`, `role`, `history_fetched_at`, `expected_interval_seconds`, `expected_interval_source`, `stale_after_seconds`, `offline_after_seconds`, `modem_preset`, `online_local_nodes`, `verdict`, `findings`, `importance`, `suggestions`, `drift`, `metrics` |
 
 **Verdict.** `crit` if any rule below says so, else `warn` if any does, else
@@ -1311,8 +1320,10 @@ medium; region Zachód: high)`, with a last reason line `region Zachód (mesh
 network data of 2026-11-01 10:00:00 CET): carried 16.0% of relayed traffic;
 only first hop of 12 nodes; 15 nodes and 9 gateways got at least half of their
 relayed receptions through it`. The table's Importance column shows the
-raised level. This only reads the store, never fetches it (with or without
-`--no-fetch`); without fresh data, or when the
+raised level. The importance itself only reads the store and never fetches;
+the `Keys:` summary (below) may first have refreshed a region whose key data
+is more than a week old (not with `--no-fetch`), and the importance then
+reads that data. Without fresh data, or when the
 region rates the node `low`, the level and the detail are the fleet
 score's alone. In `--json`,
 `importance` adds `fleet_level` (the level from the points alone) and

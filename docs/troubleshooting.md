@@ -83,7 +83,12 @@ Part of the meshprovision docs — see the [README](../README.md).
   a clear message if `MESHPROVISION_CONTACT` is unset or a placeholder
   (`mesh health --no-fetch` and `mesh network <view> --no-fetch`, for any
   of `keys`, `relays`, `impact` and `graph`, ask nothing, need neither
-  and do not check the contact). Do not
+  and do not check the contact). `mesh provision`, `mesh admin
+  bootstrap` and `mesh adopt` (`--dry-run` too) also contact lorastats.pl,
+  before connecting, when our regions' key data is more than a week old
+  (the [mesh key check](commands.md#mesh-key-check)), sending
+  `MESHPROVISION_CONTACT`; without it, or with `--no-fetch`, they ask
+  nothing and use the stored data. Do not
   work around a lorastats block by retrying — that site bans IP
   addresses.
 - `not asked: lorastats failed for <node or region> (...)`: an earlier
@@ -101,9 +106,13 @@ Part of the meshprovision docs — see the [README](../README.md).
 
 ## General
 
-- `Mesh key check: ... is advertised by N other id(s) ... (critical)` during
+- `Mesh key check: <fingerprint> is advertised by N other id(s) heard at the
+  same time or still on the air: ...` (or `was advertised by ...`) during
   `mesh provision` or `mesh adopt`? Another node id on the mesh holds the
   device's public key (see [Mesh key check](commands.md#mesh-key-check)).
+  The text line carries no severity level: a clone, a hand-over and a
+  migration read alike apart from their wording; `--json` gives it as
+  `mesh_key_check.severity`.
   Compare the 8-digit fingerprint with what `mesh network keys` lists; an
   ordinary node's key is regenerated, an admin node's is not (see
   [Security](security.md#duplicate-cloned-keys)). A line such as `PL key

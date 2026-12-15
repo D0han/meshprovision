@@ -15,7 +15,8 @@ the key sightings ``mesh network`` stores
   or more than a week old), through the same
   :class:`~meshprovision.network.refresh.RegionRefresher` ``mesh network``
   uses (its fetch lock, outage stop, size caps and the one-day catch-up
-  bound), raw packets only (no node list);
+  bound; a never-fetched region's first request has no ``since`` and asks
+  for everything lorastats keeps), raw packets only (no node list);
 - **lazy client** -- the HTTP client is built only when a fetch is due, so
   a run without ``MESHPROVISION_CONTACT`` or with ``--no-fetch`` makes no
   request at all;
