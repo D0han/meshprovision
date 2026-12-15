@@ -18,10 +18,12 @@ from meshprovision.datasources.region_memo import RegionMemo
 from meshprovision.db import locking
 from meshprovision.errors import HttpError, MissingContactError, SettingsError
 from meshprovision.health.history import DAY_SECONDS, HOUR_SECONDS, floor_hour
+from meshprovision.network import keydata as keydata_module
 from meshprovision.network.freshness import RegionAge
 from meshprovision.network.keydata import KeyData, load_key_data
 from meshprovision.network.keys import KeySeen
 from meshprovision.network.keystore import KeyStore
+from meshprovision.network.refresh import NetworkRefresh
 from meshprovision.network.store import FETCH_LOCK_FILENAME, RegionStore
 from meshprovision.nodeid import NodeId
 from tests.unit.network_fixtures import NOW, packet, row
@@ -276,3 +278,99 @@ def test_a_region_that_is_not_valid_text_leaves_the_good_ones_checked(env: _Env)
     assert data.notes == ()
     assert data.seen == {"PL": (_SEEN,)}
     assert data.ages == (RegionAge("PL", NOW - 2 * DAY_SECONDS, stale=False),)
+
+
+# Round 84 pins (T14-T17): each kills a surviving mutant of network/keydata.py.
+
+_SECOND = NodeId.from_hex("d00000bc")
+
+
+def test_every_fleet_node_region_is_selected_and_fetched(env: _Env) -> None:
+    env.memo.remember(_SECOND, "DE")
+    env.seed("PL", age=9 * DAY_SECONDS)
+    env.seed("DE", age=9 * DAY_SECONDS)
+
+    data = load_key_data(
+        env.directory,
+        fleet=(_OURS, _SECOND),
+        memo=env.memo,
+        fetch=True,
+        client=env.client,
+        known_bad=frozenset(),
+        clock=lambda: NOW,
+        feed=lambda _client: cast("LorastatsRegionFeed", env.feed),
+        announce=env.announced.append,
+    )
+
+    assert sorted(call[1] for call in env.feed.calls) == ["DE", "PL"]
+    assert data.refresh is not None
+    assert sorted(data.refresh.refreshed) == ["DE", "PL"]
+    assert sorted(age.region for age in data.ages) == ["DE", "PL"]
+    assert data.notes == ()
+
+
+@pytest.mark.parametrize(
+    ("failure", "first_note", "why"),
+    [
+        (
+            SettingsError("The cache directory is writable by others."),
+            "key data not refreshed: The cache directory is writable by others.",
+            "not fetched",
+        ),
+        (RuntimeError("boom"), "key data not refreshed: unexpected error (boom)", "fetch failed"),
+    ],
+)
+def test_a_client_that_cannot_be_built_says_why_the_region_is_stale(
+    env: _Env, failure: Exception, first_note: str, why: str
+) -> None:
+    def client() -> contextlib.AbstractContextManager[CachedHTTPClient]:
+        raise failure
+
+    data = env.load(client=client)
+
+    assert data.refresh is None
+    assert data.notes == (
+        first_note,
+        f"PL key data is never fetched ({why}); a clone heard since then is not seen",
+    )
+
+
+def test_an_unexpected_failure_keeps_the_notes_made_before_it(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    env = _Env(tmp_path / "network", RegionMemo(tmp_path / "memo.json"), _Feed(), [], [])
+
+    def boom(_self: RegionStore) -> tuple[str, ...]:
+        raise RuntimeError("boom")
+
+    monkeypatch.setattr(RegionStore, "regions", boom)
+
+    data = env.load()
+
+    assert data.seen == {}
+    assert data.notes == (
+        "no lorastats region is known for our nodes (run `mesh status` once): "
+        "key data not refreshed",
+        "key data not refreshed: unexpected error (boom)",
+    )
+
+
+def test_a_region_the_refresh_left_unfetched_without_a_reason_is_not_fetched(
+    env: _Env, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    class _Idle:
+        def __init__(self, *_args: object, **_kwargs: object) -> None:
+            pass
+
+        def refresh(self, _regions: tuple[str, ...]) -> NetworkRefresh:
+            return NetworkRefresh()
+
+    monkeypatch.setattr(keydata_module, "RegionRefresher", _Idle)
+    env.seed("PL", age=9 * DAY_SECONDS)
+
+    data = env.load()
+
+    assert data.refresh == NetworkRefresh()
+    assert data.notes == (
+        "PL key data is 9 days old (not fetched); a clone heard since then is not seen",
+    )
