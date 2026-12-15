@@ -910,6 +910,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- `mesh admin bootstrap --ref ADMIN1` on a device whose key `ADMIN1_pub`
+  already holds (an imported admin key, or a re-run of the same
+  bootstrap) no longer stops with "'ADMIN1' already names a different
+  admin key" (exit code 5) when the mesh key check finds the key on
+  other ids: like any node backing an admin key, the clone is a critical
+  plan warning only and the key is not regenerated. Anyone replaying the
+  public key could block the bootstrap.
+- A stored `mesh network` region whose state file names a region that is
+  not valid text (a lone surrogate) is skipped; it made `mesh network`
+  end in a traceback and switched the mesh key check off for every
+  region, good ones included.
+- `mesh network keys` prints only the "(no data yet)" line for a region
+  without data; it went on with "Our nodes: 0 of 0", a coverage line and
+  "No key finding.", which read as a clean scan before the exit code 3.
+- `--dry-run` help of `mesh provision` and `mesh admin bootstrap` says it
+  writes nothing to the database or the device: the mesh key check may
+  still fetch week-old key data into the cache (not with `--no-fetch`).
 - A database whose sheets claim huge repeat counts no longer crashes or
   exhausts memory. A repeat count of thousands of digits made `mesh db
   verify`, `mesh db list` and every other command die with a `ValueError`
