@@ -54,6 +54,12 @@ def test_max_age_is_a_parameter() -> None:
     assert not is_stale(NOW - 60, now=NOW, max_age=60)
 
 
+def test_a_future_fetch_inside_the_skew_is_fresh_even_for_a_short_max_age() -> None:
+    max_age = FUTURE_SKEW_SECONDS // 5
+
+    assert not is_stale(NOW + 2 * max_age, now=NOW, max_age=max_age)
+
+
 def test_region_ages_keeps_the_order_and_marks_the_stale_ones() -> None:
     ages = region_ages({"PL": NOW - 8 * DAY_SECONDS, "DE": NOW - 60, "CZ": None}, now=NOW)
 
@@ -102,4 +108,27 @@ def test_catchup_since_from_the_future_is_now() -> None:
     ],
 )
 def test_age_text(fetched_at: float | None, text: str) -> None:
+    assert age_text(fetched_at, now=NOW) == text
+
+
+@pytest.mark.parametrize(
+    ("fetched_at", "text"),
+    [
+        (NOW + FUTURE_SKEW_SECONDS, "less than 1 h old"),
+        (NOW + 60, "less than 1 h old"),
+        (NOW - DAY_SECONDS, "1 day old"),
+        (NOW - 13 * HOUR_SECONDS, "13 h old"),
+        (NOW - 3 * HOUR_SECONDS - 40 * 60, "3 h old"),
+        (NOW - 1.6 * DAY_SECONDS, "1 day old"),
+    ],
+    ids=[
+        "at-the-skew-allowance",
+        "a-minute-ahead",
+        "exactly-a-day",
+        "past-half-a-day",
+        "hours-round-down",
+        "days-round-down",
+    ],
+)
+def test_age_text_edges(fetched_at: float, text: str) -> None:
     assert age_text(fetched_at, now=NOW) == text
