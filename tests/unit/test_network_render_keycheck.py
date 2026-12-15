@@ -18,6 +18,7 @@ from meshprovision.network.keycheck import (
     check_device_key,
 )
 from meshprovision.network.keys import FindingKind, KeyFinding, Severity
+from meshprovision.network.render_common import time_text
 from meshprovision.network.render_keycheck import (
     COVERAGE_CAVEAT,
     fleet_summary_json,
@@ -254,3 +255,103 @@ def test_a_fleet_summary_line_with_an_hour_old_region() -> None:
     summary = FleetKeySummary(0, 0, 0, 0, (), (RegionAge("PL", _NOW - HOUR_SECONDS, False),), True)
 
     assert "PL data 1 h old" in fleet_summary_line(summary, now=_NOW).plain
+
+
+# Round 84 pins (T18-T24): each kills a surviving mutant of render_keycheck.
+
+
+def test_exactly_three_other_ids_are_named_without_a_count() -> None:
+    text = verdict_text(_check(MeshVerdict.CLONE, Severity.CRITICAL, *FRIEND_IDS[:3]), now=_NOW)
+
+    assert f"{FRIEND_IDS[0]}, {FRIEND_IDS[1]}, {FRIEND_IDS[2]} (first" in text
+    assert "more" not in text
+
+
+def test_not_seen_without_any_region_says_no_region() -> None:
+    check = MeshKeyCheck(MeshVerdict.NOT_SEEN, None, _DIGEST, (), (), None, None, (), ())
+
+    assert f"{_SHORT} is advertised by no other id in no region (). " in verdict_text(
+        check, now=_NOW
+    )
+
+
+_FIRST = _NOW - 5 * DAY_SECONDS
+_LAST = _NOW - 4 * DAY_SECONDS
+
+
+@pytest.mark.parametrize(
+    ("verdict", "severity", "says"),
+    [
+        (
+            MeshVerdict.CLONE,
+            Severity.CRITICAL,
+            f"(first {time_text(_FIRST)}, last {time_text(_LAST)})",
+        ),
+        (MeshVerdict.MIGRATION, Severity.INFO, f"b0000001 until {time_text(_LAST)}, before"),
+        (MeshVerdict.AMBIGUOUS, Severity.WARNING, f"(still heard, last {time_text(_LAST)})"),
+        (MeshVerdict.HANDOVER, Severity.WARNING, f"b0000001, last heard {time_text(_LAST)}, never"),
+    ],
+)
+def test_each_verdict_puts_first_and_last_heard_in_their_place(
+    verdict: MeshVerdict, severity: Severity, says: str
+) -> None:
+    assert time_text(_FIRST) != time_text(_LAST)
+
+    assert says in verdict_text(_check(verdict, severity, "b0000001"), now=_NOW)
+
+
+def test_a_checked_fleet_summary_without_regions_has_no_trailing_separator() -> None:
+    summary = FleetKeySummary(0, 0, 0, 0, (), (), True)
+
+    assert fleet_summary_line(summary, now=_NOW).plain == (
+        "Keys: 0 of our keys advertised by another id, 0 clone(s) with our nodes, "
+        "0 of our ids with another key (0 critical). See `mesh network keys`."
+    )
+
+
+def test_each_fleet_summary_count_is_in_its_place() -> None:
+    summary = FleetKeySummary(1, 2, 3, 4, (), _PL, True)
+
+    assert fleet_summary_line(summary, now=_NOW).plain == (
+        "Keys: 1 of our keys advertised by another id, 2 clone(s) with our nodes, "
+        "3 of our ids with another key (4 critical); PL data 2 days old. "
+        "See `mesh network keys`."
+    )
+
+
+def test_preflight_json_lists_the_fleet_ids_holding_the_key() -> None:
+    check = MeshKeyCheck(
+        MeshVerdict.NOT_SEEN, None, _DIGEST, (), ("d00000bc", "d0000a01"), None, None, (), _PL
+    )
+
+    assert preflight_json(check, ())["fleet_others"] == ["d00000bc", "d0000a01"]
+
+
+_HOSTILE = "P\x1b[31mL"
+
+
+def test_a_hostile_region_name_is_terminal_safe_in_every_output() -> None:
+    ages = (RegionAge(_HOSTILE, _NOW - 9 * DAY_SECONDS, stale=True),)
+    check = MeshKeyCheck(MeshVerdict.NOT_SEEN, None, _DIGEST, (), (), None, None, (), ages)
+    summary = FleetKeySummary(0, 0, 0, 0, (), ages, True)
+
+    documents = (preflight_json(check, ()), fleet_summary_json(summary, ()))
+    texts = [
+        verdict_text(check, now=_NOW),
+        fleet_summary_line(summary, now=_NOW).plain,
+        stale_note(_HOSTILE, None, "why", now=_NOW),
+        *(region for document in documents for region in _regions_in(document)),
+    ]
+
+    assert len(texts) == 7
+    for text in texts:
+        assert "\x1b" not in text
+
+
+def _regions_in(document: dict[str, object]) -> list[str]:
+    """The region names a JSON document carries (json.dumps would escape an ESC itself)."""
+    data_as_of = document["data_as_of"]
+    stale = document["stale_regions"]
+    assert isinstance(data_as_of, dict)
+    assert isinstance(stale, list)
+    return [*data_as_of, *stale]
