@@ -212,7 +212,7 @@ def mesh_key_warnings(inputs: PlanInputs) -> tuple[PlanWarning, ...]:
     The caller (``mesh provision``) rendered them from digests only; this
     module adds no text of its own. Whether a mesh clone regenerates the
     key is decided by the caller too (through :attr:`PlanInputs.node_key_compromised`,
-    never for a node backing admin keys: mesh evidence is replayable).
+    never for a node backing admin keys, since mesh evidence is replayable).
 
     Args:
         inputs: The plan inputs.

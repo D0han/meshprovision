@@ -146,7 +146,7 @@ MESH_CLONE_KEY_REASON: Final[str] = (
 """The regenerate reason of the pre-flight mesh key check's clone verdict.
 
 Set by ``mesh provision`` (see :mod:`meshprovision.network.keycheck`) only for a
-node that backs no admin key: mesh evidence is replayable (a public key is
+node that backs no admin key, because mesh evidence is replayable (a public key is
 public), so it never triggers the admin-key rotation refusal. Matched by exact
 text, like :data:`DUPLICATE_KEY_REASON`, which it must never be confused with;
 it also contains the ``CVE-2025-52464`` substring.
