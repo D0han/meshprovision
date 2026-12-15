@@ -174,7 +174,9 @@ def _keys_lines(report: NetworkReport, region: RegionReport) -> Iterable[Text]:
     scan = region.keys
     known = names(report, region)
     yield data_line(report, region, "Key scan")
-    if region.fetched_at is not None and _stale(report, region):
+    if region.fetched_at is None:  # "(no data yet)": a finding line would read as a clean scan
+        return
+    if _stale(report, region):
         age = age_text(region.fetched_at, now=report.generated_at)
         yield Text(
             f"{terminal_safe(region.region)} data is {age} (older than a week); findings may "

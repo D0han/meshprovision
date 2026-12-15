@@ -407,6 +407,22 @@ def test_no_fetch_asks_nothing_and_needs_no_contact(
     assert "CRITICAL  clone (outsiders)" in result.stdout
 
 
+def test_no_fetch_without_stored_data_says_nothing_about_findings(
+    runner: CliRunner, env: dict[str, str], seed_db: Callable[..., Path]
+) -> None:
+    """r84 D6: "No key finding." under "(no data yet)" read as a clean scan."""
+    _seed(seed_db)
+
+    result, lorastats = _run(runner, env, ["keys", "--region", "PL", "--no-fetch"])
+
+    assert result.exit_code == 3, result.output
+    assert (lorastats.raw, lorastats.listed) == ([], [])
+    assert "no data yet" in result.stdout
+    assert "No stored data for PL" in result.stderr
+    for line in ("No key finding.", "Our nodes:", "Coverage:"):
+        assert line not in result.stdout
+
+
 def test_no_fetch_on_a_store_older_than_a_week_says_the_data_is_stale(
     runner: CliRunner, env: dict[str, str], seed_db: Callable[..., Path]
 ) -> None:
