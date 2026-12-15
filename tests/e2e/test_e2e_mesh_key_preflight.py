@@ -27,6 +27,7 @@ from meshprovision.datasources.lorastats_packets import lorastats_naive_tz
 from meshprovision.datasources.lorastats_region import LORASTATS_PACKETS_RAW_PATH
 from meshprovision.datasources.region_memo import REGION_MEMO_FILENAME, RegionMemo
 from meshprovision.db import ods
+from meshprovision.db.keys import KeyRecord
 from meshprovision.db.nodes import NodeRecord
 from meshprovision.network.keys import KeySeen
 from meshprovision.network.keystore import KeyStore
@@ -284,6 +285,69 @@ def test_a_mesh_clone_of_an_admin_bearing_node_warns_and_never_refuses(
     assert "ADMIN1_pub" in warning["message"]
     assert bytes(iface.security.public_key) == key
     _no_key_leaks(result, key)
+
+
+def _clone_warning_only(result: Result, iface: FakeMeshInterface, key: bytes) -> None:
+    """The mesh clone is a plan warning naming ADMIN1_pub: no refusal, no new key."""
+    assert result.exit_code == 0, result.output
+    document, _ = json.JSONDecoder().raw_decode(result.stdout)
+    assert document["plan"]["key_plan"]["regenerate"] is False
+    assert document["mesh_key_check"]["verdict"] == "clone"
+    [warning] = [w for w in document["plan"]["warnings"] if w["code"] == "mesh_key_elsewhere"]
+    assert "The key is not regenerated: this node backs admin key(s)" in warning["message"]
+    assert "ADMIN1_pub" in warning["message"]
+    assert bytes(iface.security.public_key) == key
+    _no_key_leaks(result, key)
+
+
+@pytest.mark.parametrize("admin_nodes", [["ADMIN1"], []])
+def test_bootstrap_under_an_imported_admin_ref_only_warns_about_a_mesh_clone(
+    runner: CliRunner,
+    env: dict[str, str],
+    bus: DeviceBus,
+    write_template: Callable[..., Path],
+    admin_nodes: list[str],
+) -> None:
+    env["MESHPROVISION_TEMPLATE_PATH"] = str(write_template(admin_nodes=admin_nodes))
+    keypair = generate_keypair()
+    imported = invoke(runner, ["admin", "import", f"ADMIN1={keypair.public_b64}"], env)
+    assert imported.exit_code == 0, imported.output
+    iface = FakeMeshInterface(_NODE, short_name="XR7", long_name="Radio")
+    security = iface.localNode.localConfig.security
+    security.public_key = keypair.public
+    security.private_key = keypair.private.reveal()
+    bus.use(iface)
+    _seed(env, _NODE, fingerprint(keypair.public, chars=16))
+
+    result = invoke(
+        runner,
+        ["admin", "bootstrap", *_PORT, "--ref", "ADMIN1", "--yes", "--no-fetch", "--json"],
+        env,
+    )
+
+    _clone_warning_only(result, iface, keypair.public)
+    database = ods.load_database(Path(env["MESHPROVISION_DB_PATH"]))
+    rows = {row["key_ref"]: row for row in database.keys}
+    assert KeyRecord.from_row(rows["ADMIN1_pub"]).material() == keypair.public
+
+
+def test_a_bootstrap_rerun_only_warns_about_a_mesh_clone_of_its_own_key(
+    runner: CliRunner,
+    env: dict[str, str],
+    bus: DeviceBus,
+    write_template: Callable[..., Path],
+) -> None:
+    env["MESHPROVISION_TEMPLATE_PATH"] = str(write_template(admin_nodes=[]))
+    iface = bus.use(FakeMeshInterface(_NODE))
+    command = ["admin", "bootstrap", *_PORT, "--ref", "ADMIN1", "--yes", "--no-fetch"]
+    first = invoke(runner, command, env)
+    assert first.exit_code == 0, first.output
+    key = bytes(iface.security.public_key)
+    _seed(env, _NODE, fingerprint(key, chars=16))
+
+    result = invoke(runner, [*command, "--json"], env)
+
+    _clone_warning_only(result, iface, key)
 
 
 def test_bootstrap_runs_the_check_and_takes_no_fetch(

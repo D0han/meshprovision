@@ -113,6 +113,7 @@ if TYPE_CHECKING:
 
     from meshprovision.cli.common import CliContext, DbSession
     from meshprovision.config.template import TemplateConfig
+    from meshprovision.db.keys import KeyRepository
     from meshprovision.db.pending_keys import PendingKeypair
     from meshprovision.provisioning.device_notices import DeviceNotification
     from meshprovision.provisioning.fromradio_capture import NotificationLog
@@ -295,6 +296,34 @@ def _load_pending(
     return found
 
 
+def _mesh_admin_refs(
+    admin_refs: tuple[str, ...], live: detect.LiveConfig, keys: KeyRepository
+) -> tuple[str, ...]:
+    """Name every admin ref the device's key backs, for the mesh key check only.
+
+    The rotation gate's refs leave out an alias whose material is the
+    device's own (the ``--ref`` of a first bootstrap, or a bootstrap re-run
+    under it). Mesh evidence must never regenerate such a key either: the
+    alias guard would then refuse the run, on the word of anyone replaying
+    the public key. The node's own ``<hex>_pub`` row is not an admin ref.
+
+    Args:
+        admin_refs: The admin refs the rotation gate uses.
+        live: The device's live configuration.
+        keys: The ``Keys`` sheet repository.
+
+    Returns:
+        ``admin_refs`` plus every other ref registering the device's key,
+        sorted.
+    """
+    public_key = live.security.real_public_key
+    if public_key is None:
+        return admin_refs
+    own = schema.ref_for(live.node_id.hex, KeyType.ADMIN_PUBLIC)
+    matching = match_admin_key_refs(public_key, keys.public_key_map())
+    return tuple(sorted({*admin_refs, *(ref for ref in matching if ref != own)}))
+
+
 def _gather_plan_inputs(
     ctx: CliContext,
     session: apply.DeviceSession,
@@ -474,7 +503,7 @@ def _gather_plan_inputs(
         live,
         compromised=node_key_compromised,
         reason=node_key_reason,
-        admin_refs=admin_refs,
+        admin_refs=_mesh_admin_refs(admin_refs, live, db.keys),
     )
     inputs = plan_mod.PlanInputs(
         live=live,
