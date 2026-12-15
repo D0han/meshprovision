@@ -22,7 +22,6 @@ from meshprovision.network.keys import (
     MIGRATION_MAX_GAP_SECONDS,
     FindingKind,
     FleetKey,
-    KeyFinding,
     KeySeen,
     Severity,
     scan_keys,
@@ -37,6 +36,7 @@ _DEVICE = "d0000a01"
 _NOW = FRIEND_NOW
 _H = floor_hour(_NOW)
 _PL = (RegionAge("PL", _NOW, stale=False),)
+_TWO = (RegionAge("PL", _NOW, stale=False), RegionAge("DE", _NOW, stale=False))
 
 
 def _at(node: str, first: float, last: float, *, derived: bool = False) -> KeySeen:
@@ -319,13 +319,104 @@ def test_one_id_heard_in_two_regions_counts_once() -> None:
     assert check.others == ("b0000001",)
 
 
+def _check_regions(
+    seen: dict[str, tuple[KeySeen, ...]],
+    *,
+    derived: bool = False,
+    fleet: tuple[str, ...] = (),
+) -> MeshKeyCheck:
+    return check_device_key(
+        seen, node=_DEVICE, digest=_DIGEST, derived=derived, fleet=fleet, ages=_TWO, now=_NOW
+    )
+
+
+def test_an_id_active_in_one_region_and_quiet_in_another_is_a_clone() -> None:
+    recent = _at("b0000001", _NOW - 2 * HOUR_SECONDS, _NOW - HOUR_SECONDS)
+    old = _at("b0000001", _NOW - 5 * DAY_SECONDS, _NOW - 4 * DAY_SECONDS)
+
+    check = _check_regions({"PL": (recent,), "DE": (old,)})
+
+    assert check.verdict is MeshVerdict.CLONE
+
+
+@pytest.mark.parametrize(("old_in", "recent_in"), [("PL", "DE"), ("DE", "PL")])
+def test_one_id_heard_in_two_regions_spans_its_first_to_its_last_sighting(
+    old_in: str, recent_in: str
+) -> None:
+    old = _at("b0000001", _NOW - 5 * DAY_SECONDS, _NOW - 4 * DAY_SECONDS)
+    recent = _at("b0000001", _NOW - 2 * HOUR_SECONDS, _NOW - HOUR_SECONDS)
+
+    check = _check_regions({old_in: (old,), recent_in: (recent,)})
+
+    assert (check.first, check.last) == (old.first, recent.last)
+
+
+@pytest.mark.parametrize("late_with_own", [True, False])
+def test_a_migration_measures_the_gap_from_the_old_ids_last_sighting_in_any_region(
+    *, late_with_own: bool
+) -> None:
+    own = _at(_DEVICE, _NOW - 2 * DAY_SECONDS, _NOW - 60, derived=True)
+    early = _at("b0000001", _NOW - 20 * DAY_SECONDS, _NOW - 19 * DAY_SECONDS)
+    late = _at("b0000001", _NOW - 10 * DAY_SECONDS, _NOW - 3 * DAY_SECONDS)
+    seen = (
+        {"PL": (own, late), "DE": (early,)}
+        if late_with_own
+        else {"PL": (own, early), "DE": (late,)}
+    )
+
+    check = _check_regions(seen, derived=True)
+
+    assert check.verdict is MeshVerdict.MIGRATION
+
+
+def test_a_migration_measures_the_gap_to_the_devices_first_sighting_in_any_region() -> None:
+    own_recent = _at(_DEVICE, _NOW - 2 * DAY_SECONDS, _NOW - 60, derived=True)
+    own_early = _at(_DEVICE, _NOW - 20 * DAY_SECONDS, _NOW - 19 * DAY_SECONDS, derived=True)
+    old = _at("b0000001", _NOW - 26 * DAY_SECONDS, _NOW - 25 * DAY_SECONDS)
+
+    check = _check_regions({"PL": (own_recent, old), "DE": (own_early,)}, derived=True)
+
+    assert check.verdict is MeshVerdict.MIGRATION
+
+
+def test_the_device_itself_in_the_fleet_is_not_another_fleet_holder() -> None:
+    own = _at(_DEVICE, _NOW - 2 * HOUR_SECONDS, _NOW - 60)
+
+    check = _check(own, fleet=(_DEVICE,))
+
+    assert check.fleet_others == ()
+
+
+def test_the_regions_are_those_where_another_id_holds_the_key() -> None:
+    own = _at(_DEVICE, _NOW - 10 * DAY_SECONDS, _NOW - 9 * DAY_SECONDS)
+    other = _at("b0000001", _NOW - 5 * DAY_SECONDS, _NOW - 4 * DAY_SECONDS)
+
+    check = _check_regions({"PL": (other,), "DE": (own,)})
+
+    assert check.regions == ("PL",)
+
+
+def test_the_other_ids_are_listed_oldest_first() -> None:
+    older = _at("b0000002", _NOW - 9 * DAY_SECONDS, _NOW - 2 * DAY_SECONDS)
+    newer = _at("b0000001", _NOW - 5 * DAY_SECONDS, _NOW - 4 * DAY_SECONDS)
+
+    check = _check(newer, older)
+
+    assert check.others == ("b0000002", "b0000001")
+
+
+def test_other_ids_first_heard_together_are_listed_by_id() -> None:
+    quiet_sooner = _at("b0000002", _NOW - 9 * DAY_SECONDS, _NOW - 8 * DAY_SECONDS)
+    quiet_later = _at("b0000001", _NOW - 9 * DAY_SECONDS, _NOW - 5 * DAY_SECONDS)
+
+    check = _check(quiet_sooner, quiet_later)
+
+    assert check.others == ("b0000001", "b0000002")
+
+
 def test_the_check_holds_no_key_bytes() -> None:
     for item in dataclasses.fields(MeshKeyCheck):
         assert "bytes" not in str(item.type)
-
-
-def _finding(kind: FindingKind, severity: Severity, *nodes: str, fleet: bool) -> KeyFinding:
-    return KeyFinding(kind, severity, _DIGEST, nodes, fleet)
 
 
 def test_the_fleet_summary_counts_fleet_findings_once_across_regions() -> None:
@@ -357,17 +448,53 @@ def test_the_fleet_summary_counts_fleet_findings_once_across_regions() -> None:
     assert (both.our_key_elsewhere, both.clones_with_ours, both.critical) == (2, 1, 3)
 
 
+def _migration_sightings() -> tuple[KeySeen, KeySeen]:
+    own = _at(_DEVICE, _NOW - 2 * DAY_SECONDS, _NOW - 60, derived=True)
+    old = _at("b0000001", _NOW - 5 * DAY_SECONDS, _NOW - 4 * DAY_SECONDS)
+    return own, old
+
+
 def test_the_fleet_summary_counts_our_ids_with_other_keys_and_skips_migrations() -> None:
     other_key = KeySeen(_DEVICE, _OTHER_DIGEST, _NOW - 600, _NOW - 60, (_H,))
-    scan = scan_keys((other_key,), (FleetKey(_DEVICE, _DIGEST, derived=True),), start=0)
-    migration = _finding(FindingKind.MIGRATION, Severity.INFO, _DEVICE, "b0000001", fleet=True)
+    scan = scan_keys(
+        (*_migration_sightings(), other_key),
+        (FleetKey(_DEVICE, _DIGEST, derived=True),),
+        start=0,
+    )
 
     summary = summarize_fleet({"PL": scan}, _PL)
 
+    assert [f.kind for f in summary.findings] == [
+        FindingKind.OUR_ID_OTHER_KEY,
+        FindingKind.MIGRATION,
+    ]
     assert summary.other_key_on_ours == 1
     assert summary.critical == 1
-    assert migration not in summary.findings
     assert summary.our_key_elsewhere == 0
+
+
+def test_the_fleet_summary_keeps_a_migration_finding_without_counting_it() -> None:
+    scan = scan_keys(_migration_sightings(), (FleetKey(_DEVICE, _DIGEST, derived=True),), start=0)
+
+    summary = summarize_fleet({"PL": scan}, _PL)
+
+    assert summary.findings == scan.findings
+    assert [f.kind for f in summary.findings] == [FindingKind.MIGRATION]
+    assert (summary.our_key_elsewhere, summary.critical) == (0, 0)
+
+
+def test_a_fetched_region_with_no_sightings_is_checked() -> None:
+    empty = scan_keys((), (), start=0)
+
+    assert summarize_fleet({"PL": empty}, _TWO).checked
+
+
+def test_stored_sightings_with_an_unreadable_state_are_checked() -> None:
+    scan = scan_keys(_migration_sightings(), (FleetKey(_DEVICE, _DIGEST, derived=True),), start=0)
+
+    summary = summarize_fleet({"PL": scan}, (RegionAge("PL", None, stale=True),))
+
+    assert summary.checked
 
 
 def test_the_fleet_summary_without_any_data_is_not_checked() -> None:
