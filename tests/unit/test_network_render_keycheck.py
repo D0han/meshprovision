@@ -24,7 +24,6 @@ from meshprovision.network.render_keycheck import (
     fleet_summary_json,
     fleet_summary_line,
     preflight_json,
-    preflight_lines,
     stale_note,
     verdict_text,
 )
@@ -124,13 +123,6 @@ def test_remote_ids_are_made_terminal_safe() -> None:
     text = verdict_text(_check(MeshVerdict.HANDOVER, Severity.WARNING, "b\x1b[31m1"), now=_NOW)
 
     assert "\x1b" not in text
-
-
-def test_preflight_lines_put_the_verdict_first_then_the_notes_as_warnings() -> None:
-    lines = preflight_lines(_friend(), ("PL key data is 9 days old",), now=_NOW)
-
-    assert [severity for severity, _ in lines] == [Severity.CRITICAL, Severity.WARNING]
-    assert lines[1][1] == "PL key data is 9 days old"
 
 
 def test_preflight_json_holds_the_sixteen_digit_digest_only() -> None:

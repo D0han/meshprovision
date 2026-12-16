@@ -21,7 +21,7 @@ from rich.text import Text
 
 from meshprovision.network.freshness import RegionAge, age_text
 from meshprovision.network.keycheck import FleetKeySummary, MeshKeyCheck, MeshVerdict
-from meshprovision.network.keys import Severity, short_digest
+from meshprovision.network.keys import short_digest
 from meshprovision.network.render_common import iso, time_text
 from meshprovision.termsafe import terminal_safe
 
@@ -30,7 +30,6 @@ __all__ = [
     "fleet_summary_json",
     "fleet_summary_line",
     "preflight_json",
-    "preflight_lines",
     "stale_note",
     "verdict_text",
 ]
@@ -115,26 +114,6 @@ def verdict_text(check: MeshKeyCheck, *, now: float) -> str:
             "(the database checks cover them)."
         )
     return _PREFIX + text
-
-
-def preflight_lines(
-    check: MeshKeyCheck, notes: Sequence[str], *, now: float
-) -> tuple[tuple[Severity | None, str], ...]:
-    """Render a pre-flight check: its verdict, then each note as a warning.
-
-    Args:
-        check: The verdict.
-        notes: The key data's notes (stale data, a failed fetch).
-        now: The current time, epoch seconds.
-
-    Returns:
-        ``(severity, line)`` pairs; the verdict's severity is ``None`` for
-        no finding.
-    """
-    return (
-        (check.severity, verdict_text(check, now=now)),
-        *((Severity.WARNING, note) for note in notes),
-    )
 
 
 def _data_as_of(ages: Sequence[RegionAge]) -> dict[str, str | None]:
