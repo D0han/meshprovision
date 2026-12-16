@@ -563,9 +563,9 @@ never the key) among the ids that advertised it on the default channel:
 
 | Verdict | When | Effect |
 |---|---|---|
-| No data (`no-data`) | No stored key data for any region | info line: not checked (not proof of clean) |
+| No data (`no-data`) | No stored key data for any region | info line: not checked (not proof of clean); `mesh adopt` reports it as a warning |
 | Not seen (`not-seen`) | No other id advertised the key | info line |
-| Migration (`migration`) | One other id, quiet before the device's key-derived id (firmware 2.8) was first heard, at most a week before | info, plan warning `mesh_key_elsewhere` |
+| Migration (`migration`) | One other id (not key-derived), quiet before the device's key-derived id (firmware 2.8) was first heard, at most a week before | info, plan warning `mesh_key_elsewhere` |
 | Hand-over (`handover`) | Other ids, none heard in the 12 hours before the data's last fetch | warning, plan warning |
 | Ambiguous (`ambiguous`) | One other id (not key-derived) still active while the device's derived id was never heard: probably a migration the data has not seen yet | warning, plan warning |
 | Clone (`clone`) | Another id heard at the same time as the device's own id, or alternating with it, or any other id active within those 12 hours | critical, plan warning; see below |
@@ -1328,7 +1328,7 @@ network data of 2026-11-01 10:00:00 CET): carried 16.0% of relayed traffic;
 only first hop of 12 nodes; 15 nodes and 9 gateways got at least half of their
 relayed receptions through it`. The table's Importance column shows the
 raised level. The importance itself only reads the store and never fetches;
-the `Keys:` summary (below) may first have refreshed a region whose key data
+the `Keys:` summary (above) may first have refreshed a region whose key data
 is more than a week old (not with `--no-fetch`), and the importance then
 reads that data. Without fresh data, or when the
 region rates the node `low`, the level and the detail are the fleet

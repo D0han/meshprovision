@@ -911,6 +911,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Documentation: an untrusted `MESHPROVISION_CACHE_DIR` also skips the
+  mesh key check of `mesh provision`, `mesh admin bootstrap` and `mesh
+  adopt`, with a warning (`docs/configuration.md`); `mesh adopt` reports
+  the mesh key check's "no data" case as a warning, not an info line, and
+  a migration's other id is one that is not key-derived (the verdict
+  table in `docs/commands.md`); `mesh health`'s `Keys:` summary is
+  described above its importance paragraph, not below.
 - The mesh key check notes every stored region more than a week old when
   no region of ours is known (an empty database, a first `mesh adopt`):
   those regions were looked up with no word of their age. With no node in
@@ -948,7 +955,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   not valid text (a lone surrogate) is skipped; it made `mesh network`
   end in a traceback and switched the mesh key check off for every
   region, good ones included. The same goes for such a region in the
-  region memo (`region_memo.json`), which is now skipped, and in
+  region memo (`lorastats_regions.json`), which is now skipped, and in
   `--region` or `MESHPROVISION_LORASTATS_REGIONS` (a non-UTF-8 argument),
   which is now refused as an invalid region.
 - `mesh network keys` prints only the "(no data yet)" line for a region
