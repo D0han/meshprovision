@@ -547,8 +547,11 @@ nodes' regions (the region memo, as `mesh network` picks them). A region whose
 data is more than a week old, or was never fetched, is fetched first: raw
 packets only (one request per region, never the node list; a region
 fetched before asks from its previous fetch but at most 24 hours back, a
-region never fetched asks for everything lorastats keeps, about a day, and
-an answer too large is retried for the last 24 hours), under the same budget, lock and 429 cool-down as `mesh network`.
+region never fetched asks for everything lorastats keeps, about a day; an
+answer over the size cap is asked again for a shorter window, the last 24
+hours for a first fetch and then half the window each time down to about
+3 hours, so up to 5 requests), under the same budget, lock and 429
+cool-down as `mesh network`.
 `--no-fetch`, a missing `MESHPROVISION_CONTACT`, a failed or busy fetch or no
 known region never stop the run: the stored data is used, with a line such as
 `PL key data is 9 days old (fetch failed); a clone heard since then is not seen`.
@@ -580,6 +583,7 @@ the node; `mesh provision --enroll` then regenerates the key. Only default-
 channel node info carries a key: no finding is not proof of clean. Text shows
 no severity level (the line reads `Mesh key check: <digest> is advertised by N
 other id(s) heard at the same time or still on the air: ...` for a clone,
+`... is advertised by <ids> (still heard, last ...)` for an ambiguous case,
 `... was advertised by ...` for a migration or a hand-over), and the 8-digit
 digest; `--json` (`mesh_key_check`: `verdict`, `severity`, `key`,
 `others`, `fleet_others`, `first_heard`, `last_heard`, `regions`,
@@ -1215,9 +1219,9 @@ attempt even if it failed or could not be stored. So, beyond `mesh status`:
 | a node without a known lorastats region | 0 |
 | a due node | 2 |
 | a due node with `mesh health NODE` | 3 (the gateway check at most once an hour) |
-| a region of ours whose key data is more than a week old (or never fetched), for the `Keys:` line | 1 raw-packets request (`/API/{region}/PacketsRaw/JSON`; up to about 25 MB for a busy region never fetched) |
+| a region of ours whose key data is more than a week old (or never fetched), for the `Keys:` line | 1 raw-packets request (`/API/{region}/PacketsRaw/JSON`; up to about 25 MB for a busy region never fetched); more, up to 5, only when an answer exceeds the size cap and is asked again for a shorter window |
 | `--no-fetch` | 0 (and no other request either) |
-| worst case, `N` due nodes, `R` stale regions (at most 4) | `2 N + R`, `3 N + R` with `NODE` arguments |
+| worst case, `N` due nodes, `R` stale regions (at most 4) | `2 N + R`, `3 N + R` with `NODE` arguments (`R` more only if an answer exceeds the size cap: up to 5 per region) |
 
 plus the HTTP client's usual retries of a request that failed with a 5xx or
 transport error. One such failure (after its retries), or a 429, stops the

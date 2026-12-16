@@ -508,8 +508,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `mesh network` catches up on at most the last 24 hours of a region's raw
   packets (before: everything since the previous fetch, up to 30 days, in
   halving windows). A region's first fetch still asks for everything
-  lorastats keeps (about a day), and retries for the last 24 hours only if
-  that answer is too large. The keys view replaces its "N node(s) advertised a key
+  lorastats keeps (about a day); only an answer over the size cap is
+  asked again for a shorter window (the last 24 hours, then half the
+  window each time, down to about 3 hours). The keys view replaces its "N node(s) advertised a key
   (of M in lorastats' node list)" line with a coverage line saying no
   finding is not proof of clean, and says when a region's data is more than
   a week old. `mesh health` may now fetch raw packets for our regions whose

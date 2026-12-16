@@ -107,11 +107,12 @@ Part of the meshprovision docs — see the [README](../README.md).
 ## General
 
 - `Mesh key check: <fingerprint> is advertised by N other id(s) heard at the
-  same time or still on the air: ...` (or `was advertised by ...`) during
+  same time or still on the air: ...` (or `is advertised by <ids> (still
+  heard, last ...)`, or `was advertised by ...`) during
   `mesh provision` or `mesh adopt`? Another node id on the mesh holds the
   device's public key (see [Mesh key check](commands.md#mesh-key-check)).
-  The text line carries no severity level: a clone, a hand-over and a
-  migration read alike apart from their wording; `--json` gives it as
+  The text line carries no severity level: a clone, an ambiguous case, a
+  hand-over and a migration read alike apart from their wording; `--json` gives it as
   `mesh_key_check.severity`.
   Compare the 8-digit fingerprint with what `mesh network keys` lists; an
   ordinary node's key is regenerated, an admin node's is not (see

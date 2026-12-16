@@ -46,7 +46,8 @@ CATCHUP_MAX_SPAN_SECONDS: Final[float] = 24.0 * HOUR_SECONDS
 """The furthest back a catch-up asks (lorastats keeps about one day of raw packets).
 
 A first fetch (never fetched) sends no ``since`` and so asks for everything
-lorastats keeps; only its retry after a too-large answer narrows to a day.
+lorastats keeps; only a too-large answer is asked again for a day, then
+for halved windows (see :mod:`meshprovision.network.refresh`).
 """
 
 
@@ -110,8 +111,9 @@ def catchup_since(previous: float | None, *, now: float) -> int | None:
 
     Returns:
         ``None`` for a first fetch: no ``since``, so it asks for everything
-        lorastats keeps (no 24 h bound; a too-large answer is retried for
-        the last day, see :mod:`meshprovision.network.refresh`); else the
+        lorastats keeps (no 24 h bound; a too-large answer is asked again
+        for the last day, then for halved windows, see
+        :mod:`meshprovision.network.refresh`); else the
         start of the hour of the previous fetch (never later than now), but
         no earlier than the start of the hour a day before now. The hours
         between an older previous fetch and that start stay unanswered.
