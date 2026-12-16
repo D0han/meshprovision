@@ -911,6 +911,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- An HTTP answer's status is looked at before its body: a 429, a 5xx or
+  another refused status is no longer read under the size cap first. A
+  429 or 5xx with a body over the cap (a proxy's or captive portal's
+  error page) was reported as "too large": the 429 started no cool-down,
+  the 5xx was not retried, and `mesh network` asked lorastats again with
+  narrower windows instead of stopping on the outage. Only a 2xx or an
+  accepted status's body is read, still under the cap.
 - A `mesh network` fetch whose key data (`keys.json`) cannot be written
   (a full disk) is reported as a failed region and is not recorded, so
   the next run asks for it again. The fetch was recorded first and the

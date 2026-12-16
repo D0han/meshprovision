@@ -754,10 +754,10 @@ def _parse_retry_after(value: str | None, *, clock: Callable[[], float]) -> floa
 
 
 def _answers(status: int, accept_statuses: Collection[int]) -> bool:
-    """Return whether a cached response's status answers a call.
+    """Return whether a response's status answers a call (and so its body is read).
 
     Args:
-        status: The cached response's HTTP status.
+        status: The response's HTTP status (cached or just received).
         accept_statuses: The call's accepted non-2xx statuses.
 
     Returns:
@@ -1562,8 +1562,13 @@ class CachedHTTPClient:
                 # retried below, as with a buffered request.
                 response = self._send_following_redirects(request)
                 try:
-                    _refuse_stacked_encoding(response)
-                    content = _read_capped(response, max_bytes)
+                    content = b""
+                    # Status first: a refused status (a 429, a 5xx to retry)
+                    # needs only its headers, so its body is never read and
+                    # cannot hide it behind a size or encoding error.
+                    if _answers(response.status_code, accept_statuses):
+                        _refuse_stacked_encoding(response)
+                        content = _read_capped(response, max_bytes)
                 finally:
                     response.close()
             except (httpx.InvalidURL, httpx.UnsupportedProtocol) as exc:

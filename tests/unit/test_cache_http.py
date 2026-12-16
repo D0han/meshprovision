@@ -1532,6 +1532,61 @@ def test_a_call_cannot_raise_the_size_cap(tmp_path: Path, monkeypatch: pytest.Mo
         client.get(URL, max_bytes=10**9)
 
 
+_OVER_CAP = b"x" * 1001
+
+
+@respx.mock
+def test_a_429_with_an_over_cap_body_still_starts_and_stores_its_cool_down(
+    tmp_path: Path,
+) -> None:
+    route = respx.get(URL).mock(
+        return_value=httpx.Response(429, headers={"Retry-After": "600"}, content=_OVER_CAP)
+    )
+    client = _make_client(tmp_path, now=[1000.0])
+
+    with pytest.raises(RateLimitError) as exc_info:
+        client.get(URL, max_bytes=1000)
+    assert exc_info.value.retry_after == pytest.approx(600.0)
+    assert _rate_limit_file(tmp_path).is_file()
+    with pytest.raises(RateLimitCoolingDownError):
+        _make_client(tmp_path, now=[1100.0]).get(URL, max_bytes=1000)
+    assert route.call_count == 1
+
+
+@respx.mock
+def test_a_5xx_with_an_over_cap_body_is_still_retried(tmp_path: Path) -> None:
+    respx.get(URL).mock(return_value=httpx.Response(503, content=_OVER_CAP))
+    client = _make_client(tmp_path, now=[0.0])
+
+    with pytest.raises(HttpError) as exc_info:
+        client.get(URL, max_bytes=1000)
+    assert not isinstance(exc_info.value, ResponseTooLargeError)
+    assert exc_info.value.status_code == 503
+    assert client.stats.network_requests == DEFAULT_MAX_RETRIES + 1
+
+
+@respx.mock
+def test_a_refused_status_with_an_over_cap_body_is_reported_by_its_status(
+    tmp_path: Path,
+) -> None:
+    respx.get(URL).mock(return_value=httpx.Response(404, content=_OVER_CAP))
+    client = _make_client(tmp_path, now=[0.0])
+
+    with pytest.raises(HttpError) as exc_info:
+        client.get(URL, max_bytes=1000)
+    assert not isinstance(exc_info.value, ResponseTooLargeError)
+    assert exc_info.value.status_code == 404
+
+
+@respx.mock
+def test_an_accepted_status_body_keeps_the_size_cap(tmp_path: Path) -> None:
+    respx.get(URL).mock(return_value=httpx.Response(404, content=_OVER_CAP))
+    client = _make_client(tmp_path, now=[0.0])
+
+    with pytest.raises(ResponseTooLargeError, match="larger than 1000 bytes"):
+        client.get(URL, max_bytes=1000, accept_statuses={404})
+
+
 # ---------------------------------------------------------------------------
 # 429 cool-downs shared through the cache directory.
 # ---------------------------------------------------------------------------
