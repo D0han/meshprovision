@@ -7,6 +7,7 @@ import time
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from types import MappingProxyType, SimpleNamespace
+from typing import cast
 
 import httpx
 import pytest
@@ -20,6 +21,7 @@ from meshprovision.db import ods_write
 from meshprovision.db.nodes import NodeRecord
 from meshprovision.db.schema import ManagementMode
 from meshprovision.errors import ExitCode
+from meshprovision.health import report as health_report_module
 from meshprovision.health.history import HOUR_SECONDS, HourBucket, NodeHistory, NodeInfoSeen
 from meshprovision.health.importance import (
     RegionImportance,
@@ -578,3 +580,37 @@ def test_run_health_without_fetching_carries_a_key_summary(tmp_path: Path, empty
         "no lorastats region is known for our nodes (run `mesh status` once): "
         "key data not refreshed",
     )
+
+
+def test_the_key_summary_covers_every_active_node_at_the_current_time(
+    tmp_path: Path, empty_ods: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Only _A is reported, but the key summary is the whole active fleet's, as of now."""
+    ods_write.write_database(
+        empty_ods,
+        nodes=[
+            NodeRecord(node_id=_A.hex, short_name="A", long_name="Alpha").to_row(),
+            NodeRecord(node_id=_B.hex, short_name="B", long_name="Bravo").to_row(),
+        ],
+        keys=[],
+        backup=False,
+    )
+    settings = _settings(tmp_path, empty_ods)
+    client = CachedHTTPClient(
+        cache_dir=settings.cache_dir, user_agent="mp/1 (+d0hanzibi+t@gmail.com)"
+    )
+    calls: list[dict[str, object]] = []
+
+    def spy(_settings: Settings, **kwargs: object) -> tuple[None, tuple[str, ...]]:
+        calls.append(kwargs)
+        return None, ()
+
+    monkeypatch.setattr(health_report_module, "fleet_key_summary", spy)
+    before = time.time()
+
+    run_health(settings, HealthOptions(fetch=False, node_ids=(_A,)), client=client)
+
+    (call,) = calls
+    assert call["active"] == (_A, _B)
+    assert call["fetch"] is False
+    assert before <= cast("float", call["now"]) <= time.time()

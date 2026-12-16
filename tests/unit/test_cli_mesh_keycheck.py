@@ -530,3 +530,13 @@ def test_the_bootstrap_alias_counts_for_the_mesh_check_only_when_it_holds_the_ke
     refs = provision_module._mesh_admin_refs((), _keyed(keypair), keys, admin_ref="ADMIN1")
 
     assert refs == expected
+
+
+def test_the_mesh_check_admin_refs_with_the_alias_are_sorted(keypair: KeyPair) -> None:
+    """The refs are listed in the plan warning's "backs admin key(s)" text: stable order."""
+    keys = cast("Any", _Keys(keypair.public))
+    gate = ("ZULU_pub", "BETA_pub", "YANKEE_pub", "CHARLIE_pub", "XRAY_pub", "DELTA_pub")
+
+    refs = provision_module._mesh_admin_refs(gate, _keyed(keypair), keys, admin_ref="ADMIN1")
+
+    assert refs == tuple(sorted((*gate, "ADMIN1_pub")))

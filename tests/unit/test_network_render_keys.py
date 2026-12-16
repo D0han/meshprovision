@@ -2,14 +2,17 @@
 
 from __future__ import annotations
 
+import io
+from dataclasses import replace
 from datetime import UTC, datetime
 
 import pytest
+from rich.console import Console
 
 from meshprovision.datasources.models import NodeObservation
 from meshprovision.health.history import DAY_SECONDS, floor_hour
 from meshprovision.network.keys import KeySeen, scan_keys
-from meshprovision.network.render import _keys_lines, keys_to_json_dict
+from meshprovision.network.render import _keys_lines, keys_to_json_dict, render_keys_console
 from meshprovision.network.report import NetworkReport, RegionReport
 from meshprovision.nodeid import NodeId
 from tests.unit.network_fixtures import NOW
@@ -80,6 +83,7 @@ def test_the_json_coverage_without_a_node_list() -> None:
 
     assert region["coverage"]["listed"] is None
     assert region["coverage"]["listed_visible"] is None
+    assert region["nodes_listed"] is None
 
 
 @pytest.mark.parametrize(
@@ -113,3 +117,24 @@ def test_the_json_stale_flag() -> None:
 
     assert old["regions"][0]["stale"] is True  # type: ignore[index]
     assert never["regions"][0]["stale"] is True  # type: ignore[index]
+
+
+def test_a_region_without_findings_says_so() -> None:
+    lines = _lines(_report(listed=None))
+
+    assert "No key finding." in lines
+
+
+def test_regions_are_printed_with_a_blank_line_between_them() -> None:
+    one = _report(listed=None)
+    region = one.regions[0]
+    report = NetworkReport(NOW, 30, (), (region, replace(region, region="CZ")), None)
+    console = Console(file=io.StringIO(), width=500, color_system=None)
+
+    render_keys_console(report, console=console)
+
+    printed = console.file.getvalue().splitlines()  # type: ignore[attr-defined]
+    block = len(_lines(one))
+    assert printed[block] == ""
+    assert printed[block + 1].startswith("Key scan: CZ,")
+    assert printed[:block] == _lines(one)

@@ -570,3 +570,20 @@ def test_a_region_that_is_not_valid_text_is_skipped_and_the_others_listed(tmp_pa
     _plant_lone_surrogate_region(tmp_path / "network")
 
     assert store.regions() == ("PL",)
+
+
+def test_regions_are_listed_sorted_whatever_the_directory_order(tmp_path: Path) -> None:
+    store = _store(tmp_path)
+    names = ("Zachód", "Wschód", "PL", "Mazowsze", "DE", "CZ", "Bałtyk", "Alpha")
+    for name in names:
+        store.update(name, [], fetched_at=NOW)
+
+    assert store.regions() == tuple(sorted(names))
+
+
+def test_a_recordable_region_keeps_no_probe_file(tmp_path: Path) -> None:
+    store = _store(tmp_path)
+
+    assert store.can_record("PL") is True
+
+    assert list(store.path_for("PL").glob("*.probe")) == []

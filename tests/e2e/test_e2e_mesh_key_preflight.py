@@ -7,6 +7,7 @@ data is fetched (raw packets only) through a respx-mocked lorastats.pl.
 from __future__ import annotations
 
 import base64
+import importlib
 import json
 import time
 from collections.abc import Callable, Iterator
@@ -26,7 +27,7 @@ from meshprovision.datasources.lorastats import LORASTATS_BASE_URL, LORASTATS_NO
 from meshprovision.datasources.lorastats_packets import lorastats_naive_tz
 from meshprovision.datasources.lorastats_region import LORASTATS_PACKETS_RAW_PATH
 from meshprovision.datasources.region_memo import REGION_MEMO_FILENAME, RegionMemo
-from meshprovision.db import ods, ods_write
+from meshprovision.db import locking, ods, ods_write
 from meshprovision.db.keys import KeyRecord
 from meshprovision.db.nodes import NodeRecord
 from meshprovision.db.observed_keys import observed_owner
@@ -589,3 +590,42 @@ def test_bootstrap_under_its_own_hex_id_still_regenerates_a_mesh_clone(
     assert document["plan"]["key_plan"]["regenerate"] is True
     assert document["plan"]["key_plan"]["regenerate_reason"] == MESH_CLONE_KEY_REASON
     assert bytes(iface.security.public_key) != key
+
+
+@pytest.mark.parametrize(
+    ("module", "args"),
+    [
+        ("provision", ["provision", *_PORT, "--yes", "--no-fetch"]),
+        ("admin", ["admin", "bootstrap", *_PORT, "--ref", "ADMIN1", "--yes", "--no-fetch"]),
+        ("adopt", ["adopt", *_PORT, "--yes", "--no-fetch"]),
+    ],
+)
+def test_the_key_data_is_loaded_before_the_database_lock_is_taken(
+    runner: CliRunner,
+    env: dict[str, str],
+    bus: DeviceBus,
+    monkeypatch: pytest.MonkeyPatch,
+    module: str,
+    args: list[str],
+) -> None:
+    """A week-old region's fetch may take a while: no other ``mesh`` may wait on the DB for it."""
+    if module == "adopt":
+        _keyed_device(bus)
+    else:
+        bus.use(FakeMeshInterface(_NODE))
+    target = importlib.import_module(f"meshprovision.cli.{module}")
+    real = target.preflight_key_data
+    lock = locking.lock_path_for(Path(env["MESHPROVISION_DB_PATH"]))
+    busy: list[bool] = []
+
+    def spy(*args: object, **kwargs: object) -> object:
+        with locking.try_lock(lock) as held_elsewhere:
+            busy.append(held_elsewhere)
+        return real(*args, **kwargs)
+
+    monkeypatch.setattr(target, "preflight_key_data", spy)
+
+    result = invoke(runner, args, env)
+
+    assert result.exit_code == 0, result.output
+    assert busy == [False]
