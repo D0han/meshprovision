@@ -103,17 +103,22 @@ class KeyStore:
                 entries[(entry.node, entry.digest)] = entry
         return tuple(entries[key] for key in sorted(entries))
 
-    def update(self, region: str, seen: Iterable[KeySeen]) -> None:
+    def update(self, region: str, seen: Iterable[KeySeen]) -> bool:
         """Merge a refresh's key sightings into ``region``'s file.
 
         Args:
             region: The region.
             seen: The refresh's sightings (see
                 :func:`~meshprovision.network.keys.observe`).
+
+        Returns:
+            Whether the sightings are recorded: ``True`` when there were
+            none, ``False`` when the file could not be written (a full
+            disk), so the caller can leave the fetch unrecorded.
         """
         new = tuple(seen)
         if not new:
-            return
+            return True
         entries = {(entry.node, entry.digest): entry for entry in self.load(region)}
         for entry in new:
             stored = entries.get((entry.node, entry.digest))
@@ -125,7 +130,9 @@ class KeyStore:
         while kept and len(json.dumps(document).encode("utf-8")) > KEYS_MAX_BYTES:
             kept = kept[: len(kept) * 9 // 10]
             document = _document(region, kept)
-        write_json(self._directory / region_dirname(region) / KEYS_FILENAME, document, what=_WHAT)
+        return write_json(
+            self._directory / region_dirname(region) / KEYS_FILENAME, document, what=_WHAT
+        )
 
 
 def _document(region: str, entries: Iterable[KeySeen]) -> dict[str, object]:

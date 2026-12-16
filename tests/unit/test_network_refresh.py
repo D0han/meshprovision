@@ -31,7 +31,7 @@ from meshprovision.health.history import HOUR_SECONDS, floor_hour
 from meshprovision.health.refresh import SINCE_MARGIN_SECONDS
 from meshprovision.network import store as store_module
 from meshprovision.network.freshness import KEY_DATA_MAX_AGE_SECONDS
-from meshprovision.network.keystore import KeyStore
+from meshprovision.network.keystore import KEYS_FILENAME, KeyStore
 from meshprovision.network.refresh import (
     NETWORK_DEFAULT_MAX_REGIONS,
     NETWORK_FORCED_REFRESH_INTERVAL_SECONDS,
@@ -42,9 +42,14 @@ from meshprovision.network.refresh import (
     select_regions,
 )
 from meshprovision.network.render_common import refresh_json, refresh_lines
-from meshprovision.network.store import FETCH_LOCK_FILENAME, RegionState, RegionStore
+from meshprovision.network.store import (
+    FETCH_LOCK_FILENAME,
+    RegionState,
+    RegionStore,
+    region_dirname,
+)
 from meshprovision.nodeid import NodeId
-from tests.unit.network_fixtures import NOW, T0, packet, row
+from tests.unit.network_fixtures import NOW, T0, node_info, packet, row
 
 pytestmark = pytest.mark.unit
 
@@ -116,6 +121,28 @@ def test_a_first_refresh_asks_for_everything_and_stores_it(tmp_path: Path) -> No
     hours = store.load("Zachód", start=0)
     assert [bucket.hour for bucket in hours] == [floor_hour(T0), floor_hour(NOW)]
     assert hours[0].traffic.packets == {_O: 1}
+
+
+def test_key_data_that_cannot_be_written_leaves_the_fetch_unrecorded(tmp_path: Path) -> None:
+    refresher, feed, store, now = _setup(tmp_path, node_lists=False)
+    port, payload = node_info(0xAB446357, bytes(range(1, 33)))
+    feed.rows = [row(packet(0xAB446357, 7, port=port, payload=payload))]
+    # A directory in place of keys.json stands in for a full disk.
+    (tmp_path / "network" / region_dirname("PL") / KEYS_FILENAME).mkdir(parents=True)
+
+    outcome = refresher.refresh(["PL"])
+
+    assert outcome.refreshed == ()
+    (failure,) = outcome.failures
+    assert failure.region == "PL"
+    assert "key data" in failure.message
+    assert "not recorded" in failure.message
+    assert failure.hint is not None
+    assert store.state("PL") == RegionState()
+    assert store.load("PL", start=0) == ()
+    now[0] += 60
+    refresher.refresh(["PL"])
+    assert feed.calls == [("raw", "PL", None), ("raw", "PL", None)]
 
 
 def test_within_the_interval_only_the_node_list_is_asked(tmp_path: Path) -> None:

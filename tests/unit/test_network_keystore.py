@@ -89,9 +89,17 @@ def test_an_update_merges_and_is_idempotent(tmp_path: Path) -> None:
 
 
 def test_nothing_to_record_writes_nothing(tmp_path: Path) -> None:
-    _store(tmp_path).update("PL", [])
+    assert _store(tmp_path).update("PL", []) is True
 
     assert not _path(tmp_path).exists()
+
+
+def test_an_update_says_whether_the_file_was_written(tmp_path: Path) -> None:
+    assert _store(tmp_path).update("PL", [_ENTRY]) is True
+    _path(tmp_path, "CZ").mkdir(parents=True)  # stands in for a full disk
+
+    assert _store(tmp_path).update("CZ", [_ENTRY]) is False
+    assert _store(tmp_path).load("CZ") == ()
 
 
 def test_sightings_past_the_retention_are_dropped(tmp_path: Path) -> None:

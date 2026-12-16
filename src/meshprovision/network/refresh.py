@@ -50,7 +50,11 @@ the first (summer time) pass
 the second pass's rows are counted one UTC hour early and the hour after
 looks quieter than it was. The public keys a fetch saw are audited and
 recorded as digests (:mod:`meshprovision.network.keystore`) before the
-rows are dropped. The raw rows are dropped as soon as they are
+rows are dropped, and before the fetch itself is recorded: when the key
+file cannot be written the region is reported as failed and its fetch
+left unrecorded, so it stays stale and the next run asks the same
+window again instead of a clone going unseen until the data is a week
+old. The raw rows are dropped as soon as they are
 summarized; regions are refreshed one at a time, so at most one region's
 answer is in memory.
 """
@@ -277,6 +281,8 @@ class RegionRefresher:
                             refreshed.append(region)
                         else:
                             nodes[region] = self._feed.nodes(region)
+                    except _KeysNotRecordedError:
+                        failures.append(self._keys_unrecorded(region))
                     except DataSourceError as exc:
                         failures.append(RegionFailure(region, exc.message, exc.hint))
                         down = _tripped(exc, region)
@@ -313,6 +319,16 @@ class RegionRefresher:
             "and has free space.",
         )
 
+    def _keys_unrecorded(self, region: str) -> RegionFailure:
+        """Report a region whose fetched key sightings could not be written."""
+        return RegionFailure(
+            region,
+            f"Could not write the key data to {self._store.path_for(region)}; the fetch was "
+            "not recorded, so the next run asks for it again.",
+            hint="Check that the cache directory (MESHPROVISION_CACHE_DIR) is writable "
+            "and has free space.",
+        )
+
     def _due(self, state: RegionState) -> bool:
         """Tell whether a region with this state may be fetched now."""
         now = self._clock()
@@ -334,6 +350,8 @@ class RegionRefresher:
 
         Raises:
             meshprovision.errors.DataSourceError: If the request fails.
+            _KeysNotRecordedError: If the key sightings could not be
+                written; the fetch is then not recorded either.
         """
         now = self._clock()
         previous = self._store.state(region).fetched_at
@@ -354,13 +372,16 @@ class RegionRefresher:
                 )
         parsed = parse_raw(rows, now=now)
         hours = summarize(parsed, since=since, fetched_at=now)
+        # Keys first: a fetch recorded without its keys would read as fresh
+        # for a week with its sightings lost.
+        if not self._keys.update(region, observe(parsed.keys, self._known_bad)):
+            raise _KeysNotRecordedError
         if not self._store.update(region, hours, fetched_at=now):
             _logger.warning(
                 "could not record the %s fetch in %s; the next run will fetch it again",
                 region,
                 self._store.path_for(region),
             )
-        self._keys.update(region, observe(parsed.keys, self._known_bad))
         _logger.info(
             "lorastats: %d reception(s) in %s, %d row(s) skipped",
             len(parsed.receptions),
@@ -368,6 +389,10 @@ class RegionRefresher:
             parsed.skipped,
         )
         return parsed.skipped
+
+
+class _KeysNotRecordedError(Exception):
+    """A fetch's key sightings could not be written (see :meth:`RegionRefresher._fetch`)."""
 
 
 def _narrower_since(since: int | None, now: float) -> int | None:

@@ -911,6 +911,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- A `mesh network` fetch whose key data (`keys.json`) cannot be written
+  (a full disk) is reported as a failed region and is not recorded, so
+  the next run asks for it again. The fetch was recorded first and the
+  failed write only logged: the region read as fresh for a week with
+  that window's keys lost, and the mesh key check of `mesh provision`,
+  `mesh admin bootstrap` and `mesh adopt` said "advertised by no other
+  id" without a note while a clone heard then went unseen.
 - `mesh admin bootstrap --ref ADMIN1` on a device whose key `ADMIN1_pub`
   already holds (an imported admin key, or a re-run of the same
   bootstrap) no longer stops with "'ADMIN1' already names a different

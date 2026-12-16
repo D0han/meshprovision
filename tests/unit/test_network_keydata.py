@@ -22,11 +22,11 @@ from meshprovision.network import keydata as keydata_module
 from meshprovision.network.freshness import RegionAge
 from meshprovision.network.keydata import KeyData, load_key_data
 from meshprovision.network.keys import KeySeen
-from meshprovision.network.keystore import KeyStore
+from meshprovision.network.keystore import KEYS_FILENAME, KeyStore
 from meshprovision.network.refresh import NetworkRefresh
-from meshprovision.network.store import FETCH_LOCK_FILENAME, RegionStore
+from meshprovision.network.store import FETCH_LOCK_FILENAME, RegionStore, region_dirname
 from meshprovision.nodeid import NodeId
-from tests.unit.network_fixtures import NOW, packet, row
+from tests.unit.network_fixtures import NOW, node_info, packet, row
 
 pytestmark = pytest.mark.unit
 
@@ -39,12 +39,16 @@ class _Feed:
     """A stand-in for ``LorastatsRegionFeed`` that records every request."""
 
     fail: Exception | None = None
+    keys: bool = False
     calls: list[tuple[str, str, float | None]] = field(default_factory=list)
 
     def raw(self, region: str, *, since: float | None) -> list[Any]:
         self.calls.append(("raw", region, since))
         if self.fail is not None:
             raise self.fail
+        if self.keys:
+            port, payload = node_info(0xAB446357, bytes(range(1, 33)))
+            return [row(packet(0xAB446357, 7, port=port, payload=payload))]
         return [row(packet(0xAB446357, 1))]
 
     def nodes(self, region: str) -> tuple[NodeObservation, ...]:
@@ -168,6 +172,27 @@ def test_an_outage_keeps_the_stored_data_and_says_so(env: _Env) -> None:
         "PL: key data not refreshed: lorastats.pl answered 503",
         "PL key data is 9 days old (fetch failed); a clone heard since then is not seen",
     )
+
+
+def test_key_data_that_cannot_be_recorded_is_a_note_and_the_region_stays_stale(
+    env: _Env,
+) -> None:
+    env.seed("PL", age=9 * DAY_SECONDS)
+    env.feed.keys = True
+    # A directory in place of keys.json stands in for a full disk.
+    (env.directory / region_dirname("PL") / KEYS_FILENAME).mkdir(parents=True)
+
+    data = env.load()
+
+    assert data.ages == (RegionAge("PL", NOW - 9 * DAY_SECONDS, stale=True),)
+    assert len(data.notes) == 2
+    assert data.notes[0].startswith("PL: key data not refreshed: ")
+    assert "not recorded" in data.notes[0]
+    assert data.notes[1] == (
+        "PL key data is 9 days old (fetch failed); a clone heard since then is not seen"
+    )
+    env.load()
+    assert [call[0] for call in env.feed.calls] == ["raw", "raw"]
 
 
 def test_a_missing_contact_is_a_note_and_no_request(env: _Env) -> None:
