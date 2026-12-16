@@ -753,3 +753,10 @@ def test_on_a_tie_the_remembered_region_then_the_earlier_one_wins(
 
     assert observation is not None
     assert observation.region_queried == expected
+
+
+@pytest.mark.parametrize("region", ["\ud800", "PL\udcff"])
+def test_a_region_that_is_not_valid_text_is_refused(region: str) -> None:
+    """r84 C2: a lone surrogate (from JSON or a non-UTF-8 argument) names no region."""
+    with pytest.raises(SettingsError, match="Invalid lorastats region"):
+        validate_regions((region,))

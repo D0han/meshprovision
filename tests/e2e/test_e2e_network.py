@@ -1145,3 +1145,38 @@ def test_graph_without_fetching_says_the_neighbour_lists_were_not_read(
 
     assert "loranet not asked (--no-fetch): no neighbour lists." in result.stdout
     assert "device health" not in result.stdout
+
+
+def test_a_remembered_region_that_is_not_valid_text_is_skipped(
+    runner: CliRunner, env: dict[str, str], seed_db: Callable[..., Path]
+) -> None:
+    """r84 C2: it ended ``mesh network keys`` in a UnicodeEncodeError traceback."""
+    _seed(seed_db)
+    _run(runner, env, ["keys", "--region", "PL"])
+    memo = Path(env["MESHPROVISION_CACHE_DIR"]) / REGION_MEMO_FILENAME
+    now = time.time()
+    nodes = {
+        mini.OURS_ONE: {"region": "PL", "stored_at": now},
+        mini.OURS_TWO: {"region": "\ud800", "stored_at": now},
+    }
+    memo.write_text(json.dumps({"version": 1, "nodes": nodes}), encoding="utf-8")
+
+    result, lorastats = _run(runner, env, ["keys", "--no-fetch"])
+
+    assert result.exit_code == 0, result.output
+    assert (lorastats.raw, lorastats.listed) == ([], [])
+    assert "Key scan: PL," in result.stdout
+
+
+def test_a_region_argument_that_is_not_valid_text_is_refused(
+    runner: CliRunner, env: dict[str, str], seed_db: Callable[..., Path]
+) -> None:
+    """r84 C2: a non-UTF-8 argument arrives as a lone surrogate (surrogateescape)."""
+    _seed(seed_db)
+
+    result, lorastats = _run(runner, env, ["keys", "--region", "PL\udcff", "--no-fetch"])
+
+    assert result.exception is None or isinstance(result.exception, SystemExit)
+    assert result.exit_code not in (0, 1), result.output
+    assert "Invalid lorastats region" in result.stderr
+    assert (lorastats.raw, lorastats.listed) == ([], [])

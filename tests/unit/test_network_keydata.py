@@ -374,3 +374,24 @@ def test_a_region_the_refresh_left_unfetched_without_a_reason_is_not_fetched(
     assert data.notes == (
         "PL key data is 9 days old (not fetched); a clone heard since then is not seen",
     )
+
+
+def test_a_remembered_region_that_is_not_valid_text_is_skipped(env: _Env) -> None:
+    """r84 C2: the memo is read from JSON, which accepts a lone surrogate."""
+    env.memo.remember(_SECOND, "XX")
+    env.seed("PL", age=2 * DAY_SECONDS, seen=(_SEEN,))
+    path = env.memo.path
+    path.write_text(path.read_text(encoding="utf-8").replace('"XX"', '"\\ud800"'))
+
+    data = load_key_data(
+        env.directory,
+        fleet=(_OURS, _SECOND),
+        memo=RegionMemo(path, clock=lambda: NOW),
+        fetch=False,
+        client=None,
+        known_bad=frozenset(),
+        clock=lambda: NOW,
+    )
+
+    assert data.notes == ()
+    assert data.seen == {"PL": (_SEEN,)}

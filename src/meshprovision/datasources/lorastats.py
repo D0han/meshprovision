@@ -673,6 +673,19 @@ def _not_after(value: datetime | None, observed_at: datetime) -> datetime | None
     return value if value is None or value <= observed_at + LAST_SEEN_FUTURE_SKEW else None
 
 
+def _is_text(token: str) -> bool:
+    """Tell whether ``token`` can be encoded as UTF-8.
+
+    A lone surrogate cannot: JSON (the region memo, a state file) accepts
+    one, and a non-UTF-8 command-line argument arrives as one.
+    """
+    try:
+        token.encode("utf-8")
+    except UnicodeEncodeError:
+        return False
+    return True
+
+
 def validate_regions(regions: Sequence[str]) -> tuple[str, ...]:
     """Validate and normalize a candidate region list.
 
@@ -699,7 +712,8 @@ def validate_regions(regions: Sequence[str]) -> tuple[str, ...]:
     Raises:
         meshprovision.errors.SettingsError: If no non-blank entry
             remains, more than :data:`LORASTATS_MAX_REGIONS` do, or an
-            entry does not match :data:`REGION_PATTERN`.
+            entry does not match :data:`REGION_PATTERN` or is not valid
+            text (a lone surrogate).
     """
     deduplicated: list[str] = []
     for raw in regions:
@@ -716,10 +730,11 @@ def validate_regions(regions: Sequence[str]) -> tuple[str, ...]:
         )
 
     for token in deduplicated:
-        if not REGION_PATTERN.match(token):
+        if not REGION_PATTERN.match(token) or not _is_text(token):
             raise SettingsError(
-                f"Invalid lorastats region {token!r}: a region is 1-64 characters without "
-                "'/', '\\', '?', '#', '%' or control characters, and not '.' or '..'."
+                f"Invalid lorastats region {token!r}: a region is 1-64 characters of valid "
+                "text without '/', '\\', '?', '#', '%' or control characters, and not '.' or "
+                "'..'."
             )
 
     return tuple(deduplicated)

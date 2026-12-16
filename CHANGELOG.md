@@ -922,7 +922,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - A stored `mesh network` region whose state file names a region that is
   not valid text (a lone surrogate) is skipped; it made `mesh network`
   end in a traceback and switched the mesh key check off for every
-  region, good ones included.
+  region, good ones included. The same goes for such a region in the
+  region memo (`region_memo.json`), which is now skipped, and in
+  `--region` or `MESHPROVISION_LORASTATS_REGIONS` (a non-UTF-8 argument),
+  which is now refused as an invalid region.
 - `mesh network keys` prints only the "(no data yet)" line for a region
   without data; it went on with "Our nodes: 0 of 0", a coverage line and
   "No key finding.", which read as a clean scan before the exit code 3.
