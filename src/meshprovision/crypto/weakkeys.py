@@ -140,8 +140,9 @@ for this one, even though this reason also happens to contain that substring.
 """
 
 MESH_CLONE_KEY_REASON: Final[str] = (
-    "public key is advertised on the mesh by another node id at the same time -- "
-    "the CVE-2025-52464 key-cloning failure mode (seen in lorastats raw packets)"
+    "public key is advertised on the mesh by another node id at the same time or still "
+    "on the air -- the CVE-2025-52464 key-cloning failure mode (seen in lorastats raw "
+    "packets)"
 )
 """The regenerate reason of the pre-flight mesh key check's clone verdict.
 

@@ -84,6 +84,11 @@ def test_finalize_mesh_clone_reason_gets_its_own_hint_not_the_firmware_one(keypa
     assert finalized.reported_fingerprint in finalized.hint
     assert "`mesh network keys`" in finalized.hint
     assert "replay" in finalized.hint
+    # The clone verdict also covers another id still on the air while
+    # this device's own id was never heard, not only a common hour.
+    same_time = "by another node id at the same time or still on the air"
+    assert same_time in finalized.hint
+    assert same_time in MESH_CLONE_KEY_REASON
     assert '"Duplicate (cloned) keys"' in finalized.hint
     assert base64.b64encode(keypair.public).decode("ascii") not in finalized.hint
     assert keypair.public.hex() not in finalized.hint

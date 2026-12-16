@@ -759,9 +759,10 @@ def finalize_admin_key_rotation_error(
         reported_fingerprint = _reported_fingerprint(live)
         hint = (
             f"The connected device's key (fingerprint {reported_fingerprint}) is advertised "
-            "on the mesh by another node id at the same time. Compare the fingerprint with "
-            "the one the device itself shows and run `mesh network keys`: anyone can replay "
-            "a public key, so mesh evidence alone does not prove the private key leaked. "
+            "on the mesh by another node id at the same time or still on the air. Compare "
+            "the fingerprint with the one the device itself shows and run `mesh network "
+            "keys`: anyone can replay a public key, so mesh evidence alone does not prove "
+            "the private key leaked. "
             'See the "Duplicate (cloned) keys" section of docs/security.md.'
         )
     elif exc.reason == "capture":

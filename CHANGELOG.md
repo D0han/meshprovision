@@ -911,6 +911,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- The regenerate reason of a mesh clone (`regenerate_reason`) and its
+  hint say the key is advertised by another node id "at the same time or
+  still on the air", like the verdict line: the clone verdict also covers
+  another id active in the last 12 hours while this device's own id was
+  never heard, which "at the same time" alone did not describe.
 - An HTTP answer's status is looked at before its body: a 429, a 5xx or
   another refused status is no longer read under the size cap first. A
   429 or 5xx with a body over the cap (a proxy's or captive portal's
