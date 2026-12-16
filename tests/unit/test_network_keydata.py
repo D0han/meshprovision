@@ -276,7 +276,7 @@ def test_an_empty_fleet_is_not_sent_to_mesh_status(env: _Env) -> None:
 
     assert env.feed.calls == []
     assert data.notes == (
-        "no node is in the database yet, so no lorastats region is ours: key data not refreshed",
+        "no active node is in the database, so no lorastats region is ours: key data not refreshed",
         "PL key data is 9 days old (not fetched); a clone heard since then is not seen",
     )
     assert data.seen == {"PL": (_SEEN,)}

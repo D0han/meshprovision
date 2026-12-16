@@ -63,7 +63,7 @@ _NO_REGION_NOTE = (
     "no lorastats region is known for our nodes (run `mesh status` once): key data not refreshed"
 )
 _NO_FLEET_NOTE = (
-    "no node is in the database yet, so no lorastats region is ours: key data not refreshed"
+    "no active node is in the database, so no lorastats region is ours: key data not refreshed"
 )
 _NO_CONTACT_NOTE = "MESHPROVISION_CONTACT is not set: key data not refreshed"
 

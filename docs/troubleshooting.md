@@ -120,7 +120,7 @@ Part of the meshprovision docs — see the [README](../README.md).
   data is 9 days old (fetch failed); a clone heard since then is not seen`
   means the check ran on old data: re-run when lorastats answers, or run
   `mesh network keys` once. `no lorastats region is known for our nodes`
-  goes away after one `mesh status`; `no node is in the database yet`
+  goes away after one `mesh status`; `no active node is in the database`
   (a first adopt or provision) means every stored region was looked up,
   each one more than a week old with its own line.
 
