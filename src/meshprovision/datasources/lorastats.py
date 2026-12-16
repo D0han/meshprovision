@@ -732,9 +732,9 @@ def validate_regions(regions: Sequence[str]) -> tuple[str, ...]:
     for token in deduplicated:
         if not REGION_PATTERN.match(token) or not _is_text(token):
             raise SettingsError(
-                f"Invalid lorastats region {token!r}: a region is 1-64 characters of valid "
-                "text without '/', '\\', '?', '#', '%' or control characters, and not '.' or "
-                "'..'."
+                f"Invalid lorastats region {token!r}: a region is 1-64 characters without "
+                "'/', '\\', '?', '#', '%' or control characters, not '.' or '..', and valid "
+                "UTF-8 text."
             )
 
     return tuple(deduplicated)
