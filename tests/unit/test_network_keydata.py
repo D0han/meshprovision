@@ -82,10 +82,11 @@ class _Env:
         fetch: bool = True,
         client: Callable[[], contextlib.AbstractContextManager[CachedHTTPClient]] | None = None,
         use_client: bool = True,
+        fleet: tuple[NodeId, ...] = (_OURS,),
     ) -> KeyData:
         return load_key_data(
             self.directory,
-            fleet=(_OURS,),
+            fleet=fleet,
             memo=self.memo,
             fetch=fetch,
             client=(client or self.client) if use_client else None,
@@ -251,6 +252,34 @@ def test_no_region_known_is_a_note_and_stored_regions_are_still_looked_up(tmp_pa
     )
     assert data.seen == {"DE": (_SEEN,)}
     assert data.ages == (RegionAge("DE", NOW - HOUR_SECONDS, stale=False),)
+
+
+def test_with_no_region_of_ours_every_stale_stored_region_gets_a_note(tmp_path: Path) -> None:
+    env = _Env(tmp_path / "network", RegionMemo(tmp_path / "memo.json"), _Feed(), [], [])
+    env.seed("DE", age=9 * DAY_SECONDS, seen=(_SEEN,))
+    env.seed("CZ", age=HOUR_SECONDS)
+
+    data = env.load()
+
+    assert env.feed.calls == []
+    assert data.notes == (
+        "no lorastats region is known for our nodes (run `mesh status` once): "
+        "key data not refreshed",
+        "DE key data is 9 days old (not fetched); a clone heard since then is not seen",
+    )
+
+
+def test_an_empty_fleet_is_not_sent_to_mesh_status(env: _Env) -> None:
+    env.seed("PL", age=9 * DAY_SECONDS, seen=(_SEEN,))
+
+    data = env.load(fleet=())
+
+    assert env.feed.calls == []
+    assert data.notes == (
+        "no node is in the database yet, so no lorastats region is ours: key data not refreshed",
+        "PL key data is 9 days old (not fetched); a clone heard since then is not seen",
+    )
+    assert data.seen == {"PL": (_SEEN,)}
 
 
 def test_stored_regions_outside_the_selection_are_looked_up_after_it(env: _Env) -> None:

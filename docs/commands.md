@@ -555,6 +555,8 @@ cool-down as `mesh network`.
 `--no-fetch`, a missing `MESHPROVISION_CONTACT`, a failed or busy fetch or no
 known region never stop the run: the stored data is used, with a line such as
 `PL key data is 9 days old (fetch failed); a clone heard since then is not seen`.
+With no region of ours known (or no node in the database yet), every stored
+region is looked up and each one more than a week old gets such a line.
 
 Once connected, the device's public key is looked up (as its 64-bit digest,
 never the key) among the ids that advertised it on the default channel:

@@ -911,6 +911,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- The mesh key check notes every stored region more than a week old when
+  no region of ours is known (an empty database, a first `mesh adopt`):
+  those regions were looked up with no word of their age. With no node in
+  the database the note no longer says to run `mesh status`, which could
+  not help.
 - The regenerate reason of a mesh clone (`regenerate_reason`) and its
   hint say the key is advertised by another node id "at the same time or
   still on the air", like the verdict line: the clone verdict also covers

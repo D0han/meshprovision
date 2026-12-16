@@ -22,8 +22,9 @@ the key sightings ``mesh network`` stores
   request at all;
 - **never in the way** -- every failure (no region known, no contact, an
   outage, another process fetching, an unexpected error) keeps the stored
-  data and adds a visible, terminal-safe note; every region still stale
-  after the attempt gets a note saying how old its data is and why.
+  data and adds a visible, terminal-safe note; every region of ours still
+  stale after the attempt (every stored region, when none is ours) gets a
+  note saying how old its data is and why.
   ``KeyboardInterrupt`` and ``SystemExit`` are not caught.
 """
 
@@ -60,6 +61,9 @@ _logger = logging.getLogger(__name__)
 
 _NO_REGION_NOTE = (
     "no lorastats region is known for our nodes (run `mesh status` once): key data not refreshed"
+)
+_NO_FLEET_NOTE = (
+    "no node is in the database yet, so no lorastats region is ours: key data not refreshed"
 )
 _NO_CONTACT_NOTE = "MESHPROVISION_CONTACT is not set: key data not refreshed"
 
@@ -151,11 +155,12 @@ def _load(
     """Do :func:`load_key_data`'s work, adding notes to ``notes`` as it goes."""
     store = RegionStore(directory, clock=clock)
     keys = KeyStore(directory, clock=clock)
+    members = tuple(fleet)
     try:
-        selected = select_regions((), (memo.region_for(node) for node in fleet))
+        selected = select_regions((), (memo.region_for(node) for node in members))
     except SettingsError:
         selected = ()
-        notes.append(_NO_REGION_NOTE)
+        notes.append(_NO_REGION_NOTE if members else _NO_FLEET_NOTE)
     before = region_ages({r: store.state(r).fetched_at for r in selected}, now=clock())
     stale = tuple(age for age in before if age.stale)
     why: dict[str, str] = {}
@@ -184,7 +189,8 @@ def _load(
     notes.extend(
         stale_note(age.region, age.fetched_at, why.get(age.region, "not fetched"), now=now)
         for age in ages
-        if age.stale and age.region in selected
+        # Without a region of ours, the stored ones are all the check has.
+        if age.stale and (age.region in selected or not selected)
     )
     seen = {region: keys.load(region) for region in regions}
     return KeyData(seen=MappingProxyType(seen), ages=ages, refresh=refresh, notes=tuple(notes))
