@@ -12,6 +12,7 @@ from typing import TYPE_CHECKING, Any, cast
 import pytest
 
 from meshprovision.cli import mesh_keycheck as mesh_keycheck_module
+from meshprovision.cli import provision as provision_module
 from meshprovision.cli.mesh_keycheck import (
     MeshPreflight,
     adopt_mesh_lines,
@@ -499,3 +500,33 @@ def test_adopt_reports_no_data_as_a_warning_not_information(
     assert "NOT checked" in lines[1]
     assert json is not None
     assert json["verdict"] == "no-data"
+
+
+@dataclass
+class _Keys:
+    """The ``find`` of a ``KeyRepository`` holding one ``ADMIN1_pub`` row."""
+
+    material: bytes
+
+    def find(self, ref: str) -> KeyRecord | None:
+        if ref != "ADMIN1_pub":
+            return None
+        return KeyRecord(
+            key_ref=ref,
+            owner_node_id="ADMIN1",
+            key_type=KeyType.ADMIN_PUBLIC,
+            key_value=base64.b64encode(self.material).decode("ascii"),
+        )
+
+
+@pytest.mark.parametrize(("same", "expected"), [(True, ("ADMIN1_pub",)), (False, ())])
+def test_the_bootstrap_alias_counts_for_the_mesh_check_only_when_it_holds_the_key(
+    keypair: KeyPair, same: bool, expected: tuple[str, ...]
+) -> None:
+    """r84 C1: an alias naming another key is the alias guard's business, not an admin ref."""
+    material = keypair.public if same else bytes(32 * [7])
+    keys = cast("Any", _Keys(material))
+
+    refs = provision_module._mesh_admin_refs((), _keyed(keypair), keys, admin_ref="ADMIN1")
+
+    assert refs == expected

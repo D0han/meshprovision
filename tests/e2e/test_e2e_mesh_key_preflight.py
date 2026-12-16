@@ -26,9 +26,11 @@ from meshprovision.datasources.lorastats import LORASTATS_BASE_URL, LORASTATS_NO
 from meshprovision.datasources.lorastats_packets import lorastats_naive_tz
 from meshprovision.datasources.lorastats_region import LORASTATS_PACKETS_RAW_PATH
 from meshprovision.datasources.region_memo import REGION_MEMO_FILENAME, RegionMemo
-from meshprovision.db import ods
+from meshprovision.db import ods, ods_write
 from meshprovision.db.keys import KeyRecord
 from meshprovision.db.nodes import NodeRecord
+from meshprovision.db.observed_keys import observed_owner
+from meshprovision.db.schema import KeyOrigin, KeyType
 from meshprovision.network.keys import KeySeen
 from meshprovision.network.keystore import KeyStore
 from meshprovision.network.store import NETWORK_DIRNAME, RegionStore
@@ -350,6 +352,65 @@ def test_a_bootstrap_rerun_only_warns_about_a_mesh_clone_of_its_own_key(
     _clone_warning_only(result, iface, key)
 
 
+def _add_key(env: dict[str, str], record: KeyRecord) -> None:
+    path = Path(env["MESHPROVISION_DB_PATH"])
+    database = ods.load_database(path)
+    ods_write.write_database(
+        path, nodes=list(database.nodes), keys=[*database.keys, record.to_row()], backup=False
+    )
+
+
+def _regenerated_for_the_clone(result: Result) -> None:
+    assert result.exit_code == 0, result.output
+    document = json.loads(result.stdout)
+    assert document["plan"]["key_plan"]["regenerate"] is True
+    assert document["plan"]["key_plan"]["regenerate_reason"] == MESH_CLONE_KEY_REASON
+    [warning] = [w for w in document["plan"]["warnings"] if w["code"] == "mesh_key_elsewhere"]
+    assert "backs admin key(s)" not in warning["message"]
+
+
+def test_a_spare_admin_ref_holding_the_key_does_not_stop_the_regeneration(
+    runner: CliRunner,
+    env: dict[str, str],
+    bus: DeviceBus,
+    write_template: Callable[..., Path],
+) -> None:
+    """r84 C1: a ref in no admin_nodes is not a functioning admin key."""
+    env["MESHPROVISION_TEMPLATE_PATH"] = str(write_template(admin_nodes=[]))
+    iface = _provisioned(runner, env, bus)
+    key = bytes(iface.security.public_key)
+    _add_key(
+        env,
+        KeyRecord.from_material("SPARE", KeyType.ADMIN_PUBLIC, key, origin=KeyOrigin.IMPORTED),
+    )
+    _seed(env, _NODE, fingerprint(key, chars=16))
+
+    result = invoke(runner, ["provision", *_PORT, "--yes", "--no-fetch", "--json"], env)
+
+    _regenerated_for_the_clone(result)
+    assert bytes(iface.security.public_key) != key
+
+
+def test_an_observed_ref_of_the_key_does_not_stop_the_regeneration(
+    runner: CliRunner, env: dict[str, str], bus: DeviceBus
+) -> None:
+    """r84 C1: untrusted observed-* evidence never blocks remediation."""
+    iface = _provisioned(runner, env, bus)
+    key = bytes(iface.security.public_key)
+    _add_key(
+        env,
+        KeyRecord.from_material(
+            observed_owner(key), KeyType.ADMIN_PUBLIC, key, origin=KeyOrigin.CAPTURED
+        ),
+    )
+    _seed(env, _NODE, fingerprint(key, chars=16))
+
+    result = invoke(runner, ["provision", *_PORT, "--yes", "--no-fetch", "--json"], env)
+
+    _regenerated_for_the_clone(result)
+    assert bytes(iface.security.public_key) != key
+
+
 def test_bootstrap_runs_the_check_and_takes_no_fetch(
     runner: CliRunner, env: dict[str, str], bus: DeviceBus
 ) -> None:
@@ -503,3 +564,28 @@ def test_health_text_carries_the_keys_line(
     assert result.exit_code == 0, result.output
     assert "Keys: 13 of our keys advertised by another id" in result.stdout
     assert "See `mesh network keys`." in result.stdout
+
+
+def test_bootstrap_under_its_own_hex_id_still_regenerates_a_mesh_clone(
+    runner: CliRunner,
+    env: dict[str, str],
+    bus: DeviceBus,
+    write_template: Callable[..., Path],
+) -> None:
+    """r84 C1: ``--ref <own hex>`` names the node's own row, not an admin alias."""
+    env["MESHPROVISION_TEMPLATE_PATH"] = str(write_template(admin_nodes=[]))
+    iface = _provisioned(runner, env, bus)
+    key = bytes(iface.security.public_key)
+    _seed(env, _NODE, fingerprint(key, chars=16))
+
+    result = invoke(
+        runner,
+        ["admin", "bootstrap", *_PORT, "--ref", _NODE, "--yes", "--no-fetch", "--json"],
+        env,
+    )
+
+    assert result.exit_code == 0, result.output
+    document, _ = json.JSONDecoder().raw_decode(result.stdout)
+    assert document["plan"]["key_plan"]["regenerate"] is True
+    assert document["plan"]["key_plan"]["regenerate_reason"] == MESH_CLONE_KEY_REASON
+    assert bytes(iface.security.public_key) != key

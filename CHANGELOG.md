@@ -916,7 +916,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   admin key" (exit code 5) when the mesh key check finds the key on
   other ids: like any node backing an admin key, the clone is a critical
   plan warning only and the key is not regenerated. Anyone replaying the
-  public key could block the bootstrap.
+  public key could block the bootstrap. A spare ref in no `admin_nodes`,
+  or an `observed-*` row, holding the key does not count: a clone of such
+  a node's key is still regenerated.
 - A stored `mesh network` region whose state file names a region that is
   not valid text (a lone surrogate) is skipped; it made `mesh network`
   end in a traceback and switched the mesh key check off for every

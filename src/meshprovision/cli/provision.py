@@ -303,31 +303,40 @@ def _load_pending(
 
 
 def _mesh_admin_refs(
-    admin_refs: tuple[str, ...], live: detect.LiveConfig, keys: KeyRepository
+    admin_refs: tuple[str, ...],
+    live: detect.LiveConfig,
+    keys: KeyRepository,
+    *,
+    admin_ref: str | None,
 ) -> tuple[str, ...]:
-    """Name every admin ref the device's key backs, for the mesh key check only.
+    """Name the admin refs the device's key backs, for the mesh key check only.
 
-    The rotation gate's refs leave out an alias whose material is the
-    device's own (the ``--ref`` of a first bootstrap, or a bootstrap re-run
-    under it). Mesh evidence must never regenerate such a key either: the
-    alias guard would then refuse the run, on the word of anyone replaying
-    the public key. The node's own ``<hex>_pub`` row is not an admin ref.
+    The rotation gate's refs leave out the ``--ref`` alias of ``mesh admin
+    bootstrap`` when its material is the device's own key (a first
+    bootstrap under an imported key, or a re-run). Mesh evidence must never
+    regenerate such a key either: the alias guard would then refuse the
+    run, on the word of anyone replaying the public key. Only that alias is
+    added: a spare ref in no ``admin_nodes`` or an ``observed-*`` row is no
+    functioning admin key and never stops the regeneration.
 
     Args:
         admin_refs: The admin refs the rotation gate uses.
         live: The device's live configuration.
         keys: The ``Keys`` sheet repository.
+        admin_ref: The ``--ref`` of ``mesh admin bootstrap``, ``None`` otherwise.
 
     Returns:
-        ``admin_refs`` plus every other ref registering the device's key,
-        sorted.
+        ``admin_refs``, plus the alias's ref when it registers the device's
+        key, sorted.
     """
     public_key = live.security.real_public_key
-    if public_key is None:
+    if public_key is None or admin_ref is None or admin_ref == live.node_id.hex:
         return admin_refs
-    own = schema.ref_for(live.node_id.hex, KeyType.ADMIN_PUBLIC)
-    matching = match_admin_key_refs(public_key, keys.public_key_map())
-    return tuple(sorted({*admin_refs, *(ref for ref in matching if ref != own)}))
+    alias = schema.ref_for(admin_ref, KeyType.ADMIN_PUBLIC)
+    record = keys.find(alias)
+    if record is None or record.material() != public_key:
+        return admin_refs
+    return tuple(sorted({*admin_refs, alias}))
 
 
 def _gather_plan_inputs(
@@ -509,7 +518,7 @@ def _gather_plan_inputs(
         live,
         compromised=node_key_compromised,
         reason=node_key_reason,
-        admin_refs=_mesh_admin_refs(admin_refs, live, db.keys),
+        admin_refs=_mesh_admin_refs(admin_refs, live, db.keys, admin_ref=opts.admin_ref),
     )
     inputs = plan_mod.PlanInputs(
         live=live,

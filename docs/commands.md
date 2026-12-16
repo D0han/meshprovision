@@ -568,8 +568,9 @@ never the key) among the ids that advertised it on the default channel:
 A clone is the CVE-2025-52464 failure mode: two nodes holding one keypair can
 read each other's direct messages. For an ordinary node `mesh provision`
 regenerates the key (`regenerate_reason` names the mesh evidence). For a node
-that backs admin keys (an admin ref in the database registers its key, the
-`--ref` of `mesh admin bootstrap` included) it does **not**: anyone can replay a public key on the
+that backs admin keys (a functioning admin ref, one named in `admin_nodes` or
+authorized on a node, holds its key; or `mesh admin bootstrap --ref LABEL` runs where `LABEL_pub` already
+holds it) it does **not**: anyone can replay a public key on the
 mesh, so mesh evidence alone never rotates an admin node's key nor refuses
 the run; the plan warning says so (rotate it as
 [Security](security.md#rotating-an-admin-nodes-key) says if the clone is
