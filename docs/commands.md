@@ -1568,8 +1568,10 @@ neighbouring regions) is one finding naming all its ids, each with the
 regions it was heard in; so is an id heard with one key in one region and
 another key in the next (a *key changed* finding, each id with the regions
 of all its keys). Only what no single region already reported (the same
-kind, key and ids, in any order) is listed; an id heard with the same key in two regions is one
-node, never its own clone. A critical finding involving one of our nodes
+kind, key and ids, in any order, and at least as serious) is listed: a
+region's *key changed* warning does not hide the pool's critical one (the
+old key, derived from the id, heard in another region). An id heard with the
+same key in two regions is one node, never its own clone. A critical finding involving one of our nodes
 exits `6`, like the per-region ones. The pooled view adds findings; it never
 overrules a region's: a region's critical finding still exits `6` when the
 pool reads the same key more mildly. For example, our key on its derived id

@@ -18,7 +18,14 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Final
 
-from meshprovision.network.keys import FindingKind, KeyFinding, KeySeen, merge_seen, scan_keys
+from meshprovision.network.keys import (
+    FindingKind,
+    KeyFinding,
+    KeySeen,
+    Severity,
+    merge_seen,
+    scan_keys,
+)
 
 if TYPE_CHECKING:
     from collections.abc import Iterable, Mapping, Sequence
@@ -29,6 +36,13 @@ __all__ = ["CrossRegionFinding", "cross_region_findings"]
 
 _FROM_THE_START: Final[float] = 0.0
 """Every sighting handed in is already inside its region's window."""
+
+_RANK: Final[dict[Severity, int]] = {
+    Severity.CRITICAL: 0,
+    Severity.WARNING: 1,
+    Severity.INFO: 2,
+}
+"""Severities, the most serious first: a region's finding hides only an as serious pooled one."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -77,6 +91,16 @@ def _where(
     return where
 
 
+def _reported(scans: Sequence[tuple[str, KeyScan]]) -> dict[tuple[str, str, frozenset[str]], int]:
+    """Map each finding the regions reported (see ``_same``) to its most serious rank."""
+    reported: dict[tuple[str, str, frozenset[str]], int] = {}
+    for _, scan in scans:
+        for finding in scan.findings:
+            same, rank = _same(finding), _RANK[finding.severity]
+            reported[same] = min(rank, reported.get(same, rank))
+    return reported
+
+
 def cross_region_findings(
     scans: Sequence[tuple[str, KeyScan]], fleet: Iterable[FleetKey]
 ) -> tuple[CrossRegionFinding, ...]:
@@ -89,7 +113,8 @@ def cross_region_findings(
     Returns:
         The findings of the pooled scan that involve ids heard in at least
         two regions and that no single region reported as is (the same
-        kind, key and ids), the most serious first. Empty with fewer than two regions.
+        kind, key and ids, at least as serious), the most serious first.
+        Empty with fewer than two regions.
     """
     if len(scans) < 2:
         return ()
@@ -106,12 +131,13 @@ def cross_region_findings(
                 regions.append(region)
             if old is None:
                 digests.setdefault(entry.node, []).append(entry.digest)
-    already = {_same(f) for _, scan in scans for f in scan.findings}
+    already = _reported(scans)
     result = []
     for finding in scan_keys(pooled.values(), fleet, start=_FROM_THE_START).findings:
         where = _where(finding, heard_in, digests, [region for region, _ in scans])
         spanned = {region for regions in where.values() for region in regions}
-        if len(spanned) < 2 or _same(finding) in already:
+        reported = already.get(_same(finding))
+        if len(spanned) < 2 or (reported is not None and reported <= _RANK[finding.severity]):
             continue
         result.append(CrossRegionFinding(finding, where))
     return tuple(result)

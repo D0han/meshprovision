@@ -29,6 +29,7 @@ _H = floor_hour(NOW)
 _KEY = "sha256:ecbba2d8" + "0" * 8
 _START = NOW - 30 * DAY_SECONDS
 _OTHER_KEY = "sha256:" + "2" * 16
+_THIRD_KEY = "sha256:" + "3" * 16
 
 
 def _seen(
@@ -334,3 +335,47 @@ def test_an_id_heard_in_two_regions_lists_both_by_name() -> None:
     assert "a0000001 AAA: A, B" in text
     assert "AAA" in text.split("Across regions")[1].splitlines()[1]
     assert keys_to_json_dict(report)["cross_region"][0]["regions"]["a0000001"] == ["A", "B"]
+
+
+def test_a_regions_milder_key_change_does_not_hide_the_pools_critical_one() -> None:
+    lost = KeySeen(
+        "a0000001", _KEY, _H - 4 * 3600 + 60, _H - 4 * 3600 + 600, (_H - 4 * 3600,), derived=True
+    )
+    between = KeySeen(
+        "a0000001", _THIRD_KEY, _H - 2 * 3600 + 60, _H - 2 * 3600 + 600, (_H - 2 * 3600,)
+    )
+    new = _seen("a0000001", _OTHER_KEY)
+    ours = (FleetNode("a0000001", "MINE", FleetKey("a0000001")),)
+    keys = (ours[0].key,)
+    zachod = _scan(between, new, fleet=keys)
+    assert [(f.kind, f.severity) for f in zachod.findings] == [
+        (FindingKind.KEY_CHANGED, Severity.WARNING)
+    ]
+    report = NetworkReport(
+        NOW,
+        30,
+        ours,
+        (
+            RegionReport("Warszawa", NOW, _scan(lost, fleet=keys)),
+            RegionReport("Zachod", NOW, zachod),
+        ),
+        None,
+    )
+
+    [found] = report.cross_region
+
+    assert (found.finding.kind, found.finding.severity) == (
+        FindingKind.KEY_CHANGED,
+        Severity.CRITICAL,
+    )
+    assert found.regions == {"a0000001": ("Warszawa", "Zachod")}
+    assert report.exit_code(crypto=report.keys_critical) == 6
+
+
+def test_a_region_already_as_serious_hides_the_pooled_finding() -> None:
+    lost = KeySeen(
+        "a0000001", _KEY, _H - 4 * 3600 + 60, _H - 4 * 3600 + 600, (_H - 4 * 3600,), derived=True
+    )
+    new = _seen("a0000001", _OTHER_KEY)
+
+    assert cross_region_findings([("Warszawa", _scan(lost, new)), ("Zachod", _scan(new))], ()) == ()
