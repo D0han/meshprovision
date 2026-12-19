@@ -350,6 +350,19 @@ def test_two_regions_judge_a_key_across_both(
     assert document["exit_code"] == 0
 
 
+def test_the_keys_help_names_the_across_regions_section(
+    runner: CliRunner, env: dict[str, str]
+) -> None:
+    keys_help = invoke(runner, ["network", "keys", "--help"], env)
+    relays_help = invoke(runner, ["network", "relays", "--help"], env)
+
+    assert keys_help.exit_code == 0, keys_help.output
+    flat = " ".join(keys_help.stdout.split())
+    assert "an Across regions section pools them" in flat
+    assert "With two or more that have data, an Across regions section judges" in flat
+    assert "Across regions" not in relays_help.stdout
+
+
 def test_a_rate_limit_without_stored_data_exits_three(
     runner: CliRunner, env: dict[str, str], seed_db: Callable[..., Path]
 ) -> None:

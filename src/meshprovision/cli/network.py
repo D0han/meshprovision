@@ -62,8 +62,13 @@ def network() -> None:
     """
 
 
-def _common_options(default_days: int) -> Callable[[_F], _F]:
-    """Add the options every view shares."""
+_REGION_HELP: Final[str] = (
+    "A lorastats region to look at (repeatable); default: our nodes' regions."
+)
+
+
+def _common_options(default_days: int, *, region_help: str = _REGION_HELP) -> Callable[[_F], _F]:
+    """Add the options every view shares (``region_help``: a view's own ``--region`` help)."""
 
     def decorate(func: _F) -> _F:
         for option in reversed(
@@ -79,7 +84,7 @@ def _common_options(default_days: int) -> Callable[[_F], _F]:
                     "--region",
                     "regions",
                     multiple=True,
-                    help="A lorastats region to look at (repeatable); default: our nodes' regions.",
+                    help=region_help,
                 ),
                 click.option(
                     "--no-fetch",
@@ -169,7 +174,11 @@ def _exit(ctx: CliContext, report: NetworkReport, code: int) -> None:
 
 
 @network.command(name="keys", cls=MeshCommand, context_settings=CONTEXT_SETTINGS)
-@_common_options(DEFAULT_KEYS_DAYS)
+@_common_options(
+    DEFAULT_KEYS_DAYS,
+    region_help=_REGION_HELP
+    + " With two or more that have data, an Across regions section judges each key over all.",
+)
 @pass_cli
 @handle_cli_errors
 def keys(
@@ -186,7 +195,10 @@ def keys(
     Finds our keys on other ids, other keys on our ids, weak keys, keys
     shared by several ids (a clone, a hand-over or a firmware 2.8 id
     migration) and keys that changed. Only nodes whose node info travels
-    unencrypted can be seen. Keys are kept as 64-bit digests only.
+    unencrypted can be seen. Keys are kept as 64-bit digests only. With
+    two or more regions that have data, an Across regions section pools
+    them and judges each key over all of them (a clone with copies in
+    two regions, a key change seen in one region and then the next).
 
     Args:
         ctx: The shared CLI context.

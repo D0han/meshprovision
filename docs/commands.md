@@ -1569,8 +1569,15 @@ regions it was heard in; so is an id heard with one key in one region and
 another key in the next (a *key changed* finding, each id with the regions
 of all its keys). Only what no single region already reported (the same
 kind, key and ids, in any order) is listed; an id heard with the same key in two regions is one
-node, never its own clone. A finding involving one of our nodes exits `6`,
-like the per-region ones.
+node, never its own clone. A critical finding involving one of our nodes
+exits `6`, like the per-region ones. The pooled view adds findings; it never
+overrules a region's: a region's critical finding still exits `6` when the
+pool reads the same key more mildly. For example, our key on its derived id
+in a region where our node was not heard is critical there (a clone cannot
+be told from a move to firmware 2.8 not yet followed by the database); with
+our node heard in another region the pool reads it as a *migration* (info),
+listed under `Across regions:`, and the exit code stays `6` until the
+database follows (`mesh db renumber`) or the region hears our node.
 
 Keys are shown by the usual 8-digit fingerprint; `--json` gives each
 finding's `kind`, `severity`, `key` (the 16-digit digest), `nodes`, `fleet`,
