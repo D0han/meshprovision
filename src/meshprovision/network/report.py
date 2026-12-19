@@ -202,6 +202,9 @@ class NetworkReport:
     regions: tuple[RegionReport, ...]
     refresh: NetworkRefresh | None = None
     loranet: LoranetView | None = None
+    _cross_region: tuple[CrossRegionFinding, ...] | None = field(
+        default=None, init=False, repr=False, compare=False
+    )
 
     @property
     def start(self) -> float:
@@ -210,11 +213,20 @@ class NetworkReport:
 
     @property
     def cross_region(self) -> tuple[CrossRegionFinding, ...]:
-        """What the regions' key scans show only when read together (see ``crossregion``)."""
-        return cross_region_findings(
-            [(r.region, r.keys) for r in self.regions if r.fetched_at is not None],
-            [member.key for member in self.fleet],
-        )
+        """What the regions' key scans show only when read together (see ``crossregion``).
+
+        Worked out on first use and kept: the console, the JSON and the
+        exit code all read it, and the pooled scan is the costly part of
+        a run with many sightings.
+        """
+        if self._cross_region is None:
+            found = cross_region_findings(
+                [(r.region, r.keys) for r in self.regions if r.fetched_at is not None],
+                [member.key for member in self.fleet],
+            )
+            object.__setattr__(self, "_cross_region", found)
+            return found
+        return self._cross_region
 
     @property
     def keys_critical(self) -> bool:

@@ -48,7 +48,7 @@ to that.
 from __future__ import annotations
 
 from collections import defaultdict
-from collections.abc import Collection, Iterable, Mapping, Sequence
+from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from enum import StrEnum
 from itertools import combinations, pairwise
@@ -437,14 +437,17 @@ def _our_keys(
     stored sighting (not only the window's), so ``--days`` cannot change it.
     """
     unclipped = {(entry.node, entry.digest): entry for entry in stored}
+    window_by_node = _by(window, lambda entry: entry.node)
+    window_by_digest = _by(window, lambda entry: entry.digest)
+    stored_by_node = _by(stored, lambda entry: entry.node)
     findings = []
     for mine in ours.values():
         if mine.digest is None:
             continue
-        own = [entry for entry in window if entry.node == mine.node]
-        heard = [entry for entry in stored if entry.node == mine.node]
-        for entry in window:
-            if entry.digest == mine.digest and entry.node != mine.node:
+        own = window_by_node.get(mine.node, [])
+        heard = stored_by_node.get(mine.node, [])
+        for entry in window_by_digest.get(mine.digest, []):
+            if entry.node != mine.node:
                 full = unclipped.get((entry.node, entry.digest), entry)
                 nodes = (mine.node, entry.node)
                 if _migrated_to(full, heard):
@@ -475,6 +478,14 @@ def _our_keys(
                     )
                 )
     return findings
+
+
+def _by(entries: Iterable[KeySeen], field: Callable[[KeySeen], str]) -> dict[str, list[KeySeen]]:
+    """Group sightings by one of their fields, each group in the order given."""
+    groups: defaultdict[str, list[KeySeen]] = defaultdict(list)
+    for entry in entries:
+        groups[field(entry)].append(entry)
+    return dict(groups)
 
 
 def _migrated_to(entry: KeySeen, own: Collection[KeySeen]) -> bool:

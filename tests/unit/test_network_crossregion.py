@@ -8,6 +8,7 @@ import json
 import pytest
 from rich.console import Console
 
+import meshprovision.network.report as report_module
 from meshprovision.health.history import DAY_SECONDS, floor_hour
 from meshprovision.network.crossregion import cross_region_findings
 from meshprovision.network.keys import (
@@ -126,3 +127,20 @@ def test_the_json_lists_the_cross_region_findings() -> None:
     assert item["severity"] == "critical"
     assert len(item["nodes"]) == 10
     assert item["regions"]["a0000000"] == ["Warszawa"]
+
+
+def test_one_run_pools_the_regions_once(monkeypatch: pytest.MonkeyPatch) -> None:
+    calls = []
+
+    def counting(*args, **kwargs):  # noqa: ANN002, ANN003, ANN202
+        calls.append(1)
+        return cross_region_findings(*args, **kwargs)
+
+    monkeypatch.setattr(report_module, "cross_region_findings", counting)
+    report = _report()
+
+    render_keys_console(report, console=Console(file=io.StringIO(), width=200))
+    keys_to_json_dict(report)
+    assert report.keys_critical is False
+
+    assert len(calls) == 1
