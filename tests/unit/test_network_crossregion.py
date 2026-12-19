@@ -10,10 +10,12 @@ from rich.console import Console
 
 import meshprovision.network.report as report_module
 from meshprovision.health.history import DAY_SECONDS, floor_hour
-from meshprovision.network.crossregion import cross_region_findings
+from meshprovision.network.crossregion import CrossRegionFinding, cross_region_findings
 from meshprovision.network.keys import (
     FindingKind,
     FleetKey,
+    KeyAudit,
+    KeyFinding,
     KeyScan,
     KeySeen,
     Severity,
@@ -188,11 +190,11 @@ def test_a_key_change_one_region_saw_whole_is_not_repeated() -> None:
 def test_a_key_changes_regions_keep_the_order_they_were_given_in() -> None:
     old = KeySeen("a0000001", _KEY, _H - 7140, _H - 4200, (_H - 7200,))
     new = _seen("a0000001", _OTHER_KEY)
-    scans = [("A", _scan(old)), ("B", _scan(new)), ("C", _scan(old))]
+    scans = [("Zachod", _scan(old)), ("Warszawa", _scan(new)), ("Krakow", _scan(old))]
 
     [found] = cross_region_findings(scans, ())
 
-    assert found.regions == {"a0000001": ("A", "B", "C")}
+    assert found.regions == {"a0000001": ("Zachod", "Warszawa", "Krakow")}
 
 
 def test_a_clone_one_region_reported_is_not_repeated_in_another_order() -> None:
@@ -395,3 +397,41 @@ def test_a_key_change_back_to_an_older_key_in_another_region_is_listed_again() -
 
     assert (found.finding.kind, found.finding.digest) == (FindingKind.KEY_CHANGED, _KEY)
     assert found.regions == {"a0000001": ("Warszawa", "Zachod")}
+
+
+def test_the_json_gives_a_weak_keys_checks_per_region_and_across_regions() -> None:
+    audit = KeyAudit(Severity.CRITICAL, ("blocklist", "low_entropy"))
+    weak = KeySeen("5e000001", _KEY, _H + 60, _H + 3000, (_H,), audit=audit)
+    report = _two(_scan(weak), _scan())
+    pooled = KeyFinding(
+        FindingKind.WEAK_KEY, Severity.CRITICAL, _KEY, ("5e000001",), False, checks=audit.checks
+    )
+    # No pooled scan of real sightings yields a weak key that no region reported
+    # (each region reports it for its single id), so the pooled finding is set.
+    object.__setattr__(
+        report, "_cross_region", (CrossRegionFinding(pooled, {"5e000001": ("A", "B")}),)
+    )
+
+    document = json.loads(json.dumps(keys_to_json_dict(report)))
+
+    [finding] = document["regions"][0]["findings"]
+    assert (finding["kind"], finding["checks"]) == ("weak-key", ["blocklist", "low_entropy"])
+    [item] = document["cross_region"]
+    assert item["checks"] == ["blocklist", "low_entropy"]
+
+
+def test_the_most_serious_of_the_regions_reports_hides_the_pooled_finding() -> None:
+    lost = KeySeen(
+        "a0000001", _KEY, _H - 4 * 3600 + 60, _H - 4 * 3600 + 600, (_H - 4 * 3600,), derived=True
+    )
+    between = KeySeen(
+        "a0000001", _THIRD_KEY, _H - 2 * 3600 + 60, _H - 2 * 3600 + 600, (_H - 2 * 3600,)
+    )
+    new = _seen("a0000001", _OTHER_KEY)
+    scans = [("Warszawa", _scan(lost, new)), ("Zachod", _scan(between, new))]
+    assert [f.severity for _, scan in scans for f in scan.findings] == [
+        Severity.CRITICAL,
+        Severity.WARNING,
+    ]
+
+    assert cross_region_findings(scans, ()) == ()
