@@ -265,18 +265,7 @@ def keys_to_json_dict(report: NetworkReport) -> dict[str, object]:
                 "stale": _stale(report, region),
                 "fleet_seen": list(scan.fleet_seen),
                 "derived_ids": list(scan.derived),
-                "findings": [
-                    {
-                        "kind": f.kind.value,
-                        "severity": f.severity.value,
-                        "key": f.digest,
-                        "nodes": list(f.nodes),
-                        "fleet": f.fleet,
-                        "checks": list(f.checks),
-                        "last_heard": iso(f.last_heard),
-                    }
-                    for f in scan.findings
-                ],
+                "findings": [_finding_json(f) for f in scan.findings],
             }
         )
     return {
@@ -286,17 +275,26 @@ def keys_to_json_dict(report: NetworkReport) -> dict[str, object]:
         "regions": regions,
         "cross_region": [
             {
-                "kind": item.finding.kind.value,
-                "severity": item.finding.severity.value,
-                "key": item.finding.digest,
-                "nodes": list(item.finding.nodes),
-                "fleet": item.finding.fleet,
+                **_finding_json(item.finding),
                 "regions": {node: list(where) for node, where in item.regions.items()},
             }
             for item in report.cross_region
         ],
         "refresh": refresh_json(report.refresh),
         "exit_code": report.exit_code(crypto=report.keys_critical),
+    }
+
+
+def _finding_json(finding: KeyFinding) -> dict[str, object]:
+    """Render one key finding for ``--json`` (a region's or the cross-region one's)."""
+    return {
+        "kind": finding.kind.value,
+        "severity": finding.severity.value,
+        "key": finding.digest,
+        "nodes": list(finding.nodes),
+        "fleet": finding.fleet,
+        "checks": list(finding.checks),
+        "last_heard": iso(finding.last_heard),
     }
 
 

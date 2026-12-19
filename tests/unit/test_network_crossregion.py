@@ -127,6 +127,7 @@ def test_the_json_lists_the_cross_region_findings() -> None:
     assert item["kind"] == "clone"
     assert item["severity"] == "critical"
     assert len(item["nodes"]) == 10
+    assert (item["checks"], item["last_heard"]) == ([], None)
     assert item["regions"]["a0000000"] == ["Warszawa"]
 
 

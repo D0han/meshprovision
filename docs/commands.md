@@ -1578,7 +1578,7 @@ finding's `kind`, `severity`, `key` (the 16-digit digest), `nodes`, `fleet`,
 `nodes_listed`, `fleet_seen`, `derived_ids`, `coverage` (`listed`,
 `listed_visible`, `with_key`, `note`) and `stale` (the data is more than a
 week old: the text says so in a dim line), plus `cross_region` (the pooled
-findings, each with `regions`: id -> regions), `refresh` and
+findings, with the same fields and `regions`: id -> regions), `refresh` and
 `exit_code`. Exit code `6` only for a critical finding involving one of our
 nodes: findings about other people's devices are reported in full, but we
 cannot fix them, and a permanently failing exit code would only teach to

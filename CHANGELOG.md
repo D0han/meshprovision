@@ -10,7 +10,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 
 - `mesh network keys` with two or more regions adds an `Across regions:` section
-  (and `cross_region` in `--json`): the regions' sightings pooled, so one key
+  (and `cross_region` in `--json`, each finding with the per-region fields
+  and its `regions`): the regions' sightings pooled, so one key
   on ids in several regions is one finding naming every id and its regions,
   and an id heard with one key in one region and another in the next is a
   *key changed* finding.

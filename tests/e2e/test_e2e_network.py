@@ -79,6 +79,7 @@ class _Lorastats:
         loranet: Mapping[str, object] | None = None,
         loranet_status: int = 200,
         nodes_status: int = 200,
+        region: str = "PL",
     ) -> None:
         now = time.time()
         self.rows = list(rows) or mini.mini_region(now)
@@ -89,10 +90,10 @@ class _Lorastats:
         self.listed: list[httpx.Request] = []
         self.router = respx.MockRouter(assert_all_called=False)
         base = LORASTATS_BASE_URL
-        self.router.get(url__startswith=base + LORASTATS_PACKETS_RAW_PATH.format(region="PL")).mock(
-            side_effect=self._raw
-        )
-        self.router.get(url__startswith=base + LORASTATS_NODES_PATH.format(region="PL")).mock(
+        self.router.get(
+            url__startswith=base + LORASTATS_PACKETS_RAW_PATH.format(region=region)
+        ).mock(side_effect=self._raw)
+        self.router.get(url__startswith=base + LORASTATS_NODES_PATH.format(region=region)).mock(
             side_effect=self._nodes
         )
         self.dump = _loranet_dump(now) if loranet is None else loranet
@@ -300,6 +301,53 @@ def test_json_names_every_finding_by_its_key_digest(
     }
     assert clone["key"].startswith("sha256:") and len(clone["key"]) == 23
     assert [f["kind"] for f in region["findings"]] == ["clone", "weak-key", "handover", "migration"]
+
+
+def _neighbour_region(now: float) -> list[dict[str, object]]:
+    """A second region's rows: a third id on the mini region's clone and hand-over keys."""
+    adverts = (
+        ("c3000003", mini.KEY_CLONE, now - 2000, "Cl3"),
+        ("4a000003", mini.KEY_HANDOVER, now - 600, "Nxt"),
+    )
+    return [
+        mini.row(
+            mini.packet(int(node, 16), number, port=port, payload=payload),
+            time=when,
+        )
+        for number, (node, key, when, short) in enumerate(adverts, start=1)
+        for port, payload in (mini.node_info(int(node, 16), key, short_name=short),)
+    ]
+
+
+def test_two_regions_judge_a_key_across_both(
+    runner: CliRunner, env: dict[str, str], seed_db: Callable[..., Path]
+) -> None:
+    _seed(seed_db)
+    _run(runner, env, ["keys", "--region", "PL"])
+    neighbour = _Lorastats(region="DE", rows=_neighbour_region(time.time()))
+    _run(runner, env, ["keys", "--region", "DE"], neighbour)
+    both = ["keys", "--region", "PL", "--region", "DE", "--no-fetch"]
+
+    text, _ = _run(runner, env, both)
+    as_json, _ = _run(runner, env, [*both, "--json"])
+
+    assert text.exit_code == 0, text.output
+    assert "Across regions: PL, DE" in text.stdout
+    assert "3 nodes heard at the same time: c1000001 Cl1, c2000002 Cl2, c3000003 Cl3" in (
+        text.stdout
+    )
+    assert "    c3000003 Cl3: DE" in text.stdout
+    document = json.loads(as_json.stdout)
+    by_kind = {item["kind"]: item for item in document["cross_region"]}
+    assert sorted(by_kind) == ["clone", "handover"]
+    clone, handover = by_kind["clone"], by_kind["handover"]
+    assert clone["regions"] == {"c1000001": ["PL"], "c2000002": ["PL"], "c3000003": ["DE"]}
+    assert (clone["severity"], clone["fleet"], clone["checks"]) == ("critical", False, [])
+    assert clone["last_heard"] is None
+    assert handover["nodes"] == ["4a000001", "4a000002", "4a000003"]
+    assert handover["last_heard"] is not None
+    assert handover["last_heard"].endswith("Z")
+    assert document["exit_code"] == 0
 
 
 def test_a_rate_limit_without_stored_data_exits_three(
