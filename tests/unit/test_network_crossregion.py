@@ -379,3 +379,19 @@ def test_a_region_already_as_serious_hides_the_pooled_finding() -> None:
     new = _seen("a0000001", _OTHER_KEY)
 
     assert cross_region_findings([("Warszawa", _scan(lost, new)), ("Zachod", _scan(new))], ()) == ()
+
+
+def test_a_key_change_back_to_an_older_key_in_another_region_is_listed_again() -> None:
+    old = KeySeen("a0000001", _KEY, _H - 4 * 3600 + 60, _H - 4 * 3600 + 600, (_H - 4 * 3600,))
+    new = KeySeen("a0000001", _OTHER_KEY, _H - 2 * 3600 + 60, _H - 2 * 3600 + 600, (_H - 2 * 3600,))
+    warszawa = _scan(old, new)
+    assert [(f.kind, f.digest) for f in warszawa.findings] == [
+        (FindingKind.KEY_CHANGED, _OTHER_KEY)
+    ]
+
+    [found] = cross_region_findings(
+        [("Warszawa", warszawa), ("Zachod", _scan(_seen("a0000001")))], ()
+    )
+
+    assert (found.finding.kind, found.finding.digest) == (FindingKind.KEY_CHANGED, _KEY)
+    assert found.regions == {"a0000001": ("Warszawa", "Zachod")}
