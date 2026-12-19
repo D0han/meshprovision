@@ -250,6 +250,7 @@ def test_json_names_every_finding_by_its_key_digest(
     assert result.exit_code == 0, result.output
     document = json.loads(result.stdout)
     assert sorted(document) == [
+        "cross_region",
         "days",
         "exit_code",
         "fleet_nodes",
@@ -257,6 +258,7 @@ def test_json_names_every_finding_by_its_key_digest(
         "refresh",
         "regions",
     ]
+    assert document["cross_region"] == []
     assert (document["days"], document["fleet_nodes"], document["exit_code"]) == (30, 3, 0)
     assert document["refresh"] == {
         "refreshed": ["PL"],

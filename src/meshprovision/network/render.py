@@ -209,8 +209,31 @@ def render_keys_console(report: NetworkReport, *, console: Console) -> None:
             console.print()
         for line in _keys_lines(report, region):
             console.print(line, markup=False, highlight=False)
+    for line in _cross_region_lines(report):
+        console.print(line, markup=False, highlight=False)
     for line in refresh_lines(report.refresh):
         console.print(line, markup=False, highlight=False)
+
+
+def _cross_region_lines(report: NetworkReport) -> Iterable[Text]:
+    """Render what the regions' key scans show only together (nothing for a single region)."""
+    with_data = [region for region in report.regions if region.fetched_at is not None]
+    if len(with_data) < 2:
+        return
+    known: dict[str, str] = {}
+    for region in with_data:
+        known.update(names(report, region))
+    yield Text()
+    yield Text(
+        "Across regions: " + ", ".join(terminal_safe(r.region) for r in with_data), style="bold"
+    )
+    found = report.cross_region
+    for item in found:
+        yield _finding_line(item.finding, known)
+        for node, where in item.regions.items():
+            yield Text(f"    {label(node, known)}: {', '.join(terminal_safe(w) for w in where)}")
+    if not found:
+        yield Text("No key spans regions beyond what each region reported.")
 
 
 def keys_to_json_dict(report: NetworkReport) -> dict[str, object]:
@@ -261,6 +284,17 @@ def keys_to_json_dict(report: NetworkReport) -> dict[str, object]:
         "days": report.days,
         "fleet_nodes": len(report.fleet),
         "regions": regions,
+        "cross_region": [
+            {
+                "kind": item.finding.kind.value,
+                "severity": item.finding.severity.value,
+                "key": item.finding.digest,
+                "nodes": list(item.finding.nodes),
+                "fleet": item.finding.fleet,
+                "regions": {node: list(where) for node, where in item.regions.items()},
+            }
+            for item in report.cross_region
+        ],
         "refresh": refresh_json(report.refresh),
         "exit_code": report.exit_code(crypto=report.keys_critical),
     }

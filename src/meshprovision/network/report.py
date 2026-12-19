@@ -36,7 +36,8 @@ from meshprovision.db.schema import KeyType, ref_for
 from meshprovision.errors import DataSourceError, DbIntegrityError, ExitCode
 from meshprovision.health.history import DAY_SECONDS
 from meshprovision.network.buckets import Traffic, combine
-from meshprovision.network.keys import FleetKey, KeyScan, fleet_key, scan_keys
+from meshprovision.network.crossregion import cross_region_findings
+from meshprovision.network.keys import FleetKey, KeyScan, Severity, fleet_key, scan_keys
 from meshprovision.network.keystore import KeyStore
 from meshprovision.network.refresh import NetworkRefresh, RegionRefresher, select_regions
 from meshprovision.network.relays import gateway_relayed
@@ -52,6 +53,7 @@ if TYPE_CHECKING:
     from meshprovision.config.settings import Settings
     from meshprovision.datasources.loranet import ReportedNeighbor
     from meshprovision.datasources.models import NodeObservation
+    from meshprovision.network.crossregion import CrossRegionFinding
 
 __all__ = [
     "DEFAULT_KEYS_DAYS",
@@ -207,9 +209,19 @@ class NetworkReport:
         return self.generated_at - self.days * DAY_SECONDS
 
     @property
+    def cross_region(self) -> tuple[CrossRegionFinding, ...]:
+        """What the regions' key scans show only when read together (see ``crossregion``)."""
+        return cross_region_findings(
+            [(r.region, r.keys) for r in self.regions if r.fetched_at is not None],
+            [member.key for member in self.fleet],
+        )
+
+    @property
     def keys_critical(self) -> bool:
-        """Whether a region's key scan found a critical problem with one of our nodes."""
-        return any(region.keys.fleet_critical for region in self.regions)
+        """Whether any key scan, alone or across regions, found a critical problem with ours."""
+        return any(region.keys.fleet_critical for region in self.regions) or any(
+            f.finding.severity is Severity.CRITICAL and f.finding.fleet for f in self.cross_region
+        )
 
     def exit_code(self, *, crypto: bool = False) -> int:
         """The exit code of a view.

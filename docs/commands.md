@@ -1561,12 +1561,22 @@ INFO      migration (outsiders)  sha256:edff37d9  11110001 Mig became c322e59d M
 Info: 1 node(s) use a key-derived id (firmware >= 2.8).
 ```
 
+With two or more regions that have data, an `Across regions:` section
+follows. It pools every region's sightings and judges them again, so a key
+on ids in several regions (as a clone's copies are when they sit in
+neighbouring regions) is one finding naming all its ids, each with the
+regions it was heard in. Only what no single region already reported
+identically is listed; an id heard with the same key in two regions is one
+node, never its own clone. A finding involving one of our nodes exits `6`,
+like the per-region ones.
+
 Keys are shown by the usual 8-digit fingerprint; `--json` gives each
 finding's `kind`, `severity`, `key` (the 16-digit digest), `nodes`, `fleet`,
 `checks` and `last_heard`, per region with `data_as_of`, `nodes_with_key`,
 `nodes_listed`, `fleet_seen`, `derived_ids`, `coverage` (`listed`,
 `listed_visible`, `with_key`, `note`) and `stale` (the data is more than a
-week old: the text says so in a dim line), plus `refresh` and
+week old: the text says so in a dim line), plus `cross_region` (the pooled
+findings, each with `regions`: id -> regions), `refresh` and
 `exit_code`. Exit code `6` only for a critical finding involving one of our
 nodes: findings about other people's devices are reported in full, but we
 cannot fix them, and a permanently failing exit code would only teach to

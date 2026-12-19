@@ -9,6 +9,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- `mesh network keys` with two or more regions adds an `Across regions:` section
+  (and `cross_region` in `--json`): the regions' sightings pooled, so one key
+  on ids in several regions is one finding naming every id and its regions.
 - Mesh key check (see `docs/commands.md`, Mesh key check). `mesh provision`,
   `mesh admin bootstrap` and `mesh adopt` look the device's public key up in
   the key data `mesh network` stored for our regions and report a

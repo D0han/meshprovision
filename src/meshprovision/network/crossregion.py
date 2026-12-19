@@ -1,0 +1,87 @@
+"""The cross-region view of the key scan: one key judged over every region at once.
+
+``mesh network keys`` scans each lorastats region on its own, so a key
+advertised on ids in two regions (a clone whose copies sit in neighbouring
+regions, as with a travelling node) shows up as two smaller findings and
+is never named as one. This module pools every region's sightings, runs
+the same scan over the pool and keeps the findings that no single region
+already reported whole: those whose ids were heard in more than one
+region.
+
+A node id heard with the same key in two regions is one node, its
+sightings merged (:func:`~meshprovision.network.keys.merge_seen`), so a
+node in range of both is never its own clone. Pure: no I/O.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from typing import TYPE_CHECKING, Final
+
+from meshprovision.network.keys import KeyFinding, KeySeen, merge_seen, scan_keys
+
+if TYPE_CHECKING:
+    from collections.abc import Iterable, Mapping, Sequence
+
+    from meshprovision.network.keys import FleetKey, KeyScan
+
+__all__ = ["CrossRegionFinding", "cross_region_findings"]
+
+_FROM_THE_START: Final[float] = 0.0
+"""Every sighting handed in is already inside its region's window."""
+
+
+@dataclass(frozen=True, slots=True)
+class CrossRegionFinding:
+    """A key finding whose ids were heard in more than one region.
+
+    Attributes:
+        finding: The finding, judged over every region's sightings.
+        regions: For each id of the finding, the regions it was heard with
+            the key in, in the order the regions were given.
+    """
+
+    finding: KeyFinding
+    regions: Mapping[str, tuple[str, ...]]
+
+
+def _same(finding: KeyFinding) -> tuple[str, str, tuple[str, ...]]:
+    """Identify a finding by what it is about, ignoring how it reads."""
+    return (finding.kind.value, finding.digest, finding.nodes)
+
+
+def cross_region_findings(
+    scans: Sequence[tuple[str, KeyScan]], fleet: Iterable[FleetKey]
+) -> tuple[CrossRegionFinding, ...]:
+    """Find what only shows when the regions' key scans are read together.
+
+    Args:
+        scans: Each region with data, with its key scan, in display order.
+        fleet: Our nodes, with their database keys.
+
+    Returns:
+        The findings of the pooled scan that involve ids heard in at least
+        two regions and that no single region reported identically, the
+        most serious first. Empty with fewer than two regions.
+    """
+    if len(scans) < 2:
+        return ()
+    pooled: dict[tuple[str, str], KeySeen] = {}
+    heard_in: dict[tuple[str, str], list[str]] = {}
+    for region, scan in scans:
+        for entry in scan.seen:
+            key = (entry.node, entry.digest)
+            old = pooled.get(key)
+            pooled[key] = entry if old is None else merge_seen(old, entry)
+            regions = heard_in.setdefault(key, [])
+            if region not in regions:
+                regions.append(region)
+    already = {_same(f) for _, scan in scans for f in scan.findings}
+    result = []
+    for finding in scan_keys(pooled.values(), fleet, start=_FROM_THE_START).findings:
+        where = {node: tuple(heard_in.get((node, finding.digest), ())) for node in finding.nodes}
+        spanned = {region for regions in where.values() for region in regions}
+        if len(spanned) < 2 or _same(finding) in already:
+            continue
+        result.append(CrossRegionFinding(finding, where))
+    return tuple(result)
