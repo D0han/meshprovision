@@ -27,6 +27,7 @@ pytestmark = pytest.mark.unit
 _H = floor_hour(NOW)
 _KEY = "sha256:ecbba2d8" + "0" * 8
 _START = NOW - 30 * DAY_SECONDS
+_OTHER_KEY = "sha256:" + "2" * 16
 
 
 def _seen(node: str, digest: str = _KEY, *, hour: int = _H) -> KeySeen:
@@ -144,3 +145,39 @@ def test_one_run_pools_the_regions_once(monkeypatch: pytest.MonkeyPatch) -> None
     assert report.keys_critical is False
 
     assert len(calls) == 1
+
+
+def test_a_key_change_seen_only_across_regions_is_reported() -> None:
+    old = KeySeen("a0000001", _KEY, _H - 7140, _H - 4200, (_H - 7200,), derived=True)
+    new = _seen("a0000001", _OTHER_KEY)
+    ours = (FleetNode("a0000001", "MINE", FleetKey("a0000001")),)
+    regions = (
+        RegionReport("Warszawa", NOW, _scan(old, fleet=(ours[0].key,))),
+        RegionReport("Zachod", NOW, _scan(new, fleet=(ours[0].key,))),
+    )
+    report = NetworkReport(NOW, 30, ours, regions, None)
+
+    [found] = report.cross_region
+
+    assert found.finding.kind is FindingKind.KEY_CHANGED
+    assert found.finding.severity is Severity.CRITICAL
+    assert found.regions == {"a0000001": ("Warszawa", "Zachod")}
+    assert report.keys_critical is True
+    assert report.exit_code(crypto=report.keys_critical) == 6
+
+
+def test_a_key_change_one_region_saw_whole_is_not_repeated() -> None:
+    old = KeySeen("a0000001", _KEY, _H - 7140, _H - 4200, (_H - 7200,))
+    new = _seen("a0000001", _OTHER_KEY)
+
+    assert cross_region_findings([("Warszawa", _scan(old, new)), ("Zachod", _scan(new))], ()) == ()
+
+
+def test_a_key_changes_regions_keep_the_order_they_were_given_in() -> None:
+    old = KeySeen("a0000001", _KEY, _H - 7140, _H - 4200, (_H - 7200,))
+    new = _seen("a0000001", _OTHER_KEY)
+    scans = [("A", _scan(old)), ("B", _scan(new)), ("C", _scan(old))]
+
+    [found] = cross_region_findings(scans, ())
+
+    assert found.regions == {"a0000001": ("A", "B", "C")}

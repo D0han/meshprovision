@@ -18,7 +18,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Final
 
-from meshprovision.network.keys import KeyFinding, KeySeen, merge_seen, scan_keys
+from meshprovision.network.keys import FindingKind, KeyFinding, KeySeen, merge_seen, scan_keys
 
 if TYPE_CHECKING:
     from collections.abc import Iterable, Mapping, Sequence
@@ -38,7 +38,8 @@ class CrossRegionFinding:
     Attributes:
         finding: The finding, judged over every region's sightings.
         regions: For each id of the finding, the regions it was heard with
-            the key in, in the order the regions were given.
+            the key in (for a key change: with any of its keys), in the
+            order the regions were given.
     """
 
     finding: KeyFinding
@@ -48,6 +49,27 @@ class CrossRegionFinding:
 def _same(finding: KeyFinding) -> tuple[str, str, tuple[str, ...]]:
     """Identify a finding by what it is about, ignoring how it reads."""
     return (finding.kind.value, finding.digest, finding.nodes)
+
+
+def _where(
+    finding: KeyFinding,
+    heard_in: Mapping[tuple[str, str], Sequence[str]],
+    digests: Mapping[str, Sequence[str]],
+    order: Sequence[str],
+) -> dict[str, tuple[str, ...]]:
+    """Tell, for each id of a finding, the regions it was heard in with the key(s) at issue.
+
+    A key change is about every key the id was heard with, so its regions
+    are those of all of them (one key in one region, the next in another
+    is the change no single region saw); any other finding is about its
+    own key. The regions keep ``order``, the order they were given in.
+    """
+    where = {}
+    for node in finding.nodes:
+        keys = digests[node] if finding.kind is FindingKind.KEY_CHANGED else (finding.digest,)
+        heard = {region for digest in keys for region in heard_in.get((node, digest), ())}
+        where[node] = tuple(region for region in order if region in heard)
+    return where
 
 
 def cross_region_findings(
@@ -68,6 +90,7 @@ def cross_region_findings(
         return ()
     pooled: dict[tuple[str, str], KeySeen] = {}
     heard_in: dict[tuple[str, str], list[str]] = {}
+    digests: dict[str, list[str]] = {}
     for region, scan in scans:
         for entry in scan.seen:
             key = (entry.node, entry.digest)
@@ -76,10 +99,12 @@ def cross_region_findings(
             regions = heard_in.setdefault(key, [])
             if region not in regions:
                 regions.append(region)
+            if old is None:
+                digests.setdefault(entry.node, []).append(entry.digest)
     already = {_same(f) for _, scan in scans for f in scan.findings}
     result = []
     for finding in scan_keys(pooled.values(), fleet, start=_FROM_THE_START).findings:
-        where = {node: tuple(heard_in.get((node, finding.digest), ())) for node in finding.nodes}
+        where = _where(finding, heard_in, digests, [region for region, _ in scans])
         spanned = {region for regions in where.values() for region in regions}
         if len(spanned) < 2 or _same(finding) in already:
             continue
