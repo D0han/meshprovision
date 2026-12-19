@@ -1567,8 +1567,8 @@ on ids in several regions (as a clone's copies are when they sit in
 neighbouring regions) is one finding naming all its ids, each with the
 regions it was heard in; so is an id heard with one key in one region and
 another key in the next (a *key changed* finding, each id with the regions
-of all its keys). Only what no single region already reported
-identically is listed; an id heard with the same key in two regions is one
+of all its keys). Only what no single region already reported (the same
+kind, key and ids, in any order) is listed; an id heard with the same key in two regions is one
 node, never its own clone. A finding involving one of our nodes exits `6`,
 like the per-region ones.
 

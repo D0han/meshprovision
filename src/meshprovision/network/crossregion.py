@@ -46,9 +46,14 @@ class CrossRegionFinding:
     regions: Mapping[str, tuple[str, ...]]
 
 
-def _same(finding: KeyFinding) -> tuple[str, str, tuple[str, ...]]:
-    """Identify a finding by what it is about, ignoring how it reads."""
-    return (finding.kind.value, finding.digest, finding.nodes)
+def _same(finding: KeyFinding) -> tuple[str, str, frozenset[str]]:
+    """Identify a finding by what it is about, ignoring how it reads.
+
+    The ids are a set: a region and the pool may name the same ids in
+    another order (each orders them by first sighting, and merging moves
+    a first sighting).
+    """
+    return (finding.kind.value, finding.digest, frozenset(finding.nodes))
 
 
 def _where(
@@ -83,8 +88,8 @@ def cross_region_findings(
 
     Returns:
         The findings of the pooled scan that involve ids heard in at least
-        two regions and that no single region reported identically, the
-        most serious first. Empty with fewer than two regions.
+        two regions and that no single region reported as is (the same
+        kind, key and ids), the most serious first. Empty with fewer than two regions.
     """
     if len(scans) < 2:
         return ()

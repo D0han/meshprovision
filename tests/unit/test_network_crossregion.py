@@ -181,3 +181,13 @@ def test_a_key_changes_regions_keep_the_order_they_were_given_in() -> None:
     [found] = cross_region_findings(scans, ())
 
     assert found.regions == {"a0000001": ("A", "B", "C")}
+
+
+def test_a_clone_one_region_reported_is_not_repeated_in_another_order() -> None:
+    earlier = _seen("b0000001", hour=_H - 5 * 3600)
+    b1 = _seen("b0000001")
+    b2 = KeySeen("b0000002", _KEY, _H + 30, _H + 3000, (_H,))
+    zachod = _scan(b1, b2)
+    assert zachod.findings[0].nodes == ("b0000002", "b0000001")
+
+    assert cross_region_findings([("Warszawa", _scan(earlier)), ("Zachod", zachod)], ()) == ()
