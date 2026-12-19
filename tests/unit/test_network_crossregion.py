@@ -14,6 +14,7 @@ from meshprovision.network.crossregion import cross_region_findings
 from meshprovision.network.keys import (
     FindingKind,
     FleetKey,
+    KeyScan,
     KeySeen,
     Severity,
     scan_keys,
@@ -30,8 +31,17 @@ _START = NOW - 30 * DAY_SECONDS
 _OTHER_KEY = "sha256:" + "2" * 16
 
 
-def _seen(node: str, digest: str = _KEY, *, hour: int = _H) -> KeySeen:
-    return KeySeen(node, digest, hour + 60, hour + 3000, (hour,))
+def _seen(
+    node: str,
+    digest: str = _KEY,
+    *,
+    hour: int = _H,
+    short_name: str | None = None,
+    derived: bool = False,
+) -> KeySeen:
+    return KeySeen(
+        node, digest, hour + 60, hour + 3000, (hour,), short_name=short_name, derived=derived
+    )
 
 
 def _scan(*seen: KeySeen, fleet: tuple[FleetKey, ...] = ()):  # noqa: ANN202
@@ -192,3 +202,135 @@ def test_a_clone_one_region_reported_is_not_repeated_in_another_order() -> None:
     assert zachod.findings[0].nodes == ("b0000002", "b0000001")
 
     assert cross_region_findings([("Warszawa", _scan(earlier)), ("Zachod", zachod)], ()) == ()
+
+
+# Round 86 mutation pins (rs86-tests S1-S11).
+
+
+def _two(
+    first: KeyScan,
+    second: KeyScan,
+    *,
+    fleet: tuple[FleetNode, ...] = (),
+    names: tuple[str, str] = ("A", "B"),
+) -> NetworkReport:
+    regions = (RegionReport(names[0], NOW, first), RegionReport(names[1], NOW, second))
+    return NetworkReport(NOW, 30, fleet, regions, None)
+
+
+def _console(report: NetworkReport) -> str:
+    out = io.StringIO()
+    render_keys_console(report, console=Console(file=out, width=200))
+    return out.getvalue()
+
+
+@pytest.mark.parametrize("order", [(0, 1, 2), (1, 0, 2), (2, 1, 0)])
+def test_one_ids_hours_from_two_regions_together_make_the_clone(order: tuple[int, ...]) -> None:
+    parts = [
+        ("A", _scan(_seen("a0000001", hour=_H - 2 * 3600))),
+        ("B", _scan(_seen("a0000001", hour=_H - 4 * 3600))),
+        ("C", _scan(_seen("b0000001", hour=_H - 4 * 3600))),
+    ]
+
+    [found] = cross_region_findings([parts[i] for i in order], ())
+
+    assert found.finding.kind is FindingKind.CLONE
+    assert len(found.regions["a0000001"]) == 2
+
+
+def test_a_finding_of_another_kind_on_the_same_key_and_ids_is_listed() -> None:
+    mine = FleetKey("f0000001", _KEY)
+    moved = _scan(_seen("b0000001", hour=_H - 2 * 3600, derived=True), fleet=(mine,))
+    home = _scan(_seen("f0000001", hour=_H - 4 * 3600), fleet=(mine,))
+    assert moved.findings[0].kind is FindingKind.OUR_KEY_ELSEWHERE
+
+    [found] = cross_region_findings([("A", moved), ("B", home)], (mine,))
+
+    assert found.finding.kind is FindingKind.MIGRATION
+
+
+def test_a_finding_on_another_key_with_the_same_ids_is_listed() -> None:
+    first = _scan(_seen("a0000001"), _seen("a0000002"), _seen("a0000001", _OTHER_KEY))
+    second = _scan(_seen("a0000002", _OTHER_KEY))
+
+    found = cross_region_findings([("A", first), ("B", second)], ())
+
+    clones = [f.finding.digest for f in found if f.finding.kind is FindingKind.CLONE]
+    assert clones == [_OTHER_KEY]
+
+
+def _ours() -> tuple[FleetNode, ...]:
+    return (FleetNode("f0000001", "F", FleetKey("f0000001")),)
+
+
+def test_a_clone_of_ours_across_regions_exits_six() -> None:
+    keys = tuple(member.key for member in _ours())
+    report = _two(
+        _scan(_seen("f0000001"), fleet=keys), _scan(_seen("b0000001"), fleet=keys), fleet=_ours()
+    )
+
+    assert report.keys_critical is True
+    assert report.exit_code(crypto=report.keys_critical) == 6
+    assert keys_to_json_dict(report)["cross_region"][0]["fleet"] is True
+
+
+def test_a_clone_of_outsiders_across_regions_does_not_exit_six() -> None:
+    report = _two(_scan(_seen("a0000001")), _scan(_seen("b0000001")))
+
+    assert report.cross_region
+    assert report.keys_critical is False
+
+
+def test_a_hand_over_of_ours_across_regions_does_not_exit_six() -> None:
+    keys = tuple(member.key for member in _ours())
+    report = _two(
+        _scan(_seen("f0000001", hour=_H - 2 * 3600), fleet=keys),
+        _scan(_seen("b0000001"), fleet=keys),
+        fleet=_ours(),
+    )
+
+    assert report.cross_region[0].finding.severity is Severity.WARNING
+    assert report.keys_critical is False
+
+
+def test_the_section_names_ids_from_every_region_and_is_terminal_safe() -> None:
+    first = _scan(*(_seen(f"a000000{i}", short_name=f"NA{i}") for i in range(5)))
+    second = _scan(*(_seen(f"b000000{i}", short_name=f"NB{i}") for i in range(5)))
+
+    text = _console(_two(first, second, names=("Wa\x1bw", "Zb\x07")))
+
+    assert "a0000000 NA0: " in text
+    assert "b0000000 NB0: " in text
+    assert "\x1b" not in text
+    assert "\x07" not in text
+    assert "\n\nAcross regions" in text
+
+
+def test_every_cross_region_finding_is_listed() -> None:
+    first = _scan(*_five("a"), *(_seen(f"c000000{i}", _OTHER_KEY) for i in range(5)))
+    second = _scan(*_five("b"), *(_seen(f"d000000{i}", _OTHER_KEY) for i in range(5)))
+    report = _two(first, second)
+
+    text = _console(report)
+
+    assert len(report.cross_region) == 2
+    assert text.count("10 nodes heard at the same time") == 2
+    assert "a0000000: A" in text
+    assert "c0000000: A" in text
+    assert "d0000000: B" in text
+    assert len(keys_to_json_dict(report)["cross_region"]) == 2
+
+
+def test_an_id_heard_in_two_regions_lists_both_by_name() -> None:
+    regions = (
+        RegionReport("A", NOW, _scan(_seen("a0000001", hour=_H - 2 * 3600, short_name="AAA"))),
+        RegionReport("B", NOW, _scan(_seen("a0000001", hour=_H - 4 * 3600))),
+        RegionReport("C", NOW, _scan(_seen("b0000001", hour=_H - 4 * 3600, short_name="BBB"))),
+    )
+    report = NetworkReport(NOW, 30, (), regions, None)
+
+    text = _console(report)
+
+    assert "a0000001 AAA: A, B" in text
+    assert "AAA" in text.split("Across regions")[1].splitlines()[1]
+    assert keys_to_json_dict(report)["cross_region"][0]["regions"]["a0000001"] == ["A", "B"]
