@@ -9,6 +9,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Docs: "My node changed id after upgrading to 2.8" in
+  `docs/firmware-compatibility.md` (see it, move it, fix the template), with
+  a pointer from `docs/troubleshooting.md` and the README's command table.
 - `mesh status` and `mesh health` name a node the stored `mesh network` key
   data hears on its firmware 2.8 key-derived id, below the table (status)
   or the `Keys:` line (health): `!OLD NAME: now !NEW on firmware 2.8; run

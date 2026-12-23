@@ -106,6 +106,12 @@ Part of the meshprovision docs — see the [README](../README.md).
 
 ## General
 
+- A node gone `offline` right after a firmware 2.8 upgrade, its metrics
+  gone? Firmware 2.8 gave it a new id (the CRC-32 of its key). Run `mesh
+  db renumber` to list such nodes, then the `mesh db renumber OLD` it
+  names; see [My node changed id after upgrading to
+  2.8](firmware-compatibility.md#my-node-changed-id-after-upgrading-to-28).
+
 - `Mesh key check: <fingerprint> is advertised by N other id(s) heard at the
   same time or still on the air: ...` (or `is advertised by <ids> (still
   heard, last ...)`, or `was advertised by ...`) during

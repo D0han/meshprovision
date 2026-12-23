@@ -279,6 +279,32 @@ fails the suite.
 
 ## Node identity: the node id follows the key
 
+### My node changed id after upgrading to 2.8
+
+A node upgraded from 2.7 (or given a new key on 2.8) comes back under the
+CRC-32 of its public key, so `mesh status` shows the old row unheard and
+the new id nowhere. When the database holds the node's public key (any
+node `mesh provision` or `mesh adopt` recorded), three steps put it right:
+
+1. **See it.** `mesh db renumber`, with no argument, lists every node of
+   ours whose recorded key the stored `mesh network` key data heard on its
+   new id, with the command to run; `mesh status` and `mesh health` add the
+   same line below their table. Both only read what `mesh network keys`
+   stored: run that first if it says there is no key data, or the data is
+   old. A node not heard on the default channel is not listed; step 2
+   works for it all the same.
+2. **Move it.** `mesh db renumber OLD` (the new id is the one derived from
+   `OLD`'s recorded key; the prompt says so). It moves the row, its keys,
+   every reference to them, its pending keypair, its region memo entry and
+   its `mesh health` history, so metrics and uptime carry on.
+3. **Fix the template.** If the command says `Template PATH names OLD in
+   admin_nodes: change it to NEW.`, edit that entry; it says nothing when
+   the template does not name the node.
+
+Without a recorded key, name the id the device reports instead: `mesh db
+renumber OLD NEW --force`, after checking it is the same hardware. See
+[`mesh db`](commands.md#mesh-db) for every guard.
+
 Firmware 2.8 derives a node's id from its public key. This changes what
 "the same node" means for anything keyed by node id, the database
 included. What is known, and how sure:

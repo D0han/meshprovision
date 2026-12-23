@@ -139,7 +139,7 @@ One console script, `mesh`, with eleven subcommands/subcommand groups.
 | `mesh network` | Region-wide views from lorastats raw packets: `keys` (network-wide key scan), `relays` (relays we depend on but don't own), `impact` (what depends on our nodes), `graph` (single points of failure). |
 | `mesh remote` | `diff --dry-run`: what reading a node over the mesh would cost the relays, and whether it would be allowed. Offline; sends nothing. |
 | `mesh admin` | Admin-key custody: `bootstrap`, `import`, `list`. |
-| `mesh db` | Database integrity/backup: `verify`, `backup`, `restore`, `list`, `forget`, `renumber`. |
+| `mesh db` | Database integrity/backup: `verify`, `backup`, `restore`, `list`, `forget`, `renumber` (alone: list the nodes firmware 2.8 gave a new id; `renumber OLD`: move one). |
 | `mesh template` | `validate` a template file — no database or device needed. |
 
 The five commands you'll actually type most often:
