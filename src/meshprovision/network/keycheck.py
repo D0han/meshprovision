@@ -274,6 +274,8 @@ class FleetKeySummary:
         findings: Every fleet finding, each once.
         ages: Every region looked at, with its data's age.
         checked: Whether any key data was stored at all.
+        moves: Our nodes heard on their firmware 2.8 key-derived id, for
+            the renumber hints (see :func:`key_moves`); never counted.
     """
 
     our_key_elsewhere: int
@@ -283,6 +285,7 @@ class FleetKeySummary:
     findings: tuple[KeyFinding, ...]
     ages: tuple[RegionAge, ...]
     checked: bool
+    moves: tuple[KeyMove, ...] = ()
 
 
 def summarize_fleet(scans: Mapping[str, KeyScan], ages: Sequence[RegionAge]) -> FleetKeySummary:

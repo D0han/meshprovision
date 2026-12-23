@@ -43,7 +43,11 @@ from meshprovision.health.rules import (
     Verdict,
     chatty_limit,
 )
-from meshprovision.network.render_keycheck import fleet_summary_json, fleet_summary_line
+from meshprovision.network.render_keycheck import (
+    fleet_summary_json,
+    fleet_summary_line,
+    move_lines,
+)
 from meshprovision.nodeid import NODE_ID_COLUMN_WIDTH
 from meshprovision.status import timefmt
 from meshprovision.status.cadence import CadenceSource, interval_text
@@ -269,14 +273,24 @@ def _caption(report: HealthReport) -> Text:
 
 
 def _keys_lines(report: HealthReport) -> Text:
-    """Render the fleet key summary line and the key data's notes, each on its own line."""
+    """Render the fleet key summary line, the renumber hints and the key data's notes.
+
+    Each on its own line.
+    """
     text = Text()
     if report.keys is not None:
         text.append("\n")
         text.append_text(fleet_summary_line(report.keys, now=report.generated_at.timestamp()))
+        for line in move_lines(report.keys.moves, _names(report)):
+            text.append(f"\n{line}", style="yellow")
     for note in report.key_notes:
         text.append(f"\n{terminal_safe(note)}", style="dim")
     return text
+
+
+def _names(report: HealthReport) -> dict[str, str | None]:
+    """Map each reported node's hex id to its short name."""
+    return {health.node.node_id.hex: health.node.short_name for health in report.nodes}
 
 
 def _refresh_summary(refresh: RefreshOutcome, requests: int) -> Text:
@@ -816,7 +830,9 @@ def health_to_json_dict(report: HealthReport) -> dict[str, object]:
             for f in report.refresh_failures
         ],
         "refresh": None if refresh is None else _refresh_json(refresh),
-        "keys": None if report.keys is None else fleet_summary_json(report.keys, report.key_notes),
+        "keys": None
+        if report.keys is None
+        else fleet_summary_json(report.keys, report.key_notes, _names(report)),
         "key_notes": list(report.key_notes),
         "nodes": [
             {

@@ -28,6 +28,7 @@ from rich.text import Text
 
 from meshprovision.battery import is_external_power
 from meshprovision.name_pattern import SHORT_NAME_MAX_BYTES
+from meshprovision.network.render_keycheck import move_json, move_lines
 from meshprovision.nodeid import NODE_ID_COLUMN_WIDTH
 from meshprovision.status import timefmt
 from meshprovision.status.cadence import Cadence, CadenceSource, interval_text
@@ -717,7 +718,15 @@ def _caption(report: StatusReport, extra: ExtraColumns | None) -> Text:
     if extra is not None and extra.caption is not None:
         caption.append("\n")
         caption.append_text(extra.caption)
+    for line in move_lines(report.renumber, _names(report)):
+        caption.append("\n")
+        caption.append(line, style="yellow")
     return caption
+
+
+def _names(report: StatusReport) -> dict[str, str | None]:
+    """Map each reported node's hex id to its short name."""
+    return {node.node_id.hex: node.short_name for node in report.nodes}
 
 
 def render_console(
@@ -773,7 +782,11 @@ def report_to_json_dict(report: StatusReport) -> dict[str, object]:
                 "skipped_entries": {"loranet": 12},
                 "field_coercions": {"loranet": 5},
                 "nodes": [...],
+                "renumber": [...],
             }
+
+        ``renumber`` holds the renumber hints (see
+        :func:`~meshprovision.network.render_keycheck.move_json`).
 
         ``data_as_of`` stays UTC/``Z``-suffixed like every other
         timestamp here, so this document stays byte-identical across
@@ -781,6 +794,7 @@ def report_to_json_dict(report: StatusReport) -> dict[str, object]:
         localizes.
     """
     counts = report.counts
+    names = _names(report)
     generated_at = report.generated_at.astimezone(UTC).isoformat(timespec="seconds")
     return {
         "generated_at": generated_at.replace("+00:00", "Z"),
@@ -806,6 +820,7 @@ def report_to_json_dict(report: StatusReport) -> dict[str, object]:
             for failure in report.failures
         ],
         "nodes": [node.to_json_dict() for node in report.nodes],
+        "renumber": [move_json(move, names.get(move.old)) for move in report.renumber],
     }
 
 

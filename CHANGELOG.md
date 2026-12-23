@@ -9,6 +9,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- `mesh status` and `mesh health` name a node the stored `mesh network` key
+  data hears on its firmware 2.8 key-derived id, below the table (status)
+  or the `Keys:` line (health): `!OLD NAME: now !NEW on firmware 2.8; run
+  `mesh db renumber OLD``, at most three, then how many more. Read from
+  what is stored, never fetched for it; exit codes unchanged. `--json`
+  adds `renumber` (status: top level; health: in `keys`).
 - `mesh db renumber` without arguments lists the nodes to renumber: our rows
   whose recorded key the stored `mesh network` key data heard on the id
   firmware 2.8 derives from it, each with the `mesh db renumber OLD` to run

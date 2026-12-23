@@ -31,7 +31,9 @@ database file this module's own guarantee is about.
 
 Besides the database, :func:`run_status` reads the per-node health
 history files (:mod:`meshprovision.health.store`, never writing them) to
-learn how often each node is heard.
+learn how often each node is heard, and the key data ``mesh network``
+stored (:func:`~meshprovision.health.keys.stored_key_moves`, never
+fetching or writing it) for the renumber hints.
 """
 
 from __future__ import annotations
@@ -57,7 +59,9 @@ from meshprovision.db.nodes import NodeRecord, NodeRepository
 from meshprovision.db.ods import OdsDatabase
 from meshprovision.db.schema import ManagementMode
 from meshprovision.errors import DataSourceError, DbIntegrityError, ExitCode
+from meshprovision.health.keys import stored_key_moves
 from meshprovision.health.store import HISTORY_DIRNAME, HistoryStore
+from meshprovision.network.keycheck import KeyMove
 from meshprovision.nodeid import NodeId
 from meshprovision.status.cadence import CadenceHint, learned_interval
 from meshprovision.status.merge import (
@@ -227,6 +231,10 @@ class StatusReport:
             distinguish "the database is genuinely empty" from "every
             node in it is archived," which :func:`~meshprovision.status.
             render.build_table` needs for an honest empty-state message.
+        renumber: The reported nodes the stored ``mesh network`` key data
+            hears on their firmware 2.8 key-derived id, by old id (see
+            :func:`~meshprovision.network.keycheck.key_moves`): a hint to
+            run ``mesh db renumber``, never counted in the exit code.
     """
 
     generated_at: datetime
@@ -240,6 +248,7 @@ class StatusReport:
     cache_misses: int = 0
     network_requests: int = 0
     archived_count: int = 0
+    renumber: tuple[KeyMove, ...] = ()
 
     @property
     def counts(self) -> Mapping[Availability, int]:
@@ -625,6 +634,25 @@ def build_report(
     )
 
 
+def renumber_hints(settings: Settings, ids: Iterable[NodeId], *, now: float) -> tuple[KeyMove, ...]:
+    """Read the stored key data for the reported nodes heard on their key-derived id.
+
+    Offline and never raising (see
+    :func:`~meshprovision.health.keys.stored_key_moves`): unreadable key
+    data gives no hint.
+
+    Args:
+        settings: The run's settings.
+        ids: The reported nodes.
+        now: The current time, epoch seconds.
+
+    Returns:
+        The moves of the reported nodes, by old id.
+    """
+    reported = {node.hex for node in ids}
+    return tuple(move for move in stored_key_moves(settings, now=now).moves if move.old in reported)
+
+
 def run_status(
     settings: Settings,
     options: StatusOptions = _DEFAULT_STATUS_OPTIONS,
@@ -740,6 +768,7 @@ def run_status(
             cache_misses=stats.misses - before.misses,
             network_requests=stats.network_requests - before.network_requests,
             archived_count=archived_count,
+            renumber=renumber_hints(settings, ids, now=time.time()),
         )
     finally:
         if owned_client:

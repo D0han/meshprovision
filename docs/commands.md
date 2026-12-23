@@ -1133,6 +1133,18 @@ source failure, a skipped entry or a failed field conversion still exits
 `7`). The summary line counts the unseen nodes
 ("without a last-seen time") and `--json` gives their number as `unseen`.
 
+**Renumber hints.** When the key data [`mesh network`](#mesh-network)
+stored shows a reported node's recorded public key advertised on the id
+firmware 2.8 derives from it (the evidence
+[`mesh db renumber`](#mesh-db) without arguments lists), a line below the
+table says so, for example `!cfa44f18 D0h4: now !08513d05 on firmware
+2.8; run `mesh db renumber cfa44f18`` (`may now be` when the old id was
+never heard, which a clone looks like too). At most three are named, then
+how many more. Only the stored data is read, never fetched for this; the
+exit code does not change. `--json` adds `renumber` (each `old`, `new`,
+`short_name`, `confirmed`, `last_heard`, `regions`, `command`; empty
+without any), every other key kept.
+
 **Cache note:** every outbound request goes through the TTL disk cache; a
 second run inside the TTL performs zero network calls. A response that is
 rejected as invalid (a maintenance or error page served with HTTP 200, an
@@ -1199,8 +1211,10 @@ everything lorastats keeps, about a day, for one never fetched; not with
 dim note, never a failure of the run. `--json` has `keys` (`checked`,
 `our_key_elsewhere`, `clones_with_ours`, `other_key_on_ours`, `critical`,
 `findings`, `data_as_of`, `stale_regions`, `note` (the coverage caveat),
-`notes`; `null` when it could not be made) and `key_notes`. Key findings never change the exit code: `mesh
-network keys` exits `6` for them.
+`notes`, `renumber`; `null` when it could not be made) and `key_notes`. Key findings never change the exit code: `mesh
+network keys` exits `6` for them. Below the `Keys:` line, a fleet node
+heard on its firmware 2.8 key-derived id gets the same renumber hint as in
+`mesh status` (`renumber` in `keys`, the same fields).
 
 **What it asks, and how often.** `mesh health` first runs the collection of
 `mesh status` for the reported nodes (same requests, same caching, see above).

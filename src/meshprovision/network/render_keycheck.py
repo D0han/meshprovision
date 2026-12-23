@@ -14,7 +14,7 @@ to that.
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from typing import Final
 
 from rich.text import Text
@@ -27,11 +27,13 @@ from meshprovision.termsafe import terminal_safe
 
 __all__ = [
     "COVERAGE_CAVEAT",
+    "MOVE_HINTS_SHOWN",
     "fleet_summary_json",
     "fleet_summary_line",
     "move_command",
     "move_hint",
     "move_json",
+    "move_lines",
     "preflight_json",
     "stale_note",
     "verdict_text",
@@ -197,18 +199,24 @@ def fleet_summary_line(summary: FleetKeySummary, *, now: float) -> Text:
     return Text(text, style="bold red" if summary.critical else "")
 
 
-def fleet_summary_json(summary: FleetKeySummary, notes: Sequence[str]) -> dict[str, object]:
+def fleet_summary_json(
+    summary: FleetKeySummary,
+    notes: Sequence[str],
+    names: Mapping[str, str | None] | None = None,
+) -> dict[str, object]:
     """Render health's fleet key summary as a JSON-serializable mapping.
 
     Args:
         summary: The summary.
         notes: The key data's notes.
+        names: Our nodes' short names by hex id, for the renumber hints.
 
     Returns:
         The counts, every fleet finding (keys as 16-digit digests), each
-        region's data time, the stale regions, the coverage caveat and the
-        notes.
+        region's data time, the stale regions, the coverage caveat, the
+        notes and the renumber hints (see :func:`move_json`).
     """
+    known = names or {}
     return {
         "checked": summary.checked,
         "our_key_elsewhere": summary.our_key_elsewhere,
@@ -228,6 +236,7 @@ def fleet_summary_json(summary: FleetKeySummary, notes: Sequence[str]) -> dict[s
         "stale_regions": _stale(summary.ages),
         "note": COVERAGE_CAVEAT,
         "notes": list(notes),
+        "renumber": [move_json(move, known.get(move.old)) for move in summary.moves],
     }
 
 
@@ -286,3 +295,28 @@ def move_json(move: KeyMove, name: str | None) -> dict[str, object]:
         "regions": list(move.regions),
         "command": move_command(move),
     }
+
+
+MOVE_HINTS_SHOWN: Final[int] = 3
+"""The most renumber hints a report names below its table; the rest are counted."""
+
+
+def move_lines(moves: Sequence[KeyMove], names: Mapping[str, str | None]) -> tuple[str, ...]:
+    """Render a report's renumber hints, at most :data:`MOVE_HINTS_SHOWN` of them.
+
+    Args:
+        moves: The moves, in order.
+        names: Our nodes' short names, by hex id.
+
+    Returns:
+        One :func:`move_hint` line per move, then, when there are more,
+        how many more and where to see them.
+    """
+    lines = [move_hint(move, names.get(move.old)) for move in moves]
+    hidden = len(lines) - MOVE_HINTS_SHOWN
+    if hidden <= 0:
+        return tuple(lines)
+    return (
+        *lines[:MOVE_HINTS_SHOWN],
+        f"{hidden} more node(s) on their firmware 2.8 id: `mesh db renumber` lists them",
+    )

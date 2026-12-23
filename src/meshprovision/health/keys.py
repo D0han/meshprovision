@@ -23,6 +23,7 @@ code.
 
 from __future__ import annotations
 
+import dataclasses
 import logging
 from contextlib import nullcontext
 from dataclasses import dataclass, field
@@ -81,7 +82,7 @@ def fleet_key_summary(
     except SettingsError as exc:
         return None, (f"Key summary skipped: {terminal_safe(exc.message)}",)
     try:
-        data, _, scans = _scanned(
+        data, fleet, scans = _scanned(
             settings,
             active=active,
             fetch=fetch,
@@ -91,7 +92,8 @@ def fleet_key_summary(
     except Exception as exc:  # the summary must never break `mesh health`
         _logger.debug("no key summary: %s", exc, exc_info=True)
         return None, (f"Key summary not available: unexpected error ({terminal_safe(str(exc))})",)
-    return summarize_fleet(scans, data.ages), data.notes
+    moves = key_moves(tuple(scans.items()), [member.key for member in fleet])
+    return dataclasses.replace(summarize_fleet(scans, data.ages), moves=moves), data.notes
 
 
 @dataclass(frozen=True, slots=True)

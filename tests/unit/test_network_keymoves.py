@@ -17,7 +17,13 @@ from meshprovision.network.keys import (
     Severity,
     scan_keys,
 )
-from meshprovision.network.render_keycheck import move_command, move_hint, move_json
+from meshprovision.network.render_keycheck import (
+    MOVE_HINTS_SHOWN,
+    move_command,
+    move_hint,
+    move_json,
+    move_lines,
+)
 
 pytestmark = pytest.mark.unit
 
@@ -195,3 +201,31 @@ def test_any_other_finding_naming_the_two_ids_with_our_key_rules_the_move_out() 
     odd = KeyScan(seen=(), findings=(clone,), fleet_seen=(), derived=())
 
     assert key_moves([*_scans({"PL": (_BEFORE, _AFTER)}), ("DE", odd)], _OURS) == ()
+
+
+def _numbered(count: int) -> list[KeyMove]:
+    return [KeyMove(f"aa0000{n:02x}", f"bb0000{n:02x}", True, _T0, ("PL",)) for n in range(count)]
+
+
+def test_up_to_three_hints_are_shown_in_full() -> None:
+    moves = _numbered(MOVE_HINTS_SHOWN)
+
+    lines = move_lines(moves, {"aa000000": "A0"})
+
+    assert lines[0] == move_hint(moves[0], "A0")
+    assert lines == tuple(move_hint(m, "A0" if m.old == "aa000000" else None) for m in moves)
+
+
+def test_more_hints_than_three_are_counted_with_where_to_see_them() -> None:
+    moves = _numbered(MOVE_HINTS_SHOWN + 2)
+
+    lines = move_lines(moves, {})
+
+    assert lines[:MOVE_HINTS_SHOWN] == tuple(move_hint(m, None) for m in moves[:MOVE_HINTS_SHOWN])
+    assert lines[MOVE_HINTS_SHOWN:] == (
+        "2 more node(s) on their firmware 2.8 id: `mesh db renumber` lists them",
+    )
+
+
+def test_the_hint_cap_is_three() -> None:
+    assert MOVE_HINTS_SHOWN == 3

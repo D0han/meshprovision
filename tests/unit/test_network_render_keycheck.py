@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import dataclasses
 import hashlib
 import json
 import re
@@ -13,6 +14,7 @@ from meshprovision.health.history import DAY_SECONDS, HOUR_SECONDS
 from meshprovision.network.freshness import RegionAge
 from meshprovision.network.keycheck import (
     FleetKeySummary,
+    KeyMove,
     MeshKeyCheck,
     MeshVerdict,
     check_device_key,
@@ -23,6 +25,7 @@ from meshprovision.network.render_keycheck import (
     COVERAGE_CAVEAT,
     fleet_summary_json,
     fleet_summary_line,
+    move_json,
     preflight_json,
     stale_note,
     verdict_text,
@@ -240,7 +243,19 @@ def test_the_fleet_summary_json() -> None:
         "stale_regions": [],
         "note": COVERAGE_CAVEAT,
         "notes": ["a note"],
+        "renumber": [],
     }
+
+
+def test_the_fleet_summary_json_names_each_move_with_its_short_name() -> None:
+    move = KeyMove("cfa44f18", "08513d05", True, _NOW, ("PL",))
+    summary = dataclasses.replace(_summary(), moves=(move,))
+
+    named = fleet_summary_json(summary, (), {"cfa44f18": "D0h4"})["renumber"]
+    unnamed = fleet_summary_json(summary, ())["renumber"]
+
+    assert named == [move_json(move, "D0h4")]
+    assert unnamed == [move_json(move, None)]
 
 
 def test_a_fleet_summary_line_with_an_hour_old_region() -> None:

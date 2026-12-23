@@ -334,3 +334,14 @@ def test_stored_key_moves_turns_an_unexpected_error_into_a_note(
 
     assert stored.moves == ()
     assert stored.error == "unexpected error (boom)"
+
+
+def test_the_fleet_key_summary_carries_the_moves(tmp_path: Path, empty_ods: Path) -> None:
+    settings, new = _seed_move(tmp_path, empty_ods)
+
+    summary, _ = fleet_key_summary(
+        settings, active=(_OURS,), fetch=False, client=_client(settings), now=time.time()
+    )
+
+    assert summary is not None
+    assert [(move.old, move.new) for move in summary.moves] == [(_OURS.hex, new)]

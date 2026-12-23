@@ -1,0 +1,193 @@
+"""``mesh status`` and ``mesh health`` name a node the stored key data hears on its 2.8 id.
+
+The hint comes from what ``mesh network`` stored: nothing is fetched for
+it, the exit code does not change, and ``--json`` adds a ``renumber`` list.
+"""
+
+from __future__ import annotations
+
+import json
+import time
+from typing import TYPE_CHECKING, Final
+
+import pytest
+from respx import mock as respx_mock
+
+from meshprovision.db.keys import KeyRecord
+from meshprovision.db.nodes import NodeRecord
+from meshprovision.db.schema import KeyOrigin, ManagementMode
+from meshprovision.nodeid import NodeId, key_derived_id
+from tests.e2e.conftest import db_fingerprint, invoke
+from tests.e2e.key_fixtures import seed_move, seed_region
+
+if TYPE_CHECKING:
+    from collections.abc import Callable
+    from pathlib import Path
+
+    import respx
+    from click.testing import CliRunner
+
+    from meshprovision.crypto.keys import KeyPair
+
+pytestmark = pytest.mark.e2e
+
+_OLD: Final = NodeId.from_hex("cfa44f18")
+_OTHER: Final = NodeId.from_hex("cafe0003")
+
+
+def _seed(seed_db: Callable[..., Path], keypair: KeyPair) -> Path:
+    pub, priv = KeyRecord.for_keypair(_OLD.hex, keypair, origin=KeyOrigin.GENERATED)
+    return seed_db(
+        nodes=[
+            NodeRecord(node_id=_OLD.hex, short_name="D0h4", management=ManagementMode.TEMPLATE),
+            NodeRecord(node_id=_OTHER.hex, short_name="CF03", management=ManagementMode.TEMPLATE),
+        ],
+        keys=[pub, priv],
+    )
+
+
+def _heard() -> dict[str, dict[str, object]]:
+    recent = int(time.time()) - 60
+    return {
+        node.hex: {"shortName": name, "seenBy": {"gw1": recent}}
+        for node, name in ((_OLD, "D0h4"), (_OTHER, "CF03"))
+    }
+
+
+def test_the_table_names_the_node_its_new_id_and_the_command(
+    runner: CliRunner,
+    env: dict[str, str],
+    seed_db: Callable[..., Path],
+    keypair: KeyPair,
+    mock_sources: Callable[..., respx.MockRouter],
+) -> None:
+    db_path = _seed(seed_db, keypair)
+    new = key_derived_id(keypair.public)
+    seed_move(env, old=_OLD, new=new, public_key=keypair.public)
+    before = db_fingerprint(db_path)
+
+    with mock_sources(nodes=_heard()):
+        result = invoke(runner, ["status"], env)
+
+    assert result.exit_code == 0, result.stderr
+    text = " ".join(result.stdout.split())
+    assert (
+        f"!{_OLD.hex} D0h4: now {new.display} on firmware 2.8; run `mesh db renumber {_OLD.hex}`"
+    ) in text
+    assert "CF03: now" not in text
+    assert db_fingerprint(db_path) == before
+
+
+def test_without_a_move_the_table_has_no_hint(
+    runner: CliRunner,
+    env: dict[str, str],
+    seed_db: Callable[..., Path],
+    keypair: KeyPair,
+    mock_sources: Callable[..., respx.MockRouter],
+) -> None:
+    _seed(seed_db, keypair)
+
+    with mock_sources(nodes=_heard()):
+        result = invoke(runner, ["status"], env)
+
+    assert result.exit_code == 0, result.stderr
+    assert "mesh db renumber" not in result.stdout
+
+
+def test_the_json_adds_the_hints_and_keeps_every_other_key(
+    runner: CliRunner,
+    env: dict[str, str],
+    seed_db: Callable[..., Path],
+    keypair: KeyPair,
+    mock_sources: Callable[..., respx.MockRouter],
+) -> None:
+    _seed(seed_db, keypair)
+    with mock_sources(nodes=_heard()):
+        plain = json.loads(invoke(runner, ["status", "--json"], env).stdout)
+    new = key_derived_id(keypair.public)
+    seed_move(env, old=_OLD, new=new, public_key=keypair.public)
+
+    with mock_sources(nodes=_heard()):
+        result = invoke(runner, ["status", "--json"], env)
+
+    assert result.exit_code == 0, result.stderr
+    document = json.loads(result.stdout)
+    assert plain["renumber"] == []
+    assert list(document) == list(plain)
+    (hint,) = document["renumber"]
+    assert (hint["old"], hint["new"], hint["short_name"]) == (_OLD.hex, new.hex, "D0h4")
+    assert hint["command"] == f"mesh db renumber {_OLD.hex}"
+    assert hint["confirmed"] is True
+
+
+def test_a_hint_never_changes_the_exit_code(
+    runner: CliRunner,
+    env: dict[str, str],
+    seed_db: Callable[..., Path],
+    keypair: KeyPair,
+    mock_sources: Callable[..., respx.MockRouter],
+) -> None:
+    """The old id is offline (exit 7) with or without the hint."""
+    _seed(seed_db, keypair)
+    with mock_sources(nodes={}):
+        without = invoke(runner, ["status"], env)
+    seed_move(env, old=_OLD, new=key_derived_id(keypair.public), public_key=keypair.public)
+
+    with mock_sources(nodes={}):
+        result = invoke(runner, ["status"], env)
+
+    assert without.exit_code == result.exit_code == 7
+    assert "mesh db renumber" in result.stdout
+
+
+def test_a_node_left_out_by_node_gets_no_hint(
+    runner: CliRunner,
+    env: dict[str, str],
+    seed_db: Callable[..., Path],
+    keypair: KeyPair,
+    mock_sources: Callable[..., respx.MockRouter],
+) -> None:
+    _seed(seed_db, keypair)
+    seed_move(env, old=_OLD, new=key_derived_id(keypair.public), public_key=keypair.public)
+
+    with mock_sources(nodes=_heard()):
+        result = invoke(runner, ["status", "--json", "--node", _OTHER.hex], env)
+
+    assert result.exit_code == 0, result.stderr
+    assert json.loads(result.stdout)["renumber"] == []
+
+
+def test_mesh_health_names_the_move_below_its_keys_line(
+    runner: CliRunner, env: dict[str, str], seed_db: Callable[..., Path], keypair: KeyPair
+) -> None:
+    _seed(seed_db, keypair)
+    new = key_derived_id(keypair.public)
+    seed_move(env, old=_OLD, new=new, public_key=keypair.public)
+
+    with respx_mock(assert_all_mocked=True) as router:
+        result = invoke(runner, ["health", "--no-fetch"], env)
+        document = json.loads(invoke(runner, ["health", "--no-fetch", "--json"], env).stdout)
+
+    assert result.exit_code == 0, result.stderr
+    assert router.calls.call_count == 0
+    lines = result.stdout.splitlines()
+    keys_at = next(i for i, line in enumerate(lines) if "Keys:" in line)
+    assert any(
+        f"!{_OLD.hex} D0h4: now {new.display} on firmware 2.8" in line
+        for line in lines[keys_at + 1 :]
+    )
+    (hint,) = document["keys"]["renumber"]
+    assert (hint["old"], hint["new"], hint["short_name"]) == (_OLD.hex, new.hex, "D0h4")
+
+
+def test_mesh_health_without_a_move_has_an_empty_hint_list(
+    runner: CliRunner, env: dict[str, str], seed_db: Callable[..., Path], keypair: KeyPair
+) -> None:
+    _seed(seed_db, keypair)
+    seed_region(env)
+
+    result = invoke(runner, ["health", "--no-fetch"], env)
+    document = json.loads(invoke(runner, ["health", "--no-fetch", "--json"], env).stdout)
+
+    assert "mesh db renumber" not in result.stdout
+    assert document["keys"]["renumber"] == []

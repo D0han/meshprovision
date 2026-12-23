@@ -1104,6 +1104,7 @@ def test_report_to_json_dict_shape() -> None:
         "skipped_entries",
         "field_coercions",
         "nodes",
+        "renumber",
     }
     assert payload["generated_at"] == "2026-08-25T12:00:00Z"
 
