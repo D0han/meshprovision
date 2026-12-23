@@ -3,8 +3,9 @@
 Firmware >= 2.8 derives a node's id from its public key, so a node upgraded
 from 2.7, or one whose key changed, comes back under a new id. This command
 moves everything the database keys by node id (see
-:mod:`meshprovision.db.renumber`), then the pending-keypair file and the
-lorastats region memo entry. Without arguments it only lists the rows the
+:mod:`meshprovision.db.renumber`), then the pending-keypair file, the
+lorastats region memo entry and the ``mesh health`` history
+(:mod:`meshprovision.cli.renumber_follow`). Without arguments it only lists the rows the
 stored ``mesh network`` key data shows renumbered
 (:mod:`meshprovision.cli.db_renumber_list`). Offline: no device, no
 network. Registered on the ``mesh db`` group by
@@ -28,11 +29,12 @@ from meshprovision.cli.common import (
 from meshprovision.cli.db_discard import discard_extra_content_option, discarded_json
 from meshprovision.cli.db_renumber_list import list_candidates
 from meshprovision.cli.help_format import MeshCommand
-from meshprovision.datasources.region_memo import REGION_MEMO_FILENAME, RegionMemo
+from meshprovision.cli.renumber_follow import follow_renumber
 from meshprovision.db import pending_keys
 from meshprovision.db.renumber import DerivedId, check_renumber, derive_new_id, renumber_rows
 from meshprovision.db.schema import KeyType, ref_for
 from meshprovision.errors import AtomicWriteError
+from meshprovision.health.store import HistoryMove
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -104,8 +106,8 @@ def db_renumber(
     key (or from the pending keypair an interrupted ``mesh provision``
     left), unless ``--force``. Without NEW, that derived id is used. The
     row gets a note saying which id it had until today. The pending-keypair
-    file and the lorastats region memo follow; the health history stays
-    under OLD. Without OLD, lists the nodes the stored mesh network key
+    file, the lorastats region memo and the health history follow (a
+    history NEW already has is kept). Without OLD, lists the nodes the stored mesh network key
     data shows on their key-derived id, with the command to run for each,
     and changes nothing.
 
@@ -164,13 +166,7 @@ def db_renumber(
         moved = renumber_rows(db.nodes, db.keys, old=old, new=new, now=datetime.now(tz=UTC))
         db.db.save()
         pending_path = _move_pending(ctx, db.path, old, new) if pending is not None else None
-    # No cache directory, no memo to move.
-    cache_dir = ctx.settings.cache_dir
-    region = (
-        RegionMemo(cache_dir / REGION_MEMO_FILENAME).move(old, new)
-        if cache_dir is not None
-        else None
-    )
+    followed = follow_renumber(ctx, old, new)
 
     ctx.success(f"Renumbered {old.display} to {new.display}.")
     if moved.keys:
@@ -193,7 +189,10 @@ def db_renumber(
                 "referencing": list(moved.referencing),
                 "note": moved.note,
                 "pending_keypair": str(pending_path) if pending_path is not None else None,
-                "region_memo": region,
+                "region_memo": followed.region,
+                "health_history": None
+                if followed.history in (None, HistoryMove.NOTHING)
+                else followed.history.value,
                 "discarded_extra_content": discarded_json(db.discarded),
             }
         )

@@ -23,8 +23,8 @@ from meshprovision.cli.provision_keys import (
     node_key_origin,
     register_admin_alias,
 )
+from meshprovision.cli.renumber_follow import follow_renumber
 from meshprovision.crypto import keys as crypto_keys
-from meshprovision.datasources.region_memo import REGION_MEMO_FILENAME, RegionMemo
 from meshprovision.db import pending_keys
 from meshprovision.errors import AtomicWriteError
 from meshprovision.nodeid import NodeId
@@ -313,11 +313,8 @@ def apply_and_persist(
         # keypair recorded for this node -- from this run or an earlier
         # interrupted one -- is provably no longer needed.
         pending_keys.clear_pending(db.path, change_plan.node_id)
-        # No cache directory, no memo to move.
-        if outcome.previous_node_id is not None and ctx.settings.cache_dir is not None:
-            RegionMemo(ctx.settings.cache_dir / REGION_MEMO_FILENAME).move(
-                outcome.previous_node_id, outcome.node_id
-            )
+        if outcome.previous_node_id is not None:
+            follow_renumber(ctx, outcome.previous_node_id, outcome.node_id)
         record_proven_private_key(
             ctx,
             db,

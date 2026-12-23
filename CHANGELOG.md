@@ -528,6 +528,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- A renumbered node keeps its `mesh health` history: `mesh db renumber`, and
+  `mesh provision` when the database follows a firmware 2.8 renumber, move
+  the history file to the new id after the save (`Health history moved to
+  !NEW.`), so `mesh status --detail full` keeps its metrics, uptime and
+  1d/7d/30d counts. Before, it stayed under the old id. A history the new id
+  already has is kept (the old one is left, with a warning naming it), and a
+  history that cannot be written warns; the renumber stands either way.
+  `mesh db renumber --json` adds `health_history`.
 - `mesh network` catches up on at most the last 24 hours of a region's raw
   packets (before: everything since the previous fetch, up to 30 days, in
   halving windows). A region's first fetch still asks for everything

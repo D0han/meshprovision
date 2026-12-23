@@ -395,7 +395,8 @@ What meshprovision does about it:
   Licensed nodes take another path in the firmware at that moment, not
   traced; they are refused too. Older or unparseable firmware versions
   are not refused.
-- `mesh health` history stays filed under the old id.
+- The `mesh health` history follows the node to its new id (one the new
+  id already has is kept), so its metrics and uptime survive.
 
 **Resolved — the anti-spoofing check does not block a key rotation.**
 Firmware 2.8 refuses to update a NodeDB entry when a received `NodeInfo`

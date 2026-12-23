@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import dataclasses
 import json
 import os
 import stat
@@ -26,6 +27,7 @@ from meshprovision.health.history import (
 from meshprovision.health.store import (
     HISTORY_DIRNAME,
     HISTORY_VERSION,
+    HistoryMove,
     HistoryStore,
     history_from_json,
     history_to_json,
@@ -614,3 +616,94 @@ def test_the_bounds_are_128_files_32_spare_and_256_mib() -> None:
     assert store_module.HISTORY_MAX_NODES == 128
     assert store_module.HISTORY_SPARE_NODES == 32
     assert store_module.HISTORY_MAX_TOTAL_BYTES == 256 * 1024 * 1024
+
+
+_NEW = NodeId.from_hex("08513d05")
+
+
+def _write_history(store: HistoryStore, node: NodeId, history: NodeHistory) -> None:
+    store.directory.mkdir(parents=True, exist_ok=True)
+    store.path_for(node).write_text(json.dumps(history_to_json(history)))
+
+
+def test_move_refiles_the_whole_history_under_the_new_id(tmp_path: Path) -> None:
+    store = _store(tmp_path, [_NOW])
+    _write_history(store, _NODE, _rich())
+
+    assert store.move(_NODE, _NEW) is HistoryMove.MOVED
+
+    assert not store.path_for(_NODE).exists()
+    assert json.loads(store.path_for(_NEW).read_text())["node"] == _NEW.hex
+    assert store.load(_NEW) == dataclasses.replace(_rich(), node=_NEW)
+
+
+def test_move_without_a_history_does_nothing(tmp_path: Path) -> None:
+    store = _store(tmp_path, [_NOW])
+
+    assert store.move(_NODE, _NEW) is HistoryMove.NOTHING
+    assert not store.path_for(_NEW).exists()
+
+
+def test_move_of_an_unusable_file_does_nothing(tmp_path: Path) -> None:
+    store = _store(tmp_path, [_NOW])
+    store.directory.mkdir(parents=True)
+    store.path_for(_NODE).write_bytes(b"{not json")
+
+    assert store.move(_NODE, _NEW) is HistoryMove.NOTHING
+    assert store.path_for(_NODE).read_bytes() == b"{not json"
+    assert not store.path_for(_NEW).exists()
+
+
+def test_move_never_overwrites_a_history_the_new_id_has(tmp_path: Path) -> None:
+    store = _store(tmp_path, [_NOW])
+    _write_history(store, _NODE, _rich())
+    theirs = NodeHistory(node=_NEW, fetched_at=_NOW, last_heard=_NOW - 1)
+    _write_history(store, _NEW, theirs)
+    before = store.path_for(_NODE).read_bytes()
+
+    assert store.move(_NODE, _NEW) is HistoryMove.KEPT
+
+    assert store.load(_NEW) == theirs
+    assert store.path_for(_NODE).read_bytes() == before
+
+
+def test_move_over_an_unusable_file_of_the_new_id_replaces_it(tmp_path: Path) -> None:
+    store = _store(tmp_path, [_NOW])
+    _write_history(store, _NODE, _rich())
+    store.path_for(_NEW).write_bytes(b"[]")
+
+    assert store.move(_NODE, _NEW) is HistoryMove.MOVED
+    assert store.load(_NEW) == dataclasses.replace(_rich(), node=_NEW)
+
+
+def test_move_whose_write_fails_leaves_the_old_file(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    store = _store(tmp_path, [_NOW])
+    _write_history(store, _NODE, _rich())
+    monkeypatch.setattr(store_module, "write_json", lambda *_args, **_kwargs: False)
+
+    assert store.move(_NODE, _NEW) is HistoryMove.FAILED
+
+    assert store.load(_NODE) == _rich()
+    assert not store.path_for(_NEW).exists()
+
+
+def test_move_whose_old_file_cannot_be_removed_still_moved(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    store = _store(tmp_path, [_NOW])
+    _write_history(store, _NODE, _rich())
+    old = store.path_for(_NODE)
+    real_unlink = Path.unlink
+
+    def refuse(path: Path, *args: object, **kwargs: object) -> None:
+        if path == old:
+            raise PermissionError(13, "Permission denied")
+        real_unlink(path, *args, **kwargs)  # type: ignore[arg-type]
+
+    monkeypatch.setattr(Path, "unlink", refuse)
+
+    assert store.move(_NODE, _NEW) is HistoryMove.MOVED
+    assert old.exists()
+    assert store.load(_NEW) == dataclasses.replace(_rich(), node=_NEW)

@@ -30,17 +30,26 @@ refreshed next, and the directory holds at most 256 MiB unless the nodes of
 one run need more. A month of a node heard by 10-30 gateways an hour takes
 0.5-1 MB; even 64 gateways and 64 relays every hour with every series full
 stays just under 2 MiB.
+
+**Renumbering.** :meth:`HistoryStore.move` re-files a node's history under
+the id firmware 2.8 gave it (``mesh db renumber``, or ``mesh provision``
+following a renumber), so its metrics and uptime survive: the history is
+written under the new id, then the old file removed. A history the new id
+already has is never overwritten (the old one is left where it is), and a
+failed write leaves the old file in place.
 """
 
 from __future__ import annotations
 
 import contextlib
+import dataclasses
 import json
 import logging
 import math
 import re
 import time
 from collections.abc import Callable, Collection, Mapping, Set
+from enum import StrEnum
 from types import MappingProxyType
 from typing import TYPE_CHECKING, Any, Final
 
@@ -75,6 +84,7 @@ __all__ = [
     "HISTORY_MAX_TOTAL_BYTES",
     "HISTORY_SPARE_NODES",
     "HISTORY_VERSION",
+    "HistoryMove",
     "HistoryStore",
     "history_from_json",
     "history_to_json",
@@ -111,6 +121,19 @@ _MAX_HOPS: Final[int] = 7
 _MAX_BYTE: Final[int] = 255
 _MAX_PORT: Final[int] = 1023
 _DAY_HOURS: Final[int] = 24
+
+
+class HistoryMove(StrEnum):
+    """What :meth:`HistoryStore.move` did."""
+
+    MOVED = "moved"
+    """The history is now under the new id; the old file is gone."""
+    NOTHING = "nothing"
+    """The old id had no usable history."""
+    KEPT = "kept"
+    """The new id already had a history: kept, and the old one left as it was."""
+    FAILED = "failed"
+    """The history could not be written under the new id; the old file is left."""
 
 
 class HistoryStore:
@@ -201,6 +224,39 @@ class HistoryStore:
             )
         self._sweep(keep={self.path_for(other) for other in (node, *keep)}, now=now)
         return history
+
+    def move(self, old: NodeId, new: NodeId) -> HistoryMove:
+        """Re-file ``old``'s history under ``new`` (a node renumbered by firmware 2.8).
+
+        The history is kept as it is (not pruned, its times unchanged),
+        only its node id changes. Never raises.
+
+        Args:
+            old: The id the node had.
+            new: The id it has now.
+
+        Returns:
+            What was done (see :class:`HistoryMove`).
+        """
+        history = self._read(old)
+        if history is None:
+            return HistoryMove.NOTHING
+        if self._read(new) is not None:
+            return HistoryMove.KEPT
+        document = history_to_json(dataclasses.replace(history, node=new))
+        if not write_json(self.path_for(new), document, what=_WHAT):
+            return HistoryMove.FAILED
+        try:
+            self.path_for(old).unlink()
+        except OSError as exc:
+            # Harmless: no row has that id now, and the sweep removes the file.
+            _logger.debug("could not remove the %s of %s: %s", _WHAT, old.hex, exc)
+        return HistoryMove.MOVED
+
+    def _read(self, node: NodeId) -> NodeHistory | None:
+        """Read ``node``'s history as stored, ``None`` when it has no usable file."""
+        document = read_json(self.path_for(node), max_bytes=HISTORY_MAX_FILE_BYTES, what=_WHAT)
+        return history_from_json(document, node)
 
     def _sweep(self, *, keep: Set[Path], now: float) -> None:
         """Delete files not written for the retention, then the oldest beyond the bounds.

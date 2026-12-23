@@ -1,0 +1,71 @@
+"""``follow_renumber``: the region memo entry and health history follow a renumbered node."""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import TYPE_CHECKING, cast
+
+import pytest
+
+from meshprovision.cli.renumber_follow import Followed, follow_renumber
+from meshprovision.datasources.region_memo import REGION_MEMO_FILENAME, RegionMemo
+from meshprovision.health.history import NodeHistory
+from meshprovision.health.store import HISTORY_DIRNAME, HistoryMove, HistoryStore
+from meshprovision.nodeid import NodeId
+
+if TYPE_CHECKING:
+    from meshprovision.cli.common import CliContext
+
+pytestmark = pytest.mark.unit
+
+_OLD = NodeId.from_hex("cfa44f18")
+_NEW = NodeId.from_hex("08513d05")
+
+
+@dataclass
+class _Settings:
+    cache_dir: Path | None
+
+
+@dataclass
+class _Context:
+    settings: _Settings
+    said: list[str] = field(default_factory=list)
+    warned: list[str] = field(default_factory=list)
+
+    def info(self, message: str) -> None:
+        self.said.append(message)
+
+    def warn(self, message: str) -> None:
+        self.warned.append(message)
+
+
+def _follow(ctx: _Context) -> Followed:
+    return follow_renumber(cast("CliContext", ctx), _OLD, _NEW)
+
+
+def test_without_a_cache_directory_nothing_moves_and_nothing_is_said() -> None:
+    ctx = _Context(_Settings(cache_dir=None))
+
+    assert _follow(ctx) == Followed()
+    assert (ctx.said, ctx.warned) == ([], [])
+
+
+def test_the_region_and_the_history_follow_the_node(tmp_path: Path) -> None:
+    ctx = _Context(_Settings(cache_dir=tmp_path))
+    RegionMemo(tmp_path / REGION_MEMO_FILENAME).remember(_OLD, "PL")
+    HistoryStore(tmp_path / HISTORY_DIRNAME).update(_OLD, lambda _: NodeHistory(node=_OLD))
+
+    followed = _follow(ctx)
+
+    assert followed == Followed(region="PL", history=HistoryMove.MOVED)
+    assert ctx.said == [f"Health history moved to {_NEW.display}."]
+    assert ctx.warned == []
+
+
+def test_nothing_to_move_says_nothing(tmp_path: Path) -> None:
+    ctx = _Context(_Settings(cache_dir=tmp_path))
+
+    assert _follow(ctx) == Followed(region=None, history=HistoryMove.NOTHING)
+    assert (ctx.said, ctx.warned) == ([], [])

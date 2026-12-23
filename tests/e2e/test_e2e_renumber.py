@@ -9,6 +9,7 @@ references, pending keypair, region memo) to the id the node now reports.
 from __future__ import annotations
 
 import json
+import time
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import TYPE_CHECKING, Final, NoReturn
@@ -23,6 +24,8 @@ from meshprovision.db.keys import KeyRecord
 from meshprovision.db.nodes import NodeRecord
 from meshprovision.db.schema import KeyOrigin, KeyType, ManagementMode
 from meshprovision.errors import AtomicWriteError, ExitCode
+from meshprovision.health.history import NodeHistory
+from meshprovision.health.store import HISTORY_DIRNAME, HistoryStore
 from meshprovision.nodeid import NodeId, key_derived_id
 from meshprovision.provisioning import apply as apply_mod
 from meshprovision.provisioning import renumbered as renumbered_mod
@@ -476,6 +479,8 @@ def test_a_forced_regenerate_on_firmware_2_8_moves_the_row(
     db_path = seed_db(nodes=[row], keys=[pub, priv])
     memo_path = Path(env["MESHPROVISION_CACHE_DIR"]) / REGION_MEMO_FILENAME
     RegionMemo(memo_path).remember(_OLD, "Zachód")
+    history = HistoryStore(Path(env["MESHPROVISION_CACHE_DIR"]) / HISTORY_DIRNAME)
+    history.update(_OLD, lambda _stored: NodeHistory(node=_OLD, fetched_at=time.time() - 60))
     iface = bus.use(_device_28(short_name="MT00", long_name="Meshtastic MT00"))
     iface.localNode.localConfig.security.public_key = keypair.public
     iface.localNode.localConfig.security.private_key = keypair.private.reveal()
@@ -498,6 +503,9 @@ def test_a_forced_regenerate_on_firmware_2_8_moves_the_row(
     assert records[f"{new.hex}_pub"].material() != keypair.public
     assert RegionMemo(memo_path).region_for(new) == "Zachód"
     assert RegionMemo(memo_path).region_for(_OLD) is None
+    assert f"Health history moved to {new.display}." in result.stderr
+    assert not history.path_for(_OLD).exists()
+    assert history.load(new).fetched_at is not None
 
 
 def test_a_2_8_renumber_whose_save_fails_is_finished_after_mesh_db_renumber(

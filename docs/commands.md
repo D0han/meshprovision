@@ -170,7 +170,8 @@ verify then runs as usual and, when everything is confirmed, the database
 follows the node: its row, key rows and key references move to the new id
 as `mesh db renumber` would move them (with a `node id was !OLD until
 <date>` note), a first provisioning is recorded under the new id with the
-same note, and the region memo entry moves too. It prints `Node !OLD now
+same note, and the region memo entry and the `mesh health` history move
+too (as with `mesh db renumber`). It prints `Node !OLD now
 reports !NEW (firmware >= 2.8 derives the node id from the public key);
 the database follows it.` When the template's `admin_nodes` names the old
 id, it adds `Your template's admin_nodes names OLD, this node's id before
@@ -2093,12 +2094,16 @@ them with care:
   date), the `OLD_pub`/`OLD_priv`/`OLD_psk` key rows
   (material, origin and timestamp kept) and every `authorized_admin_keys`
   reference to them, on every row; then, after the save, the node's
-  pending-keypair file and its lorastats region memo entry. A pending
+  pending-keypair file, its lorastats region memo entry and its `mesh
+  health` history (`Health history moved to !NEW.`), so `mesh status
+  --detail full` keeps its metrics, uptime and 1d/7d/30d counts. A pending
   keypair that cannot be moved stays under `OLD` with a warning; the next
   `mesh provision` of `NEW` takes it from there (and removes it once the
   database is updated) only when the device holds both its halves and
-  `OLD` has no row. Its `mesh
-  health` history stays under `OLD` (a cache that refills). `NEW` must be
+  `OLD` has no row. A history `NEW` already has is kept, `OLD`'s left
+  where it is, with a warning naming its file; one that cannot be written
+  under `NEW` stays under `OLD` with a warning, and the renumber stands
+  either way. `NEW` must be
   the id derived from `OLD`'s recorded public key (which no other node row
   may hold), or from the pending keypair an interrupted `mesh provision`
   left for `OLD`, unless `--force`. Always refused (exit code 4): `NEW`
@@ -2128,7 +2133,8 @@ them with care:
   `--json`: `old`, `new`, `derived_from` (`recorded-key` or
   `pending-keypair` when `NEW` was left out, else `null`), `keys`,
   `referencing` (the rows whose references changed), `note`, `pending_keypair` (its new path or
-  `null`), `region_memo` (the region moved or `null`) and
+  `null`), `region_memo` (the region moved or `null`), `health_history`
+  (`moved`, `kept`, `failed`, or `null` with no history to move) and
   `discarded_extra_content`.
 
 ### Content mesh does not keep

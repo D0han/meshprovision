@@ -20,9 +20,8 @@ the operator forces it; whatever is forced, the old row must exist and not
 be archived, and the new id must be free (no row, no key rows) and not
 reserved.
 
-The pending-keypair file and the region memo live outside the database
-and are moved by the caller after the save. The health history cache stays
-under the old id.
+The pending-keypair file, the region memo and the health history live
+outside the database and are moved by the caller after the save.
 """
 
 from __future__ import annotations
