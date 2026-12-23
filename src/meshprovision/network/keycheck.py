@@ -40,9 +40,11 @@ the private key, so mesh evidence is never proof of a leaked private key
 without arguments, ``mesh status`` and ``mesh health``): our nodes whose
 row the database has not moved yet, though their database key was heard
 on its key-derived id. *Confirmed* when the scans call it a *migration*
-(our node heard last before the new id first was, in a region or across
-regions), *unconfirmed* when our node was not heard at all (a move not yet
-followed looks exactly like a clone then).
+(our node heard last before the new id first was, at most
+:data:`~meshprovision.network.keys.MIGRATION_MAX_GAP_SECONDS` before, in a
+region or across regions), *unconfirmed* when our node was not heard at
+all or only longer before (a move not yet followed looks exactly like a
+clone then).
 
 Only 64-bit key digests cross this module; never a key. This module
 imports nothing that reads files or the network (no ``httpx``,
@@ -323,8 +325,9 @@ class KeyMove:
         old: Our row's hex id.
         new: The key-derived hex id heard advertising that key.
         confirmed: Whether the scans call it a migration (our node heard
-            last before the new id first was); ``False`` when our node was
-            not heard at all, which a clone looks like too.
+            last before the new id first was, at most a week before);
+            ``False`` when our node was not heard at all, or only longer
+            before, which a clone looks like too.
         last_heard: When the new id was last heard with the key, epoch seconds.
         regions: The regions it was heard with the key in, in the order given.
     """
@@ -346,9 +349,10 @@ def key_moves(
     (:func:`~meshprovision.network.crossregion.cross_region_findings`),
     about one of our rows still holding its database key and an id that
     is none of our rows: a *migration* confirms the move; *our key on
-    another id* marked ``unheard`` suggests it while our node is heard in
-    no region's window (when it is heard in another region, the pooled
-    scan's finding decides); any other finding about them (such as *our key
+    another id* marked ``late`` suggests it, and so does one marked
+    ``unheard`` while our node is heard in no region's window (when it is
+    heard in another region, the pooled scan's finding decides); any other
+    finding about them (such as *our key
     on another id* with our node heard at the same time or after) rules it
     out.
 
@@ -368,6 +372,8 @@ def key_moves(
         evidence = _move_evidence(finding, ours, heard)
         if evidence is not None:
             key = (finding.nodes[0], finding.nodes[1], finding.digest)
+            if finding.late and _heard_since(scans, *key):
+                evidence = _Evidence.CONTRADICTED
             verdicts.setdefault(key, set()).add(evidence)
     return tuple(
         _move(scans, old=old, new=new, digest=digest, confirmed=_Evidence.CONFIRMED in found)
@@ -405,10 +411,36 @@ def _move_evidence(
         return None
     if finding.kind is FindingKind.MIGRATION:
         return _Evidence.CONFIRMED
-    if finding.kind is not FindingKind.OUR_KEY_ELSEWHERE or not finding.unheard:
+    if finding.kind is not FindingKind.OUR_KEY_ELSEWHERE:
+        return _Evidence.CONTRADICTED
+    if finding.late:
+        # Heard here only long before; key_moves checks the other regions.
+        return _Evidence.UNCONFIRMED
+    if not finding.unheard:
         return _Evidence.CONTRADICTED
     # Unheard in this region but heard in another: the pooled scan decides.
     return None if old in heard else _Evidence.UNCONFIRMED
+
+
+def _heard_since(scans: Sequence[tuple[str, KeyScan]], old: str, new: str, digest: str) -> bool:
+    """Tell whether ``old`` was heard, in any region, once ``new`` was heard with the key.
+
+    A region's late finding hides the pooled scan's identical one (see
+    :func:`~meshprovision.network.crossregion.cross_region_findings`), so
+    our node heard later in another region is checked here.
+    """
+    firsts = [
+        entry.first
+        for _, scan in scans
+        for entry in scan.seen
+        if entry.node == new and entry.digest == digest
+    ]
+    if not firsts:
+        return False
+    since = min(firsts)
+    return any(
+        entry.node == old and entry.last >= since for _, scan in scans for entry in scan.seen
+    )
 
 
 def _move(

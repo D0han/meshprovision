@@ -159,6 +159,7 @@ def test_an_unconfirmed_hint_says_a_clone_looks_the_same() -> None:
     hint = move_hint(move, "D0h4")
 
     assert hint.startswith(f"!{_OLD} D0h4: may now be !{_NEW} on firmware 2.8")
+    assert f"its old id was not heard in the week before !{_NEW} was" in hint
     assert "a clone looks like too" in hint
     assert hint.endswith(f"run `mesh db renumber {_OLD}`")
 
@@ -179,9 +180,84 @@ def test_the_json_of_a_move() -> None:
 
 def test_a_migration_in_one_region_outweighs_an_unheard_hint_in_another() -> None:
     """PL stored our node's sighting from before the window: the move is confirmed there."""
-    long_ago = _seen(_OLD, _START - 2 * HOUR_SECONDS, _START - HOUR_SECONDS, derived=False)
+    start = _BEFORE.last + HOUR_SECONDS
+    scans = [
+        (region, scan_keys(seen, _OURS, start=start))
+        for region, seen in {"PL": (_BEFORE, _AFTER), "DE": (_AFTER,)}.items()
+    ]
+    assert _OLD not in scans[0][1].fleet_seen
 
-    moves = _moves({"PL": (long_ago, _AFTER), "DE": (_AFTER,)})
+    moves = key_moves(scans, _OURS)
+
+    assert [move.confirmed for move in moves] == [True]
+
+
+def _quiet_for(gap: float) -> tuple[KeySeen, KeySeen]:
+    """Our node last heard ``gap`` seconds before its key-derived id first was."""
+    old = _seen(_OLD, _T0, _T0 + 5 * HOUR_SECONDS, derived=False)
+    first = old.last + gap
+    return old, _seen(_NEW, first, first + 2 * HOUR_SECONDS, derived=True)
+
+
+@pytest.mark.parametrize(
+    ("days", "confirmed"),
+    [
+        pytest.param(6, True, id="6-days"),
+        pytest.param(7, True, id="exactly-7-days"),
+        pytest.param(25, False, id="25-days"),
+    ],
+)
+def test_a_move_is_confirmed_only_within_a_week_of_our_node_going_quiet(
+    days: int, confirmed: bool
+) -> None:
+    """rs87 L1: a key-derived id first heard weeks after our node went quiet may be a clone."""
+    old, new = _quiet_for(days * DAY_SECONDS)
+
+    moves = _moves({"PL": (old, new)})
+
+    assert moves == (KeyMove(_OLD, _NEW, confirmed, new.last, ("PL",)),)
+
+
+def test_a_late_move_with_our_node_heard_after_it_elsewhere_is_no_move() -> None:
+    old, new = _quiet_for(25 * DAY_SECONDS)
+    later = _seen(_OLD, new.last + HOUR_SECONDS, new.last + 2 * HOUR_SECONDS, derived=False)
+
+    assert _moves({"PL": (old, new), "DE": (later,)}) == ()
+
+
+def test_a_late_move_heard_while_another_region_heard_our_node_is_no_move() -> None:
+    """DE alone sees a migration, but DE heard our node after PL first heard the new id."""
+    old, new = _quiet_for(25 * DAY_SECONDS)
+    there = _seen(_OLD, new.first + HOUR_SECONDS, new.first + 2 * HOUR_SECONDS, derived=False)
+    later = _seen(_NEW, new.first + 10 * HOUR_SECONDS, new.last + DAY_SECONDS, derived=True)
+
+    assert _moves({"PL": (old, new), "DE": (there, later)}) == ()
+
+
+def test_our_key_long_after_on_an_id_not_derived_from_it_is_no_move() -> None:
+    old, new = _quiet_for(25 * DAY_SECONDS)
+    elsewhere = _seen(_NEW, new.first, new.last, derived=False)
+
+    scan = scan_keys((old, elsewhere), _OURS, start=_START)
+
+    assert [finding.late for finding in scan.findings] == [False]
+    assert _moves({"PL": (old, elsewhere)}) == ()
+
+
+def test_a_late_move_with_our_node_heard_long_before_in_two_regions_is_unconfirmed() -> None:
+    old, new = _quiet_for(25 * DAY_SECONDS)
+    earlier = _seen(_OLD, old.first, old.last - HOUR_SECONDS, derived=False)
+
+    moves = _moves({"PL": (old, new), "DE": (earlier, new)})
+
+    assert moves == (KeyMove(_OLD, _NEW, False, new.last, ("PL", "DE")),)
+
+
+def test_a_late_move_with_our_node_heard_just_before_elsewhere_is_confirmed() -> None:
+    old, new = _quiet_for(25 * DAY_SECONDS)
+    recent = _seen(_OLD, new.first - 3 * HOUR_SECONDS, new.first - HOUR_SECONDS, derived=False)
+
+    moves = _moves({"PL": (old, new), "DE": (recent,)})
 
     assert [move.confirmed for move in moves] == [True]
 

@@ -13,10 +13,12 @@ records are kept for 30 days (:mod:`meshprovision.network.keystore`) and
 - *our key on another id* (critical) -- a node of ours' database public
   key advertised by another id; unless that id is the key's derived id
   and our node was heard (in any stored sighting, not only the window's),
-  last before it first was: then our node moved to its key-derived id (a
-  migration, info, so the database can follow). Our node not heard at all
-  stays critical, the finding marked ``unheard`` (a move not yet followed
-  by the database looks exactly like a clone);
+  last before it first was, at most :data:`MIGRATION_MAX_GAP_SECONDS`
+  before: then our node moved to its key-derived id (a migration, info, so
+  the database can follow). Our node not heard at all stays critical, the
+  finding marked ``unheard``, and so does our node last heard longer
+  before, the finding marked ``late`` (a move not yet followed by the
+  database looks exactly like a clone then);
 - *our id, other key* -- a node of ours advertising a key that is not
   its database key: critical when the database key is derived from the
   id (a firmware 2.8 node cannot change its key and keep its id), else a
@@ -199,6 +201,10 @@ class KeyFinding:
         unheard: For our key on another id: that id is the key's derived
             one and our node was not heard at all (a move to firmware 2.8
             not yet followed by the database, or a clone).
+        late: For our key on another id: that id is the key's derived one,
+            first heard more than :data:`MIGRATION_MAX_GAP_SECONDS` after
+            our node was last heard (a late move to firmware 2.8, or a
+            clone).
     """
 
     kind: FindingKind
@@ -209,6 +215,7 @@ class KeyFinding:
     checks: tuple[str, ...] = ()
     last_heard: float | None = None
     unheard: bool = False
+    late: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -466,6 +473,7 @@ def _our_keys(
                         nodes,
                         fleet=True,
                         unheard=entry.derived and not heard,
+                        late=_moved_late(full, heard),
                     )
                 findings.append(finding)
         rekeyed = min((e.first for e in own if e.digest == mine.digest), default=None)
@@ -491,11 +499,23 @@ def _by(entries: Iterable[KeySeen], field: Callable[[KeySeen], str]) -> dict[str
 def _migrated_to(entry: KeySeen, own: Collection[KeySeen]) -> bool:
     """Tell whether ``entry`` is our node's key-derived new id, heard only after the old one.
 
-    Our node must have been heard (in any stored sighting): a clone of
-    our key on a firmware 2.8 device always has the derived id, so a
-    derived id alone proves nothing while our node is not heard.
+    Our node must have been heard (in any stored sighting), last before
+    ``entry`` first was, at most :data:`MIGRATION_MAX_GAP_SECONDS` before:
+    a clone of our key on a firmware 2.8 device always has the derived id,
+    so a derived id alone proves nothing while our node is not heard, or
+    went quiet long before it appeared.
     """
-    return bool(own) and entry.derived and all(old.last < entry.first for old in own)
+    if not own or not entry.derived:
+        return False
+    last_ours = max(old.last for old in own)
+    return last_ours < entry.first and entry.first - last_ours <= MIGRATION_MAX_GAP_SECONDS
+
+
+def _moved_late(entry: KeySeen, own: Collection[KeySeen]) -> bool:
+    """Tell whether our key-derived id ``entry`` appeared over the gap after our node went quiet."""
+    if not own or not entry.derived:
+        return False
+    return entry.first - max(old.last for old in own) > MIGRATION_MAX_GAP_SECONDS
 
 
 def _migrated_from(entry: KeySeen, mine: FleetKey, own: Collection[KeySeen]) -> bool:

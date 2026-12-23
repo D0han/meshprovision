@@ -56,8 +56,11 @@ def seed_move(
     region: str = "PL",
     old_heard: bool = True,
     fetched_ago: float = 600.0,
+    quiet: float = 18 * HOUR_SECONDS,
 ) -> float:
     """Store ``old`` heard with ``public_key`` (unless not ``old_heard``), then ``new``.
+
+    ``old`` is last heard ``quiet`` seconds before ``new`` is first heard.
 
     Returns:
         When ``new`` was last heard, epoch seconds.
@@ -65,10 +68,12 @@ def seed_move(
     now = time.time()
     digest = fingerprint(public_key, chars=KEY_DIGEST_CHARS)
     seed_region(env, region, fetched_ago=fetched_ago)
-    start = now - HEARD_BEFORE
-    seen = [_seen(new, digest, start + DAY_SECONDS, now - fetched_ago - 60, derived=True)]
+    first = now - HEARD_BEFORE + DAY_SECONDS
+    seen = [_seen(new, digest, first, now - fetched_ago - 60, derived=True)]
     if old_heard:
-        seen.append(_seen(old, digest, start, start + 6 * HOUR_SECONDS, derived=False))
+        seen.append(
+            _seen(old, digest, first - quiet - 6 * HOUR_SECONDS, first - quiet, derived=False)
+        )
     KeyStore(_directory(env)).update(region, seen)
     return seen[0].last
 

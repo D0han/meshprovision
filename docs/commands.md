@@ -1140,7 +1140,7 @@ firmware 2.8 derives from it (the evidence
 [`mesh db renumber`](#mesh-db) without arguments lists), a line below the
 table says so, for example `!cfa44f18 D0h4: now !08513d05 on firmware
 2.8; run `mesh db renumber cfa44f18`` (`may now be` when the old id was
-never heard, which a clone looks like too). At most three are named, then
+not heard in the week before, which a clone looks like too). At most three are named, then
 how many more. Only the stored data is read, never fetched for this; the
 exit code does not change. `--json` adds `renumber` (each `old`, `new`,
 `short_name`, `confirmed`, `last_heard`, `regions`, `command`; empty
@@ -1555,7 +1555,7 @@ while the key was in memory. The scan then reports, for the window:
 
 | Finding | Severity |
 |---|---|
-| *our key on another id*: one of our nodes' database public key advertised by another node | critical; `info` (a *migration*) when that node's id is the key's derived id and ours was heard (in what is stored, the last 30 days, whatever `--days`), last before it first was: our node moved to its firmware 2.8 id and the database should follow. It is also a *migration* once the database has followed (`mesh db renumber`): our id is the key's derived one, the other id is none of our nodes and was last heard before ours first was, at most a week before. When ours was not heard at all it stays critical, and the line says it may be a move and names the `mesh db renumber OLD NEW` command |
+| *our key on another id*: one of our nodes' database public key advertised by another node | critical; `info` (a *migration*) when that node's id is the key's derived id and ours was heard (in what is stored, the last 30 days, whatever `--days`), last before it first was, at most a week before: our node moved to its firmware 2.8 id and the database should follow. It is also a *migration* once the database has followed (`mesh db renumber`): our id is the key's derived one, the other id is none of our nodes and was last heard before ours first was, at most a week before. When ours was not heard at all, or last heard more than a week before, it stays critical, and the line says it may be a move and names the `mesh db renumber OLD NEW` command |
 | *our id, other key*: one of our nodes advertising a key that is not its database key (not an old key last heard before the database key first was: a re-key) | critical when the database key is derived from the node id (a firmware 2.8 node cannot change its key and keep its id), else warning (database out of date, re-flashed, or a spoof) |
 | *weak key*: the audit's findings | the audit's severity |
 | *clone*: one key on several ids heard at the same time (a common hour with overlapping first-to-last sightings), or alternating between them | critical |
@@ -2123,9 +2123,10 @@ them with care:
   when its recorded public key was heard advertised on the id firmware
   2.8 derives from it, that id being no other row's: `!OLD NAME: now !NEW
   on firmware 2.8; run `mesh db renumber OLD`` when the old id was heard
-  last before the new one first was (what `mesh network keys` calls a
-  *migration*), `may now be !NEW` when the old id was not heard at all (a
-  clone looks the same: check the device). Our node heard with the key at
+  last before the new one first was, at most a week before (what `mesh
+  network keys` calls a *migration*), `may now be !NEW` when the old id was
+  not heard at all, or only longer before (a clone looks the same: check
+  the device). Our node heard with the key at
   the same time as the new id, or after it, is not listed. A move the
   guards below would refuse says why instead of naming the command.
   `Nothing to renumber.` otherwise; a region of ours whose key data is

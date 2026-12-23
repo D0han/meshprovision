@@ -231,6 +231,64 @@ def test_our_key_unheard_on_its_derived_id_names_the_renumber_command() -> None:
     )
 
 
+def test_our_key_on_its_derived_id_long_after_our_node_went_quiet_is_critical() -> None:
+    """rs87 L1: 25 days of silence, then the derived id: a clone looks the same."""
+    old = _seen("a", _DIGEST, _H - 27 * 24 * HOUR_SECONDS, _H - 25 * 24 * HOUR_SECONDS)
+    new = _seen("b", _DIGEST, _H, derived=True)
+
+    scan = scan_keys((old, new), (FleetKey("a", _DIGEST),), start=_START)
+
+    assert [(f.kind.value, f.severity.value, f.unheard, f.late) for f in scan.findings] == [
+        ("our-key-elsewhere", "critical", False, True)
+    ]
+    assert scan.fleet_critical
+
+
+@pytest.mark.parametrize(
+    ("gap", "kind", "late"),
+    [
+        pytest.param(6 * 24 * HOUR_SECONDS, "migration", False, id="6-days"),
+        pytest.param(MIGRATION_MAX_GAP_SECONDS, "migration", False, id="exactly-7-days"),
+        pytest.param(MIGRATION_MAX_GAP_SECONDS + 1, "our-key-elsewhere", True, id="7-days-1-s"),
+        pytest.param(25 * 24 * HOUR_SECONDS, "our-key-elsewhere", True, id="25-days"),
+    ],
+)
+def test_our_derived_id_is_a_migration_at_most_seven_days_after_ours(
+    gap: float, kind: str, late: bool
+) -> None:
+    """rs87 L1: the same gap as for an old id after the database followed."""
+    mine = _seen_at("a", _H - 30 * 24 * HOUR_SECONDS, _H - 29 * 24 * HOUR_SECONDS)
+    first = mine.last + gap
+    new = KeySeen("b", _DIGEST, first, first + HOUR_SECONDS, (floor_hour(first),), derived=True)
+
+    scan = scan_keys((mine, new), (FleetKey("a", _DIGEST),), start=_START)
+
+    assert [(f.kind.value, f.late) for f in scan.findings] == [(kind, late)]
+
+
+def test_our_derived_id_heard_after_our_node_is_not_late() -> None:
+    mine = _seen("a", _DIGEST, _H - HOUR_SECONDS, _H)
+    new = _seen("b", _DIGEST, _H, derived=True)
+
+    scan = scan_keys((mine, new), (FleetKey("a", _DIGEST),), start=_START)
+
+    assert [(f.kind.value, f.unheard, f.late) for f in scan.findings] == [
+        ("our-key-elsewhere", False, False)
+    ]
+
+
+def test_our_key_late_on_its_derived_id_names_the_renumber_command() -> None:
+    finding = KeyFinding(
+        FindingKind.OUR_KEY_ELSEWHERE, Severity.CRITICAL, _DIGEST, ("a", "b"), True, late=True
+    )
+
+    assert render._finding_text(finding, {}) == (
+        "a's database key is advertised by b, the id derived from it, first heard over a week "
+        "after a was last heard: if a moved to firmware 2.8, run `mesh db renumber a b`; "
+        "otherwise it is a clone"
+    )
+
+
 @pytest.mark.parametrize("days", [7, 30])
 def test_a_migration_older_than_the_window_is_judged_on_every_stored_sighting(days: int) -> None:
     old = _seen("a", _DIGEST, _H - 10 * 24 * HOUR_SECONDS)

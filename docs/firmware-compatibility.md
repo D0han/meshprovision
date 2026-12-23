@@ -289,9 +289,11 @@ node `mesh provision` or `mesh adopt` recorded), three steps put it right:
 1. **See it.** `mesh db renumber`, with no argument, lists every node of
    ours whose recorded key the stored `mesh network` key data heard on its
    new id, with the command to run; `mesh status` and `mesh health` add the
-   same line below their table. Both only read what `mesh network keys`
-   stored: run that first if it says there is no key data, or the data is
-   old. A node not heard on the default channel is not listed; step 2
+   same line below their table. A line saying `may now be` means the old
+   id was not heard in the week before the new one was: a clone of the key
+   looks the same, so check the device before moving it. Both only read
+   what `mesh network keys` stored: run that first if it says there is no
+   key data, or the data is old. A node not heard on the default channel is not listed; step 2
    works for it all the same.
 2. **Move it.** `mesh db renumber OLD` (the new id is the one derived from
    `OLD`'s recorded key; the prompt says so). It moves the row, its keys,
@@ -409,9 +411,10 @@ What meshprovision does about it:
   [`mesh db renumber OLD NEW`](commands.md#mesh-db) command to run first.
   [`mesh network keys`](commands.md#mesh-network-keys) reports such a move
   as a `migration` when the old id was heard (in the 30 days stored)
-  before the new one, both before and after the database followed the
-  move; when it was not heard at all, the move looks exactly
-  like a clone and stays critical, naming that command.
+  before the new one, at most a week before, both before and after the
+  database followed the move; when it was not heard at all, or only
+  longer before, the move looks exactly like a clone and stays critical,
+  naming that command.
 - **A first region set is refused.** `mesh provision` refuses a plan
   that would set the LoRa region of a 2.8 device whose region is still
   `UNSET`, before writing anything: set the region first (Meshtastic app,

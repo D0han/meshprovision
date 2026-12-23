@@ -950,6 +950,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- `mesh network keys` no longer calls our key on its firmware 2.8
+  key-derived id a migration when our node went quiet more than a week
+  before that id was first heard: it stays critical "our key on another
+  id", the line naming `mesh db renumber OLD NEW` in case it moved, and
+  `mesh db renumber`, `mesh status` and `mesh health` give it as `may now
+  be` (a clone of our key looks the same), not as a confirmed move. The
+  same week already bounded the move seen after the database followed.
 - Documentation: an untrusted `MESHPROVISION_CACHE_DIR` also skips the
   mesh key check of `mesh provision`, `mesh admin bootstrap` and `mesh
   adopt`, with a warning (`docs/configuration.md`); `mesh adopt` reports

@@ -183,6 +183,25 @@ def test_a_node_whose_old_id_was_never_heard_is_listed_as_unconfirmed(
     assert "a clone looks like too" in text
 
 
+def test_a_node_whose_old_id_went_quiet_weeks_before_is_listed_as_unconfirmed(
+    runner: CliRunner, env: dict[str, str], seed_db: Callable[..., Path], keypair: KeyPair
+) -> None:
+    """rs87 L1: 25 days of silence, then the key-derived id: a clone looks the same."""
+    _seed(seed_db, keypair)
+    new = key_derived_id(keypair.public)
+    seed_move(env, old=_OLD, new=new, public_key=keypair.public, quiet=25 * DAY_SECONDS)
+
+    listed = invoke(runner, ["db", "renumber", "--json"], env)
+    text = _text(invoke(runner, ["db", "renumber"], env).stderr)
+    keys = invoke(runner, ["network", "keys", "--region", "PL", "--no-fetch"], env)
+
+    assert json.loads(listed.stdout)["candidates"][0]["confirmed"] is False
+    assert f"!{_OLD.hex} D0h4: may now be {new.display}" in text
+    assert keys.exit_code == 6, keys.stderr
+    assert "first heard over a week after" in _text(keys.stdout + keys.stderr)
+    assert f"`mesh db renumber {_OLD.hex} {new.hex}`" in _text(keys.stdout + keys.stderr)
+
+
 def test_a_candidate_the_guards_would_refuse_says_why_instead_of_a_command(
     runner: CliRunner, env: dict[str, str], seed_db: Callable[..., Path], keypair: KeyPair
 ) -> None:

@@ -270,8 +270,9 @@ def move_hint(move: KeyMove, name: str | None) -> str:
     if move.confirmed:
         return f"{who}: now {new} on firmware 2.8; run `{move_command(move)}`"
     return (
-        f"{who}: may now be {new} on firmware 2.8 (its old id was not heard, which a "
-        f"clone looks like too: check the device); run `{move_command(move)}`"
+        f"{who}: may now be {new} on firmware 2.8 (its old id was not heard in the week "
+        f"before {new} was, which a clone looks like too: check the device); "
+        f"run `{move_command(move)}`"
     )
 
 
