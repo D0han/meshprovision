@@ -1968,6 +1968,7 @@ mesh db restore --known-good
 mesh db list
 mesh db list --json
 mesh db forget deadbe01
+mesh db renumber
 mesh db renumber deadbe01
 mesh db renumber deadbe01 3a7c19e2
 ```
@@ -1998,6 +1999,7 @@ them with care:
 | `list` | `nodes` (each `node_id`, `short_name`, `long_name`, `hw_model`, `firmware_type`, `firmware_version`, `management`, `region`, `role`, `authorized_admin_keys`, `notes`, `archived_at`) |
 | `forget` | `node_id`, `archived_at`, `discarded_extra_content` |
 | `renumber` | see below |
+| `renumber` (no `OLD`) | `candidates` (each `old`, `new`, `short_name`, `confirmed`, `last_heard`, `regions`, `command`, `refused`), `key_data` (`checked`, `error`, `regions`: each `region`, `fetched_at`, `stale`) |
 
 - `verify` layers cross-reference checks, a weak-key audit over every key
   row, and alias-aware cross-fleet duplicate detection on top of the
@@ -2093,6 +2095,22 @@ them with care:
   reminds you to rename `OLD` in the template's `admin_nodes` too (the
   template is not read). A region memo entry `NEW` already has that is
   newer than `OLD`'s is kept.
+  `renumber` with no argument changes nothing: it lists the nodes to
+  renumber, from the key data `mesh network` stored (offline, nothing is
+  fetched; see [`mesh network keys`](#mesh-network-keys)). A node is listed
+  when its recorded public key was heard advertised on the id firmware
+  2.8 derives from it, that id being no other row's: `!OLD NAME: now !NEW
+  on firmware 2.8; run `mesh db renumber OLD`` when the old id was heard
+  last before the new one first was (what `mesh network keys` calls a
+  *migration*), `may now be !NEW` when the old id was not heard at all (a
+  clone looks the same: check the device). Our node heard with the key at
+  the same time as the new id, or after it, is not listed. A move the
+  guards below would refuse says why instead of naming the command.
+  `Nothing to renumber.` otherwise; a region of ours whose key data is
+  over a week old or was never fetched, or no key data at all, is named. Only default-channel
+  NodeInfo shows keys: `mesh db renumber OLD` moves a node that is not
+  listed just the same. `--force`, `--yes` and `--discard-extra-content`
+  without `OLD` are a usage error (exit code 2).
   `--json`: `old`, `new`, `derived_from` (`recorded-key` or
   `pending-keypair` when `NEW` was left out, else `null`), `keys`,
   `referencing` (the rows whose references changed), `note`, `pending_keypair` (its new path or

@@ -21,12 +21,12 @@ from meshprovision.db.keys import KeyRecord
 from meshprovision.db.nodes import NodeRecord
 from meshprovision.db.schema import KeyType, ref_for
 from meshprovision.health import keys as health_keys
-from meshprovision.health.keys import fleet_key_summary
+from meshprovision.health.keys import fleet_key_summary, stored_key_moves
 from meshprovision.network.keydata import KeyData
 from meshprovision.network.keys import KeySeen
 from meshprovision.network.keystore import KeyStore
 from meshprovision.network.store import NETWORK_DIRNAME, RegionStore
-from meshprovision.nodeid import NodeId
+from meshprovision.nodeid import NodeId, key_derived_id
 
 pytestmark = pytest.mark.unit
 
@@ -242,3 +242,95 @@ def test_the_blocklist_reaches_the_key_data(
     blocklist = load_known_bad_keys(db_path=settings.db_path)
     assert blocklist
     assert passed == [blocklist]
+
+
+def _seed_move(tmp_path: Path, db: Path, *, fetched_ago: float = 3600.0) -> tuple[Settings, str]:
+    """Seed our node heard with its key, then its key-derived id heard with it."""
+    settings = _seed(tmp_path, db, elsewhere=False, fetched_ago=fetched_ago)
+    new = key_derived_id(_KEY).hex
+    now = time.time()
+    hour = int(now // 3600 * 3600)
+    digest = fingerprint(_KEY, chars=16)
+    KeyStore(tmp_path / "cache" / NETWORK_DIRNAME).update(
+        "PL",
+        [
+            KeySeen(_OURS.hex, digest, now - 3 * 86400, now - 3 * 86400 + 60, (hour - 3 * 86400,)),
+            KeySeen(new, digest, now - 7200, now - 600, (hour - 3600, hour), derived=True),
+        ],
+    )
+    return settings, new
+
+
+def test_stored_key_moves_finds_our_node_on_its_key_derived_id(
+    tmp_path: Path, empty_ods: Path
+) -> None:
+    settings, new = _seed_move(tmp_path, empty_ods)
+
+    stored = stored_key_moves(settings, now=time.time())
+
+    assert [(move.old, move.new, move.confirmed) for move in stored.moves] == [
+        (_OURS.hex, new, True)
+    ]
+    assert dict(stored.names) == {_OURS.hex: "A"}
+    assert stored.checked is True
+    assert stored.error is None
+
+
+def test_stored_key_moves_never_fetches_even_stale_data(
+    tmp_path: Path, empty_ods: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    settings, _ = _seed_move(tmp_path, empty_ods, fetched_ago=9 * 86400)
+    real = health_keys.load_key_data
+    passed: list[dict[str, Any]] = []
+
+    def spy(*args: Any, **kwargs: Any) -> KeyData:
+        passed.append(kwargs)
+        return real(*args, **kwargs)
+
+    monkeypatch.setattr(health_keys, "load_key_data", spy)
+
+    stored = stored_key_moves(settings, now=time.time())
+
+    (call,) = passed
+    assert (call["fetch"], call["client"], call["known_bad"]) == (False, None, ())
+    assert list(call["fleet"]) == [_OURS]
+    assert len(stored.moves) == 1
+    assert [(age.region, age.stale) for age in stored.ages] == [("PL", True)]
+
+
+def test_stored_key_moves_with_an_untrusted_cache_reads_nothing(
+    tmp_path: Path, empty_ods: Path
+) -> None:
+    settings, _ = _seed_move(tmp_path, empty_ods)
+    (tmp_path / "cache").chmod(0o777)
+    try:
+        stored = stored_key_moves(settings, now=time.time())
+    finally:
+        (tmp_path / "cache").chmod(0o700)
+
+    assert stored.moves == ()
+    assert stored.error is not None
+    assert stored.checked is False
+
+
+def test_stored_key_moves_without_a_cache_directory_reads_nothing(empty_ods: Path) -> None:
+    stored = stored_key_moves(Settings(db_path=empty_ods, cache_dir=None), now=time.time())
+
+    assert stored.moves == ()
+    assert stored.error is not None
+
+
+def test_stored_key_moves_turns_an_unexpected_error_into_a_note(
+    tmp_path: Path, empty_ods: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    settings, _ = _seed_move(tmp_path, empty_ods)
+
+    def broken(*_args: object, **_kwargs: object) -> None:
+        raise RuntimeError("boom")
+
+    monkeypatch.setattr(health_keys, "load_fleet", broken)
+
+    stored = stored_key_moves(settings, now=time.time())
+
+    assert stored.moves == ()
+    assert stored.error == "unexpected error (boom)"

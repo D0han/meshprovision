@@ -82,10 +82,11 @@ def dead_stderr(monkeypatch: pytest.MonkeyPatch, request: pytest.FixtureRequest)
         ["db", "list"],
         ["admin", "list"],
         ["db", "verify"],
+        ["db", "renumber"],
         ["template", "validate"],
         ["init"],
     ],
-    ids=["db-list", "admin-list", "db-verify", "template-validate", "init"],
+    ids=["db-list", "admin-list", "db-verify", "db-renumber-list", "template-validate", "init"],
 )
 def test_a_result_printed_on_a_closed_stderr_fails_the_command(
     runner: CliRunner, env: dict[str, str], args: list[str]
@@ -98,8 +99,13 @@ def test_a_result_printed_on_a_closed_stderr_fails_the_command(
 @pytest.mark.usefixtures("dead_stderr")
 @pytest.mark.parametrize(
     "args",
-    [["db", "list", "--json"], ["admin", "list", "--json"], ["db", "verify", "--json"]],
-    ids=["db-list", "admin-list", "db-verify"],
+    [
+        ["db", "list", "--json"],
+        ["admin", "list", "--json"],
+        ["db", "verify", "--json"],
+        ["db", "renumber", "--json"],
+    ],
+    ids=["db-list", "admin-list", "db-verify", "db-renumber-list"],
 )
 def test_the_json_document_on_stdout_still_succeeds_with_a_closed_stderr(
     runner: CliRunner, env: dict[str, str], args: list[str]

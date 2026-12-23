@@ -4,8 +4,11 @@ Firmware >= 2.8 derives a node's id from its public key, so a node upgraded
 from 2.7, or one whose key changed, comes back under a new id. This command
 moves everything the database keys by node id (see
 :mod:`meshprovision.db.renumber`), then the pending-keypair file and the
-lorastats region memo entry. Offline: no device, no network. Registered on
-the ``mesh db`` group by :mod:`meshprovision.cli.db_cmd`.
+lorastats region memo entry. Without arguments it only lists the rows the
+stored ``mesh network`` key data shows renumbered
+(:mod:`meshprovision.cli.db_renumber_list`). Offline: no device, no
+network. Registered on the ``mesh db`` group by
+:mod:`meshprovision.cli.db_cmd`.
 """
 
 from __future__ import annotations
@@ -23,6 +26,7 @@ from meshprovision.cli.common import (
     pass_cli,
 )
 from meshprovision.cli.db_discard import discard_extra_content_option, discarded_json
+from meshprovision.cli.db_renumber_list import list_candidates
 from meshprovision.cli.help_format import MeshCommand
 from meshprovision.datasources.region_memo import REGION_MEMO_FILENAME, RegionMemo
 from meshprovision.db import pending_keys
@@ -69,7 +73,7 @@ def _question(old: NodeId, new: NodeId, derived: DerivedId | None) -> str:
 
 
 @click.command(name="renumber", cls=MeshCommand, context_settings=CONTEXT_SETTINGS)
-@click.argument("old", callback=node_id_callback)
+@click.argument("old", required=False, callback=node_id_callback)
 @click.argument("new", required=False, callback=node_id_callback)
 @click.option(
     "--force",
@@ -87,7 +91,7 @@ def _question(old: NodeId, new: NodeId, derived: DerivedId | None) -> str:
 def db_renumber(
     ctx: CliContext,
     *,
-    old: NodeId,
+    old: NodeId | None,
     new: NodeId | None,
     force: bool,
     yes: bool,
@@ -101,12 +105,14 @@ def db_renumber(
     left), unless ``--force``. Without NEW, that derived id is used. The
     row gets a note saying which id it had until today. The pending-keypair
     file and the lorastats region memo follow; the health history stays
-    under OLD.
+    under OLD. Without OLD, lists the nodes the stored mesh network key
+    data shows on their key-derived id, with the command to run for each,
+    and changes nothing.
 
     Args:
         ctx: The shared CLI context, injected by :data:`~meshprovision.
             cli.common.pass_cli`.
-        old: The node id whose row moves.
+        old: The node id whose row moves, ``None`` to list the candidates.
         new: The node id it moves to, ``None`` to derive it from OLD's key.
         force: Whether to skip the key-derived-id proof, from ``--force``.
         yes: Whether to assume yes to the confirmation, from ``-y``/``--yes``.
@@ -118,7 +124,24 @@ def db_renumber(
         NodeNotFoundError: If OLD has no row.
         RenumberRefusedError: If a guard refuses the move (exit code 4).
         click.Abort: If the operator declines the confirmation prompt.
+        click.UsageError: If a moving option is given without OLD (exit code 2).
     """
+    if old is None:
+        given = [
+            flag
+            for flag, value in (
+                ("--force", force),
+                ("--yes", yes),
+                ("--discard-extra-content", discard_extra_content),
+            )
+            if value
+        ]
+        if given:
+            raise click.UsageError(
+                f"{', '.join(given)} only applies to a move: name OLD (a list changes nothing)."
+            )
+        list_candidates(ctx, json_output=json_output)
+        return
     ctx = ctx.with_assume_yes(yes)
     with ctx.open_database(for_write=True, discard_extra_content=discard_extra_content) as db:
         pending = pending_keys.load_pending(db.path, old)

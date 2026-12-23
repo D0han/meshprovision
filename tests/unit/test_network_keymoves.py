@@ -1,0 +1,197 @@
+"""``key_moves``: our nodes heard on their key-derived id that the database has not followed."""
+
+from __future__ import annotations
+
+from typing import Final
+
+import pytest
+
+from meshprovision.health.history import DAY_SECONDS, HOUR_SECONDS, floor_hour
+from meshprovision.network.keycheck import KeyMove, key_moves
+from meshprovision.network.keys import (
+    FindingKind,
+    FleetKey,
+    KeyFinding,
+    KeyScan,
+    KeySeen,
+    Severity,
+    scan_keys,
+)
+from meshprovision.network.render_keycheck import move_command, move_hint, move_json
+
+pytestmark = pytest.mark.unit
+
+_OLD: Final = "cfa44f18"
+_NEW: Final = "08513d05"
+_DIGEST: Final = "sha256:" + "a" * 16
+_OTHER: Final = "sha256:" + "b" * 16
+_T0: Final = 1_800_000_000.0
+_START: Final = _T0 - 30 * DAY_SECONDS
+
+
+def _seen(node: str, first: float, last: float, *, derived: bool, digest: str = _DIGEST) -> KeySeen:
+    hours = tuple(range(floor_hour(first), floor_hour(last) + 1, HOUR_SECONDS))
+    return KeySeen(node, digest, first, last, hours, derived=derived)
+
+
+_BEFORE: Final = _seen(_OLD, _T0, _T0 + 5 * HOUR_SECONDS, derived=False)
+_AFTER: Final = _seen(_NEW, _T0 + 8 * HOUR_SECONDS, _T0 + 20 * HOUR_SECONDS, derived=True)
+_OURS: Final = (FleetKey(_OLD, _DIGEST),)
+
+
+def _scans(
+    regions: dict[str, tuple[KeySeen, ...]], fleet: tuple[FleetKey, ...] = _OURS
+) -> list[tuple[str, KeyScan]]:
+    return [(region, scan_keys(seen, fleet, start=_START)) for region, seen in regions.items()]
+
+
+def _moves(
+    regions: dict[str, tuple[KeySeen, ...]], fleet: tuple[FleetKey, ...] = _OURS
+) -> tuple[KeyMove, ...]:
+    return key_moves(_scans(regions, fleet), fleet)
+
+
+def test_our_node_heard_before_its_key_derived_id_is_a_confirmed_move() -> None:
+    moves = _moves({"PL": (_BEFORE, _AFTER)})
+
+    assert moves == (KeyMove(_OLD, _NEW, True, _AFTER.last, ("PL",)),)
+
+
+def test_a_key_derived_id_heard_while_our_node_was_not_is_an_unconfirmed_move() -> None:
+    moves = _moves({"PL": (_AFTER,)})
+
+    assert moves == (KeyMove(_OLD, _NEW, False, _AFTER.last, ("PL",)),)
+
+
+def test_our_node_heard_with_its_key_after_the_new_id_is_no_move() -> None:
+    later = _seen(_OLD, _AFTER.last + HOUR_SECONDS, _AFTER.last + 2 * HOUR_SECONDS, derived=False)
+
+    assert _moves({"PL": (_BEFORE, _AFTER, later)}) == ()
+
+
+def test_our_key_on_an_id_not_derived_from_it_is_no_move() -> None:
+    elsewhere = _seen(_NEW, _AFTER.first, _AFTER.last, derived=False)
+
+    assert _moves({"PL": (_BEFORE, elsewhere)}) == ()
+    assert _moves({"PL": (elsewhere,)}) == ()
+
+
+def test_a_new_id_that_is_one_of_our_rows_is_no_move() -> None:
+    fleet = (*_OURS, FleetKey(_NEW, None))
+
+    assert _moves({"PL": (_BEFORE, _AFTER)}, fleet) == ()
+    assert _moves({"PL": (_AFTER,)}, fleet) == ()
+
+
+def test_a_row_without_a_key_or_with_another_key_has_no_move() -> None:
+    assert _moves({"PL": (_BEFORE, _AFTER)}, (FleetKey(_OLD, None),)) == ()
+    assert _moves({"PL": (_BEFORE, _AFTER)}, (FleetKey(_OLD, _OTHER),)) == ()
+
+
+def test_a_move_the_database_already_followed_is_no_move() -> None:
+    fleet = (FleetKey(_NEW, _DIGEST, derived=True),)
+
+    assert _moves({"PL": (_BEFORE, _AFTER)}, fleet) == ()
+
+
+def test_a_move_seen_only_across_regions_is_confirmed() -> None:
+    """PL heard our node, DE the new id: neither region alone calls it a migration."""
+    moves = _moves({"PL": (_BEFORE,), "DE": (_AFTER,)})
+
+    assert moves == (KeyMove(_OLD, _NEW, True, _AFTER.last, ("DE",)),)
+
+
+def test_our_node_heard_after_the_new_id_in_another_region_is_no_move() -> None:
+    later = _seen(_OLD, _AFTER.last + HOUR_SECONDS, _AFTER.last + 2 * HOUR_SECONDS, derived=False)
+
+    assert _moves({"PL": (later,), "DE": (_AFTER,)}) == ()
+
+
+def test_a_move_heard_in_two_regions_names_both_and_the_latest_sighting() -> None:
+    newer = _seen(_NEW, _AFTER.first, _AFTER.last + 3 * HOUR_SECONDS, derived=True)
+
+    moves = _moves({"PL": (newer,), "DE": (_BEFORE, _AFTER)})
+
+    assert moves == (KeyMove(_OLD, _NEW, True, newer.last, ("PL", "DE")),)
+
+
+def test_a_clue_in_one_region_and_a_contradiction_in_another_is_no_move() -> None:
+    clash = _seen(_OLD, _AFTER.first, _AFTER.last, derived=False)
+
+    assert _moves({"PL": (_BEFORE, _AFTER), "DE": (clash, _AFTER)}) == ()
+
+
+def test_moves_are_by_old_id() -> None:
+    other_old, other_new = "aa000001", "bb000002"
+    fleet = (*_OURS, FleetKey(other_old, _OTHER))
+    second = _seen(other_new, _AFTER.first, _AFTER.last, derived=True, digest=_OTHER)
+
+    moves = _moves({"PL": (second, _BEFORE, _AFTER)}, fleet)
+
+    assert [move.old for move in moves] == [other_old, _OLD]
+    assert moves[0].confirmed is False
+    assert moves[1].confirmed is True
+
+
+def test_no_scan_no_move() -> None:
+    assert key_moves([], _OURS) == ()
+
+
+def test_the_hint_names_the_node_its_new_id_and_the_command() -> None:
+    move = KeyMove(_OLD, _NEW, True, _AFTER.last, ("PL",))
+
+    assert move_command(move) == f"mesh db renumber {_OLD}"
+    assert move_hint(move, "D0h4") == (
+        f"!{_OLD} D0h4: now !{_NEW} on firmware 2.8; run `mesh db renumber {_OLD}`"
+    )
+    assert move_hint(move, None).startswith(f"!{_OLD}: now !{_NEW}")
+
+
+def test_an_unconfirmed_hint_says_a_clone_looks_the_same() -> None:
+    move = KeyMove(_OLD, _NEW, False, _AFTER.last, ("PL",))
+
+    hint = move_hint(move, "D0h4")
+
+    assert hint.startswith(f"!{_OLD} D0h4: may now be !{_NEW} on firmware 2.8")
+    assert "a clone looks like too" in hint
+    assert hint.endswith(f"run `mesh db renumber {_OLD}`")
+
+
+def test_the_json_of_a_move() -> None:
+    move = KeyMove(_OLD, _NEW, False, 1_800_000_000.0, ("PL", "DE"))
+
+    assert move_json(move, "") == {
+        "old": _OLD,
+        "new": _NEW,
+        "short_name": None,
+        "confirmed": False,
+        "last_heard": "2027-01-15T08:00:00Z",
+        "regions": ["PL", "DE"],
+        "command": f"mesh db renumber {_OLD}",
+    }
+
+
+def test_a_migration_in_one_region_outweighs_an_unheard_hint_in_another() -> None:
+    """PL stored our node's sighting from before the window: the move is confirmed there."""
+    long_ago = _seen(_OLD, _START - 2 * HOUR_SECONDS, _START - HOUR_SECONDS, derived=False)
+
+    moves = _moves({"PL": (long_ago, _AFTER), "DE": (_AFTER,)})
+
+    assert [move.confirmed for move in moves] == [True]
+
+
+def test_the_new_id_heard_with_another_key_does_not_date_the_move() -> None:
+    other = _seen(_NEW, _AFTER.last, _AFTER.last + 9 * HOUR_SECONDS, derived=False, digest=_OTHER)
+
+    (move,) = _moves({"PL": (_BEFORE, _AFTER, other)})
+
+    assert move.last_heard == _AFTER.last
+
+
+def test_any_other_finding_naming_the_two_ids_with_our_key_rules_the_move_out() -> None:
+    clone = KeyFinding(
+        FindingKind.CLONE, Severity.CRITICAL, _DIGEST, (_OLD, _NEW), fleet=True, unheard=True
+    )
+    odd = KeyScan(seen=(), findings=(clone,), fleet_seen=(), derived=())
+
+    assert key_moves([*_scans({"PL": (_BEFORE, _AFTER)}), ("DE", odd)], _OURS) == ()

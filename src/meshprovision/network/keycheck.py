@@ -36,6 +36,14 @@ the private key, so mesh evidence is never proof of a leaked private key
 **Health** (:func:`summarize_fleet`): the fleet findings of each region's
 :func:`~meshprovision.network.keys.scan_keys`, counted once across regions.
 
+**Renumber candidates** (:func:`key_moves`, for ``mesh db renumber``
+without arguments, ``mesh status`` and ``mesh health``): our nodes whose
+row the database has not moved yet, though their database key was heard
+on its key-derived id. *Confirmed* when the scans call it a *migration*
+(our node heard last before the new id first was, in a region or across
+regions), *unconfirmed* when our node was not heard at all (a move not yet
+followed looks exactly like a clone then).
+
 Only 64-bit key digests cross this module; never a key. This module
 imports nothing that reads files or the network (no ``httpx``,
 ``pathlib``, :mod:`meshprovision.cache` or :mod:`meshprovision.db`);
@@ -50,10 +58,12 @@ from enum import StrEnum
 from typing import Final
 
 from meshprovision.health.history import HOUR_SECONDS
+from meshprovision.network.crossregion import cross_region_findings
 from meshprovision.network.freshness import RegionAge
 from meshprovision.network.keys import (
     MIGRATION_MAX_GAP_SECONDS,
     FindingKind,
+    FleetKey,
     KeyFinding,
     KeyScan,
     KeySeen,
@@ -64,9 +74,11 @@ from meshprovision.network.keys import (
 __all__ = [
     "ACTIVE_WINDOW_SECONDS",
     "FleetKeySummary",
+    "KeyMove",
     "MeshKeyCheck",
     "MeshVerdict",
     "check_device_key",
+    "key_moves",
     "summarize_fleet",
 ]
 
@@ -297,4 +309,119 @@ def summarize_fleet(scans: Mapping[str, KeyScan], ages: Sequence[RegionAge]) -> 
         ages=tuple(ages),
         checked=any(age.fetched_at is not None for age in ages)
         or any(scan.seen for scan in scans.values()),
+    )
+
+
+@dataclass(frozen=True, slots=True)
+class KeyMove:
+    """One of our nodes heard on the id firmware 2.8 derives from its database key.
+
+    Attributes:
+        old: Our row's hex id.
+        new: The key-derived hex id heard advertising that key.
+        confirmed: Whether the scans call it a migration (our node heard
+            last before the new id first was); ``False`` when our node was
+            not heard at all, which a clone looks like too.
+        last_heard: When the new id was last heard with the key, epoch seconds.
+        regions: The regions it was heard with the key in, in the order given.
+    """
+
+    old: str
+    new: str
+    confirmed: bool
+    last_heard: float
+    regions: tuple[str, ...]
+
+
+def key_moves(
+    scans: Sequence[tuple[str, KeyScan]], fleet: Collection[FleetKey]
+) -> tuple[KeyMove, ...]:
+    """Find our nodes heard on their key-derived id that the database has not followed.
+
+    Judged from the scans' own findings (see the module docs), each
+    region's and the cross-region ones
+    (:func:`~meshprovision.network.crossregion.cross_region_findings`),
+    about one of our rows still holding its database key and an id that
+    is none of our rows: a *migration* confirms the move; *our key on
+    another id* marked ``unheard`` suggests it while our node is heard in
+    no region's window (when it is heard in another region, the pooled
+    scan's finding decides); any other finding about them (such as *our key
+    on another id* with our node heard at the same time or after) rules it
+    out.
+
+    Args:
+        scans: Each region with data, with its key scan, in display order.
+        fleet: Our nodes, with their database keys.
+
+    Returns:
+        One move per row and new id, by old id.
+    """
+    ours = {key.node: key for key in fleet}
+    heard = {node for _, scan in scans for node in scan.fleet_seen}
+    findings = [finding for _, scan in scans for finding in scan.findings]
+    findings.extend(found.finding for found in cross_region_findings(scans, fleet))
+    verdicts: dict[tuple[str, str, str], set[_Evidence]] = {}
+    for finding in findings:
+        evidence = _move_evidence(finding, ours, heard)
+        if evidence is not None:
+            key = (finding.nodes[0], finding.nodes[1], finding.digest)
+            verdicts.setdefault(key, set()).add(evidence)
+    return tuple(
+        _move(scans, old=old, new=new, digest=digest, confirmed=_Evidence.CONFIRMED in found)
+        for (old, new, digest), found in sorted(verdicts.items())
+        if _Evidence.CONTRADICTED not in found
+    )
+
+
+class _Evidence(StrEnum):
+    """What one finding says about a row of ours having moved."""
+
+    CONFIRMED = "confirmed"
+    UNCONFIRMED = "unconfirmed"
+    CONTRADICTED = "contradicted"
+
+
+_MOVE_IDS: Final[int] = 2
+"""A move's finding names two ids: our row's, then the new one."""
+
+
+def _move_evidence(
+    finding: KeyFinding, ours: Mapping[str, FleetKey], heard: Collection[str]
+) -> _Evidence | None:
+    """Tell what a finding says about our row (its first id) moving to its second id.
+
+    ``None`` when it is about something else: the first id must be our row
+    still holding the key, the second none of our rows (a migration the
+    database already followed names our id second).
+    """
+    if len(finding.nodes) != _MOVE_IDS:
+        return None
+    old, new = finding.nodes
+    mine = ours.get(old)
+    if mine is None or mine.digest != finding.digest or new in ours:
+        return None
+    if finding.kind is FindingKind.MIGRATION:
+        return _Evidence.CONFIRMED
+    if finding.kind is not FindingKind.OUR_KEY_ELSEWHERE or not finding.unheard:
+        return _Evidence.CONTRADICTED
+    # Unheard in this region but heard in another: the pooled scan decides.
+    return None if old in heard else _Evidence.UNCONFIRMED
+
+
+def _move(
+    scans: Sequence[tuple[str, KeyScan]], *, old: str, new: str, digest: str, confirmed: bool
+) -> KeyMove:
+    """Build the move, with when and where the new id was heard with the key."""
+    heard = [
+        (region, entry)
+        for region, scan in scans
+        for entry in scan.seen
+        if entry.node == new and entry.digest == digest
+    ]
+    return KeyMove(
+        old=old,
+        new=new,
+        confirmed=confirmed,
+        last_heard=max((entry.last for _, entry in heard), default=0.0),
+        regions=tuple(dict.fromkeys(region for region, _ in heard)),
     )

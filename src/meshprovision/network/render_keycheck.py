@@ -1,4 +1,4 @@
-"""Text and JSON of the pre-flight mesh key check and of health's fleet key summary. Pure.
+"""Text and JSON of the mesh key check, health's fleet key summary and the renumber hints. Pure.
 
 Keys are named by their digests only: the usual 8-digit
 :func:`~meshprovision.network.keys.short_digest` in text, the stored
@@ -20,7 +20,7 @@ from typing import Final
 from rich.text import Text
 
 from meshprovision.network.freshness import RegionAge, age_text
-from meshprovision.network.keycheck import FleetKeySummary, MeshKeyCheck, MeshVerdict
+from meshprovision.network.keycheck import FleetKeySummary, KeyMove, MeshKeyCheck, MeshVerdict
 from meshprovision.network.keys import short_digest
 from meshprovision.network.render_common import iso, time_text
 from meshprovision.termsafe import terminal_safe
@@ -29,6 +29,9 @@ __all__ = [
     "COVERAGE_CAVEAT",
     "fleet_summary_json",
     "fleet_summary_line",
+    "move_command",
+    "move_hint",
+    "move_json",
     "preflight_json",
     "stale_note",
     "verdict_text",
@@ -225,4 +228,61 @@ def fleet_summary_json(summary: FleetKeySummary, notes: Sequence[str]) -> dict[s
         "stale_regions": _stale(summary.ages),
         "note": COVERAGE_CAVEAT,
         "notes": list(notes),
+    }
+
+
+def move_command(move: KeyMove) -> str:
+    """Return the command that moves a renumbered node's row.
+
+    Args:
+        move: The move.
+
+    Returns:
+        ``mesh db renumber OLD``: the new id is the one derived from the
+        row's recorded key, the same as the one heard.
+    """
+    return f"mesh db renumber {terminal_safe(move.old)}"
+
+
+def move_hint(move: KeyMove, name: str | None) -> str:
+    """Say in one line that one of our nodes came back under its key-derived id.
+
+    Args:
+        move: The move.
+        name: Our node's short name, when it has one.
+
+    Returns:
+        For example ``!cfa44f18 D0h4: now !08513d05 on firmware 2.8; run
+        `mesh db renumber cfa44f18```; for an unconfirmed move, ``may now
+        be`` and a reminder that a clone looks the same.
+    """
+    who = f"!{terminal_safe(move.old)}" + (f" {terminal_safe(name)}" if name else "")
+    new = f"!{terminal_safe(move.new)}"
+    if move.confirmed:
+        return f"{who}: now {new} on firmware 2.8; run `{move_command(move)}`"
+    return (
+        f"{who}: may now be {new} on firmware 2.8 (its old id was not heard, which a "
+        f"clone looks like too: check the device); run `{move_command(move)}`"
+    )
+
+
+def move_json(move: KeyMove, name: str | None) -> dict[str, object]:
+    """Render a move for ``--json``.
+
+    Args:
+        move: The move.
+        name: Our node's short name, when it has one.
+
+    Returns:
+        ``old``, ``new``, ``short_name``, ``confirmed``, ``last_heard``
+        (ISO-8601 UTC), ``regions`` and ``command``.
+    """
+    return {
+        "old": move.old,
+        "new": move.new,
+        "short_name": name or None,
+        "confirmed": move.confirmed,
+        "last_heard": iso(move.last_heard),
+        "regions": list(move.regions),
+        "command": move_command(move),
     }

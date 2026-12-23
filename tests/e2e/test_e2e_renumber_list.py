@@ -1,0 +1,299 @@
+"""``mesh db renumber`` without arguments: the nodes to renumber, from the stored key data.
+
+Offline and read-only: the list comes from what ``mesh network`` stored,
+nothing is fetched, and the database is never written.
+"""
+
+from __future__ import annotations
+
+import json
+from datetime import UTC, datetime
+from pathlib import Path
+from typing import TYPE_CHECKING, Final
+
+import pytest
+
+from meshprovision.cli import db_renumber_list
+from meshprovision.cli.db_renumber_list import NOT_HEARD_NOTE
+from meshprovision.crypto.keys import generate_keypair
+from meshprovision.crypto.redact import fingerprint
+from meshprovision.datasources.region_memo import REGION_MEMO_FILENAME, RegionMemo
+from meshprovision.db import pending_keys
+from meshprovision.db.keys import KeyRecord
+from meshprovision.db.nodes import NodeRecord
+from meshprovision.db.renumber import DerivedId, IdSource
+from meshprovision.db.schema import KeyOrigin, ManagementMode
+from meshprovision.health.history import DAY_SECONDS
+from meshprovision.network.keys import KEY_DIGEST_CHARS, KeySeen
+from meshprovision.network.keystore import KeyStore
+from meshprovision.network.store import NETWORK_DIRNAME
+from meshprovision.nodeid import NodeId, key_derived_id
+from tests.e2e.conftest import db_fingerprint, invoke
+from tests.e2e.key_fixtures import no_requests, seed_move, seed_region
+
+if TYPE_CHECKING:
+    from collections.abc import Callable
+
+    from click.testing import CliRunner
+
+    from meshprovision.crypto.keys import KeyPair
+
+pytestmark = pytest.mark.e2e
+
+_OLD: Final = NodeId.from_hex("cfa44f18")
+
+
+def _seed(seed_db: Callable[..., Path], keypair: KeyPair, *extra: NodeRecord) -> Path:
+    pub, priv = KeyRecord.for_keypair(_OLD.hex, keypair, origin=KeyOrigin.GENERATED)
+    return seed_db(
+        nodes=[
+            NodeRecord(node_id=_OLD.hex, short_name="D0h4", management=ManagementMode.TEMPLATE),
+            *extra,
+        ],
+        keys=[pub, priv],
+    )
+
+
+def _text(output: str) -> str:
+    return " ".join(output.split())
+
+
+def test_a_node_heard_on_its_key_derived_id_is_listed_with_the_command(
+    runner: CliRunner, env: dict[str, str], seed_db: Callable[..., Path], keypair: KeyPair
+) -> None:
+    db_path = _seed(seed_db, keypair)
+    new = key_derived_id(keypair.public)
+    seed_move(env, old=_OLD, new=new, public_key=keypair.public)
+    before = db_fingerprint(db_path)
+
+    with no_requests() as route:
+        result = invoke(runner, ["db", "renumber"], env)
+
+    assert result.exit_code == 0, result.stderr
+    text = _text(result.stderr)
+    assert (
+        f"!{_OLD.hex} D0h4: now {new.display} on firmware 2.8; run `mesh db renumber {_OLD.hex}`"
+    ) in text
+    assert ", PL)" in text
+    assert _text(NOT_HEARD_NOTE) in text
+    assert "Nothing to renumber" not in text
+    assert "key data is" not in text
+    assert not route.called
+    assert db_fingerprint(db_path) == before
+
+
+def test_the_json_lists_each_candidate_and_the_key_data(
+    runner: CliRunner, env: dict[str, str], seed_db: Callable[..., Path], keypair: KeyPair
+) -> None:
+    _seed(seed_db, keypair)
+    new = key_derived_id(keypair.public)
+    seed_move(env, old=_OLD, new=new, public_key=keypair.public)
+
+    result = invoke(runner, ["db", "renumber", "--json"], env)
+
+    assert result.exit_code == 0, result.stderr
+    document = json.loads(result.stdout)
+    (candidate,) = document["candidates"]
+    assert candidate["old"] == _OLD.hex
+    assert candidate["new"] == new.hex
+    assert candidate["short_name"] == "D0h4"
+    assert candidate["confirmed"] is True
+    assert candidate["regions"] == ["PL"]
+    assert candidate["command"] == f"mesh db renumber {_OLD.hex}"
+    assert candidate["refused"] is None
+    assert document["key_data"]["checked"] is True
+    assert document["key_data"]["error"] is None
+    assert [region["region"] for region in document["key_data"]["regions"]] == ["PL"]
+    assert document["key_data"]["regions"][0]["stale"] is False
+    assert keypair.public.hex() not in result.stdout
+
+
+def test_the_printed_command_moves_the_row_and_the_list_is_then_empty(
+    runner: CliRunner, env: dict[str, str], seed_db: Callable[..., Path], keypair: KeyPair
+) -> None:
+    _seed(seed_db, keypair)
+    new = key_derived_id(keypair.public)
+    seed_move(env, old=_OLD, new=new, public_key=keypair.public)
+
+    moved = invoke(runner, ["db", "renumber", _OLD.hex, "--yes"], env)
+    after = invoke(runner, ["db", "renumber"], env)
+
+    assert moved.exit_code == 0, moved.stderr
+    assert f"Renumbered {_OLD.display} to {new.display}." in moved.stderr
+    assert after.exit_code == 0, after.stderr
+    assert "Nothing to renumber." in after.stderr
+
+
+def test_without_key_data_it_says_so_and_lists_nothing(
+    runner: CliRunner, env: dict[str, str], seed_db: Callable[..., Path], keypair: KeyPair
+) -> None:
+    _seed(seed_db, keypair)
+
+    result = invoke(runner, ["db", "renumber"], env)
+    document = json.loads(invoke(runner, ["db", "renumber", "--json"], env).stdout)
+
+    assert result.exit_code == 0, result.stderr
+    text = _text(result.stderr)
+    assert "No `mesh network` key data is stored" in text
+    assert "Nothing to renumber." in text
+    assert document["candidates"] == []
+    assert document["key_data"]["checked"] is False
+
+
+def test_stored_key_data_without_a_move_lists_nothing_and_no_data_note(
+    runner: CliRunner, env: dict[str, str], seed_db: Callable[..., Path], keypair: KeyPair
+) -> None:
+    _seed(seed_db, keypair)
+    seed_region(env)
+
+    result = invoke(runner, ["db", "renumber"], env)
+
+    assert result.exit_code == 0, result.stderr
+    assert "Nothing to renumber." in result.stderr
+    assert "No `mesh network` key data" not in result.stderr
+
+
+def test_stale_key_data_is_named_with_its_age(
+    runner: CliRunner, env: dict[str, str], seed_db: Callable[..., Path], keypair: KeyPair
+) -> None:
+    _seed(seed_db, keypair)
+    seed_region(env, fetched_ago=9 * DAY_SECONDS)
+
+    result = invoke(runner, ["db", "renumber"], env)
+
+    document = json.loads(invoke(runner, ["db", "renumber", "--json"], env).stdout)
+
+    assert result.exit_code == 0, result.stderr
+    assert "PL key data is 9 days old: a move since then is not seen" in _text(result.stderr)
+    assert document["key_data"]["regions"][0]["stale"] is True
+
+
+def test_a_node_whose_old_id_was_never_heard_is_listed_as_unconfirmed(
+    runner: CliRunner, env: dict[str, str], seed_db: Callable[..., Path], keypair: KeyPair
+) -> None:
+    _seed(seed_db, keypair)
+    new = key_derived_id(keypair.public)
+    seed_move(env, old=_OLD, new=new, public_key=keypair.public, old_heard=False)
+
+    result = invoke(runner, ["db", "renumber", "--json"], env)
+    text = _text(invoke(runner, ["db", "renumber"], env).stderr)
+
+    assert json.loads(result.stdout)["candidates"][0]["confirmed"] is False
+    assert f"!{_OLD.hex} D0h4: may now be {new.display}" in text
+    assert "a clone looks like too" in text
+
+
+def test_a_candidate_the_guards_would_refuse_says_why_instead_of_a_command(
+    runner: CliRunner, env: dict[str, str], seed_db: Callable[..., Path], keypair: KeyPair
+) -> None:
+    new = key_derived_id(keypair.public)
+    archived = NodeRecord(node_id=new.hex, archived_at=datetime(2026, 1, 1, tzinfo=UTC))
+    _seed(seed_db, keypair, archived)
+    seed_move(env, old=_OLD, new=new, public_key=keypair.public)
+
+    result = invoke(runner, ["db", "renumber"], env)
+    document = json.loads(invoke(runner, ["db", "renumber", "--json"], env).stdout)
+
+    assert result.exit_code == 0, result.stderr
+    text = _text(result.stderr)
+    assert f"heard as {new.display} on firmware 2.8" in text
+    assert f"but a renumber is refused: Node {new.display} already has a row" in text
+    assert "run `mesh db renumber" not in text
+    assert document["candidates"][0]["refused"].startswith(f"Node {new.display} already has")
+
+
+@pytest.mark.parametrize("flag", ["--force", "--yes", "--discard-extra-content"])
+def test_a_moving_option_without_old_is_a_usage_error(
+    runner: CliRunner, env: dict[str, str], seed_db: Callable[..., Path], flag: str
+) -> None:
+    seed_db()
+
+    result = invoke(runner, ["db", "renumber", flag], env)
+
+    assert result.exit_code == 2
+    assert f"{flag} only applies to a move" in result.stderr
+
+
+def test_a_candidate_whose_new_id_holds_a_pending_keypair_is_refused(
+    runner: CliRunner, env: dict[str, str], seed_db: Callable[..., Path], keypair: KeyPair
+) -> None:
+    db_path = _seed(seed_db, keypair)
+    new = key_derived_id(keypair.public)
+    seed_move(env, old=_OLD, new=new, public_key=keypair.public)
+    pending_keys.write_pending(db_path, new, generate_keypair(), now=datetime.now(tz=UTC))
+
+    document = json.loads(invoke(runner, ["db", "renumber", "--json"], env).stdout)
+
+    assert "pending keypair is already filed" in document["candidates"][0]["refused"]
+
+
+def test_a_derived_id_other_than_the_one_heard_is_refused(
+    runner: CliRunner,
+    env: dict[str, str],
+    seed_db: Callable[..., Path],
+    keypair: KeyPair,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Only a digest collision gets here; the printed command must still be the one heard."""
+    _seed(seed_db, keypair)
+    new = key_derived_id(keypair.public)
+    seed_move(env, old=_OLD, new=new, public_key=keypair.public)
+    elsewhere = NodeId.from_hex("abcdef12")
+    monkeypatch.setattr(
+        db_renumber_list,
+        "derive_new_id",
+        lambda *_args, **_kwargs: DerivedId(elsewhere, IdSource.RECORDED_KEY),
+    )
+
+    document = json.loads(invoke(runner, ["db", "renumber", "--json"], env).stdout)
+
+    assert document["candidates"][0]["refused"] == (
+        f"the id derived from its recorded key is {elsewhere.display}, not {new.display}"
+    )
+
+
+def _remember_region(env: dict[str, str]) -> None:
+    memo = Path(env["MESHPROVISION_CACHE_DIR"]) / REGION_MEMO_FILENAME
+    RegionMemo(memo).remember(_OLD, "PL")
+
+
+def test_a_known_region_never_fetched_is_no_key_data(
+    runner: CliRunner, env: dict[str, str], seed_db: Callable[..., Path], keypair: KeyPair
+) -> None:
+    _seed(seed_db, keypair)
+    _remember_region(env)
+
+    document = json.loads(invoke(runner, ["db", "renumber", "--json"], env).stdout)
+
+    assert [region["fetched_at"] for region in document["key_data"]["regions"]] == [None]
+    assert document["key_data"]["checked"] is False
+
+
+def test_sightings_without_a_recorded_fetch_still_count_as_key_data(
+    runner: CliRunner, env: dict[str, str], seed_db: Callable[..., Path], keypair: KeyPair
+) -> None:
+    _seed(seed_db, keypair)
+    _remember_region(env)
+    now = datetime.now(tz=UTC).timestamp()
+    hour = int(now // 3600 * 3600)
+    digest = fingerprint(keypair.public, chars=KEY_DIGEST_CHARS)
+    directory = Path(env["MESHPROVISION_CACHE_DIR"]) / NETWORK_DIRNAME
+    KeyStore(directory).update("PL", [KeySeen("b0000001", digest, now - 60, now - 30, (hour,))])
+
+    document = json.loads(invoke(runner, ["db", "renumber", "--json"], env).stdout)
+
+    assert document["key_data"]["checked"] is True
+
+
+def test_a_region_of_ours_never_fetched_is_named_beside_one_that_was(
+    runner: CliRunner, env: dict[str, str], seed_db: Callable[..., Path], keypair: KeyPair
+) -> None:
+    _seed(seed_db, keypair)
+    _remember_region(env)
+    seed_region(env, "DE")
+
+    text = _text(invoke(runner, ["db", "renumber"], env).stderr)
+
+    assert "PL key data was never fetched (`mesh network keys` fetches it)." in text
+    assert "DE key data" not in text
+    assert "No `mesh network` key data" not in text
