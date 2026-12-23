@@ -2110,9 +2110,12 @@ them with care:
   equal to `OLD`, reserved (below 10, or `ffffffff`), already a row or
   holding key rows or a pending keypair (never overwritten: provision the
   device reporting `NEW` first); `OLD` archived. `OLD` without a row is
-  exit code 3, as for `forget`. Whenever `OLD`'s public key moved, it
-  reminds you to rename `OLD` in the template's `admin_nodes` too (the
-  template is not read). A region memo entry `NEW` already has that is
+  exit code 3, as for `forget`. Afterwards it reads the template (never
+  editing it): when its `admin_nodes` names `OLD`, which now names no key
+  row, it says `Template PATH names OLD in admin_nodes: change it to NEW.`;
+  when it loads and does not, nothing; when there is none or it does not
+  load, it reminds you to rename `OLD` in `admin_nodes` whenever `OLD`'s
+  public key moved. A region memo entry `NEW` already has that is
   newer than `OLD`'s is kept.
   `renumber` with no argument changes nothing: it lists the nodes to
   renumber, from the key data `mesh network` stored (offline, nothing is
@@ -2133,7 +2136,9 @@ them with care:
   `--json`: `old`, `new`, `derived_from` (`recorded-key` or
   `pending-keypair` when `NEW` was left out, else `null`), `keys`,
   `referencing` (the rows whose references changed), `note`, `pending_keypair` (its new path or
-  `null`), `region_memo` (the region moved or `null`), `health_history`
+  `null`), `region_memo` (the region moved or `null`), `template_admin_nodes`
+  (whether the template's `admin_nodes` names `OLD`, `null` when it was not
+  read), `health_history`
   (`moved`, `kept`, `failed`, or `null` with no history to move) and
   `discarded_extra_content`.
 

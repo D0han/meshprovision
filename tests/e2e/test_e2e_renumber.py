@@ -105,8 +105,10 @@ def test_db_renumber_moves_the_row_keys_references_pending_keypair_and_region_me
 
     assert result.exit_code == 0, result.stderr
     assert f"Renumbered {_OLD.display} to {new.display}." in result.stderr
-    assert "admin_nodes names deadbe01" in result.stderr
+    # The template loads and its admin_nodes does not name the old id.
+    assert "admin_nodes" not in result.stderr
     document = json.loads(result.stdout)
+    assert document["template_admin_nodes"] is False
     assert document["old"] == _OLD.hex
     assert document["new"] == new.hex
     assert document["keys"] == [f"{new.hex}_pub", f"{new.hex}_priv"]
@@ -750,15 +752,20 @@ def test_a_fresh_key_avoids_an_id_that_only_owns_key_rows(
     assert seen == [frozenset({NodeId.from_hex("cafe0002")})]
 
 
-def test_db_renumber_reminds_about_admin_nodes_whenever_the_public_key_moved(
-    runner: CliRunner, env: dict[str, str], seed_db: Callable[..., Path], keypair: KeyPair
+def test_db_renumber_without_a_template_reminds_about_admin_nodes_when_the_key_moved(
+    runner: CliRunner,
+    env: dict[str, str],
+    seed_db: Callable[..., Path],
+    keypair: KeyPair,
+    tmp_path: Path,
 ) -> None:
-    """No other row references the key yet: the template may still name it."""
+    """No template to read, no other row references the key yet: the template may name it."""
     pub, priv = KeyRecord.for_keypair(_OLD.hex, keypair, origin=KeyOrigin.GENERATED)
     seed_db(
         nodes=[NodeRecord(node_id=_OLD.hex, management=ManagementMode.TEMPLATE)], keys=[pub, priv]
     )
     new = key_derived_id(keypair.public)
+    env = {**env, "MESHPROVISION_TEMPLATE_PATH": str(tmp_path / "missing.yaml")}
 
     result = invoke(runner, ["db", "renumber", _OLD.hex, new.hex, "--yes"], env)
 
@@ -768,9 +775,11 @@ def test_db_renumber_reminds_about_admin_nodes_whenever_the_public_key_moved(
 
 
 def test_db_renumber_without_a_public_key_gives_no_admin_nodes_reminder(
-    runner: CliRunner, env: dict[str, str], seed_db: Callable[..., Path]
+    runner: CliRunner, env: dict[str, str], seed_db: Callable[..., Path], tmp_path: Path
 ) -> None:
+    """No template to read either: only a key that moved makes the general reminder."""
     seed_db(nodes=[NodeRecord(node_id=_OLD.hex, management=ManagementMode.TEMPLATE)])
+    env = {**env, "MESHPROVISION_TEMPLATE_PATH": str(tmp_path / "missing.yaml")}
 
     result = invoke(runner, ["db", "renumber", _OLD.hex, "cafe0002", "--force", "--yes"], env)
 

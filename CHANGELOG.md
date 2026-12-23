@@ -528,6 +528,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- `mesh db renumber` reads the template after the move and says definitively
+  whether its `admin_nodes` names the old id (`Template PATH names OLD in
+  admin_nodes: change it to NEW.`), or nothing when it does not; the
+  general reminder remains only when there is no template or it does not
+  load. The template is never edited. `--json` adds `template_admin_nodes`.
 - A renumbered node keeps its `mesh health` history: `mesh db renumber`, and
   `mesh provision` when the database follows a firmware 2.8 renumber, move
   the history file to the new id after the save (`Health history moved to

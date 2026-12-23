@@ -31,7 +31,13 @@ from meshprovision.cli.db_renumber_list import list_candidates
 from meshprovision.cli.help_format import MeshCommand
 from meshprovision.cli.renumber_follow import follow_renumber
 from meshprovision.db import pending_keys
-from meshprovision.db.renumber import DerivedId, check_renumber, derive_new_id, renumber_rows
+from meshprovision.db.renumber import (
+    DerivedId,
+    Renumbered,
+    check_renumber,
+    derive_new_id,
+    renumber_rows,
+)
 from meshprovision.db.schema import KeyType, ref_for
 from meshprovision.errors import AtomicWriteError
 from meshprovision.health.store import HistoryMove
@@ -74,6 +80,32 @@ def _question(old: NodeId, new: NodeId, derived: DerivedId | None) -> str:
     )
 
 
+def _admin_nodes_hint(ctx: CliContext, moved: Renumbered) -> bool | None:
+    """Say whether the template's ``admin_nodes`` names the old id, which now names no key.
+
+    The template is read, never edited. When it does not load (or there
+    is none), the hint is the general one, given whenever the node's
+    public key moved.
+
+    Returns:
+        Whether ``admin_nodes`` names the old id; ``None`` when the
+        template was not read.
+    """
+    old, new = moved.old, moved.new
+    template = ctx.read_template_quietly()
+    if template is None:
+        if moved.referencing or ref_for(new.hex, KeyType.ADMIN_PUBLIC) in moved.keys:
+            ctx.info(f"If your template's admin_nodes names {old.hex}, change it to {new.hex}.")
+        return None
+    if old.hex not in template.admin_nodes:
+        return False
+    ctx.warn(
+        f"Template {ctx.settings.template_path} names {old.hex} in admin_nodes: "
+        f"change it to {new.hex}."
+    )
+    return True
+
+
 @click.command(name="renumber", cls=MeshCommand, context_settings=CONTEXT_SETTINGS)
 @click.argument("old", required=False, callback=node_id_callback)
 @click.argument("new", required=False, callback=node_id_callback)
@@ -107,9 +139,10 @@ def db_renumber(
     left), unless ``--force``. Without NEW, that derived id is used. The
     row gets a note saying which id it had until today. The pending-keypair
     file, the lorastats region memo and the health history follow (a
-    history NEW already has is kept). Without OLD, lists the nodes the stored mesh network key
-    data shows on their key-derived id, with the command to run for each,
-    and changes nothing.
+    history NEW already has is kept). Afterwards it says whether the
+    template's admin_nodes names OLD (never editing it). Without OLD, lists
+    the nodes the stored mesh network key data shows on their key-derived
+    id, with the command to run for each, and changes nothing.
 
     Args:
         ctx: The shared CLI context, injected by :data:`~meshprovision.
@@ -173,10 +206,7 @@ def db_renumber(
         ctx.info(f"Keys: {', '.join(moved.keys)}.")
     if moved.referencing:
         ctx.info(f"Admin key references rewritten on: {', '.join(moved.referencing)}.")
-    if moved.referencing or ref_for(new.hex, KeyType.ADMIN_PUBLIC) in moved.keys:
-        # The template is not loaded: whenever the node's public key moved,
-        # an admin_nodes entry naming it would now name nothing.
-        ctx.info(f"If your template's admin_nodes names {old.hex}, change it to {new.hex}.")
+    in_template = _admin_nodes_hint(ctx, moved)
     if pending_path is not None:
         ctx.info(f"Pending keypair moved to {pending_path}.")
     if json_output:
@@ -190,6 +220,7 @@ def db_renumber(
                 "note": moved.note,
                 "pending_keypair": str(pending_path) if pending_path is not None else None,
                 "region_memo": followed.region,
+                "template_admin_nodes": in_template,
                 "health_history": None
                 if followed.history in (None, HistoryMove.NOTHING)
                 else followed.history.value,
