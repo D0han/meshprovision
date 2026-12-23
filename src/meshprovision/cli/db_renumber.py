@@ -26,7 +26,7 @@ from meshprovision.cli.db_discard import discard_extra_content_option, discarded
 from meshprovision.cli.help_format import MeshCommand
 from meshprovision.datasources.region_memo import REGION_MEMO_FILENAME, RegionMemo
 from meshprovision.db import pending_keys
-from meshprovision.db.renumber import check_renumber, renumber_rows
+from meshprovision.db.renumber import DerivedId, check_renumber, derive_new_id, renumber_rows
 from meshprovision.db.schema import KeyType, ref_for
 from meshprovision.errors import AtomicWriteError
 
@@ -52,9 +52,25 @@ def _move_pending(ctx: CliContext, db_path: Path, old: NodeId, new: NodeId) -> P
         return None
 
 
+def _question(old: NodeId, new: NodeId, derived: DerivedId | None) -> str:
+    """Ask to move ``old`` to ``new``, naming the evidence when ``new`` was derived."""
+    evidence = (
+        ""
+        if derived is None
+        else (
+            f" {new.display} is the id firmware 2.8 derives from {old.display}'s "
+            f"{derived.source.label}."
+        )
+    )
+    return (
+        f"Move {old.display}'s row, keys and key references to {new.display}?{evidence} "
+        "Do this only for the same device, now reporting the new id."
+    )
+
+
 @click.command(name="renumber", cls=MeshCommand, context_settings=CONTEXT_SETTINGS)
 @click.argument("old", callback=node_id_callback)
-@click.argument("new", callback=node_id_callback)
+@click.argument("new", required=False, callback=node_id_callback)
 @click.option(
     "--force",
     is_flag=True,
@@ -72,7 +88,7 @@ def db_renumber(
     ctx: CliContext,
     *,
     old: NodeId,
-    new: NodeId,
+    new: NodeId | None,
     force: bool,
     yes: bool,
     discard_extra_content: bool,
@@ -82,15 +98,16 @@ def db_renumber(
 
     NEW must be the id firmware >= 2.8 derives from OLD's recorded public
     key (or from the pending keypair an interrupted ``mesh provision``
-    left), unless ``--force``. The row gets a note saying which id it had
-    until today. The pending-keypair file and the lorastats region memo
-    follow; the health history stays under OLD.
+    left), unless ``--force``. Without NEW, that derived id is used. The
+    row gets a note saying which id it had until today. The pending-keypair
+    file and the lorastats region memo follow; the health history stays
+    under OLD.
 
     Args:
         ctx: The shared CLI context, injected by :data:`~meshprovision.
             cli.common.pass_cli`.
         old: The node id whose row moves.
-        new: The node id it moves to.
+        new: The node id it moves to, ``None`` to derive it from OLD's key.
         force: Whether to skip the key-derived-id proof, from ``--force``.
         yes: Whether to assume yes to the confirmation, from ``-y``/``--yes``.
         discard_extra_content: Whether to save over content mesh does not
@@ -105,20 +122,21 @@ def db_renumber(
     ctx = ctx.with_assume_yes(yes)
     with ctx.open_database(for_write=True, discard_extra_content=discard_extra_content) as db:
         pending = pending_keys.load_pending(db.path, old)
+        pending_public = pending.public if pending is not None else None
+        derived = None
+        if new is None:
+            derived = derive_new_id(db.nodes, db.keys, old=old, pending_public=pending_public)
+            new = derived.new
         check_renumber(
             db.nodes,
             db.keys,
             old=old,
             new=new,
-            pending_public=pending.public if pending is not None else None,
+            pending_public=pending_public,
             new_has_pending=pending_keys.load_pending(db.path, new) is not None,
             force=force,
         )
-        question = (
-            f"Move {old.display}'s row, keys and key references to {new.display}? "
-            "Do this only for the same device, now reporting the new id."
-        )
-        if not ctx.confirm(question, default=False):
+        if not ctx.confirm(_question(old, new, derived), default=False):
             raise click.Abort()
         moved = renumber_rows(db.nodes, db.keys, old=old, new=new, now=datetime.now(tz=UTC))
         db.db.save()
@@ -147,6 +165,7 @@ def db_renumber(
             {
                 "old": old.hex,
                 "new": new.hex,
+                "derived_from": None if derived is None else derived.source.value,
                 "keys": list(moved.keys),
                 "referencing": list(moved.referencing),
                 "note": moved.note,

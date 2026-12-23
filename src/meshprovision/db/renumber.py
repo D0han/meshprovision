@@ -29,6 +29,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from datetime import UTC, datetime
+from enum import StrEnum
 from typing import TYPE_CHECKING, Final, NoReturn
 
 from meshprovision.db.keys import KeyRecord, KeyRepository
@@ -42,10 +43,13 @@ if TYPE_CHECKING:
 
 __all__ = [
     "NOTE_SEPARATOR",
+    "DerivedId",
+    "IdSource",
     "Renumbered",
     "append_note",
     "check_new_id",
     "check_renumber",
+    "derive_new_id",
     "renumber_note",
     "renumber_rows",
 ]
@@ -114,9 +118,119 @@ def _own_refs(node: NodeId) -> tuple[str, ...]:
     return tuple(ref_for(node.hex, key_type) for key_type in KeyType)
 
 
-def _refuse(message: str, *, old: NodeId, new: NodeId, hint: str | None = None) -> NoReturn:
-    """Raise :class:`RenumberRefusedError` for ``old`` -> ``new``."""
-    raise RenumberRefusedError(message, old=old.display, new=new.display, hint=hint)
+def _refuse(message: str, *, old: NodeId, new: NodeId | None, hint: str | None = None) -> NoReturn:
+    """Raise :class:`RenumberRefusedError` for ``old`` -> ``new`` (``""`` when not known)."""
+    raise RenumberRefusedError(
+        message, old=old.display, new="" if new is None else new.display, hint=hint
+    )
+
+
+def _check_not_archived(nodes: NodeRepository, *, old: NodeId, new: NodeId | None) -> None:
+    """Refuse an archived ``old`` row; raise :class:`NodeNotFoundError` for a missing one."""
+    if nodes.get(old).is_archived:
+        _refuse(
+            f"Node {old.display} was archived via `mesh db forget`.",
+            old=old,
+            new=new,
+            hint=ARCHIVED_NODE_HINT,
+        )
+
+
+class IdSource(StrEnum):
+    """Which key :func:`derive_new_id` derived the new id from."""
+
+    RECORDED_KEY = "recorded-key"
+    PENDING_KEYPAIR = "pending-keypair"
+
+    @property
+    def label(self) -> str:
+        """The key's name in a sentence: ``recorded key`` or ``pending keypair``."""
+        return self.value.replace("-", " ")
+
+
+@dataclass(frozen=True, slots=True)
+class DerivedId:
+    """The id firmware 2.8 gives a node, worked out from a key it is known to hold.
+
+    Attributes:
+        new: The key-derived id.
+        source: The key it is derived from.
+    """
+
+    new: NodeId
+    source: IdSource
+
+
+def derive_new_id(
+    nodes: NodeRepository,
+    keys: KeyRepository,
+    *,
+    old: NodeId,
+    pending_public: bytes | None = None,
+) -> DerivedId:
+    """Work out the id firmware 2.8 gives ``old``'s node, for ``mesh db renumber OLD``.
+
+    The id is derived (:func:`~meshprovision.nodeid.key_derived_id`) from
+    ``old``'s recorded public key, or, without one, from the pending
+    keypair an interrupted ``mesh provision`` left for it. Only the
+    derivation is checked here; :func:`check_renumber` still applies every
+    guard to the id returned.
+
+    Args:
+        nodes: The node repository.
+        keys: The key repository.
+        old: The id whose row is to move.
+        pending_public: The public half of ``old``'s pending keypair, if any.
+
+    Returns:
+        The derived id and the key it comes from.
+
+    Raises:
+        NodeNotFoundError: If ``old`` has no row.
+        RenumberRefusedError: If ``old``'s row is archived; if it has
+            neither a recorded public key nor a pending keypair; if the two
+            derive different ids (the device may hold either); or if the
+            derived id is ``old`` itself (nothing to renumber).
+    """
+    _check_not_archived(nodes, old=old, new=None)
+    stored = keys.find(ref_for(old.hex, KeyType.ADMIN_PUBLIC))
+    recorded = None if stored is None else key_derived_id(stored.material())
+    pending = None if pending_public is None else key_derived_id(pending_public)
+    if recorded is not None and pending is not None and recorded != pending:
+        _refuse(
+            f"{old.display}'s recorded key derives {recorded.display}, but the pending keypair "
+            f"an interrupted `mesh provision` left for it derives {pending.display}; the device "
+            "may hold either.",
+            old=old,
+            new=None,
+            hint=(
+                f"Name the id the device now reports: `mesh db renumber {old.hex} "
+                f"{recorded.hex}` or `mesh db renumber {old.hex} {pending.hex}`."
+            ),
+        )
+    if recorded is not None:
+        derived = DerivedId(recorded, IdSource.RECORDED_KEY)
+    elif pending is not None:
+        derived = DerivedId(pending, IdSource.PENDING_KEYPAIR)
+    else:
+        _refuse(
+            f"{old.display} has no recorded public key (nor a pending keypair), so the id "
+            "firmware 2.8 derives for it is not known.",
+            old=old,
+            new=None,
+            hint=(
+                "Name the id the device now reports, after checking it is the same "
+                f"hardware: `mesh db renumber {old.hex} NEW --force`."
+            ),
+        )
+    if derived.new == old:
+        _refuse(
+            f"{old.display} is already at its key-derived id (firmware 2.8 derives "
+            f"{old.display} from its {derived.source.label}): nothing to renumber.",
+            old=old,
+            new=old,
+        )
+    return derived
 
 
 def check_renumber(
@@ -151,13 +265,7 @@ def check_renumber(
             derived from ``pending_public`` or from ``old``'s recorded
             public key (which no other node row may hold).
     """
-    if nodes.get(old).is_archived:
-        _refuse(
-            f"Node {old.display} was archived via `mesh db forget`.",
-            old=old,
-            new=new,
-            hint=ARCHIVED_NODE_HINT,
-        )
+    _check_not_archived(nodes, old=old, new=new)
     check_new_id(nodes, keys, old=old, new=new)
     if new_has_pending:
         _refuse(

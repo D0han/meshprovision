@@ -9,6 +9,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- `mesh db renumber OLD` without `NEW`: the new id is the one firmware 2.8
+  derives from `OLD`'s recorded public key (or its pending keypair), so the
+  id a node came back under after an upgrade need not be looked up by hand.
+  The confirmation names that evidence; `--json` adds `derived_from`.
+  Refused when `OLD` has no key to derive from, when its recorded key and
+  pending keypair disagree, or when it is already at its key-derived id.
 - `mesh network keys` with two or more regions adds an `Across regions:` section
   (and `cross_region` in `--json`, each finding with the per-region fields
   and its `regions`): the regions' sightings pooled, so one key

@@ -17,8 +17,11 @@ from meshprovision.db.nodes import NodeRecord, NodeRepository
 from meshprovision.db.ods import OdsDatabase
 from meshprovision.db.renumber import (
     NOTE_SEPARATOR,
+    DerivedId,
+    IdSource,
     append_note,
     check_renumber,
+    derive_new_id,
     renumber_note,
     renumber_rows,
 )
@@ -361,3 +364,110 @@ def test_a_pending_keypair_under_the_new_id_is_refused_even_with_force(
     assert "pending keypair is already filed" in error.message
     assert error.hint is not None
     assert "mesh provision" in error.hint
+
+
+def _not_derived(
+    nodes: NodeRepository, keys: KeyRepository, old: NodeId = _OLD, **kwargs: object
+) -> RenumberRefusedError:
+    with pytest.raises(RenumberRefusedError) as caught:
+        derive_new_id(nodes, keys, old=old, **kwargs)  # type: ignore[arg-type]
+    assert caught.value.old == old.display
+    return caught.value
+
+
+def test_derive_new_id_takes_the_id_of_the_recorded_key(
+    nodes: NodeRepository, keys: KeyRepository, keypair: KeyPair
+) -> None:
+    _seed_node(nodes, keys, _OLD, keypair)
+
+    derived = derive_new_id(nodes, keys, old=_OLD)
+
+    assert derived == DerivedId(key_derived_id(keypair.public), IdSource.RECORDED_KEY)
+    assert derived.source.label == "recorded key"
+
+
+def test_derive_new_id_without_a_recorded_key_takes_the_pending_keypair_s(
+    nodes: NodeRepository, keys: KeyRepository, keypair: KeyPair
+) -> None:
+    _seed_node(nodes, keys, _OLD, None)
+
+    derived = derive_new_id(nodes, keys, old=_OLD, pending_public=keypair.public)
+
+    assert derived == DerivedId(key_derived_id(keypair.public), IdSource.PENDING_KEYPAIR)
+    assert derived.source.label == "pending keypair"
+
+
+def test_derive_new_id_with_a_pending_keypair_of_the_recorded_key_is_the_recorded_key_s(
+    nodes: NodeRepository, keys: KeyRepository, keypair: KeyPair
+) -> None:
+    _seed_node(nodes, keys, _OLD, keypair)
+
+    derived = derive_new_id(nodes, keys, old=_OLD, pending_public=keypair.public)
+
+    assert derived.source is IdSource.RECORDED_KEY
+
+
+def test_derive_new_id_refuses_a_pending_keypair_deriving_another_id_naming_both(
+    nodes: NodeRepository,
+    keys: KeyRepository,
+    keypair: KeyPair,
+    keypair_factory: Callable[[], KeyPair],
+) -> None:
+    _seed_node(nodes, keys, _OLD, keypair)
+    pending = keypair_factory()
+    recorded, other = key_derived_id(keypair.public), key_derived_id(pending.public)
+
+    error = _not_derived(nodes, keys, pending_public=pending.public)
+
+    assert error.new == ""
+    assert f"recorded key derives {recorded.display}" in error.message
+    assert f"derives {other.display}" in error.message
+    assert error.hint is not None
+    assert f"`mesh db renumber {_OLD.hex} {recorded.hex}`" in error.hint
+    assert f"`mesh db renumber {_OLD.hex} {other.hex}`" in error.hint
+
+
+def test_derive_new_id_without_any_key_is_refused_naming_the_forced_command(
+    nodes: NodeRepository, keys: KeyRepository
+) -> None:
+    _seed_node(nodes, keys, _OLD, None)
+
+    error = _not_derived(nodes, keys)
+
+    assert error.new == ""
+    assert "has no recorded public key (nor a pending keypair)" in error.message
+    assert error.hint is not None
+    assert f"`mesh db renumber {_OLD.hex} NEW --force`" in error.hint
+
+
+@pytest.mark.parametrize("pending", [False, True], ids=["recorded", "pending"])
+def test_derive_new_id_refuses_a_node_already_at_its_key_derived_id(
+    nodes: NodeRepository, keys: KeyRepository, keypair: KeyPair, *, pending: bool
+) -> None:
+    old = key_derived_id(keypair.public)
+    _seed_node(nodes, keys, old, None if pending else keypair)
+
+    error = _not_derived(nodes, keys, old, pending_public=keypair.public if pending else None)
+
+    assert error.new == old.display
+    assert "already at its key-derived id" in error.message
+    assert "nothing to renumber" in error.message
+    assert ("pending keypair" if pending else "recorded key") in error.message
+
+
+def test_derive_new_id_refuses_an_archived_row_before_looking_at_its_keys(
+    nodes: NodeRepository, keys: KeyRepository
+) -> None:
+    _seed_node(nodes, keys, _OLD, None, archived_at=_EARLIER)
+
+    error = _not_derived(nodes, keys)
+
+    assert "archived" in error.message
+    assert error.new == ""
+
+
+def test_derive_new_id_of_a_missing_row_is_not_found(
+    nodes: NodeRepository, keys: KeyRepository
+) -> None:
+    with pytest.raises(NodeNotFoundError):
+        derive_new_id(nodes, keys, old=_OLD)

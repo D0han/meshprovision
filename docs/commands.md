@@ -1968,6 +1968,7 @@ mesh db restore --known-good
 mesh db list
 mesh db list --json
 mesh db forget deadbe01
+mesh db renumber deadbe01
 mesh db renumber deadbe01 3a7c19e2
 ```
 
@@ -2057,8 +2058,15 @@ them with care:
   count, unlike every other field on the row). There is currently no
   CLI command to un-archive a node; the hint on a refused command names
   the manual workaround (edit the `archived_at` cell by hand).
-- `renumber OLD NEW` moves a node's row to the id its firmware now
-  reports. Firmware >= 2.8 derives a node's id from its public key
+- `renumber OLD [NEW]` moves a node's row to the id its firmware now
+  reports. Without `NEW` it is the id firmware 2.8 derives from `OLD`'s
+  recorded public key (or, with none, from the pending keypair an
+  interrupted `mesh provision` left for `OLD`), and the confirmation says
+  so (`!NEW is the id firmware 2.8 derives from !OLD's recorded key.`).
+  Refused (exit code 4) when `OLD` has neither, when the two derive
+  different ids (name the one the device reports), or when the derived
+  id is `OLD` itself (`already at its key-derived id`); every guard below
+  applies to the derived id as to a named one. Firmware >= 2.8 derives a node's id from its public key
   (`crc32(public key)`, see
   [Firmware 2.8 and beyond](firmware-compatibility.md)): a node upgraded
   from 2.7 comes back under a new id on its first 2.8 boot, and a 2.8
@@ -2085,8 +2093,9 @@ them with care:
   reminds you to rename `OLD` in the template's `admin_nodes` too (the
   template is not read). A region memo entry `NEW` already has that is
   newer than `OLD`'s is kept.
-  `--json`: `old`, `new`, `keys`, `referencing` (the rows whose
-  references changed), `note`, `pending_keypair` (its new path or
+  `--json`: `old`, `new`, `derived_from` (`recorded-key` or
+  `pending-keypair` when `NEW` was left out, else `null`), `keys`,
+  `referencing` (the rows whose references changed), `note`, `pending_keypair` (its new path or
   `null`), `region_memo` (the region moved or `null`) and
   `discarded_extra_content`.
 
