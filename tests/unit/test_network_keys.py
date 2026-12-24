@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import zlib
+from typing import Final
 
 import pytest
 
@@ -684,3 +685,75 @@ def test_coverage_without_a_node_list() -> None:
     scan = scan_keys((_seen("a"),), (), start=_START)
 
     assert coverage(scan, None) == KeyCoverage(with_key=1, listed=None, listed_visible=None)
+
+
+_DAY: Final = 24 * HOUR_SECONDS
+_ANOTHER: Final = "sha256:" + "9" * 16
+
+
+def test_our_node_heard_long_before_and_after_its_derived_id_is_not_late() -> None:
+    """rs88 S1: our node's latest sighting dates the silence, not its earliest."""
+    new = _seen_at("b", _H - 5 * _DAY, _H)
+    new = KeySeen("b", _DIGEST, new.first, new.last, new.hours, derived=True)
+    long_before = _seen_at("a", _H - 15 * _DAY, _H - 14 * _DAY, digest=_ANOTHER)
+    after = _seen_at("a", _H - 2 * _DAY, _H - _DAY)
+
+    scan = scan_keys((long_before, after, new), (FleetKey("a", _DIGEST),), start=_START)
+
+    assert [(f.kind, f.unheard, f.late) for f in scan.findings] == [
+        (FindingKind.OUR_KEY_ELSEWHERE, False, False)
+    ]
+
+
+def test_a_short_window_does_not_make_our_key_on_its_derived_id_late() -> None:
+    """rs88 S2: judged on the stored sightings, not the window's clipped first sighting."""
+    new = KeySeen("b", _DIGEST, _H - 30 * _DAY, _H, (_H - 30 * _DAY, _H), derived=True)
+    mine = _seen_at("a", _H - 31 * _DAY, _H - 29 * _DAY)
+
+    scan = scan_keys((mine, new), (FleetKey("a", _DIGEST),), start=NOW - 7 * _DAY)
+
+    assert [(f.kind, f.unheard, f.late) for f in scan.findings] == [
+        (FindingKind.OUR_KEY_ELSEWHERE, False, False)
+    ]
+
+
+def test_our_node_heard_only_before_the_window_is_late_not_unheard() -> None:
+    """rs88 S3: a stored sighting outside ``--days`` still counts as our node heard."""
+    mine = _seen_at("a", _H - 29 * _DAY, _H - 28 * _DAY)
+    new = KeySeen("b", _DIGEST, _H - 2 * _DAY, _H, (_H,), derived=True)
+
+    scan = scan_keys((mine, new), (FleetKey("a", _DIGEST),), start=NOW - 7 * _DAY)
+
+    assert "a" not in scan.fleet_seen
+    assert [(f.kind, f.unheard, f.late) for f in scan.findings] == [
+        (FindingKind.OUR_KEY_ELSEWHERE, False, True)
+    ]
+
+
+def test_our_derived_row_never_heard_with_its_key_on_another_id_is_critical() -> None:
+    """rs88 S4: no sighting of ours to date a move from: critical, and no crash."""
+    ours = key_derived_id(_KEY).hex
+    other = _seen_at("a", _H - 2 * _DAY, _H - _DAY)
+
+    scan = scan_keys((other,), (fleet_key(ours, _KEY),), start=_START)
+
+    assert [(f.kind, f.severity, f.nodes) for f in scan.findings] == [
+        (FindingKind.OUR_KEY_ELSEWHERE, Severity.CRITICAL, (ours, "a"))
+    ]
+
+
+@pytest.mark.parametrize(("other_last", "found"), [(50.0, True), (5.0, False)])
+def test_another_key_is_old_only_when_heard_before_our_key_first_was(
+    other_last: float, found: bool
+) -> None:
+    """rs88 S5: our key first heard at 10 s (and again from 100 s): the earliest sighting counts."""
+    base = _H - 3 * HOUR_SECONDS
+    ours = (
+        KeySeen("a", _DIGEST, base + 10, base + 20, (floor_hour(base),)),
+        KeySeen("a", _DIGEST, base + 100, base + 200, (floor_hour(base),)),
+    )
+    other = KeySeen("a", _ANOTHER, base, base + other_last, (floor_hour(base),))
+
+    scan = scan_keys((*ours, other), (FleetKey("a", _DIGEST),), start=_START)
+
+    assert [f.kind for f in scan.findings] == ([FindingKind.OUR_ID_OTHER_KEY] if found else [])
