@@ -253,26 +253,35 @@ def move_command(move: KeyMove) -> str:
     return f"mesh db renumber {terminal_safe(move.old)}"
 
 
-def move_hint(move: KeyMove, name: str | None) -> str:
+def move_hint(move: KeyMove, name: str | None, heard: str | None = None) -> str:
     """Say in one line that one of our nodes came back under its key-derived id.
 
     Args:
         move: The move.
         name: Our node's short name, when it has one.
+        heard: When and where the new id was heard, said in brackets
+            when given (``mesh db renumber``'s list).
 
     Returns:
         For example ``!cfa44f18 D0h4: now !08513d05 on firmware 2.8; run
         `mesh db renumber cfa44f18```; for an unconfirmed move, ``may now
-        be`` and a reminder that a clone looks the same.
+        be`` and a reminder that a clone looks the same; for a move
+        ``mesh db renumber`` would refuse, why instead of the command.
     """
     who = f"!{terminal_safe(move.old)}" + (f" {terminal_safe(name)}" if name else "")
     new = f"!{terminal_safe(move.new)}"
+    when = "" if heard is None else f" ({heard})"
+    if move.refused is not None:
+        return (
+            f"{who}: heard as {new} on firmware 2.8{when}, but a renumber is refused: "
+            f"{terminal_safe(move.refused)}"
+        )
     if move.confirmed:
-        return f"{who}: now {new} on firmware 2.8; run `{move_command(move)}`"
+        return f"{who}: now {new} on firmware 2.8; run `{move_command(move)}`{when}"
     return (
         f"{who}: may now be {new} on firmware 2.8 (its old id was not heard in the week "
         f"before {new} was, which a clone looks like too: check the device); "
-        f"run `{move_command(move)}`"
+        f"run `{move_command(move)}`{when}"
     )
 
 
@@ -285,7 +294,8 @@ def move_json(move: KeyMove, name: str | None) -> dict[str, object]:
 
     Returns:
         ``old``, ``new``, ``short_name``, ``confirmed``, ``last_heard``
-        (ISO-8601 UTC), ``regions`` and ``command``.
+        (ISO-8601 UTC), ``regions``, ``command`` and ``refused`` (why
+        ``command`` would be refused, else ``None``).
     """
     return {
         "old": move.old,
@@ -295,6 +305,7 @@ def move_json(move: KeyMove, name: str | None) -> dict[str, object]:
         "last_heard": iso(move.last_heard),
         "regions": list(move.regions),
         "command": move_command(move),
+        "refused": move.refused,
     }
 
 

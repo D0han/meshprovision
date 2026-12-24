@@ -13,7 +13,11 @@ are summed (:func:`~meshprovision.network.keycheck.summarize_fleet`).
 **Renumber hints** (:func:`stored_key_moves`, for ``mesh db renumber``
 without arguments and ``mesh status``): the same scans over what is
 stored, never fetched, read for our nodes heard on their firmware 2.8
-key-derived id (:func:`~meshprovision.network.keycheck.key_moves`).
+key-derived id (:func:`~meshprovision.network.keycheck.key_moves`). Each
+move, there and in the fleet key summary, is checked with the guards
+``mesh db renumber OLD`` applies (:func:`renumber_refusal`, on the
+database already loaded for the fleet), so a hint never names a command
+that would be refused.
 
 Strictly read-only toward the database: the only files written are the
 network stores in the trusted cache directory (and none by the renumber
@@ -33,12 +37,17 @@ from typing import TYPE_CHECKING
 from meshprovision.cache.http import check_cache_root
 from meshprovision.crypto.known_bad_keys import load_known_bad_keys
 from meshprovision.datasources.region_memo import REGION_MEMO_FILENAME, RegionMemo
-from meshprovision.errors import SettingsError
+from meshprovision.db import pending_keys
+from meshprovision.db.keys import KeyRepository
+from meshprovision.db.nodes import NodeRepository
+from meshprovision.db.ods import OdsDatabase
+from meshprovision.db.renumber import check_renumber, derive_new_id
+from meshprovision.errors import DbError, SettingsError
 from meshprovision.health.history import DAY_SECONDS
 from meshprovision.network.keycheck import FleetKeySummary, KeyMove, key_moves, summarize_fleet
 from meshprovision.network.keydata import KeyData, load_key_data
 from meshprovision.network.keys import KeyScan, scan_keys
-from meshprovision.network.report import DEFAULT_KEYS_DAYS, FleetNode, load_fleet
+from meshprovision.network.report import DEFAULT_KEYS_DAYS, FleetNode, fleet_of
 from meshprovision.network.store import NETWORK_DIRNAME
 from meshprovision.nodeid import NodeId
 from meshprovision.termsafe import terminal_safe
@@ -46,12 +55,13 @@ from meshprovision.termsafe import terminal_safe
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterable, Mapping
     from contextlib import AbstractContextManager
+    from pathlib import Path
 
     from meshprovision.cache.http import CachedHTTPClient
     from meshprovision.config.settings import Settings
     from meshprovision.network.freshness import RegionAge
 
-__all__ = ["StoredMoves", "fleet_key_summary", "stored_key_moves"]
+__all__ = ["StoredMoves", "fleet_key_summary", "renumber_refusal", "stored_key_moves"]
 
 _logger = logging.getLogger(__name__)
 
@@ -82,17 +92,17 @@ def fleet_key_summary(
     except SettingsError as exc:
         return None, (f"Key summary skipped: {terminal_safe(exc.message)}",)
     try:
-        data, fleet, scans = _scanned(
+        data, fleet, scans, db = _scanned(
             settings,
             active=active,
             fetch=fetch,
             client=lambda: nullcontext(client),
             now=now,
         )
+        moves = _guarded(key_moves(tuple(scans.items()), [m.key for m in fleet]), db, settings)
     except Exception as exc:  # the summary must never break `mesh health`
         _logger.debug("no key summary: %s", exc, exc_info=True)
         return None, (f"Key summary not available: unexpected error ({terminal_safe(str(exc))})",)
-    moves = key_moves(tuple(scans.items()), [member.key for member in fleet])
     return dataclasses.replace(summarize_fleet(scans, data.ages), moves=moves), data.notes
 
 
@@ -131,17 +141,72 @@ def stored_key_moves(settings: Settings, *, now: float) -> StoredMoves:
     """
     try:
         _check_cache(settings)
-        data, fleet, scans = _scanned(settings, active=None, fetch=False, client=None, now=now)
+        data, fleet, scans, db = _scanned(settings, active=None, fetch=False, client=None, now=now)
+        moves = _guarded(key_moves(tuple(scans.items()), [m.key for m in fleet]), db, settings)
     except SettingsError as exc:
         return StoredMoves(error=terminal_safe(exc.message))
     except Exception as exc:  # a hint must never break the command showing it
         _logger.debug("no renumber hints: %s", exc, exc_info=True)
         return StoredMoves(error=f"unexpected error ({terminal_safe(str(exc))})")
     return StoredMoves(
-        moves=key_moves(tuple(scans.items()), [member.key for member in fleet]),
+        moves=moves,
         names=MappingProxyType({member.node: member.short_name for member in fleet}),
         ages=data.ages,
         checked=any(age.fetched_at is not None for age in data.ages) or any(data.seen.values()),
+    )
+
+
+def renumber_refusal(
+    nodes: NodeRepository, keys: KeyRepository, db_path: Path, move: KeyMove
+) -> str | None:
+    """Tell why ``mesh db renumber OLD`` would refuse ``move``, ``None`` when it would run.
+
+    The same guards, in the same order (the id derived from the recorded
+    key or pending keypair, then
+    :func:`~meshprovision.db.renumber.check_renumber`), without ``--force``.
+
+    Args:
+        nodes: The node repository.
+        keys: The key repository.
+        db_path: The database's path (for the pending keypairs).
+        move: The move.
+
+    Returns:
+        The refusal's message, or ``None``.
+    """
+    old, new = NodeId.from_hex(move.old), NodeId.from_hex(move.new)
+    pending = pending_keys.load_pending(db_path, old)
+    pending_public = pending.public if pending is not None else None
+    try:
+        derived = derive_new_id(nodes, keys, old=old, pending_public=pending_public)
+        if derived.new != new:
+            return (
+                f"the id derived from its {derived.source.label} is {derived.new.display}, "
+                f"not {new.display}"
+            )
+        check_renumber(
+            nodes,
+            keys,
+            old=old,
+            new=new,
+            pending_public=pending_public,
+            new_has_pending=pending_keys.load_pending(db_path, new) is not None,
+        )
+    except DbError as exc:
+        return exc.message
+    return None
+
+
+def _guarded(
+    moves: tuple[KeyMove, ...], db: OdsDatabase, settings: Settings
+) -> tuple[KeyMove, ...]:
+    """Mark each move ``mesh db renumber OLD`` would refuse (see :func:`renumber_refusal`)."""
+    if not moves:
+        return moves
+    nodes, keys = NodeRepository(db), KeyRepository(db)
+    return tuple(
+        dataclasses.replace(move, refused=renumber_refusal(nodes, keys, settings.db_path, move))
+        for move in moves
     )
 
 
@@ -157,13 +222,16 @@ def _scanned(
     fetch: bool,
     client: Callable[[], AbstractContextManager[CachedHTTPClient]] | None,
     now: float,
-) -> tuple[KeyData, tuple[FleetNode, ...], dict[str, KeyScan]]:
-    """Load the key data (refreshing as allowed) and scan each stored region.
+) -> tuple[KeyData, tuple[FleetNode, ...], dict[str, KeyScan], OdsDatabase]:
+    """Load the database and the key data (refreshing as allowed); scan each stored region.
 
-    ``active`` ``None`` takes our active nodes from the database.
+    ``active`` ``None`` takes our active nodes from the database. The
+    database is returned as loaded, strictly read-only.
     """
     cache_dir = settings.require_cache_dir()
-    fleet = load_fleet(settings.db_path)
+    db = OdsDatabase(settings.db_path)
+    db.load()
+    fleet = fleet_of(db)
     members = active if active is not None else tuple(NodeId.from_hex(m.node) for m in fleet)
     data = load_key_data(
         cache_dir / NETWORK_DIRNAME,
@@ -179,4 +247,4 @@ def _scanned(
         region: scan_keys(seen, (member.key for member in fleet), start=start)
         for region, seen in data.seen.items()
     }
-    return data, fleet, scans
+    return data, fleet, scans, db

@@ -1140,11 +1140,15 @@ firmware 2.8 derives from it (the evidence
 [`mesh db renumber`](#mesh-db) without arguments lists), a line below the
 table says so, for example `!cfa44f18 D0h4: now !08513d05 on firmware
 2.8; run `mesh db renumber cfa44f18`` (`may now be` when the old id was
-not heard in the week before, which a clone looks like too). At most three are named, then
-how many more. Only the stored data is read, never fetched for this; the
-exit code does not change. `--json` adds `renumber` (each `old`, `new`,
-`short_name`, `confirmed`, `last_heard`, `regions`, `command`; empty
-without any), every other key kept.
+not heard in the week before, which a clone looks like too). A move
+`mesh db renumber OLD` would refuse says why instead of naming the
+command, as the list does: `!cfa44f18 D0h4: heard as !08513d05 on firmware
+2.8, but a renumber is refused: ...`. At most three are named, then how
+many more. Only the stored data is read, never fetched for this; the exit
+code does not change. `--json` adds `renumber` (each `old`, `new`,
+`short_name`, `confirmed`, `last_heard`, `regions`, `command`, `refused`:
+why `command` would be refused, else `null`; empty without any), every
+other key kept.
 
 **Cache note:** every outbound request goes through the TTL disk cache; a
 second run inside the TTL performs zero network calls. A response that is
@@ -2113,7 +2117,9 @@ them with care:
   left for `OLD`, unless `--force`. Always refused (exit code 4): `NEW`
   equal to `OLD`, reserved (below 10, or `ffffffff`), already a row or
   holding key rows or a pending keypair (never overwritten: provision the
-  device reporting `NEW` first); `OLD` archived. `OLD` without a row is
+  device reporting `NEW` first; an archived row at `NEW` stays for its
+  audit history, and the hint says to delete it by hand if it is no longer
+  needed); `OLD` archived. `OLD` without a row is
   exit code 3, as for `forget`. Afterwards it reads the template (never
   editing it): when its `admin_nodes` names `OLD`, which now names no key
   row, it says `Template PATH names OLD in admin_nodes: change it to NEW.`;

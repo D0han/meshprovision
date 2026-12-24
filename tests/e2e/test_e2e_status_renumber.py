@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import json
 import time
+from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Final
 
 import pytest
@@ -35,15 +36,24 @@ _OLD: Final = NodeId.from_hex("cfa44f18")
 _OTHER: Final = NodeId.from_hex("cafe0003")
 
 
-def _seed(seed_db: Callable[..., Path], keypair: KeyPair) -> Path:
+def _seed(seed_db: Callable[..., Path], keypair: KeyPair, *extra: NodeRecord) -> Path:
     pub, priv = KeyRecord.for_keypair(_OLD.hex, keypair, origin=KeyOrigin.GENERATED)
     return seed_db(
         nodes=[
             NodeRecord(node_id=_OLD.hex, short_name="D0h4", management=ManagementMode.TEMPLATE),
             NodeRecord(node_id=_OTHER.hex, short_name="CF03", management=ManagementMode.TEMPLATE),
+            *extra,
         ],
         keys=[pub, priv],
     )
+
+
+def _archived_at_new(seed_db: Callable[..., Path], keypair: KeyPair) -> NodeId:
+    """Our node heard on its key-derived id, which an archived row holds."""
+    new = key_derived_id(keypair.public)
+    archived = NodeRecord(node_id=new.hex, archived_at=datetime(2026, 1, 1, tzinfo=UTC))
+    _seed(seed_db, keypair, archived)
+    return new
 
 
 def _heard() -> dict[str, dict[str, object]]:
@@ -191,3 +201,64 @@ def test_mesh_health_without_a_move_has_an_empty_hint_list(
 
     assert "mesh db renumber" not in result.stdout
     assert document["keys"]["renumber"] == []
+
+
+_REFUSED: Final = "but a renumber is refused: Node {new} already has a row in the database"
+
+
+def test_a_move_the_guards_refuse_says_why_in_status_instead_of_the_command(
+    runner: CliRunner,
+    env: dict[str, str],
+    seed_db: Callable[..., Path],
+    keypair: KeyPair,
+    mock_sources: Callable[..., respx.MockRouter],
+) -> None:
+    """rs87 D2: the hint never names a command `mesh db renumber OLD` refuses."""
+    new = _archived_at_new(seed_db, keypair)
+    seed_move(env, old=_OLD, new=new, public_key=keypair.public)
+
+    with mock_sources(nodes=_heard()):
+        result = invoke(runner, ["status"], env)
+        document = json.loads(invoke(runner, ["status", "--json"], env).stdout)
+    renumber = invoke(runner, ["db", "renumber", _OLD.hex, "--yes"], env)
+
+    assert result.exit_code == 0, result.stderr
+    text = " ".join(result.stdout.split())
+    assert f"!{_OLD.hex} D0h4: heard as {new.display} on firmware 2.8, " in text
+    assert _REFUSED.format(new=new.display) in text
+    assert "run `mesh db renumber" not in text
+    (hint,) = document["renumber"]
+    assert hint["refused"].startswith(f"Node {new.display} already has a row in the database")
+    assert renumber.exit_code == 4
+    refusal = " ".join(renumber.stderr.split())
+    assert "archived via `mesh db forget`" in refusal
+    assert "delete it (and any of its key rows on the Keys sheet) by hand" in refusal
+
+
+def test_a_move_the_guards_refuse_says_why_in_health(
+    runner: CliRunner, env: dict[str, str], seed_db: Callable[..., Path], keypair: KeyPair
+) -> None:
+    new = _archived_at_new(seed_db, keypair)
+    seed_move(env, old=_OLD, new=new, public_key=keypair.public)
+
+    result = invoke(runner, ["health", "--no-fetch"], env)
+    document = json.loads(invoke(runner, ["health", "--no-fetch", "--json"], env).stdout)
+
+    assert result.exit_code == 0, result.stderr
+    text = " ".join(result.stdout.split())
+    assert _REFUSED.format(new=new.display) in text
+    assert "run `mesh db renumber" not in text
+    (hint,) = document["keys"]["renumber"]
+    assert hint["refused"].startswith(f"Node {new.display} already has a row")
+
+
+def test_a_move_that_runs_has_no_refusal_in_the_json(
+    runner: CliRunner, env: dict[str, str], seed_db: Callable[..., Path], keypair: KeyPair
+) -> None:
+    _seed(seed_db, keypair)
+    seed_move(env, old=_OLD, new=key_derived_id(keypair.public), public_key=keypair.public)
+
+    document = json.loads(invoke(runner, ["health", "--no-fetch", "--json"], env).stdout)
+
+    (hint,) = document["keys"]["renumber"]
+    assert hint["refused"] is None

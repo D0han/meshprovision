@@ -56,6 +56,13 @@ __all__ = [
 NOTE_SEPARATOR: Final[str] = "; "
 """Joins a note appended to a non-empty ``notes`` cell."""
 
+_ARCHIVED_NEW_HINT: Final[str] = (
+    "An archived row is kept for its audit history, and no command removes it. If "
+    "{old}'s device now reports {new} and that row is no longer needed, delete it (and any "
+    "of its key rows on the Keys sheet) by hand, run `mesh db verify`, then renumber again."
+)
+"""The way out when the id a node came back under is an archived row's."""
+
 _FORCE_HINT: Final[str] = (
     "Check that the device now reporting {new} really is {old} (the same hardware), "
     "then re-run with --force to move it anyway."
@@ -297,7 +304,15 @@ def check_new_id(nodes: NodeRepository, keys: KeyRepository, *, old: NodeId, new
         _refuse(f"{old.display} already has that id.", old=old, new=new)
     if is_reserved_id(new):
         _refuse(f"{new.display} is reserved; no node can have it.", old=old, new=new)
-    if nodes.find(new) is not None:
+    taken = nodes.find(new)
+    if taken is not None and taken.is_archived:
+        _refuse(
+            f"Node {new.display} already has a row in the database, archived via `mesh db forget`.",
+            old=old,
+            new=new,
+            hint=_ARCHIVED_NEW_HINT.format(old=old.display, new=new.display),
+        )
+    if taken is not None:
         _refuse(f"Node {new.display} already has a row in the database.", old=old, new=new)
     stray = [ref for ref in _own_refs(new) if keys.find(ref) is not None]
     if stray:

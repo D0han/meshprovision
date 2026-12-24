@@ -64,6 +64,7 @@ __all__ = [
     "NetworkOptions",
     "NetworkReport",
     "RegionReport",
+    "fleet_of",
     "heard_ids",
     "load_fleet",
     "loranet_ids",
@@ -274,6 +275,21 @@ def load_fleet(db_path: Path) -> tuple[FleetNode, ...]:
     """
     db = OdsDatabase(db_path)
     db.load()
+    return fleet_of(db)
+
+
+def fleet_of(db: OdsDatabase) -> tuple[FleetNode, ...]:
+    """Read our active nodes and their database public keys from a loaded database.
+
+    Args:
+        db: The database, loaded and not written.
+
+    Returns:
+        Every active node, in the database's order.
+
+    Raises:
+        meshprovision.errors.DbIntegrityError: If reading it marked it dirty.
+    """
     records = NodeRepository(db).all()
     public = KeyRepository(db).public_key_map()
     if db.dirty():

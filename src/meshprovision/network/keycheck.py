@@ -330,6 +330,10 @@ class KeyMove:
             before, which a clone looks like too.
         last_heard: When the new id was last heard with the key, epoch seconds.
         regions: The regions it was heard with the key in, in the order given.
+        refused: Why ``mesh db renumber OLD`` would refuse the move (a
+            sentence), ``None`` when it would run or was not checked
+            (:func:`key_moves` never checks; its callers that read the
+            database do).
     """
 
     old: str
@@ -337,6 +341,7 @@ class KeyMove:
     confirmed: bool
     last_heard: float
     regions: tuple[str, ...]
+    refused: str | None = None
 
 
 def key_moves(

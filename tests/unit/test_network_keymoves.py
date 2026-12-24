@@ -175,7 +175,24 @@ def test_the_json_of_a_move() -> None:
         "last_heard": "2027-01-15T08:00:00Z",
         "regions": ["PL", "DE"],
         "command": f"mesh db renumber {_OLD}",
+        "refused": None,
     }
+
+
+def test_a_refused_move_says_why_instead_of_the_command() -> None:
+    move = KeyMove(_OLD, _NEW, True, _AFTER.last, ("PL",), refused="Node !08513d05 is \x1b[2Jx.")
+
+    hint = move_hint(move, "D0h4")
+
+    assert hint == (
+        f"!{_OLD} D0h4: heard as !{_NEW} on firmware 2.8, but a renumber is refused: "
+        "Node !08513d05 is \\x1b[2Jx."
+    )
+    assert "mesh db renumber" not in hint
+    assert move_hint(move, None, "last heard x, PL").startswith(
+        f"!{_OLD}: heard as !{_NEW} on firmware 2.8 (last heard x, PL), but"
+    )
+    assert move_json(move, None)["refused"] == "Node !08513d05 is \x1b[2Jx."
 
 
 def test_a_migration_in_one_region_outweighs_an_unheard_hint_in_another() -> None:

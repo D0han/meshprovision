@@ -13,7 +13,6 @@ from typing import TYPE_CHECKING, Final
 
 import pytest
 
-from meshprovision.cli import db_renumber_list
 from meshprovision.cli.db_renumber_list import NOT_HEARD_NOTE
 from meshprovision.crypto.keys import generate_keypair
 from meshprovision.crypto.redact import fingerprint
@@ -23,6 +22,7 @@ from meshprovision.db.keys import KeyRecord
 from meshprovision.db.nodes import NodeRecord
 from meshprovision.db.renumber import DerivedId, IdSource
 from meshprovision.db.schema import KeyOrigin, ManagementMode
+from meshprovision.health import keys as health_keys
 from meshprovision.health.history import DAY_SECONDS
 from meshprovision.network.keys import KEY_DIGEST_CHARS, KeySeen
 from meshprovision.network.keystore import KeyStore
@@ -259,7 +259,7 @@ def test_a_derived_id_other_than_the_one_heard_is_refused(
     seed_move(env, old=_OLD, new=new, public_key=keypair.public)
     elsewhere = NodeId.from_hex("abcdef12")
     monkeypatch.setattr(
-        db_renumber_list,
+        health_keys,
         "derive_new_id",
         lambda *_args, **_kwargs: DerivedId(elsewhere, IdSource.RECORDED_KEY),
     )
@@ -316,3 +316,16 @@ def test_a_region_of_ours_never_fetched_is_named_beside_one_that_was(
     assert "PL key data was never fetched (`mesh network keys` fetches it)." in text
     assert "DE key data" not in text
     assert "No `mesh network` key data" not in text
+
+
+def test_a_candidate_whose_pending_keypair_disagrees_with_its_key_is_refused(
+    runner: CliRunner, env: dict[str, str], seed_db: Callable[..., Path], keypair: KeyPair
+) -> None:
+    db_path = _seed(seed_db, keypair)
+    new = key_derived_id(keypair.public)
+    seed_move(env, old=_OLD, new=new, public_key=keypair.public)
+    pending_keys.write_pending(db_path, _OLD, generate_keypair(), now=datetime.now(tz=UTC))
+
+    document = json.loads(invoke(runner, ["db", "renumber", "--json"], env).stdout)
+
+    assert "the device may hold either" in document["candidates"][0]["refused"]

@@ -129,10 +129,10 @@ def test_any_failure_is_a_note_never_raised(
 ) -> None:
     settings = _seed(tmp_path, empty_ods, elsewhere=True)
 
-    def boom(_db: Path) -> None:
+    def boom(_db: object) -> None:
         raise RuntimeError("boom")
 
-    monkeypatch.setattr(health_keys, "load_fleet", boom)
+    monkeypatch.setattr(health_keys, "fleet_of", boom)
 
     summary, notes = fleet_key_summary(
         settings, active=(_OURS,), fetch=False, client=_client(settings), now=time.time()
@@ -328,7 +328,7 @@ def test_stored_key_moves_turns_an_unexpected_error_into_a_note(
     def broken(*_args: object, **_kwargs: object) -> None:
         raise RuntimeError("boom")
 
-    monkeypatch.setattr(health_keys, "load_fleet", broken)
+    monkeypatch.setattr(health_keys, "fleet_of", broken)
 
     stored = stored_key_moves(settings, now=time.time())
 

@@ -5,33 +5,27 @@ in the key data ``mesh network`` stored, advertised on the id firmware 2.8
 derives from it (:func:`~meshprovision.health.keys.stored_key_moves`: the
 same evidence ``mesh network keys`` calls a *migration*). Offline: the
 stored data is read, never fetched. Each candidate is checked with the
-guards a move would apply (:func:`~meshprovision.db.renumber.derive_new_id`
-and :func:`~meshprovision.db.renumber.check_renumber`, on a read-only
-database session), so a command printed is one that runs, and a refused
-one says why. Key digests only, never a key.
+guards a move would apply (:func:`~meshprovision.health.keys.renumber_refusal`),
+so a command printed is one that runs, and a refused one says why. The
+database is opened read-only first, so one that cannot be read fails the
+command as every ``mesh db`` command does. Key digests only, never a key.
 """
 
 from __future__ import annotations
 
 import time
-from dataclasses import dataclass
 from typing import TYPE_CHECKING, Final
 
 from meshprovision.cli.common import echo_json
-from meshprovision.db import pending_keys
-from meshprovision.db.renumber import check_renumber, derive_new_id
-from meshprovision.errors import DbError
 from meshprovision.health.keys import StoredMoves, stored_key_moves
 from meshprovision.network.freshness import age_text
 from meshprovision.network.render_common import iso, time_text
 from meshprovision.network.render_keycheck import move_hint, move_json
-from meshprovision.nodeid import NodeId
 from meshprovision.termsafe import terminal_safe
 
 if TYPE_CHECKING:
-    from meshprovision.cli.common import CliContext, DbSession
+    from meshprovision.cli.common import CliContext
     from meshprovision.network.freshness import RegionAge
-    from meshprovision.network.keycheck import KeyMove
 
 __all__ = ["NOT_HEARD_NOTE", "list_candidates"]
 
@@ -47,14 +41,6 @@ _NO_DATA: Final[str] = (
 )
 
 
-@dataclass(frozen=True, slots=True)
-class _Candidate:
-    """A move the key data shows, with why a renumber would refuse it (``None``: it runs)."""
-
-    move: KeyMove
-    refused: str | None
-
-
 def list_candidates(ctx: CliContext, *, json_output: bool) -> None:
     """List the rows the stored key data shows renumbered, with the command for each.
 
@@ -62,42 +48,16 @@ def list_candidates(ctx: CliContext, *, json_output: bool) -> None:
         ctx: The shared CLI context.
         json_output: Whether to emit JSON instead of human text.
     """
-    with ctx.open_database() as db:
+    with ctx.open_database():
         stored = stored_key_moves(ctx.settings, now=time.time())
-        candidates = tuple(_Candidate(move, _refusal(db, move)) for move in stored.moves)
     if json_output:
-        echo_json(_document(stored, candidates))
+        echo_json(_document(stored))
         return
-    _print(ctx, stored, candidates)
+    _print(ctx, stored)
     ctx.require_report_written()
 
 
-def _refusal(db: DbSession, move: KeyMove) -> str | None:
-    """Tell why ``mesh db renumber OLD`` would refuse this move, ``None`` when it would run."""
-    old, new = NodeId.from_hex(move.old), NodeId.from_hex(move.new)
-    pending = pending_keys.load_pending(db.path, old)
-    pending_public = pending.public if pending is not None else None
-    try:
-        derived = derive_new_id(db.nodes, db.keys, old=old, pending_public=pending_public)
-        if derived.new != new:
-            return (
-                f"the id derived from its {derived.source.label} is {derived.new.display}, "
-                f"not {new.display}"
-            )
-        check_renumber(
-            db.nodes,
-            db.keys,
-            old=old,
-            new=new,
-            pending_public=pending_public,
-            new_has_pending=pending_keys.load_pending(db.path, new) is not None,
-        )
-    except DbError as exc:
-        return exc.message
-    return None
-
-
-def _print(ctx: CliContext, stored: StoredMoves, candidates: tuple[_Candidate, ...]) -> None:
+def _print(ctx: CliContext, stored: StoredMoves) -> None:
     """Print the candidates and the notes about the key data, to stderr."""
     if stored.error is not None:
         ctx.warn(f"The stored key data could not be read: {stored.error}")
@@ -107,21 +67,12 @@ def _print(ctx: CliContext, stored: StoredMoves, candidates: tuple[_Candidate, .
         for age in stored.ages:
             if age.stale:
                 ctx.info(_stale_note(age))
-    if not candidates:
+    if not stored.moves:
         ctx.info("Nothing to renumber.")
-    for candidate in candidates:
-        move = candidate.move
-        name = stored.names.get(move.old)
+    for move in stored.moves:
         regions = ", ".join(map(terminal_safe, move.regions))
         heard = f"last heard {time_text(move.last_heard)}, {regions}"
-        if candidate.refused is None:
-            ctx.info(f"{move_hint(move, name)} ({heard})")
-        else:
-            who = f"!{move.old}" + (f" {name}" if name else "")
-            ctx.info(
-                f"{who}: heard as !{move.new} on firmware 2.8 ({heard}), but a renumber is "
-                f"refused: {candidate.refused}"
-            )
+        ctx.info(move_hint(move, stored.names.get(move.old), heard))
     ctx.info(NOT_HEARD_NOTE)
 
 
@@ -136,13 +87,10 @@ def _stale_note(age: RegionAge) -> str:
     )
 
 
-def _document(stored: StoredMoves, candidates: tuple[_Candidate, ...]) -> dict[str, object]:
+def _document(stored: StoredMoves) -> dict[str, object]:
     """Build the ``--json`` document."""
     return {
-        "candidates": [
-            {**move_json(c.move, stored.names.get(c.move.old)), "refused": c.refused}
-            for c in candidates
-        ],
+        "candidates": [move_json(move, stored.names.get(move.old)) for move in stored.moves],
         "key_data": {
             "checked": stored.checked,
             "error": stored.error,
