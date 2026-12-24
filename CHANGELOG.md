@@ -32,6 +32,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   The confirmation names that evidence; `--json` adds `derived_from`.
   Refused when `OLD` has no key to derive from, when its recorded key and
   pending keypair disagree, or when it is already at its key-derived id.
+  An `OLD` with no row (often the new id, or a node already moved) names
+  `mesh db list` and the list. `mesh db --help`, `mesh status --help` and
+  `mesh health --help` say how a renumbered node is found.
 - `mesh network keys` with two or more regions adds an `Across regions:` section
   (and `cross_region` in `--json`, each finding with the per-region fields
   and its `regions`): the regions' sightings pooled, so one key

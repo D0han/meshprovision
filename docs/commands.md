@@ -2123,7 +2123,9 @@ them with care:
   device reporting `NEW` first; an archived row at `NEW` stays for its
   audit history, and the hint says to delete it by hand if it is no longer
   needed); `OLD` archived. `OLD` without a row is
-  exit code 3, as for `forget`. Afterwards it reads the template (never
+  exit code 3, as for `forget`, with the hint `Name the id the database
+  has: mesh db list; mesh db renumber lists the nodes that came back
+  under a new id.` Afterwards it reads the template (never
   editing it): when its `admin_nodes` names `OLD`, which now names no key
   row, it says `Template PATH names OLD in admin_nodes: change it to NEW.`;
   when it loads and does not, nothing; when there is none or it does not

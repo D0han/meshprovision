@@ -385,3 +385,40 @@ def test_the_list_reads_a_database_with_extra_content_and_leaves_it_alone(
     assert result.exit_code == 0, result.stderr
     assert f"run `mesh db renumber {_OLD.hex}`" in _text(result.stderr)
     assert db_fingerprint(db_path) == before
+
+
+def test_a_second_renumber_names_where_to_find_the_id(
+    runner: CliRunner, env: dict[str, str], seed_db: Callable[..., Path], keypair: KeyPair
+) -> None:
+    """rs87 D7: OLD without a row (the new id, or a move already done) says what to run."""
+    _seed(seed_db, keypair)
+    invoke(runner, ["db", "renumber", _OLD.hex, "--yes"], env)
+
+    again = invoke(runner, ["db", "renumber", _OLD.hex, "--yes"], env)
+
+    assert again.exit_code == 3
+    text = _text(again.stderr)
+    assert f"Node '{_OLD.hex}' not found in database" in text
+    assert (
+        "Name the id the database has: `mesh db list`; `mesh db renumber` lists the nodes "
+        "that came back under a new id."
+    ) in text
+
+
+@pytest.mark.parametrize(
+    ("argv", "says"),
+    [
+        pytest.param(["db", "--help"], "List the nodes firmware 2.8 renumbered", id="db"),
+        pytest.param(["db", "renumber", "--help"], "(NEW optional)", id="renumber"),
+        pytest.param(["status", "--help"], "gets a renumber hint below the table", id="status"),
+        pytest.param(["health", "--help"], "gets a renumber hint below the Keys line", id="health"),
+    ],
+)
+def test_the_help_says_how_renumbering_is_found(
+    runner: CliRunner, env: dict[str, str], argv: list[str], says: str
+) -> None:
+    """rs87 D5, D6."""
+    result = invoke(runner, argv, env)
+
+    assert result.exit_code == 0, result.stderr
+    assert says in _text(result.stdout)

@@ -501,7 +501,9 @@ def status(
     to the database or to any device. Needs MESHPROVISION_CONTACT for
     lorastats.pl; exits 7 when a node is offline or a source failed (see
     --no-fail-on-offline). For an offline view of the database, use mesh
-    db list.
+    db list. A node the stored mesh network key data hears on its firmware
+    2.8 key-derived id gets a renumber hint below the table (stored data
+    only, never fetched; the exit code does not change).
 
     Args:
         ctx: The shared CLI context, injected by :data:`~meshprovision.

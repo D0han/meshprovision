@@ -132,12 +132,13 @@ def db_renumber(
     discard_extra_content: bool,
     json_output: bool,
 ) -> None:
-    """Move a node's row, keys and key references from OLD to NEW (firmware 2.8 renumbering).
+    """List the nodes firmware 2.8 renumbered, or move OLD's row to NEW (NEW optional).
 
-    NEW must be the id firmware >= 2.8 derives from OLD's recorded public
-    key (or from the pending keypair an interrupted ``mesh provision``
-    left), unless ``--force``. Without NEW, that derived id is used. The
-    row gets a note saying which id it had until today. The pending-keypair
+    With OLD: move the node's row, keys and key references to NEW. NEW
+    must be the id firmware >= 2.8 derives from OLD's recorded public key
+    (or from the pending keypair an interrupted ``mesh provision`` left),
+    unless ``--force``. Without NEW, that derived id is used. The row gets
+    a note saying which id it had until today. The pending-keypair
     file, the lorastats region memo and the health history follow (a
     history NEW already has is kept). Afterwards it says whether the
     template's admin_nodes names OLD (never editing it). Without OLD, lists

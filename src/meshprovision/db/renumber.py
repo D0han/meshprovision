@@ -34,7 +34,7 @@ from typing import TYPE_CHECKING, Final, NoReturn
 from meshprovision.db.keys import KeyRecord, KeyRepository
 from meshprovision.db.nodes import NodeRepository
 from meshprovision.db.schema import KeyType, is_canonical_node_owner, ref_for
-from meshprovision.errors import ARCHIVED_NODE_HINT, RenumberRefusedError
+from meshprovision.errors import ARCHIVED_NODE_HINT, NodeNotFoundError, RenumberRefusedError
 from meshprovision.nodeid import NodeId, is_reserved_id, key_derived_id
 
 if TYPE_CHECKING:
@@ -62,6 +62,12 @@ _ARCHIVED_NEW_HINT: Final[str] = (
     "of its key rows on the Keys sheet) by hand, run `mesh db verify`, then renumber again."
 )
 """The way out when the id a node came back under is an archived row's."""
+
+_NOT_FOUND_HINT: Final[str] = (
+    "Name the id the database has: `mesh db list`; `mesh db renumber` lists the nodes "
+    "that came back under a new id."
+)
+"""For an OLD with no row: often the new id, or a node already renumbered."""
 
 _FORCE_HINT: Final[str] = (
     "Check that the device now reporting {new} really is {old} (the same hardware), "
@@ -133,7 +139,15 @@ def _refuse(message: str, *, old: NodeId, new: NodeId | None, hint: str | None =
 
 def _check_not_archived(nodes: NodeRepository, *, old: NodeId, new: NodeId | None) -> None:
     """Refuse an archived ``old`` row; raise :class:`NodeNotFoundError` for a missing one."""
-    if nodes.get(old).is_archived:
+    record = nodes.find(old)
+    if record is None:
+        raise NodeNotFoundError(
+            f"Node {old.hex!r} not found in database",
+            node_id=old.hex,
+            source="database",
+            hint=_NOT_FOUND_HINT,
+        )
+    if record.is_archived:
         _refuse(
             f"Node {old.display} was archived via `mesh db forget`.",
             old=old,

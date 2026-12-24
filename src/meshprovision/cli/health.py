@@ -91,7 +91,10 @@ def health(
     Without NODE: every active node of the database, one row each. With
     NODE (one or more): those nodes in detail, including a check of what
     each uplinked as an MQTT gateway. Keeps a 30-day history per node in
-    the cache directory. Never writes to the database or to any device.
+    the cache directory. Never writes to the database or to any device. A
+    node the stored mesh network key data hears on its firmware 2.8
+    key-derived id gets a renumber hint below the Keys line (stored key
+    data only; the exit code does not change).
 
     Args:
         ctx: The shared CLI context.
