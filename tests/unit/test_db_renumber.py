@@ -461,6 +461,26 @@ def test_derive_new_id_refuses_a_pending_keypair_deriving_another_id_naming_both
     assert f"`mesh db renumber {_OLD.hex} {other.hex}`" in error.hint
 
 
+def test_derive_new_id_at_its_own_key_derived_id_never_hints_renumbering_to_itself(
+    nodes: NodeRepository,
+    keys: KeyRepository,
+    keypair: KeyPair,
+    keypair_factory: Callable[[], KeyPair],
+) -> None:
+    at_key = key_derived_id(keypair.public)
+    _seed_node(nodes, keys, at_key, keypair)
+    other = keypair_factory()
+    pending = key_derived_id(other.public)
+    pending_public = other.public
+
+    error = _not_derived(nodes, keys, old=at_key, pending_public=pending_public)
+
+    assert error.hint is not None
+    assert f"`mesh db renumber {at_key.hex} {at_key.hex}`" not in error.hint
+    assert f"`mesh db renumber {at_key.hex} {pending.hex}`" in error.hint
+    assert "mesh provision" in error.hint
+
+
 def test_derive_new_id_without_any_key_is_refused_naming_the_forced_command(
     nodes: NodeRepository, keys: KeyRepository
 ) -> None:

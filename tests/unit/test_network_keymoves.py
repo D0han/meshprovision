@@ -446,3 +446,15 @@ def test_the_count_of_more_hints_repeats_the_global_options_given() -> None:
     lines = move_lines(_numbered(MOVE_HINTS_SHOWN + 1), {}, options="--db-path x.ods")
 
     assert lines[-1].endswith("`mesh --db-path x.ods db renumber` lists them")
+
+
+def test_our_node_heard_with_another_key_after_the_new_id_in_another_region_is_no_move() -> None:
+    other = _seen(
+        _OLD,
+        _AFTER.last + 10 * HOUR_SECONDS,
+        _AFTER.last + 20 * HOUR_SECONDS,
+        derived=False,
+        digest=_OTHER,
+    )
+
+    assert _moves({"PL": (_BEFORE, _AFTER), "DE": (other,)}) == ()

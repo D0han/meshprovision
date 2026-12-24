@@ -224,7 +224,11 @@ def derive_new_id(
             old=old,
             new=None,
             hint=(
-                f"Name the id the device now reports: `mesh db renumber {old.hex} "
+                f"If the device now reports {pending.display}: `mesh db renumber {old.hex} "
+                f"{pending.hex}`. If it is still at {old.display}, run `mesh provision` "
+                "on it, which recovers or clears the pending keypair."
+                if recorded == old
+                else f"Name the id the device now reports: `mesh db renumber {old.hex} "
                 f"{recorded.hex}` or `mesh db renumber {old.hex} {pending.hex}`."
             ),
         )

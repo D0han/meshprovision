@@ -379,7 +379,7 @@ def key_moves(
         evidence = _move_evidence(finding, ours, heard, scans)
         if evidence is not None:
             key = (finding.nodes[0], finding.nodes[1], finding.digest)
-            if finding.late and _heard_since(scans, *key):
+            if _heard_since(scans, *key):
                 evidence = _Evidence.CONTRADICTED
             verdicts.setdefault(key, set()).add(evidence)
     return tuple(
