@@ -198,17 +198,17 @@ def db_renumber(
             raise click.Abort()
         moved = renumber_rows(db.nodes, db.keys, old=old, new=new, now=datetime.now(tz=UTC))
         db.db.save()
+        # The headline first: whatever follows the save (and may warn) comes after it.
+        ctx.success(f"Renumbered {old.display} to {new.display}.")
+        if moved.keys:
+            ctx.info(f"Keys: {', '.join(moved.keys)}.")
+        if moved.referencing:
+            ctx.info(f"Admin key references rewritten on: {', '.join(moved.referencing)}.")
         pending_path = _move_pending(ctx, db.path, old, new) if pending is not None else None
+        if pending_path is not None:
+            ctx.info(f"Pending keypair moved to {pending_path}.")
     followed = follow_renumber(ctx, old, new)
-
-    ctx.success(f"Renumbered {old.display} to {new.display}.")
-    if moved.keys:
-        ctx.info(f"Keys: {', '.join(moved.keys)}.")
-    if moved.referencing:
-        ctx.info(f"Admin key references rewritten on: {', '.join(moved.referencing)}.")
     in_template = _admin_nodes_hint(ctx, moved)
-    if pending_path is not None:
-        ctx.info(f"Pending keypair moved to {pending_path}.")
     if json_output:
         echo_json(
             {

@@ -236,6 +236,37 @@ def test_db_renumber_warns_when_the_pending_keypair_cannot_be_moved(
     assert pending_keys.load_pending(db_path, _OLD) is not None
 
 
+def test_db_renumber_says_the_move_first_then_what_followed_it(
+    runner: CliRunner,
+    env: dict[str, str],
+    seed_db: Callable[..., Path],
+    keypair: KeyPair,
+) -> None:
+    """rs87 D3, T4: the headline, then keys, references, pending keypair and history."""
+    db_path = _seed_keyed(seed_db, keypair)
+    pending_keys.write_pending(db_path, _OLD, generate_keypair(), now=datetime.now(tz=UTC))
+    new = key_derived_id(keypair.public)
+    history = HistoryStore(Path(env["MESHPROVISION_CACHE_DIR"]) / HISTORY_DIRNAME)
+    history.update(_OLD, lambda _stored: NodeHistory(node=_OLD, fetched_at=time.time() - 60))
+    history.update(new, lambda _stored: NodeHistory(node=new, fetched_at=time.time() - 30))
+
+    result = invoke(runner, ["db", "renumber", _OLD.hex, new.hex, "--yes"], env)
+
+    assert result.exit_code == 0, result.stderr
+    text = " ".join(result.stderr.split())
+    moved_to = pending_keys.pending_key_path(db_path, new)
+    lines = [
+        f"Renumbered {_OLD.display} to {new.display}.",
+        f"Keys: {new.hex}_pub, {new.hex}_priv.",
+        "Admin key references rewritten on: cafe0003.",
+        f"Pending keypair moved to {moved_to}.",
+        f"{new.display} already has a health history, so it is kept",
+    ]
+    at = [text.find(line) for line in lines]
+    assert -1 not in at, (lines, text)
+    assert at == sorted(at)
+
+
 def test_db_renumber_of_an_archived_node_names_the_way_back(
     runner: CliRunner, env: dict[str, str], seed_db: Callable[..., Path]
 ) -> None:

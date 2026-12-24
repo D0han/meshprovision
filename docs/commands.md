@@ -2108,7 +2108,10 @@ them with care:
   where it is, with a warning naming its file (also one a `mesh health` or
   `mesh status` run writes for `NEW` at the same moment: it is never
   overwritten); one that cannot be read, or written under `NEW`, stays
-  under `OLD` with a warning, and the renumber stands either way. A cache directory owned by another user or writable by
+  under `OLD` with a warning, and the renumber stands either way. It
+  prints `Renumbered !OLD to !NEW.` first, then the key rows and
+  references moved, then what followed the save (pending keypair, health
+  history, template), each warning after that line. A cache directory owned by another user or writable by
   others (see [Configuration](configuration.md)) is not touched: `The
   health history and region memo entry of !OLD were not moved to !NEW:
   ...`, also from `mesh provision`. `NEW` must be
