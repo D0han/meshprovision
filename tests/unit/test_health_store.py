@@ -781,3 +781,20 @@ def test_move_whose_old_file_cannot_be_removed_still_moved(
     assert store.move(_NODE, _NEW) is HistoryMove.MOVED
     assert old.exists()
     assert store.load(_NEW) == dataclasses.replace(_rich(), node=_NEW)
+
+
+def test_a_write_sweeps_temp_files_a_killed_write_left_behind(tmp_path: Path) -> None:
+    """rs88 D88-1 deps: an orphan over an hour old goes, a younger one stays."""
+    store = _store(tmp_path, [_NOW])
+    store.update(_NODE, lambda _old: NodeHistory(node=_NODE))
+    directory = store.path_for(_NODE).parent
+    old = directory / f"{_NODE.hex}.json.tmp-1-{'a' * 32}"
+    young = directory / f"{_NODE.hex}.json.tmp-2-{'b' * 32}"
+    for path, age in ((old, 3600.0), (young, 3599.0)):
+        path.write_text("{", encoding="utf-8")
+        os.utime(path, (_NOW - age, _NOW - age))
+
+    store.update(_NODE, lambda old_history: old_history)
+
+    assert not old.exists()
+    assert young.exists()

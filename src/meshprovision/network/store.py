@@ -49,7 +49,7 @@ from datetime import UTC, datetime
 from types import MappingProxyType
 from typing import TYPE_CHECKING, Final
 
-from meshprovision.datasources.json_store import read_json, write_json
+from meshprovision.datasources.json_store import read_json, sweep_temps, write_json
 from meshprovision.db.locking import try_lock
 from meshprovision.health.history import (
     DAY_SECONDS,
@@ -415,10 +415,15 @@ class RegionStore:
         write_json(self.path_for(region) / f"{day}.json", document, what=_WHAT)
 
     def _sweep(self, now: float) -> None:
-        """Delete expired day files, then the oldest beyond the bounds, then dead regions."""
+        """Delete expired day files, then the oldest beyond the bounds, then dead regions.
+
+        Temp files a killed write left in a region's directory go too (see
+        :func:`~meshprovision.datasources.json_store.sweep_temps`).
+        """
         regions = self._region_files()
         cutoff = now - NETWORK_RETENTION_SECONDS
         for region in regions:
+            sweep_temps(region.directory, now=now)
             _delete_days(region, [day for day in region.days if day.start + DAY_SECONDS <= cutoff])
             while region.days and sum(day.size for day in region.days) > REGION_MAX_BYTES:
                 _delete_days(region, region.days[:1])

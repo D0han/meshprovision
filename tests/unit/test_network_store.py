@@ -587,3 +587,20 @@ def test_a_recordable_region_keeps_no_probe_file(tmp_path: Path) -> None:
     assert store.can_record("PL") is True
 
     assert list(store.path_for("PL").glob("*.probe")) == []
+
+
+def test_an_update_sweeps_temp_files_left_in_a_region(tmp_path: Path) -> None:
+    """rs88 D88-1 deps: a killed write's temp beside the day files, keys and relays."""
+    store = _store(tmp_path)
+    _update(store, _bucket(_HOUR))
+    directory = store.path_for(_REGION)
+    old = directory / f"keys.json.tmp-1-{'a' * 32}"
+    young = directory / f"state.json.tmp-2-{'b' * 32}"
+    for path, age in ((old, 3600.0), (young, 60.0)):
+        path.write_text("{", encoding="utf-8")
+        os.utime(path, (NOW - age, NOW - age))
+
+    _update(store, _bucket(_HOUR))
+
+    assert not old.exists()
+    assert young.exists()

@@ -56,7 +56,7 @@ from enum import StrEnum
 from types import MappingProxyType
 from typing import TYPE_CHECKING, Any, Final
 
-from meshprovision.datasources.json_store import create_json, read_json, write_json
+from meshprovision.datasources.json_store import create_json, read_json, sweep_temps, write_json
 from meshprovision.health.history import (
     HISTORY_RETENTION_SECONDS,
     HOUR_SECONDS,
@@ -283,11 +283,15 @@ class HistoryStore:
     def _sweep(self, *, keep: Set[Path], now: float) -> None:
         """Delete files not written for the retention, then the oldest beyond the bounds.
 
+        Temp files a killed write left behind go first (see
+        :func:`~meshprovision.datasources.json_store.sweep_temps`).
+
         Args:
             keep: The files never deleted: the one just written and those
                 of the nodes refreshed with it.
             now: The current time, epoch seconds.
         """
+        sweep_temps(self._directory, now=now)
         try:
             files = [
                 (entry, entry.stat())

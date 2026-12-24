@@ -960,6 +960,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- The `mesh health` history and `mesh network` stores remove the temp
+  files a killed write left behind (`*.json.tmp-*`) once they are an hour
+  old; before, they were never removed and not counted in the size cap.
 - Hints name plain `mesh db renumber OLD` where the recorded key derives
   the new id: `mesh network keys` (our key unheard or late on its derived
   id), `mesh provision`, `mesh adopt` and `mesh adopt --from-backup`

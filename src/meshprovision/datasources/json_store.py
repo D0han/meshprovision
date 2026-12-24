@@ -7,7 +7,9 @@ write is skipped (:func:`write_json` returns ``False``). Both are logged at
 DEBUG, never raised. A write goes to a
 temp file created owner-only (the cache directory holds node data) and
 replaces the target in one ``os.replace``, so a reader never sees half a
-file.
+file. A run killed between the two leaves the temp file behind: a store's
+sweep removes those over :data:`TEMP_MAX_AGE_SECONDS` old
+(:func:`sweep_temps`).
 """
 
 from __future__ import annotations
@@ -16,18 +18,28 @@ import contextlib
 import json
 import logging
 import os
+import re
 import uuid
 from typing import TYPE_CHECKING, Any, Final
 
 if TYPE_CHECKING:
     from pathlib import Path
 
-__all__ = ["create_json", "read_json", "write_json"]
+__all__ = ["TEMP_MAX_AGE_SECONDS", "create_json", "read_json", "sweep_temps", "write_json"]
 
 _logger = logging.getLogger(__name__)
 
 _FILE_MODE: Final[int] = 0o600
 _DIR_MODE: Final[int] = 0o700
+
+TEMP_MAX_AGE_SECONDS: Final[float] = 3600.0
+"""How old a left-behind temp file must be before a sweep removes it.
+
+A write takes well under a second; a younger temp may be another
+process's write in progress."""
+
+_TEMP_RE: Final[re.Pattern[str]] = re.compile(r"\.json\.tmp-[0-9]+-[0-9a-f]{32}\Z")
+"""The name :func:`write_json` and :func:`create_json` give a temp file."""
 
 
 def read_json(path: Path, *, max_bytes: int, what: str) -> Any:
@@ -152,3 +164,29 @@ def _create_in_place(path: Path, raw: bytes) -> bool | None:
             path.unlink()
         raise
     return True
+
+
+def sweep_temps(directory: Path, *, now: float) -> None:
+    """Remove the temp files killed writes left in ``directory``; never raises.
+
+    Only names :func:`write_json` and :func:`create_json` give their temp
+    files (``<name>.json.tmp-<pid>-<uuid>``), last modified at least
+    :data:`TEMP_MAX_AGE_SECONDS` before ``now``; a link is removed, never
+    followed. A failure is logged at DEBUG.
+
+    Args:
+        directory: The store's directory.
+        now: The current time, epoch seconds.
+    """
+    try:
+        entries = [entry for entry in directory.iterdir() if _TEMP_RE.search(entry.name)]
+    except OSError as exc:
+        _logger.debug("could not list %s for left-behind temp files: %s", directory, exc)
+        return
+    for entry in entries:
+        try:
+            if entry.lstat().st_mtime > now - TEMP_MAX_AGE_SECONDS:
+                continue
+            entry.unlink()
+        except OSError as exc:
+            _logger.debug("could not remove the left-behind temp file %s: %s", entry, exc)
