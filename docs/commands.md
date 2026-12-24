@@ -2142,8 +2142,11 @@ them with care:
   the device). Our node heard with the key at
   the same time as the new id, or after it, is not listed. A move the
   guards below would refuse says why instead of naming the command.
-  `Nothing to renumber.` otherwise; a region of ours whose key data is
-  over a week old or was never fetched, or no key data at all, is named. Only default-channel
+  `Nothing to renumber.` otherwise, when the key data was read and every
+  region of ours is fresh; a region of ours whose key data is over a week
+  old or was never fetched, no key data at all, or key data that could not
+  be read is named, and the line then says `Nothing known to renumber:`
+  and why. Only default-channel
   NodeInfo shows keys: `mesh db renumber OLD` moves a node that is not
   listed just the same. `--force`, `--yes` and `--discard-extra-content`
   without `OLD` are a usage error (exit code 2).

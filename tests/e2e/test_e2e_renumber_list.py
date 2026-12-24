@@ -30,6 +30,7 @@ from meshprovision.network.store import NETWORK_DIRNAME
 from meshprovision.nodeid import NodeId, key_derived_id
 from tests.e2e.conftest import db_fingerprint, invoke
 from tests.e2e.key_fixtures import no_requests, seed_move, seed_region
+from tests.unit.conftest import add_ods_sheet
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -76,7 +77,7 @@ def test_a_node_heard_on_its_key_derived_id_is_listed_with_the_command(
     ) in text
     assert ", PL)" in text
     assert _text(NOT_HEARD_NOTE) in text
-    assert "Nothing to renumber" not in text
+    assert "Nothing" not in text
     assert "key data is" not in text
     assert not route.called
     assert db_fingerprint(db_path) == before
@@ -135,7 +136,8 @@ def test_without_key_data_it_says_so_and_lists_nothing(
     assert result.exit_code == 0, result.stderr
     text = _text(result.stderr)
     assert "No `mesh network` key data is stored" in text
-    assert "Nothing to renumber." in text
+    assert "Nothing known to renumber: no key data is stored." in text
+    assert "Nothing to renumber." not in text
     assert document["candidates"] == []
     assert document["key_data"]["checked"] is False
 
@@ -165,7 +167,45 @@ def test_stale_key_data_is_named_with_its_age(
 
     assert result.exit_code == 0, result.stderr
     assert "PL key data is 9 days old: a move since then is not seen" in _text(result.stderr)
+    assert (
+        "Nothing known to renumber: the key data of PL is over a week old or was never fetched."
+    ) in _text(result.stderr)
+    assert "Nothing to renumber." not in result.stderr
     assert document["key_data"]["regions"][0]["stale"] is True
+
+
+def test_unreadable_key_data_is_nothing_known_to_renumber(
+    runner: CliRunner, env: dict[str, str], seed_db: Callable[..., Path], keypair: KeyPair
+) -> None:
+    """rs87 L3, D4: the list never says there is nothing when it could not look."""
+    _seed(seed_db, keypair)
+    seed_region(env)
+    cache = Path(env["MESHPROVISION_CACHE_DIR"])
+    cache.chmod(0o777)
+
+    result = invoke(runner, ["db", "renumber"], env)
+
+    assert result.exit_code == 0, result.stderr
+    text = _text(result.stderr)
+    assert "The stored key data could not be read: Refusing to use the cache directory" in text
+    assert "Nothing known to renumber: the stored key data could not be read." in text
+    assert "Nothing to renumber." not in text
+
+
+def test_a_region_name_with_control_characters_is_shown_safely(
+    runner: CliRunner, env: dict[str, str], seed_db: Callable[..., Path], keypair: KeyPair
+) -> None:
+    """rs87 T2: region names come from lorastats; the stale note and the empty line escape them."""
+    _seed(seed_db, keypair)
+    seed_region(env, "PL\x1b[2J", fetched_ago=9 * DAY_SECONDS)
+
+    result = invoke(runner, ["db", "renumber"], env)
+
+    assert result.exit_code == 0, result.stderr
+    assert "\x1b" not in result.stderr
+    text = _text(result.stderr)
+    assert "PL\\x1b[2J key data is 9 days old" in text
+    assert "the key data of PL\\x1b[2J is over a week old" in text
 
 
 def test_a_node_whose_old_id_was_never_heard_is_listed_as_unconfirmed(
@@ -329,3 +369,19 @@ def test_a_candidate_whose_pending_keypair_disagrees_with_its_key_is_refused(
     document = json.loads(invoke(runner, ["db", "renumber", "--json"], env).stdout)
 
     assert "the device may hold either" in document["candidates"][0]["refused"]
+
+
+def test_the_list_reads_a_database_with_extra_content_and_leaves_it_alone(
+    runner: CliRunner, env: dict[str, str], seed_db: Callable[..., Path], keypair: KeyPair
+) -> None:
+    """rs87 T1: listing never opens the database for writing (no extra-content refusal)."""
+    db_path = _seed(seed_db, keypair)
+    add_ods_sheet(db_path, "Inventory", [["antenna"]])
+    seed_move(env, old=_OLD, new=key_derived_id(keypair.public), public_key=keypair.public)
+    before = db_fingerprint(db_path)
+
+    result = invoke(runner, ["db", "renumber"], env)
+
+    assert result.exit_code == 0, result.stderr
+    assert f"run `mesh db renumber {_OLD.hex}`" in _text(result.stderr)
+    assert db_fingerprint(db_path) == before

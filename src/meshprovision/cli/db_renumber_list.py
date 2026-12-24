@@ -68,12 +68,27 @@ def _print(ctx: CliContext, stored: StoredMoves) -> None:
             if age.stale:
                 ctx.info(_stale_note(age))
     if not stored.moves:
-        ctx.info("Nothing to renumber.")
+        ctx.info(_nothing(stored))
     for move in stored.moves:
         regions = ", ".join(map(terminal_safe, move.regions))
         heard = f"last heard {time_text(move.last_heard)}, {regions}"
         ctx.info(move_hint(move, stored.names.get(move.old), heard))
     ctx.info(NOT_HEARD_NOTE)
+
+
+def _nothing(stored: StoredMoves) -> str:
+    """Say that no move is listed, and why that may not mean there is none."""
+    if stored.error is not None:
+        return "Nothing known to renumber: the stored key data could not be read."
+    if not stored.checked:
+        return "Nothing known to renumber: no key data is stored."
+    stale = [terminal_safe(age.region) for age in stored.ages if age.stale]
+    if stale:
+        return (
+            f"Nothing known to renumber: the key data of {', '.join(stale)} is over a week "
+            "old or was never fetched."
+        )
+    return "Nothing to renumber."
 
 
 def _stale_note(age: RegionAge) -> str:

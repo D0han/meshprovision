@@ -24,7 +24,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   whose recorded key the stored `mesh network` key data heard on the id
   firmware 2.8 derives from it, each with the `mesh db renumber OLD` to run
   (or why the guards would refuse it), and says when the key data is
-  missing or over a week old. Offline, read-only; `--json`.
+  missing, unreadable or over a week old (then `Nothing known to
+  renumber`, not `Nothing to renumber.`). Offline, read-only; `--json`.
 - `mesh db renumber OLD` without `NEW`: the new id is the one firmware 2.8
   derives from `OLD`'s recorded public key (or its pending keypair), so the
   id a node came back under after an upgrade need not be looked up by hand.
