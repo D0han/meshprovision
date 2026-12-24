@@ -1395,3 +1395,25 @@ def test_merged_node_names_the_lorastats_region_it_was_found_in() -> None:
 def test_merged_node_without_a_lorastats_observation_has_no_lorastats_region() -> None:
     merged = merge_observations(NID, [_obs(SOURCE_LORANET)], now=NOW)
     assert merged.to_json_dict()["lorastats_region"] is None
+
+
+def test_a_renumber_hint_escapes_a_short_name_from_the_database() -> None:
+    """rs87 T3: the hint names the node by its short name, which the console must escape."""
+    from meshprovision.network.keycheck import KeyMove
+
+    old = NodeId.from_hex("cfa44f18")
+    node = MergedNode(node_id=old, availability=Availability.ONLINE, short_name="D\x1b]0;x\x07")
+    report = StatusReport(
+        generated_at=NOW,
+        nodes=(node,),
+        thresholds=Thresholds(),
+        renumber=(KeyMove(old.hex, "08513d05", True, NOW.timestamp(), ("PL",)),),
+    )
+    buf = io.StringIO()
+
+    render.render_console(report, console=Console(file=buf, no_color=True, width=200))
+
+    output = buf.getvalue()
+    assert "\x1b" not in output
+    assert "\x07" not in output
+    assert "now !08513d05 on firmware 2.8" in output

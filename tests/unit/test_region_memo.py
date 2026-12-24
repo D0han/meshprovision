@@ -392,6 +392,15 @@ def test_move_keeps_a_newer_entry_the_new_id_already_has(tmp_path: Path) -> None
     assert (later.region_for(_A), later.region_for(_B)) == (None, "Zachód")
 
 
+def test_move_keeps_the_new_ids_entry_stored_at_the_same_moment(tmp_path: Path) -> None:
+    """rs87 T7: a tie keeps what the new id has."""
+    memo = _memo(tmp_path, [_NOW])
+    memo.remember(_A, "PL")
+    memo.remember(_B, "Zachód")
+
+    assert memo.move(_A, _B) == "Zachód"
+
+
 def test_move_replaces_an_older_entry_of_the_new_id(tmp_path: Path) -> None:
     now = [_NOW]
     memo = _memo(tmp_path, now)

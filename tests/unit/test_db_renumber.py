@@ -323,6 +323,33 @@ def test_renumber_rows_rewrites_every_reference_and_names_the_rows_it_changed(
     assert moved.referencing == (_THIRD.hex,)
 
 
+def test_renumber_rows_names_the_rows_it_changed_by_id_not_by_sheet_order(
+    nodes: NodeRepository, keys: KeyRepository, keypair: KeyPair
+) -> None:
+    """rs87 T5: the sheet sorts by long_name; the report is by node id."""
+    new = key_derived_id(keypair.public)
+    _seed_node(nodes, keys, _OLD, keypair)
+    first, second = NodeId.from_hex("cafe0001"), NodeId.from_hex("cafe0002")
+    for node, long_name in ((first, "Zulu"), (second, "Alpha")):
+        nodes.upsert(
+            NodeRecord(
+                node_id=node.hex,
+                management=ManagementMode.TEMPLATE,
+                long_name=long_name,
+                authorized_admin_keys=(f"{_OLD.hex}_pub",),
+            ),
+            now=_EARLIER,
+        )
+    assert [row.node_id for row in nodes.all() if row.node_id != _OLD.hex] == [
+        second.hex,
+        first.hex,
+    ]
+
+    moved = renumber_rows(nodes, keys, old=_OLD, new=new, now=_NOW)
+
+    assert moved.referencing == (first.hex, second.hex)
+
+
 def test_renumber_rows_rewrites_a_reference_on_the_moved_row_itself(
     nodes: NodeRepository, keys: KeyRepository, keypair: KeyPair
 ) -> None:

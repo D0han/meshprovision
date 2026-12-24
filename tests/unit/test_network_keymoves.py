@@ -139,6 +139,36 @@ def test_moves_are_by_old_id() -> None:
     assert moves[1].confirmed is True
 
 
+def test_moves_are_by_old_id_whatever_order_the_findings_come_in() -> None:
+    """rs87 T6: the region listed first hears the row with the higher id."""
+    low_old, low_new = "aa000001", "bb000002"
+    high_old, high_new = "ff000001", "cc000002"
+    fleet = (FleetKey(low_old, _OTHER), FleetKey(high_old, _DIGEST))
+    scans = _scans(
+        {
+            "PL": (_seen(high_new, _AFTER.first, _AFTER.last, derived=True),),
+            "DE": (_seen(low_new, _AFTER.first, _AFTER.last, derived=True, digest=_OTHER),),
+        },
+        fleet,
+    )
+    found = [finding.nodes[0] for _, scan in scans for finding in scan.findings]
+    assert found == [high_old, low_old]
+
+    moves = key_moves(scans, fleet)
+
+    assert [move.old for move in moves] == [low_old, high_old]
+
+
+def test_a_name_with_control_characters_is_escaped_in_the_hint() -> None:
+    """rs87 T3."""
+    move = KeyMove(_OLD, _NEW, True, _AFTER.last, ("PL",))
+
+    hint = move_hint(move, "D\x1b[2J")
+
+    assert "\x1b" not in hint
+    assert hint.startswith(f"!{_OLD} D\\x1b[2J: now !{_NEW}")
+
+
 def test_no_scan_no_move() -> None:
     assert key_moves([], _OURS) == ()
 
