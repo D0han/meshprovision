@@ -132,7 +132,7 @@ def db_renumber(
     discard_extra_content: bool,
     json_output: bool,
 ) -> None:
-    """List the nodes firmware 2.8 renumbered, or move OLD's row to NEW (NEW optional).
+    """List firmware 2.8 renumbers, or move OLD to NEW (NEW optional).
 
     With OLD: move the node's row, keys and key references to NEW. NEW
     must be the id firmware >= 2.8 derives from OLD's recorded public key

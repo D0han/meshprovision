@@ -422,7 +422,11 @@ def test_a_second_renumber_names_where_to_find_the_id(
 @pytest.mark.parametrize(
     ("argv", "says"),
     [
-        pytest.param(["db", "--help"], "List the nodes firmware 2.8 renumbered", id="db"),
+        pytest.param(
+            ["db", "--help"],
+            "renumber List firmware 2.8 renumbers, or move OLD to NEW (NEW optional).",
+            id="db",
+        ),
         pytest.param(["db", "renumber", "--help"], "(NEW optional)", id="renumber"),
         pytest.param(["status", "--help"], "gets a renumber hint below the table", id="status"),
         pytest.param(["health", "--help"], "gets a renumber hint below the Keys line", id="health"),
