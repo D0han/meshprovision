@@ -15,7 +15,7 @@ if TYPE_CHECKING:
 pytestmark = pytest.mark.unit
 
 _NOW: Final = 1_800_000_000.0
-_UUID: Final = "0123456789abcdef0123456789abcdef"
+_UUID: Final = "0a" * 16
 
 
 def _file(directory: Path, name: str, age: float) -> Path:
