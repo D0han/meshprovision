@@ -355,8 +355,10 @@ def key_moves(
     about one of our rows still holding its database key and an id that
     is none of our rows: a *migration* confirms the move; *our key on
     another id* marked ``late`` suggests it, and so does one marked
-    ``unheard`` while our node is heard in no region's window (when it is
-    heard in another region, the pooled scan's finding decides); any other
+    ``unheard`` while our node is heard in no region's window, or heard
+    there last over :data:`~meshprovision.network.keys.MIGRATION_MAX_GAP_SECONDS`
+    before the new id first was (otherwise the pooled scan's finding
+    decides); any other
     finding about them (such as *our key
     on another id* with our node heard at the same time or after) rules it
     out.
@@ -374,7 +376,7 @@ def key_moves(
     findings.extend(found.finding for found in cross_region_findings(scans, fleet))
     verdicts: dict[tuple[str, str, str], set[_Evidence]] = {}
     for finding in findings:
-        evidence = _move_evidence(finding, ours, heard)
+        evidence = _move_evidence(finding, ours, heard, scans)
         if evidence is not None:
             key = (finding.nodes[0], finding.nodes[1], finding.digest)
             if finding.late and _heard_since(scans, *key):
@@ -400,7 +402,10 @@ _MOVE_IDS: Final[int] = 2
 
 
 def _move_evidence(
-    finding: KeyFinding, ours: Mapping[str, FleetKey], heard: Collection[str]
+    finding: KeyFinding,
+    ours: Mapping[str, FleetKey],
+    heard: Collection[str],
+    scans: Sequence[tuple[str, KeyScan]],
 ) -> _Evidence | None:
     """Tell what a finding says about our row (its first id) moving to its second id.
 
@@ -423,8 +428,37 @@ def _move_evidence(
         return _Evidence.UNCONFIRMED
     if not finding.unheard:
         return _Evidence.CONTRADICTED
-    # Unheard in this region but heard in another: the pooled scan decides.
-    return None if old in heard else _Evidence.UNCONFIRMED
+    if old not in heard:
+        return _Evidence.UNCONFIRMED
+    # Unheard in this region but heard in another: the pooled scan decides,
+    # unless this finding hid its late one (the same kind, key and ids).
+    return _Evidence.UNCONFIRMED if _quiet_before(scans, old, new, finding.digest) else None
+
+
+def _first_heard(scans: Sequence[tuple[str, KeyScan]], new: str, digest: str) -> float:
+    """When ``new`` was first heard with the key, in any region.
+
+    A finding naming ``new`` comes from a region (or the pool of regions)
+    whose window heard it with the key, so there always is a sighting.
+    """
+    return min(
+        entry.first
+        for _, scan in scans
+        for entry in scan.seen
+        if entry.node == new and entry.digest == digest
+    )
+
+
+def _quiet_before(scans: Sequence[tuple[str, KeyScan]], old: str, new: str, digest: str) -> bool:
+    """Tell whether ``old`` was last heard, in any region, over the gap before ``new`` first was.
+
+    The pooled scan marks such a finding ``late``, but a region that heard
+    only ``new`` reports the same finding ``unheard``, which hides the
+    pooled one (see
+    :func:`~meshprovision.network.crossregion.cross_region_findings`).
+    """
+    last_ours = max(entry.last for _, scan in scans for entry in scan.seen if entry.node == old)
+    return _first_heard(scans, new, digest) - last_ours > MIGRATION_MAX_GAP_SECONDS
 
 
 def _heard_since(scans: Sequence[tuple[str, KeyScan]], old: str, new: str, digest: str) -> bool:
@@ -434,15 +468,7 @@ def _heard_since(scans: Sequence[tuple[str, KeyScan]], old: str, new: str, diges
     :func:`~meshprovision.network.crossregion.cross_region_findings`), so
     our node heard later in another region is checked here.
     """
-    firsts = [
-        entry.first
-        for _, scan in scans
-        for entry in scan.seen
-        if entry.node == new and entry.digest == digest
-    ]
-    if not firsts:
-        return False
-    since = min(firsts)
+    since = _first_heard(scans, new, digest)
     return any(
         entry.node == old and entry.last >= since for _, scan in scans for entry in scan.seen
     )

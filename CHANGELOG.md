@@ -960,6 +960,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- `mesh db renumber`, `mesh status` and `mesh health` give a move as `may
+  now be` when one region heard only our node and another, over a week
+  later, only its key-derived id (before: no line at all).
 - `mesh network keys` no longer calls our key on its firmware 2.8
   key-derived id a migration when our node went quiet more than a week
   before that id was first heard: it stays critical "our key on another

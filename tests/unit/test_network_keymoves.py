@@ -309,6 +309,82 @@ def test_a_late_move_with_our_node_heard_just_before_elsewhere_is_confirmed() ->
     assert [move.confirmed for move in moves] == [True]
 
 
+@pytest.mark.parametrize(
+    ("gap", "confirmed"),
+    [
+        pytest.param(7 * DAY_SECONDS, True, id="exactly-7-days"),
+        pytest.param(7 * DAY_SECONDS + 1, False, id="7-days-and-a-second"),
+        pytest.param(25 * DAY_SECONDS, False, id="25-days"),
+    ],
+)
+def test_a_move_split_across_two_regions_is_dated_over_both(gap: float, confirmed: bool) -> None:
+    """r87-check 1: PL heard only our node, DE only the new id, weeks later: a hint, unconfirmed."""
+    old, new = _quiet_for(gap)
+
+    moves = _moves({"PL": (old,), "DE": (new,)})
+
+    assert moves == (KeyMove(_OLD, _NEW, confirmed, new.last, ("DE",)),)
+
+
+def test_a_late_split_move_with_our_node_heard_again_before_it_is_confirmed() -> None:
+    """Our node's latest sighting in any region dates the move, not its first region's."""
+    old, new = _quiet_for(25 * DAY_SECONDS)
+    recent = _seen(_OLD, new.first - 3 * HOUR_SECONDS, new.first - HOUR_SECONDS, derived=False)
+
+    moves = _moves({"PL": (old,), "SE": (recent,), "DE": (new,)})
+
+    assert [move.confirmed for move in moves] == [True]
+
+
+def test_a_late_split_move_with_our_node_heard_after_it_in_a_third_region_is_no_move() -> None:
+    old, new = _quiet_for(25 * DAY_SECONDS)
+    later = _seen(_OLD, new.last + HOUR_SECONDS, new.last + 2 * HOUR_SECONDS, derived=False)
+
+    assert _moves({"PL": (old,), "SE": (later,), "DE": (new,)}) == ()
+
+
+def test_a_late_split_move_with_our_node_heard_after_it_with_another_key_is_no_move() -> None:
+    old, new = _quiet_for(25 * DAY_SECONDS)
+    later = _seen(
+        _OLD, new.last + HOUR_SECONDS, new.last + 2 * HOUR_SECONDS, derived=False, digest=_OTHER
+    )
+
+    assert _moves({"PL": (old, later), "DE": (new,)}) == ()
+
+
+def test_a_split_move_is_dated_by_the_new_id_with_our_key_only() -> None:
+    """The new id heard a day after our node with another key does not shorten the silence."""
+    old, new = _quiet_for(25 * DAY_SECONDS)
+    other = _seen(
+        _NEW, old.last + DAY_SECONDS, old.last + 2 * DAY_SECONDS, derived=False, digest=_OTHER
+    )
+
+    moves = _moves({"PL": (old,), "DE": (other, new)})
+
+    assert [(move.new, move.confirmed) for move in moves] == [(_NEW, False)]
+
+
+def test_a_late_move_with_our_node_heard_elsewhere_as_the_new_id_appeared_is_no_move() -> None:
+    """rs88 S6a: our node's last sighting at the very second the new id was first heard."""
+    old, new = _quiet_for(25 * DAY_SECONDS)
+    same = _seen(_OLD, new.first - HOUR_SECONDS, new.first, derived=False)
+
+    assert _moves({"PL": (old, new), "DE": (same,)}) == ()
+
+
+def test_a_late_move_is_dated_by_the_new_id_with_our_key_only() -> None:
+    """rs88 S6b: the new id heard with another key before our node's later sighting elsewhere."""
+    old, new = _quiet_for(25 * DAY_SECONDS)
+    other = _seen(
+        _NEW, old.last + DAY_SECONDS, old.last + 2 * DAY_SECONDS, derived=False, digest=_OTHER
+    )
+    between = _seen(_OLD, old.last + 3 * DAY_SECONDS, old.last + 4 * DAY_SECONDS, derived=False)
+
+    moves = _moves({"PL": (old, other, new), "DE": (between,)})
+
+    assert [(move.new, move.confirmed) for move in moves] == [(_NEW, False)]
+
+
 def test_the_new_id_heard_with_another_key_does_not_date_the_move() -> None:
     other = _seen(_NEW, _AFTER.last, _AFTER.last + 9 * HOUR_SECONDS, derived=False, digest=_OTHER)
 
