@@ -107,10 +107,13 @@ def renumbered_error(old: NodeId, new: NodeId, *, evidence: str) -> NodeRenumber
 
     Returns:
         The error, its hint naming the command: ``mesh db renumber OLD`` for
-        :data:`SAME_KEY_EVIDENCE` (the new id is derived from the recorded
-        key), else :func:`renumber_command`.
+        :data:`SAME_KEY_EVIDENCE`, also when the device_id agrees (the new id
+        is derived from the recorded key), else :func:`renumber_command`.
     """
-    command = f"mesh db renumber {old.hex}" if evidence == SAME_KEY_EVIDENCE else None
+    # A matching device_id corroborates the key; a mismatching one (a possible
+    # clone) keeps the explicit OLD NEW so the operator reads both ids.
+    plain = evidence in (SAME_KEY_EVIDENCE, f"{SAME_KEY_EVIDENCE} and device_id")
+    command = f"mesh db renumber {old.hex}" if plain else None
     return NodeRenumberedError(
         f"This is {old.display} ({evidence}) now reporting {new.display}: firmware >= 2.8 "
         "derives the node id from the key.",

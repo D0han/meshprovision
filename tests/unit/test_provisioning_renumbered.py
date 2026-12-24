@@ -102,6 +102,28 @@ def test_a_pending_keypair_refusal_names_both_ids() -> None:
     assert error.hint.endswith("`mesh db renumber deadbe01 3a7c19e2`")
 
 
+def test_a_key_match_with_the_same_device_id_also_hints_the_plain_command() -> None:
+    """r88-check 1: the corroborated case is the common one and says OLD alone."""
+    error = renumbered_error(
+        _OLD, NodeId(0x3A7C19E2), evidence=f"{SAME_KEY_EVIDENCE} and device_id"
+    )
+
+    assert error.hint is not None
+    assert error.hint.endswith("`mesh db renumber deadbe01`")
+
+
+def test_a_key_match_with_another_device_id_keeps_both_ids_in_the_hint() -> None:
+    """A possible clone: the operator reads both ids before moving anything."""
+    error = renumbered_error(
+        _OLD,
+        NodeId(0x3A7C19E2),
+        evidence=f"{SAME_KEY_EVIDENCE}, but device_id X, not the recorded Y",
+    )
+
+    assert error.hint is not None
+    assert error.hint.endswith("`mesh db renumber deadbe01 3a7c19e2`")
+
+
 def test_the_row_holding_the_devices_key_under_its_old_id_is_found(
     make_live: Callable[..., LiveConfig],
     nodes: NodeRepository,
