@@ -7,8 +7,9 @@ import contextlib
 import hashlib
 import logging
 import time
+from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import pytest
 
@@ -18,16 +19,21 @@ from meshprovision.crypto.known_bad_keys import load_known_bad_keys
 from meshprovision.crypto.redact import fingerprint
 from meshprovision.datasources.region_memo import REGION_MEMO_FILENAME, RegionMemo
 from meshprovision.db import ods_write, pending_keys
-from meshprovision.db.keys import KeyRecord
-from meshprovision.db.nodes import NodeRecord
+from meshprovision.db.keys import KeyRecord, KeyRepository
+from meshprovision.db.nodes import NodeRecord, NodeRepository
+from meshprovision.db.ods import OdsDatabase
 from meshprovision.db.schema import KeyType, ref_for
 from meshprovision.health import keys as health_keys
 from meshprovision.health.keys import fleet_key_summary, stored_key_moves
+from meshprovision.network.keycheck import KeyMove
 from meshprovision.network.keydata import KeyData
 from meshprovision.network.keys import KeySeen
 from meshprovision.network.keystore import KeyStore
 from meshprovision.network.store import NETWORK_DIRNAME, RegionStore
 from meshprovision.nodeid import NodeId, key_derived_id
+
+if TYPE_CHECKING:
+    from meshprovision.crypto.keys import KeyPair
 
 pytestmark = pytest.mark.unit
 
@@ -444,3 +450,24 @@ def test_the_fleet_key_summary_without_fetching_leaves_a_missing_cache_directory
 
     assert summary is not None
     assert not root.exists()
+
+
+def test_a_pending_keypair_alone_proves_the_move_to_the_guards(
+    tmp_path: Path, empty_ods: Path, keypair: KeyPair
+) -> None:
+    """rs88 S9: no recorded public key, but OLD's pending keypair derives NEW: not refused."""
+    ods_write.write_database(
+        empty_ods,
+        nodes=[NodeRecord(node_id=_OURS.hex, short_name="A", long_name="Alpha").to_row()],
+        keys=[],
+        backup=False,
+    )
+    pending_keys.write_pending(empty_ods, _OURS, keypair, now=datetime.now(UTC))
+    new = key_derived_id(keypair.public)
+    db = OdsDatabase(empty_ods)
+    db.load()
+    move = KeyMove(_OURS.hex, new.hex, confirmed=True, last_heard=0.0, regions=("PL",))
+
+    refused = health_keys.renumber_refusal(NodeRepository(db), KeyRepository(db), empty_ods, move)
+
+    assert refused is None

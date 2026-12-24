@@ -12,7 +12,12 @@ from meshprovision.cache.http import check_cache_root
 from meshprovision.cli.renumber_follow import Followed, follow_renumber
 from meshprovision.datasources.region_memo import REGION_MEMO_FILENAME, RegionMemo
 from meshprovision.health.history import NodeHistory
-from meshprovision.health.store import HISTORY_DIRNAME, HistoryMove, HistoryStore
+from meshprovision.health.store import (
+    HISTORY_DIRNAME,
+    HISTORY_MAX_FILE_BYTES,
+    HistoryMove,
+    HistoryStore,
+)
 from meshprovision.nodeid import NodeId
 
 if TYPE_CHECKING:
@@ -110,3 +115,32 @@ def test_an_untrusted_cache_directory_moves_nothing_and_says_why(tmp_path: Path)
     assert memo.region_for(_OLD) == "PL"
     assert store.path_for(_OLD).exists()
     assert not store.path_for(_NEW).exists()
+
+
+def test_a_history_the_new_id_already_has_is_kept_with_a_warning(tmp_path: Path) -> None:
+    """rs88 S10: the operator is warned, not merely told."""
+    store = HistoryStore(tmp_path / HISTORY_DIRNAME)
+    store.update(_OLD, lambda _: NodeHistory(node=_OLD))
+    store.update(_NEW, lambda _: NodeHistory(node=_NEW))
+    ctx = _Context(_Settings(cache_dir=tmp_path))
+
+    assert _follow(ctx).history is HistoryMove.KEPT
+    assert ctx.said == []
+    assert ctx.warned == [
+        f"{_NEW.display} already has a health history, so it is kept and "
+        f"{_OLD.display}'s is left at {store.path_for(_OLD)}."
+    ]
+
+
+def test_a_history_that_cannot_be_moved_is_a_warning(tmp_path: Path) -> None:
+    store = HistoryStore(tmp_path / HISTORY_DIRNAME)
+    store.update(_OLD, lambda _: NodeHistory(node=_OLD))
+    store.path_for(_OLD).write_bytes(b" " * (HISTORY_MAX_FILE_BYTES + 1))
+    ctx = _Context(_Settings(cache_dir=tmp_path))
+
+    assert _follow(ctx).history is HistoryMove.FAILED
+    assert ctx.said == []
+    assert ctx.warned == [
+        f"The health history of {_OLD.display} could not be moved to {_NEW.display}; "
+        f"it stays at {store.path_for(_OLD)}, and {_NEW.display}'s starts empty."
+    ]

@@ -7,7 +7,7 @@ fresh keypair, so it is whatever that key gives.
 
 from __future__ import annotations
 
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta, timezone
 from typing import TYPE_CHECKING, Final
 
 import pytest
@@ -75,6 +75,13 @@ def test_renumber_note_names_the_old_id_and_the_utc_day() -> None:
     assert renumber_note(_OLD, until=late) == (
         "node id was !deadbe01 until 2026-11-01 (firmware 2.8 key-derived id)"
     )
+
+
+def test_renumber_note_takes_the_utc_day_of_a_local_time() -> None:
+    """rs88 S11: 23:30 at UTC-5 is already the next day in UTC."""
+    local = datetime(2026, 12, 24, 23, 30, tzinfo=timezone(timedelta(hours=-5)))
+
+    assert "until 2026-12-25 " in renumber_note(_OLD, until=local)
 
 
 @pytest.mark.parametrize(
