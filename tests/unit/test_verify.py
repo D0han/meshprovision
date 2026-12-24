@@ -882,7 +882,7 @@ def test_one_hardware_id_on_two_active_rows_is_a_warning(
     assert len(found) == 1
     assert found[0].severity is ProblemSeverity.WARNING
     assert found[0].ref == "deadbe01,deadbe02"
-    assert "mesh db renumber" in found[0].message
+    assert "(`mesh db renumber OLD`)" in found[0].message
 
 
 def test_native_rows_sharing_a_hardware_id_are_not_flagged(

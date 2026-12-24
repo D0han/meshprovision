@@ -106,14 +106,20 @@ def renumbered_error(old: NodeId, new: NodeId, *, evidence: str) -> NodeRenumber
             :data:`PENDING_KEY_EVIDENCE`).
 
     Returns:
-        The error, its hint naming :func:`renumber_command`.
+        The error, its hint naming the command: ``mesh db renumber OLD`` for
+        :data:`SAME_KEY_EVIDENCE` (the new id is derived from the recorded
+        key), else :func:`renumber_command`.
     """
+    command = f"mesh db renumber {old.hex}" if evidence == SAME_KEY_EVIDENCE else None
     return NodeRenumberedError(
         f"This is {old.display} ({evidence}) now reporting {new.display}: firmware >= 2.8 "
         "derives the node id from the key.",
         old=old.display,
         new=new.display,
-        hint=f"Move its database row to the new id, then re-run: `{renumber_command(old, new)}`",
+        hint=(
+            "Move its database row to the new id, then re-run: "
+            f"`{command or renumber_command(old, new)}`"
+        ),
     )
 
 
@@ -192,7 +198,12 @@ def key_held_elsewhere_error(
         return None
     held, new, derived = record.node, live.node_id, key_derived_id(public)
     if record.is_archived:
-        force = "" if derived == new else " --force"
+        # Derived from the recorded key: OLD alone names it; else NEW and --force.
+        command = (
+            f"mesh db renumber {held.hex}"
+            if derived == new
+            else f"{renumber_command(held, new)} --force"
+        )
         return NodeRenumberedError(
             f"This device, reporting {new.display}, has the public key recorded for "
             f"{held.display}, whose row was archived via `mesh db forget`: it is that node, "
@@ -201,8 +212,7 @@ def key_held_elsewhere_error(
             new=new.display,
             hint=(
                 f"If it is {held.display} back in service, clear the archived_at cell of its "
-                "row in the Nodes sheet by hand, then run "
-                f"`{renumber_command(held, new)}{force}` and re-run."
+                f"row in the Nodes sheet by hand, then run `{command}` and re-run."
             ),
         )
     if derived == held and derived != new:

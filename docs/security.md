@@ -371,7 +371,7 @@ classified so as not to cry wolf:
   have been heard before (in the 30 days stored, whatever `--days`):
   heard nowhere, its key on its derived id is critical, since a clone
   looks the same, and the line names the command. For one of our nodes,
-  move its database row with `mesh db renumber OLD NEW` (see
+  move its database row with `mesh db renumber OLD` (see
   [Firmware 2.8 and beyond](firmware-compatibility.md#node-identity-the-node-id-follows-the-key)).
 - **hand-over** (warning): otherwise, ids one after another -- a backup
   restored onto new hardware, a node re-flashed with its old key.

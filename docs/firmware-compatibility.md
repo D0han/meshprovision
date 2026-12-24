@@ -408,7 +408,8 @@ What meshprovision does about it:
 - **A renumbered node is recognised, not adopted as a stranger.** A node
   met under an id with no row, whose key is one row's (or whose pending
   keypair from an interrupted run it holds), is refused with the exact
-  [`mesh db renumber OLD NEW`](commands.md#mesh-db) command to run first.
+  [`mesh db renumber OLD`](commands.md#mesh-db) command to run first
+  (`OLD NEW` for a pending keypair).
   [`mesh network keys`](commands.md#mesh-network-keys) reports such a move
   as a `migration` when the old id was heard (in the 30 days stored)
   before the new one, at most a week before, both before and after the

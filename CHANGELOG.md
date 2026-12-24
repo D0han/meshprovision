@@ -960,6 +960,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Hints name plain `mesh db renumber OLD` where the recorded key derives
+  the new id: `mesh network keys` (our key unheard or late on its derived
+  id), `mesh provision`, `mesh adopt` and `mesh adopt --from-backup`
+  refusing a device that reports a row's recorded key under its derived
+  id (also an archived row's), `mesh db verify`'s shared `device_id`
+  warning, and the interrupted-provision error. A pending keypair's
+  refusal and the `--force` cases keep `mesh db renumber OLD NEW`.
 - `mesh db renumber`'s list names whose last sighting it gives: `(!NEW
   last heard <time>, PL)`, not `(last heard ...)` after the old id's name.
 - The renumber hints of `mesh status` and `mesh health`, and the `command`
@@ -983,7 +990,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `mesh network keys` no longer calls our key on its firmware 2.8
   key-derived id a migration when our node went quiet more than a week
   before that id was first heard: it stays critical "our key on another
-  id", the line naming `mesh db renumber OLD NEW` in case it moved, and
+  id", the line naming `mesh db renumber OLD` in case it moved, and
   `mesh db renumber`, `mesh status` and `mesh health` give it as `may now
   be` (a clone of our key looks the same), not as a confirmed move. The
   same week already bounded the move seen after the database followed.

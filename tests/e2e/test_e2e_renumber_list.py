@@ -274,7 +274,7 @@ def test_a_node_whose_old_id_went_quiet_weeks_before_is_listed_as_unconfirmed(
     assert f"!{_OLD.hex} D0h4: may now be {new.display}" in text
     assert keys.exit_code == 6, keys.stderr
     assert "first heard over a week after" in _text(keys.stdout + keys.stderr)
-    assert f"`mesh db renumber {_OLD.hex} {new.hex}`" in _text(keys.stdout + keys.stderr)
+    assert f"`mesh db renumber {_OLD.hex}`" in _text(keys.stdout + keys.stderr)
 
 
 def test_a_candidate_the_guards_would_refuse_says_why_instead_of_a_command(

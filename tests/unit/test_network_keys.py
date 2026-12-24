@@ -228,7 +228,7 @@ def test_our_key_unheard_on_its_derived_id_names_the_renumber_command() -> None:
 
     assert render._finding_text(finding, {}) == (
         "a's database key is advertised by b, the id derived from it, while a was not heard: "
-        "if a moved to firmware 2.8, run `mesh db renumber a b`; otherwise it is a clone"
+        "if a moved to firmware 2.8, run `mesh db renumber a`; otherwise it is a clone"
     )
 
 
@@ -285,7 +285,7 @@ def test_our_key_late_on_its_derived_id_names_the_renumber_command() -> None:
 
     assert render._finding_text(finding, {}) == (
         "a's database key is advertised by b, the id derived from it, first heard over a week "
-        "after a was last heard: if a moved to firmware 2.8, run `mesh db renumber a b`; "
+        "after a was last heard: if a moved to firmware 2.8, run `mesh db renumber a`; "
         "otherwise it is a clone"
     )
 

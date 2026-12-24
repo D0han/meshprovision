@@ -623,7 +623,7 @@ def _check_duplicate_device_ids(nodes: NodeRepository) -> list[DbProblem]:
             message=(
                 f"device_id {device_id} is recorded on {len(ids)} active nodes "
                 f"({', '.join(sorted(ids))}): one board recorded twice, usually a renumbered "
-                "node whose old row was not moved (`mesh db renumber OLD NEW`)."
+                "node whose old row was not moved (`mesh db renumber OLD`)."
             ),
             sheet="Nodes",
             ref=",".join(sorted(ids)),

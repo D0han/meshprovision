@@ -325,7 +325,7 @@ def test_the_renumber_command_in_the_refusal_names_this_runs_db_path(
     )
 
     assert result.exit_code == ExitCode.PROVISIONING
-    assert f"`mesh --db-path {db_path} db renumber {_OLD.hex} {new.hex}`" in result.stderr
+    assert f"`mesh --db-path {db_path} db renumber {_OLD.hex}`" in result.stderr
 
 
 @pytest.mark.parametrize("command", ["provision", "adopt"])
@@ -346,7 +346,7 @@ def test_a_node_reporting_the_id_derived_from_a_rows_key_is_refused_with_the_com
 
     assert result.exit_code == ExitCode.PROVISIONING
     assert f"This is {_OLD.display} (same public key) now reporting {new.display}" in result.stderr
-    assert f"mesh db renumber {_OLD.hex} {new.hex}" in result.stderr
+    assert f"`mesh db renumber {_OLD.hex}`" in result.stderr
     assert iface.localNode.written_sections == []
     assert db_fingerprint(db_path) == before
 
@@ -756,7 +756,7 @@ def test_an_interrupted_2_8_renumber_points_to_the_command_the_next_run_names(
     assert (
         f"The new keypair was saved to {pending_keys.pending_key_path(db_path, _OLD)} before "
         "the device write; the next `mesh provision` of this node recovers it. If that run "
-        "names a `mesh db renumber OLD NEW` command instead (firmware >= 2.8 derives the "
+        "names a `mesh db renumber` command instead (firmware >= 2.8 derives the "
         "node id from the key), run that first."
     ) in first.stderr
     assert "recovers it automatically" not in first.stderr
@@ -1168,7 +1168,7 @@ def test_a_device_holding_an_archived_rows_key_is_refused_with_the_way_back(
         "was archived via `mesh db forget`"
     ) in " ".join(result.stderr.split())
     assert "archived_at" in result.stderr
-    assert f"`mesh db renumber {_OLD.hex} {new.hex}`" in result.stderr
+    assert f"`mesh db renumber {_OLD.hex}`" in result.stderr
     assert "backs authorized admin" not in result.stderr
     assert iface.localNode.written_sections == []
     assert db_fingerprint(db_path) == before

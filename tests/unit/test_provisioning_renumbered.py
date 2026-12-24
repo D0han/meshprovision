@@ -89,9 +89,17 @@ def test_renumbered_error_says_who_it_is_and_hints_the_command() -> None:
         "the node id from the key."
     )
     assert error.hint is not None
-    assert error.hint.endswith("`mesh db renumber deadbe01 3a7c19e2`")
+    assert error.hint.endswith("`mesh db renumber deadbe01`")
     assert (error.old, error.new) == ("!deadbe01", "!3a7c19e2")
     assert error.exit_code == 5
+
+
+def test_a_pending_keypair_refusal_names_both_ids() -> None:
+    """rs88 D88-4: the recorded key may not derive the new id; the pending keypair's does."""
+    error = renumbered_error(_OLD, NodeId(0x3A7C19E2), evidence=PENDING_KEY_EVIDENCE)
+
+    assert error.hint is not None
+    assert error.hint.endswith("`mesh db renumber deadbe01 3a7c19e2`")
 
 
 def test_the_row_holding_the_devices_key_under_its_old_id_is_found(
@@ -222,8 +230,8 @@ def test_an_archived_rows_key_is_refused_naming_the_row_and_the_way_back(
     assert (error.old, error.new) == (_OLD.display, new.display)
     assert error.hint is not None
     assert "archived_at" in error.hint
-    force = "" if derived else " --force"
-    assert f"`mesh db renumber {_OLD.hex} {new.hex}{force}`" in error.hint
+    command = _OLD.hex if derived else f"{_OLD.hex} {new.hex} --force"
+    assert f"`mesh db renumber {command}`" in error.hint
     with pytest.raises(NodeRenumberedError):
         refuse_key_held_elsewhere(live, nodes=nodes, keys=keys)
 

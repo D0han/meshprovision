@@ -437,7 +437,7 @@ def test_from_backup_of_a_renumbered_node_names_mesh_db_renumber(
 
     assert result.exit_code == int(ExitCode.PROVISIONING), result.stderr
     assert "Conflicting node id evidence" not in result.stderr
-    assert f"mesh db renumber a0cb5cc4 {new.hex}" in result.stderr
+    assert "`mesh db renumber a0cb5cc4`" in result.stderr
     assert db_fingerprint(db_path) == before
 
 
@@ -460,7 +460,7 @@ def test_from_backup_with_node_id_of_a_renumbered_node_names_mesh_db_renumber(
     )
 
     assert result.exit_code == int(ExitCode.PROVISIONING), result.stderr
-    assert f"mesh db renumber a0cb5cc4 {new.hex}" in result.stderr
+    assert "`mesh db renumber a0cb5cc4`" in result.stderr
 
 
 @pytest.mark.parametrize(

@@ -394,7 +394,8 @@ key is exactly one live row's recorded key, or it holds (both halves) the
 pending keypair an interrupted run wrote for another id that still has a
 row — in both cases only when the reported id is the one derived from
 that key. The message names the row and the command that moves it,
-`mesh db renumber OLD NEW` (see [`mesh db`](#mesh-db)); re-run afterwards.
+`mesh db renumber OLD` for the key match, `mesh db renumber OLD NEW` for
+the pending keypair (see [`mesh db`](#mesh-db)); re-run afterwards.
 A pending keypair of an id with no row (an interrupted factory
 provisioning) is instead recovered for the new id, and its file cleared
 once the row is saved. A node whose id has a row of its own only ever uses its
@@ -404,7 +405,8 @@ The same refusal (exit code 5, no bypass flag) covers a node with no row
 of its own whose public key is exactly one row's recorded key when that
 row cannot be moved automatically: the row was archived via `mesh db
 forget` (the hint says to clear its `archived_at` cell by hand, then run
-`mesh db renumber OLD NEW`), or the row sits at the id firmware >= 2.8
+`mesh db renumber OLD`, or `mesh db renumber OLD NEW --force` when the
+device reports an id not derived from that key), or the row sits at the id firmware >= 2.8
 derives from that key while the device reports another id, as a node
 moved by `mesh db renumber` and then put back on firmware < 2.8 does (the
 hint names upgrading it, or `mesh db renumber NEW OLD --force`). Either
@@ -790,7 +792,7 @@ match (the backup's own public key already belongs to a registered
 `<id>_pub` row); or a paired node-db export's `myNodeNum`. Two of these
 disagreeing is a refusal unless `--force` is passed (which then falls
 back to the same precedence order). One disagreement is refused even with
-`--force`, naming `mesh db renumber OLD NEW` instead: the public key is
+`--force`, naming `mesh db renumber OLD` instead: the public key is
 `OLD`'s (a live row) while `--node-id` and `myNodeNum` (whichever are
 given) both say `NEW`, the id firmware >= 2.8 derives from that key, and
 `NEW` has no row. When `--force` overrides a paired
@@ -1560,7 +1562,7 @@ while the key was in memory. The scan then reports, for the window:
 
 | Finding | Severity |
 |---|---|
-| *our key on another id*: one of our nodes' database public key advertised by another node | critical; `info` (a *migration*) when that node's id is the key's derived id and ours was heard (in what is stored, the last 30 days, whatever `--days`), last before it first was, at most a week before: our node moved to its firmware 2.8 id and the database should follow. It is also a *migration* once the database has followed (`mesh db renumber`): our id is the key's derived one, the other id is none of our nodes and was last heard before ours first was, at most a week before. When ours was not heard at all, or last heard more than a week before, it stays critical, and the line says it may be a move and names the `mesh db renumber OLD NEW` command |
+| *our key on another id*: one of our nodes' database public key advertised by another node | critical; `info` (a *migration*) when that node's id is the key's derived id and ours was heard (in what is stored, the last 30 days, whatever `--days`), last before it first was, at most a week before: our node moved to its firmware 2.8 id and the database should follow. It is also a *migration* once the database has followed (`mesh db renumber`): our id is the key's derived one, the other id is none of our nodes and was last heard before ours first was, at most a week before. When ours was not heard at all, or last heard more than a week before, it stays critical, and the line says it may be a move and names the `mesh db renumber OLD` command |
 | *our id, other key*: one of our nodes advertising a key that is not its database key (not an old key last heard before the database key first was: a re-key) | critical when the database key is derived from the node id (a firmware 2.8 node cannot change its key and keep its id), else warning (database out of date, re-flashed, or a spoof) |
 | *weak key*: the audit's findings | the audit's severity |
 | *clone*: one key on several ids heard at the same time (a common hour with overlapping first-to-last sightings), or alternating between them | critical |

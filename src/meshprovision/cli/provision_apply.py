@@ -294,7 +294,7 @@ def apply_and_persist(
             ctx.error(
                 f"The new keypair was saved to {pending_path} before the device write; "
                 "the next `mesh provision` of this node recovers it. If that run names a "
-                "`mesh db renumber OLD NEW` command instead (firmware >= 2.8 derives the "
+                "`mesh db renumber` command instead (firmware >= 2.8 derives the "
                 "node id from the key), run that first."
             )
         raise
