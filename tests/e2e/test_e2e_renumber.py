@@ -510,6 +510,47 @@ def test_a_forced_regenerate_on_firmware_2_8_moves_the_row(
     assert history.load(new).fetched_at is not None
 
 
+def test_a_2_8_renumber_with_an_untrusted_cache_leaves_the_cache_alone(
+    runner: CliRunner,
+    env: dict[str, str],
+    bus: DeviceBus,
+    seed_db: Callable[..., Path],
+    keypair: KeyPair,
+) -> None:
+    """rs87 D87-1: the provision path checks the cache directory as mesh db renumber does."""
+    pub, priv = KeyRecord.for_keypair(_OLD.hex, keypair, origin=KeyOrigin.GENERATED)
+    row = NodeRecord(node_id=_OLD.hex, management=ManagementMode.TEMPLATE, short_name="MT00")
+    db_path = seed_db(nodes=[row], keys=[pub, priv])
+    cache = Path(env["MESHPROVISION_CACHE_DIR"])
+    memo_path = cache / REGION_MEMO_FILENAME
+    RegionMemo(memo_path).remember(_OLD, "Zachód")
+    history = HistoryStore(cache / HISTORY_DIRNAME)
+    history.update(_OLD, lambda _stored: NodeHistory(node=_OLD, fetched_at=time.time() - 60))
+    cache.chmod(0o777)
+    iface = bus.use(_device_28(short_name="MT00"))
+    iface.localNode.localConfig.security.public_key = keypair.public
+    iface.localNode.localConfig.security.private_key = keypair.private.reveal()
+
+    result = invoke(
+        runner,
+        ["provision", "--port", "/dev/ttyFAKE0", "--yes", "--force-regenerate-key"],
+        env,
+    )
+
+    assert result.exit_code == 0, result.stderr
+    new = iface.nid
+    assert [row["node_id"] for row in ods.load_database(db_path).nodes] == [new.hex]
+    text = " ".join(result.stderr.split())
+    assert (
+        f"The health history and region memo entry of {_OLD.display} were not moved to "
+        f"{new.display}: Refusing to use the cache directory"
+    ) in text
+    assert "Health history moved" not in text
+    assert history.path_for(_OLD).exists()
+    assert not history.path_for(new).exists()
+    assert RegionMemo(memo_path).region_for(_OLD) == "Zachód"
+
+
 def test_a_2_8_renumber_whose_save_fails_is_finished_after_mesh_db_renumber(
     runner: CliRunner,
     env: dict[str, str],

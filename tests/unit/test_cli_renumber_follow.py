@@ -8,6 +8,7 @@ from typing import TYPE_CHECKING, cast
 
 import pytest
 
+from meshprovision.cache.http import check_cache_root
 from meshprovision.cli.renumber_follow import Followed, follow_renumber
 from meshprovision.datasources.region_memo import REGION_MEMO_FILENAME, RegionMemo
 from meshprovision.health.history import NodeHistory
@@ -40,6 +41,11 @@ class _Context:
     def warn(self, message: str) -> None:
         self.warned.append(message)
 
+    def trusted_cache_dir(self) -> Path:
+        assert self.settings.cache_dir is not None
+        check_cache_root(self.settings.cache_dir)
+        return self.settings.cache_dir
+
 
 def _follow(ctx: _Context) -> Followed:
     return follow_renumber(cast("CliContext", ctx), _OLD, _NEW)
@@ -69,3 +75,29 @@ def test_nothing_to_move_says_nothing(tmp_path: Path) -> None:
 
     assert _follow(ctx) == Followed(region=None, history=HistoryMove.NOTHING)
     assert (ctx.said, ctx.warned) == ([], [])
+
+
+def test_an_untrusted_cache_directory_moves_nothing_and_says_why(tmp_path: Path) -> None:
+    """rs87 D87-1: the shared trust check, as every other store reader."""
+    memo = RegionMemo(tmp_path / REGION_MEMO_FILENAME)
+    memo.remember(_OLD, "PL")
+    store = HistoryStore(tmp_path / HISTORY_DIRNAME)
+    store.update(_OLD, lambda _: NodeHistory(node=_OLD))
+    tmp_path.chmod(0o777)
+    ctx = _Context(_Settings(cache_dir=tmp_path))
+
+    try:
+        followed = _follow(ctx)
+    finally:
+        tmp_path.chmod(0o700)
+
+    assert followed == Followed()
+    assert ctx.said == []
+    (warning,) = ctx.warned
+    assert warning.startswith(
+        f"The health history and region memo entry of {_OLD.display} were not moved to "
+        f"{_NEW.display}: Refusing to use the cache directory {tmp_path}"
+    )
+    assert memo.region_for(_OLD) == "PL"
+    assert store.path_for(_OLD).exists()
+    assert not store.path_for(_NEW).exists()

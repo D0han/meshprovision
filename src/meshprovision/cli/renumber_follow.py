@@ -7,8 +7,11 @@ lorastats region memo entry
 ``mesh health`` history (:meth:`~meshprovision.health.store.HistoryStore.move`),
 so the region need not be searched again and the metrics, uptime and
 1d/7d/30d counts survive the new id. Without a cache directory there is
-nothing to move. Never fails the command: a moved history is said, one
-that cannot be moved, or that the new id already has, is a warning.
+nothing to move; one that fails the shared trust check
+(:meth:`~meshprovision.cli.common.CliContext.trusted_cache_dir`) is not
+touched, with a warning. Never fails the command: a moved history is
+said, one that cannot be moved, or that the new id already has, is a
+warning.
 """
 
 from __future__ import annotations
@@ -17,6 +20,7 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 from meshprovision.datasources.region_memo import REGION_MEMO_FILENAME, RegionMemo
+from meshprovision.errors import SettingsError
 from meshprovision.health.store import HISTORY_DIRNAME, HistoryMove, HistoryStore
 
 if TYPE_CHECKING:
@@ -52,8 +56,15 @@ def follow_renumber(ctx: CliContext, old: NodeId, new: NodeId) -> Followed:
     Returns:
         What was moved.
     """
-    cache_dir = ctx.settings.cache_dir
-    if cache_dir is None:
+    if ctx.settings.cache_dir is None:
+        return Followed()
+    try:
+        cache_dir = ctx.trusted_cache_dir()
+    except SettingsError as exc:
+        ctx.warn(
+            f"The health history and region memo entry of {old.display} were not moved "
+            f"to {new.display}: {exc.message}"
+        )
         return Followed()
     region = RegionMemo(cache_dir / REGION_MEMO_FILENAME).move(old, new)
     store = HistoryStore(cache_dir / HISTORY_DIRNAME)

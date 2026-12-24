@@ -2103,7 +2103,10 @@ them with care:
   `OLD` has no row. A history `NEW` already has is kept, `OLD`'s left
   where it is, with a warning naming its file; one that cannot be written
   under `NEW` stays under `OLD` with a warning, and the renumber stands
-  either way. `NEW` must be
+  either way. A cache directory owned by another user or writable by
+  others (see [Configuration](configuration.md)) is not touched: `The
+  health history and region memo entry of !OLD were not moved to !NEW:
+  ...`, also from `mesh provision`. `NEW` must be
   the id derived from `OLD`'s recorded public key (which no other node row
   may hold), or from the pending keypair an interrupted `mesh provision`
   left for `OLD`, unless `--force`. Always refused (exit code 4): `NEW`

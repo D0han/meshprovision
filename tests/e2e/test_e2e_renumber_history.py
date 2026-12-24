@@ -116,6 +116,38 @@ def test_a_history_that_cannot_be_moved_warns_and_the_renumber_stands(
     assert _store(env).path_for(_OLD).exists()
 
 
+def test_an_untrusted_cache_directory_is_not_touched_and_the_renumber_stands(
+    runner: CliRunner,
+    env: dict[str, str],
+    seed_db: Callable[..., Path],
+    keypair: KeyPair,
+    tmp_path: Path,
+) -> None:
+    """rs87 D87-1: a cache others can write may hold a planted ``health`` symlink."""
+    new = _seed(seed_db, env, keypair)
+    cache = Path(env["MESHPROVISION_CACHE_DIR"])
+    elsewhere = tmp_path / "elsewhere"
+    elsewhere.mkdir()
+    (cache / HISTORY_DIRNAME).rename(elsewhere / HISTORY_DIRNAME)
+    (cache / HISTORY_DIRNAME).symlink_to(elsewhere / HISTORY_DIRNAME)
+    planted = HistoryStore(elsewhere / HISTORY_DIRNAME)
+    cache.chmod(0o777)
+
+    result = invoke(runner, ["db", "renumber", _OLD.hex, "--yes", "--json"], env)
+
+    assert result.exit_code == 0, result.stderr
+    assert f"Renumbered {_OLD.display} to {new.display}." in result.stderr
+    text = " ".join(result.stderr.split())
+    assert (
+        f"The health history and region memo entry of {_OLD.display} were not moved to "
+        f"{new.display}: Refusing to use the cache directory"
+    ) in text
+    assert "Health history moved" not in text
+    assert json.loads(result.stdout)["health_history"] is None
+    assert planted.path_for(_OLD).exists()
+    assert not planted.path_for(new).exists()
+
+
 def test_without_a_history_there_is_nothing_to_say(
     runner: CliRunner, env: dict[str, str], seed_db: Callable[..., Path], keypair: KeyPair
 ) -> None:
