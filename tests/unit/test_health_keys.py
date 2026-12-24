@@ -5,6 +5,7 @@ from __future__ import annotations
 import base64
 import contextlib
 import hashlib
+import logging
 import time
 from pathlib import Path
 from typing import Any
@@ -16,7 +17,7 @@ from meshprovision.config.settings import Settings
 from meshprovision.crypto.known_bad_keys import load_known_bad_keys
 from meshprovision.crypto.redact import fingerprint
 from meshprovision.datasources.region_memo import REGION_MEMO_FILENAME, RegionMemo
-from meshprovision.db import ods_write
+from meshprovision.db import ods_write, pending_keys
 from meshprovision.db.keys import KeyRecord
 from meshprovision.db.nodes import NodeRecord
 from meshprovision.db.schema import KeyType, ref_for
@@ -345,3 +346,75 @@ def test_the_fleet_key_summary_carries_the_moves(tmp_path: Path, empty_ods: Path
 
     assert summary is not None
     assert [(move.old, move.new) for move in summary.moves] == [(_OURS.hex, new)]
+
+
+def _refusing(answer: str | None) -> Any:
+    def refusal(*_args: object) -> str | None:
+        if answer is None:
+            raise RuntimeError("guard boom")
+        return answer
+
+    return refusal
+
+
+def test_stored_key_moves_marks_what_the_guards_would_refuse(
+    tmp_path: Path, empty_ods: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    settings, new = _seed_move(tmp_path, empty_ods)
+    monkeypatch.setattr(health_keys, "renumber_refusal", _refusing("nope"))
+
+    stored = stored_key_moves(settings, now=time.time())
+
+    assert [(move.new, move.refused) for move in stored.moves] == [(new, "nope")]
+
+
+def test_the_fleet_key_summary_marks_what_the_guards_would_refuse(
+    tmp_path: Path, empty_ods: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    settings, new = _seed_move(tmp_path, empty_ods)
+    monkeypatch.setattr(health_keys, "renumber_refusal", _refusing("nope"))
+
+    summary, _ = fleet_key_summary(
+        settings, active=(_OURS,), fetch=False, client=_client(settings), now=time.time()
+    )
+
+    assert summary is not None
+    assert [(move.new, move.refused) for move in summary.moves] == [(new, "nope")]
+
+
+def test_a_guard_check_failing_keeps_the_hint_unmarked(
+    tmp_path: Path, empty_ods: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """r87-check 5: one move's failed check costs neither the hints nor the summary."""
+    settings, new = _seed_move(tmp_path, empty_ods)
+    monkeypatch.setattr(health_keys, "renumber_refusal", _refusing(None))
+
+    stored = stored_key_moves(settings, now=time.time())
+    summary, notes = fleet_key_summary(
+        settings, active=(_OURS,), fetch=False, client=_client(settings), now=time.time()
+    )
+
+    assert stored.error is None
+    assert [(move.new, move.refused) for move in stored.moves] == [(new, None)]
+    assert summary is not None
+    assert [(move.new, move.refused) for move in summary.moves] == [(new, None)]
+    assert not any("not available" in note for note in notes)
+
+
+def test_a_damaged_pending_keypair_is_no_warning_in_a_hint(
+    tmp_path: Path, empty_ods: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    """r87-check 5: status and health read it as none, logged at DEBUG only."""
+    settings, new = _seed_move(tmp_path, empty_ods)
+    for node in (_OURS, NodeId.from_hex(new)):
+        path = pending_keys.pending_key_path(settings.db_path, node)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text("{not json", encoding="utf-8")
+    caplog.set_level(logging.DEBUG, logger="meshprovision.db.pending_keys")
+
+    stored = stored_key_moves(settings, now=time.time())
+
+    assert [(move.new, move.refused) for move in stored.moves] == [(new, None)]
+    records = [r for r in caplog.records if r.name == "meshprovision.db.pending_keys"]
+    assert [r.levelno for r in records] == [logging.DEBUG, logging.DEBUG]
+    assert all("Malformed pending keypair" in r.getMessage() for r in records)

@@ -164,6 +164,8 @@ def renumber_refusal(
     The same guards, in the same order (the id derived from the recorded
     key or pending keypair, then
     :func:`~meshprovision.db.renumber.check_renumber`), without ``--force``.
+    A damaged pending keypair is logged at ``DEBUG`` only (read as none,
+    as the command reads it, which warns about it).
 
     Args:
         nodes: The node repository.
@@ -175,7 +177,7 @@ def renumber_refusal(
         The refusal's message, or ``None``.
     """
     old, new = NodeId.from_hex(move.old), NodeId.from_hex(move.new)
-    pending = pending_keys.load_pending(db_path, old)
+    pending = pending_keys.load_pending(db_path, old, log_level=logging.DEBUG)
     pending_public = pending.public if pending is not None else None
     try:
         derived = derive_new_id(nodes, keys, old=old, pending_public=pending_public)
@@ -190,7 +192,8 @@ def renumber_refusal(
             old=old,
             new=new,
             pending_public=pending_public,
-            new_has_pending=pending_keys.load_pending(db_path, new) is not None,
+            new_has_pending=pending_keys.load_pending(db_path, new, log_level=logging.DEBUG)
+            is not None,
         )
     except DbError as exc:
         return exc.message
@@ -200,14 +203,26 @@ def renumber_refusal(
 def _guarded(
     moves: tuple[KeyMove, ...], db: OdsDatabase, settings: Settings
 ) -> tuple[KeyMove, ...]:
-    """Mark each move ``mesh db renumber OLD`` would refuse (see :func:`renumber_refusal`)."""
+    """Mark each move ``mesh db renumber OLD`` would refuse (see :func:`renumber_refusal`).
+
+    A move whose check fails unexpectedly is kept unmarked (the command
+    applies the guards itself): one node's failure never costs the others'
+    hints, nor ``mesh health`` its whole key summary.
+    """
     if not moves:
         return moves
     nodes, keys = NodeRepository(db), KeyRepository(db)
-    return tuple(
-        dataclasses.replace(move, refused=renumber_refusal(nodes, keys, settings.db_path, move))
-        for move in moves
-    )
+    return tuple(_marked(move, nodes, keys, settings.db_path) for move in moves)
+
+
+def _marked(move: KeyMove, nodes: NodeRepository, keys: KeyRepository, db_path: Path) -> KeyMove:
+    """Mark one move with why ``mesh db renumber OLD`` would refuse it, if it would."""
+    try:
+        refused = renumber_refusal(nodes, keys, db_path, move)
+    except Exception as exc:  # one node's check must not cost the rest
+        _logger.debug("renumber guards not checked for %s: %s", move.old, exc, exc_info=True)
+        return move
+    return dataclasses.replace(move, refused=refused)
 
 
 def _check_cache(settings: Settings) -> None:

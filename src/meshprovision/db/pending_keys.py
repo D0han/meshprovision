@@ -191,7 +191,9 @@ def write_pending(db_path: Path, node_id: NodeId, keypair: KeyPair, *, now: date
         _remove_pending_file(path)
 
 
-def load_pending(db_path: Path, node_id: NodeId) -> PendingKeypair | None:
+def load_pending(
+    db_path: Path, node_id: NodeId, *, log_level: int = logging.WARNING
+) -> PendingKeypair | None:
     """Load a node's pending keypair, if one is on disk and well-formed.
 
     Never raises: a missing file is the ordinary "nothing pending" case
@@ -199,9 +201,9 @@ def load_pending(db_path: Path, node_id: NodeId) -> PendingKeypair | None:
     denied, an I/O error, a directory at that path -- or a readable but
     malformed one: bad JSON, an unrecognized format, a wrong-length key,
     a timestamp that does not parse or is out of range in UTC)
-    is logged at ``WARNING`` and treated the same as "nothing pending"
-    rather than propagated -- a damaged or inaccessible sidecar must
-    never block an ordinary provisioning run. A ``created_ts`` without a
+    is logged (at ``log_level``) and treated the same as "nothing
+    pending" rather than propagated -- a damaged or inaccessible sidecar
+    must never block an ordinary provisioning run. A ``created_ts`` without a
     UTC offset (only possible in a hand-edited file) is read as UTC, the
     database's own rule, not as host-local time.
 
@@ -213,6 +215,9 @@ def load_pending(db_path: Path, node_id: NodeId) -> PendingKeypair | None:
     Args:
         db_path: The database's own path.
         node_id: The node to look up a pending keypair for.
+        log_level: The level a damaged or unreadable file is logged at
+            (``DEBUG`` for a read-only hint, which must not warn about
+            what the command it names will warn about).
 
     Returns:
         The parsed :class:`PendingKeypair`, or ``None``.
@@ -223,32 +228,35 @@ def load_pending(db_path: Path, node_id: NodeId) -> PendingKeypair | None:
         except FileNotFoundError:
             continue
         except OSError as exc:
-            _logger.warning("Could not read pending keypair at %s: %s", path, exc)
+            _logger.log(log_level, "Could not read pending keypair at %s: %s", path, exc)
             return None
-        return _parse_pending(path, raw, node_id)
+        return _parse_pending(path, raw, node_id, log_level=log_level)
     return None
 
 
-def _parse_pending(path: Path, raw: bytes, node_id: NodeId) -> PendingKeypair | None:
+def _parse_pending(
+    path: Path, raw: bytes, node_id: NodeId, *, log_level: int = logging.WARNING
+) -> PendingKeypair | None:
     """Parse one pending-keypair file's bytes, logging why it is unusable.
 
     Args:
         path: The file ``raw`` was read from, for messages.
         raw: The file's bytes.
         node_id: The node the file is expected to belong to.
+        log_level: The level the reason is logged at.
 
     Returns:
-        The parsed :class:`PendingKeypair`, or ``None`` (after a
-        ``WARNING``) when the content is malformed or names another node.
+        The parsed :class:`PendingKeypair`, or ``None`` (after a log
+        line) when the content is malformed or names another node.
     """
     try:
         data = json.loads(raw)
     except (ValueError, RecursionError) as exc:
-        _logger.warning("Malformed pending keypair at %s: %s", path, exc)
+        _logger.log(log_level, "Malformed pending keypair at %s: %s", path, exc)
         return None
 
     if not isinstance(data, dict) or data.get("format") != _SIDECAR_FORMAT:
-        _logger.warning("Pending keypair at %s has an unrecognized format; ignoring.", path)
+        _logger.log(log_level, "Pending keypair at %s has an unrecognized format; ignoring.", path)
         return None
 
     try:
@@ -260,11 +268,12 @@ def _parse_pending(path: Path, raw: bytes, node_id: NodeId) -> PendingKeypair | 
             raise TypeError(f"created_ts must be a string, not {type(created_raw).__name__}")
         created_ts = schema.parse_timestamp(created_raw)
     except (KeyError, TypeError, ValueError) as exc:
-        _logger.warning("Malformed pending keypair at %s: %s", path, exc)
+        _logger.log(log_level, "Malformed pending keypair at %s: %s", path, exc)
         return None
 
     if recorded_node_id != node_id.hex:
-        _logger.warning(
+        _logger.log(
+            log_level,
             "Pending keypair at %s names node %s, not %s; ignoring.",
             path,
             recorded_node_id,
@@ -272,7 +281,7 @@ def _parse_pending(path: Path, raw: bytes, node_id: NodeId) -> PendingKeypair | 
         )
         return None
     if len(public) != X25519_KEY_SIZE or len(private) != X25519_KEY_SIZE:
-        _logger.warning("Pending keypair at %s has a wrong-length key; ignoring.", path)
+        _logger.log(log_level, "Pending keypair at %s has a wrong-length key; ignoring.", path)
         return None
 
     return PendingKeypair(

@@ -960,6 +960,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- `mesh health` keeps its `Keys:` summary when checking one renumber hint
+  against the `mesh db renumber` guards fails unexpectedly (the hint is
+  then shown unmarked), and `mesh status`, `mesh health` and `mesh db
+  renumber` without arguments no longer warn about a damaged pending
+  keypair (logged at debug level; `mesh db renumber OLD` still warns).
 - `mesh db renumber`, `mesh status` and `mesh health` give a move as `may
   now be` when one region heard only our node and another, over a week
   later, only its key-derived id (before: no line at all).
