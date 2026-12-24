@@ -960,6 +960,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- A command that only reads the cache directory no longer creates it when
+  it is missing: `mesh db renumber` without arguments, the `mesh status`
+  renumber hints, `mesh health`'s key summary without fetching, `mesh
+  remote diff --dry-run`, `mesh provision`'s maintenance note, and a
+  renumber's history and region memo move (nothing to move then).
 - `mesh health` keeps its `Keys:` summary when checking one renumber hint
   against the `mesh db renumber` guards fails unexpectedly (the hint is
   then shown unmarked), and `mesh status`, `mesh health` and `mesh db

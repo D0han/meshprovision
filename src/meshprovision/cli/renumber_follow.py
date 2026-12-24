@@ -59,7 +59,8 @@ def follow_renumber(ctx: CliContext, old: NodeId, new: NodeId) -> Followed:
     if ctx.settings.cache_dir is None:
         return Followed()
     try:
-        cache_dir = ctx.trusted_cache_dir()
+        # A missing cache directory holds nothing to move: left missing.
+        cache_dir = ctx.trusted_cache_dir(create=False)
     except SettingsError as exc:
         ctx.warn(
             f"The health history and region memo entry of {old.display} were not moved "

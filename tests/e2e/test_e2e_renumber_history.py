@@ -178,3 +178,20 @@ def test_without_a_history_there_is_nothing_to_say(
     assert result.exit_code == 0, result.stderr
     assert json.loads(result.stdout)["health_history"] is None
     assert "health history" not in result.stderr.lower()
+
+
+def test_a_missing_cache_directory_is_left_missing(
+    runner: CliRunner, env: dict[str, str], seed_db: Callable[..., Path], keypair: KeyPair
+) -> None:
+    """rs88 D88-2: nothing to move, so the renumber does not create the cache directory."""
+    pub, priv = KeyRecord.for_keypair(_OLD.hex, keypair, origin=KeyOrigin.GENERATED)
+    seed_db(
+        nodes=[NodeRecord(node_id=_OLD.hex, management=ManagementMode.TEMPLATE)], keys=[pub, priv]
+    )
+    cache = Path(env["MESHPROVISION_CACHE_DIR"])
+    assert not cache.exists()
+
+    result = invoke(runner, ["db", "renumber", _OLD.hex, "--yes"], env)
+
+    assert result.exit_code == 0, result.stderr
+    assert not cache.exists()

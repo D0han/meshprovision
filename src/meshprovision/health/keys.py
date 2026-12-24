@@ -21,7 +21,8 @@ that would be refused.
 
 Strictly read-only toward the database: the only files written are the
 network stores in the trusted cache directory (and none by the renumber
-hints). Every failure is a note; neither ever changes a command's exit
+hints, which do not create a missing cache directory either; nor does
+the summary without fetching). Every failure is a note; neither ever changes a command's exit
 code.
 """
 
@@ -88,7 +89,7 @@ def fleet_key_summary(
         the operator.
     """
     try:
-        _check_cache(settings)
+        _check_cache(settings, create=fetch)
     except SettingsError as exc:
         return None, (f"Key summary skipped: {terminal_safe(exc.message)}",)
     try:
@@ -140,7 +141,7 @@ def stored_key_moves(settings: Settings, *, now: float) -> StoredMoves:
         cache directory or the database could not be read.
     """
     try:
-        _check_cache(settings)
+        _check_cache(settings, create=False)
         data, fleet, scans, db = _scanned(settings, active=None, fetch=False, client=None, now=now)
         moves = _guarded(key_moves(tuple(scans.items()), [m.key for m in fleet]), db, settings)
     except SettingsError as exc:
@@ -225,9 +226,12 @@ def _marked(move: KeyMove, nodes: NodeRepository, keys: KeyRepository, db_path: 
     return dataclasses.replace(move, refused=refused)
 
 
-def _check_cache(settings: Settings) -> None:
-    """Raise :class:`SettingsError` unless the cache directory is set and trusted."""
-    check_cache_root(settings.require_cache_dir())
+def _check_cache(settings: Settings, *, create: bool) -> None:
+    """Raise :class:`SettingsError` unless the cache directory is set and trusted.
+
+    ``create`` ``False`` leaves a missing directory missing (nothing to read).
+    """
+    check_cache_root(settings.require_cache_dir(), create=create)
 
 
 def _scanned(

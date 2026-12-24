@@ -303,6 +303,20 @@ def test_the_templates_hop_limit_reaches_the_estimate(
     assert "the template's hop limit 5 allows 6" in " ".join(result.stdout.split())
 
 
+def test_dry_run_leaves_a_missing_cache_dir_missing(
+    runner: CliRunner, env: dict[str, str], seed_db: Callable[..., Path]
+) -> None:
+    """rs88 D88-2: a read-only run does not create the cache directory."""
+    _seed(seed_db, firmware="2.7.11")
+    cache = Path(env["MESHPROVISION_CACHE_DIR"])
+    assert not cache.exists()
+
+    result = invoke(runner, ["remote", "diff", "deadbe01", "--dry-run"], env)
+
+    assert result.exit_code == 0, result.output
+    assert not cache.exists()
+
+
 def test_the_destination_history_is_read_not_written(
     runner: CliRunner,
     env: dict[str, str],

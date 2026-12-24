@@ -929,7 +929,7 @@ def _read_entry_bytes(path: Path) -> bytes:
     return raw
 
 
-def check_cache_root(root: Path) -> None:
+def check_cache_root(root: Path, *, create: bool = True) -> None:
     """Create the cache root owner-only, or refuse one other users can write.
 
     The one trust check for ``MESHPROVISION_CACHE_DIR``, run by the HTTP
@@ -944,31 +944,52 @@ def check_cache_root(root: Path) -> None:
 
     Args:
         root: The cache directory.
+        create: Whether a missing root is created. A read-only caller
+            passes ``False``: a missing root then holds nothing to read
+            and is left missing.
 
     Raises:
         SettingsError: If the existing root is owned by another user or
             writable by others.
     """
+    if not create:
+        if _lexists(root):
+            _check_existing_root(root)
+        return
     try:
         root.mkdir(parents=True, mode=_CACHE_ROOT_MODE)
     except FileExistsError:
-        if not root.is_dir():
-            # Nothing can be read from or planted under it; a write reports it.
-            _logger.debug("cache root %s is not a directory", root)
-        elif hasattr(os, "getuid") and not directory_is_private(root):
-            quoted = shlex.quote(str(root))
-            raise SettingsError(
-                f"Refusing to use the cache directory {root}: it is owned by another "
-                "user or others can write to it, so its entries cannot be trusted.",
-                hint=(
-                    f"Run `chmod go-w {quoted}` (and `setfacl -b {quoted}` if an ACL grants "
-                    "write access) if it is yours, or set MESHPROVISION_CACHE_DIR to a "
-                    "directory of your own."
-                ),
-            ) from None
+        _check_existing_root(root)
     except OSError as exc:
         # Writing an entry reports it; a read just misses.
         _logger.debug("could not create cache root %s: %s", root, exc)
+
+
+def _lexists(path: Path) -> bool:
+    """Tell whether anything (a dangling link too) is at ``path``; ``False`` when it cannot tell."""
+    try:
+        path.lstat()
+    except OSError:
+        return False
+    return True
+
+
+def _check_existing_root(root: Path) -> None:
+    """Refuse an existing cache root other users can write (see :func:`check_cache_root`)."""
+    if not root.is_dir():
+        # Nothing can be read from or planted under it; a write reports it.
+        _logger.debug("cache root %s is not a directory", root)
+    elif hasattr(os, "getuid") and not directory_is_private(root):
+        quoted = shlex.quote(str(root))
+        raise SettingsError(
+            f"Refusing to use the cache directory {root}: it is owned by another "
+            "user or others can write to it, so its entries cannot be trusted.",
+            hint=(
+                f"Run `chmod go-w {quoted}` (and `setfacl -b {quoted}` if an ACL grants "
+                "write access) if it is yours, or set MESHPROVISION_CACHE_DIR to a "
+                "directory of your own."
+            ),
+        ) from None
 
 
 class CachedHTTPClient:

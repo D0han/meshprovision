@@ -1214,12 +1214,16 @@ class CliContext:
             db=db, nodes=NodeRepository(db), keys=KeyRepository(db), discarded=discarded
         )
 
-    def trusted_cache_dir(self) -> Path:
+    def trusted_cache_dir(self, *, create: bool = True) -> Path:
         """Return the cache directory once it passed the shared trust check.
 
         Every command that reads a store under it (health histories,
         network data, the region memo) gets the directory from here, so
         none of them trusts a directory another user can write.
+
+        Args:
+            create: Whether a missing directory is created (``False`` for
+                a caller that only reads, or writes only what it found).
 
         Returns:
             :attr:`Settings.cache_dir <meshprovision.config.settings.Settings.cache_dir>`.
@@ -1232,7 +1236,7 @@ class CliContext:
         from meshprovision.cache.http import check_cache_root
 
         cache_dir = self.settings.require_cache_dir()
-        check_cache_root(cache_dir)
+        check_cache_root(cache_dir, create=create)
         return cache_dir
 
     def http_client(self, *, require_contact: bool = True, sends: bool = True) -> CachedHTTPClient:

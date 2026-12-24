@@ -41,9 +41,9 @@ class _Context:
     def warn(self, message: str) -> None:
         self.warned.append(message)
 
-    def trusted_cache_dir(self) -> Path:
+    def trusted_cache_dir(self, *, create: bool = True) -> Path:
         assert self.settings.cache_dir is not None
-        check_cache_root(self.settings.cache_dir)
+        check_cache_root(self.settings.cache_dir, create=create)
         return self.settings.cache_dir
 
 
@@ -74,6 +74,15 @@ def test_nothing_to_move_says_nothing(tmp_path: Path) -> None:
     ctx = _Context(_Settings(cache_dir=tmp_path))
 
     assert _follow(ctx) == Followed(region=None, history=HistoryMove.NOTHING)
+    assert (ctx.said, ctx.warned) == ([], [])
+
+
+def test_a_missing_cache_directory_is_not_created(tmp_path: Path) -> None:
+    """rs88 D88-2: nothing to move, nothing written."""
+    ctx = _Context(_Settings(cache_dir=tmp_path / "cache"))
+
+    assert _follow(ctx) == Followed(region=None, history=HistoryMove.NOTHING)
+    assert not (tmp_path / "cache").exists()
     assert (ctx.said, ctx.warned) == ([], [])
 
 

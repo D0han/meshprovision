@@ -418,3 +418,29 @@ def test_a_damaged_pending_keypair_is_no_warning_in_a_hint(
     records = [r for r in caplog.records if r.name == "meshprovision.db.pending_keys"]
     assert [r.levelno for r in records] == [logging.DEBUG, logging.DEBUG]
     assert all("Malformed pending keypair" in r.getMessage() for r in records)
+
+
+def test_stored_key_moves_leaves_a_missing_cache_directory_missing(empty_ods: Path) -> None:
+    """rs88 D88-2: the renumber hints write nothing, not even the cache root."""
+    root = empty_ods.parent / "no-cache-yet"
+
+    stored = stored_key_moves(
+        Settings(db_path=empty_ods, cache_dir=root, contact="d0hanzibi+t@gmail.com"),
+        now=time.time(),
+    )
+
+    assert (stored.moves, stored.checked, stored.error) == ((), False, None)
+    assert not root.exists()
+
+
+def test_the_fleet_key_summary_without_fetching_leaves_a_missing_cache_directory_missing(
+    tmp_path: Path, empty_ods: Path
+) -> None:
+    root = tmp_path / "no-cache-yet"
+    settings = Settings(db_path=empty_ods, cache_dir=root, contact="d0hanzibi+t@gmail.com")
+    client = CachedHTTPClient(cache_dir=root, user_agent="mp/1 (+d0hanzibi+t@gmail.com)")
+
+    summary, _ = fleet_key_summary(settings, active=(), fetch=False, client=client, now=time.time())
+
+    assert summary is not None
+    assert not root.exists()

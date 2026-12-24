@@ -1928,6 +1928,47 @@ def test_a_cache_root_that_is_a_file_is_not_refused_as_untrusted(tmp_path: Path)
     assert root.read_bytes() == b"not a directory"
 
 
+def test_a_read_only_check_leaves_a_missing_cache_root_missing(tmp_path: Path) -> None:
+    """rs88 D88-2: a caller that only reads does not create the root."""
+    root = tmp_path / "missing" / "cache"
+
+    http_module.check_cache_root(root, create=False)
+
+    assert not (tmp_path / "missing").exists()
+
+
+@pytest.mark.skipif(not hasattr(os, "getuid"), reason="POSIX ownership")
+def test_a_read_only_check_still_refuses_a_root_others_can_write(tmp_path: Path) -> None:
+    root = tmp_path / "cache"
+    root.mkdir()
+    root.chmod(0o757)
+
+    with pytest.raises(SettingsError, match="Refusing to use the cache directory"):
+        http_module.check_cache_root(root, create=False)
+
+
+@pytest.mark.skipif(not hasattr(os, "getuid"), reason="POSIX ownership")
+def test_a_read_only_check_follows_a_link_to_a_root_others_can_write(tmp_path: Path) -> None:
+    shared = tmp_path / "shared"
+    shared.mkdir()
+    shared.chmod(0o757)
+    root = tmp_path / "cache"
+    root.symlink_to(shared)
+
+    with pytest.raises(SettingsError, match="Refusing to use the cache directory"):
+        http_module.check_cache_root(root, create=False)
+
+
+def test_a_read_only_check_of_a_dangling_link_is_not_refused(tmp_path: Path) -> None:
+    root = tmp_path / "cache"
+    root.symlink_to(tmp_path / "nowhere")
+
+    http_module.check_cache_root(root, create=False)
+
+    assert root.is_symlink()
+    assert not (tmp_path / "nowhere").exists()
+
+
 def test_a_body_gets_ten_minutes_to_arrive() -> None:
     """rs67 T12: the whole-body deadline the module docs promise."""
     assert http_module.BODY_READ_DEADLINE_SECONDS == 600.0

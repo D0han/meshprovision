@@ -606,7 +606,7 @@ def _maintenance_note(ctx: CliContext, node: NodeId, *, renumbers: bool) -> str 
     skips it with a warning instead of refusing the run.
     """
     try:
-        directory = ctx.trusted_cache_dir() / NETWORK_DIRNAME
+        directory = ctx.trusted_cache_dir(create=False) / NETWORK_DIRNAME
     except SettingsError as exc:
         ctx.warn(f"Maintenance note skipped: {exc.message}")
         return None

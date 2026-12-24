@@ -125,6 +125,20 @@ def test_the_printed_command_moves_the_row_and_the_list_is_then_empty(
     assert "Nothing to renumber." in after.stderr
 
 
+def test_the_list_leaves_a_missing_cache_directory_missing(
+    runner: CliRunner, env: dict[str, str], seed_db: Callable[..., Path], keypair: KeyPair
+) -> None:
+    """rs88 D88-2: the list changes nothing, the cache directory included."""
+    _seed(seed_db, keypair)
+    cache = Path(env["MESHPROVISION_CACHE_DIR"])
+    assert not cache.exists()
+
+    result = invoke(runner, ["db", "renumber"], env)
+
+    assert result.exit_code == 0, result.stderr
+    assert not cache.exists()
+
+
 def test_without_key_data_it_says_so_and_lists_nothing(
     runner: CliRunner, env: dict[str, str], seed_db: Callable[..., Path], keypair: KeyPair
 ) -> None:
