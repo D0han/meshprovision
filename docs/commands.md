@@ -2101,9 +2101,10 @@ them with care:
   `mesh provision` of `NEW` takes it from there (and removes it once the
   database is updated) only when the device holds both its halves and
   `OLD` has no row. A history `NEW` already has is kept, `OLD`'s left
-  where it is, with a warning naming its file; one that cannot be written
-  under `NEW` stays under `OLD` with a warning, and the renumber stands
-  either way. A cache directory owned by another user or writable by
+  where it is, with a warning naming its file (also one a `mesh health` or
+  `mesh status` run writes for `NEW` at the same moment: it is never
+  overwritten); one that cannot be read, or written under `NEW`, stays
+  under `OLD` with a warning, and the renumber stands either way. A cache directory owned by another user or writable by
   others (see [Configuration](configuration.md)) is not touched: `The
   health history and region memo entry of !OLD were not moved to !NEW:
   ...`, also from `mesh provision`. `NEW` must be

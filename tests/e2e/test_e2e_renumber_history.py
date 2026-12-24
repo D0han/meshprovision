@@ -104,7 +104,7 @@ def test_a_history_that_cannot_be_moved_warns_and_the_renumber_stands(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     new = _seed(seed_db, env, keypair)
-    monkeypatch.setattr(store_module, "write_json", lambda *_args, **_kwargs: False)
+    monkeypatch.setattr(store_module, "create_json", lambda *_args, **_kwargs: False)
 
     result = invoke(runner, ["db", "renumber", _OLD.hex, "--yes", "--json"], env)
 
@@ -114,6 +114,23 @@ def test_a_history_that_cannot_be_moved_warns_and_the_renumber_stands(
     text = " ".join(result.stderr.split())
     assert f"The health history of {_OLD.display} could not be moved to {new.display}" in text
     assert _store(env).path_for(_OLD).exists()
+
+
+def test_a_history_that_cannot_be_read_warns_and_the_renumber_stands(
+    runner: CliRunner, env: dict[str, str], seed_db: Callable[..., Path], keypair: KeyPair
+) -> None:
+    """rs87 D87-3: an oversized history file is said, not silently left behind."""
+    new = _seed(seed_db, env, keypair)
+    old_file = _store(env).path_for(_OLD)
+    old_file.write_bytes(b" " * (store_module.HISTORY_MAX_FILE_BYTES + 1))
+
+    result = invoke(runner, ["db", "renumber", _OLD.hex, "--yes", "--json"], env)
+
+    assert result.exit_code == 0, result.stderr
+    assert json.loads(result.stdout)["health_history"] == "failed"
+    text = " ".join(result.stderr.split())
+    assert f"The health history of {_OLD.display} could not be moved to {new.display}" in text
+    assert old_file.exists()
 
 
 def test_an_untrusted_cache_directory_is_not_touched_and_the_renumber_stands(

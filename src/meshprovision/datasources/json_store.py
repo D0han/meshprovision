@@ -22,7 +22,7 @@ from typing import TYPE_CHECKING, Any, Final
 if TYPE_CHECKING:
     from pathlib import Path
 
-__all__ = ["read_json", "write_json"]
+__all__ = ["create_json", "read_json", "write_json"]
 
 _logger = logging.getLogger(__name__)
 
@@ -89,4 +89,66 @@ def write_json(path: Path, document: object, *, what: str) -> bool:
     finally:
         with contextlib.suppress(OSError):
             tmp.unlink(missing_ok=True)
+    return True
+
+
+def create_json(path: Path, document: object, *, what: str) -> bool | None:
+    """Write ``document`` as JSON to ``path`` only if nothing is there; never raises.
+
+    Like :func:`write_json`, but a file (or link) already at ``path`` is
+    never replaced, also one another process creates at the same moment:
+    the temp file is hard-linked into place, which fails when ``path``
+    exists. Where hard links are not supported, ``path`` is created
+    exclusively and written in place.
+
+    Args:
+        path: The file.
+        document: A JSON-serializable value.
+        what: What the file is, for the DEBUG log.
+
+    Returns:
+        ``True`` when written, ``None`` when ``path`` already exists,
+        ``False`` when the write failed (logged at DEBUG).
+    """
+    raw = json.dumps(document).encode("utf-8")
+    tmp = path.with_name(f"{path.name}.tmp-{os.getpid()}-{uuid.uuid4().hex}")
+    try:
+        path.parent.mkdir(mode=_DIR_MODE, parents=True, exist_ok=True)
+        fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL, _FILE_MODE)
+        with os.fdopen(fd, "wb") as handle:
+            handle.write(raw)
+        try:
+            os.link(tmp, path)
+        except FileExistsError:
+            return None
+        except OSError as exc:
+            _logger.debug("no hard link for the %s %s (%s); writing it in place", what, path, exc)
+            return _create_in_place(path, raw)
+    except OSError as exc:
+        _logger.debug("could not write the %s %s: %s", what, path, exc)
+        return False
+    finally:
+        with contextlib.suppress(OSError):
+            tmp.unlink(missing_ok=True)
+    return True
+
+
+def _create_in_place(path: Path, raw: bytes) -> bool | None:
+    """Create ``path`` exclusively and write ``raw`` to it (see :func:`create_json`).
+
+    Raises:
+        OSError: If it cannot be created (other than existing) or written;
+            a half-written file is removed.
+    """
+    try:
+        fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, _FILE_MODE)
+    except FileExistsError:
+        return None
+    try:
+        with os.fdopen(fd, "wb") as handle:
+            handle.write(raw)
+    except OSError:
+        with contextlib.suppress(OSError):
+            path.unlink()
+        raise
     return True

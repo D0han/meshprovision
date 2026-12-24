@@ -35,8 +35,11 @@ stays just under 2 MiB.
 the id firmware 2.8 gave it (``mesh db renumber``, or ``mesh provision``
 following a renumber), so its metrics and uptime survive: the history is
 written under the new id, then the old file removed. A history the new id
-already has is never overwritten (the old one is left where it is), and a
-failed write leaves the old file in place.
+already has is never overwritten (the old one is left where it is), also
+one a ``mesh health`` or ``mesh status`` refresh writes at the same moment
+(the new file is only ever created, never replaced, unless it is
+unusable); a failed write, or an old file that cannot be read, leaves the
+old file in place.
 """
 
 from __future__ import annotations
@@ -53,7 +56,7 @@ from enum import StrEnum
 from types import MappingProxyType
 from typing import TYPE_CHECKING, Any, Final
 
-from meshprovision.datasources.json_store import read_json, write_json
+from meshprovision.datasources.json_store import create_json, read_json, write_json
 from meshprovision.health.history import (
     HISTORY_RETENTION_SECONDS,
     HOUR_SECONDS,
@@ -129,11 +132,11 @@ class HistoryMove(StrEnum):
     MOVED = "moved"
     """The history is now under the new id; the old file is gone."""
     NOTHING = "nothing"
-    """The old id had no usable history."""
+    """The old id had no history, or only a file of no use (not a history)."""
     KEPT = "kept"
     """The new id already had a history: kept, and the old one left as it was."""
     FAILED = "failed"
-    """The history could not be written under the new id; the old file is left."""
+    """The history could not be read, or written under the new id; the old file is left."""
 
 
 class HistoryStore:
@@ -240,11 +243,17 @@ class HistoryStore:
         """
         history = self._read(old)
         if history is None:
-            return HistoryMove.NOTHING
+            return HistoryMove.FAILED if self._unreadable(old) else HistoryMove.NOTHING
         if self._read(new) is not None:
             return HistoryMove.KEPT
         document = history_to_json(dataclasses.replace(history, node=new))
-        if not write_json(self.path_for(new), document, what=_WHAT):
+        written = create_json(self.path_for(new), document, what=_WHAT)
+        if written is None:
+            # Written meanwhile (kept), or an unusable file (replaced, as a refresh would).
+            if self._read(new) is not None:
+                return HistoryMove.KEPT
+            written = write_json(self.path_for(new), document, what=_WHAT)
+        if not written:
             return HistoryMove.FAILED
         try:
             self.path_for(old).unlink()
@@ -252,6 +261,19 @@ class HistoryStore:
             # Harmless: no row has that id now, and the sweep removes the file.
             _logger.debug("could not remove the %s of %s: %s", _WHAT, old.hex, exc)
         return HistoryMove.MOVED
+
+    def _unreadable(self, node: NodeId) -> bool:
+        """Tell whether ``node`` has a file that cannot be read, or is too large to be."""
+        path = self.path_for(node)
+        try:
+            if path.stat().st_size > HISTORY_MAX_FILE_BYTES:
+                return True
+            with path.open("rb"):
+                return False
+        except FileNotFoundError:
+            return False
+        except OSError:
+            return True
 
     def _read(self, node: NodeId) -> NodeHistory | None:
         """Read ``node``'s history as stored, ``None`` when it has no usable file."""

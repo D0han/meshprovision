@@ -644,6 +644,41 @@ def test_move_without_a_history_does_nothing(tmp_path: Path) -> None:
     assert not store.path_for(_NEW).exists()
 
 
+@pytest.mark.skipif(
+    sys.platform == "win32" or os.geteuid() == 0, reason="needs POSIX modes, not root"
+)
+def test_move_of_a_file_that_cannot_be_read_fails(tmp_path: Path) -> None:
+    """rs87 D87-3: a history the move cannot read is said, not taken for none."""
+    store = _store(tmp_path, [_NOW])
+    _write_history(store, _NODE, _rich())
+    store.path_for(_NODE).chmod(0)
+
+    try:
+        assert store.move(_NODE, _NEW) is HistoryMove.FAILED
+    finally:
+        store.path_for(_NODE).chmod(0o600)
+    assert store.load(_NODE) == _rich()
+    assert not store.path_for(_NEW).exists()
+
+
+def test_move_of_an_oversized_file_fails(tmp_path: Path) -> None:
+    store = _store(tmp_path, [_NOW])
+    store.directory.mkdir(parents=True)
+    store.path_for(_NODE).write_bytes(b" " * (store_module.HISTORY_MAX_FILE_BYTES + 1))
+
+    assert store.move(_NODE, _NEW) is HistoryMove.FAILED
+    assert store.path_for(_NODE).exists()
+    assert not store.path_for(_NEW).exists()
+
+
+def test_move_of_a_file_of_exactly_the_largest_size_is_no_failure(tmp_path: Path) -> None:
+    store = _store(tmp_path, [_NOW])
+    store.directory.mkdir(parents=True)
+    store.path_for(_NODE).write_bytes(b" " * store_module.HISTORY_MAX_FILE_BYTES)
+
+    assert store.move(_NODE, _NEW) is HistoryMove.NOTHING
+
+
 def test_move_of_an_unusable_file_does_nothing(tmp_path: Path) -> None:
     store = _store(tmp_path, [_NOW])
     store.directory.mkdir(parents=True)
@@ -667,6 +702,31 @@ def test_move_never_overwrites_a_history_the_new_id_has(tmp_path: Path) -> None:
     assert store.path_for(_NODE).read_bytes() == before
 
 
+def test_move_keeps_a_history_a_refresh_writes_while_it_moves(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """rs87 D87-2: a refresh of the new id between the check and the write is never lost."""
+    store = _store(tmp_path, [_NOW])
+    _write_history(store, _NODE, _rich())
+    theirs = NodeHistory(node=_NEW, fetched_at=_NOW, last_heard=_NOW - 1)
+    real_read = HistoryStore._read
+    checked: list[NodeId] = []
+
+    def read(self: HistoryStore, node: NodeId) -> NodeHistory | None:
+        found = real_read(self, node)
+        if node == _NEW and not checked:
+            checked.append(node)
+            _write_history(store, _NEW, theirs)  # the refresh lands just after the check
+        return found
+
+    monkeypatch.setattr(HistoryStore, "_read", read)
+
+    assert store.move(_NODE, _NEW) is HistoryMove.KEPT
+
+    assert store.load(_NEW) == theirs
+    assert store.load(_NODE) == _rich()
+
+
 def test_move_over_an_unusable_file_of_the_new_id_replaces_it(tmp_path: Path) -> None:
     store = _store(tmp_path, [_NOW])
     _write_history(store, _NODE, _rich())
@@ -681,12 +741,26 @@ def test_move_whose_write_fails_leaves_the_old_file(
 ) -> None:
     store = _store(tmp_path, [_NOW])
     _write_history(store, _NODE, _rich())
-    monkeypatch.setattr(store_module, "write_json", lambda *_args, **_kwargs: False)
+    monkeypatch.setattr(store_module, "create_json", lambda *_args, **_kwargs: False)
 
     assert store.move(_NODE, _NEW) is HistoryMove.FAILED
 
     assert store.load(_NODE) == _rich()
     assert not store.path_for(_NEW).exists()
+
+
+def test_move_whose_replacing_write_fails_leaves_the_old_file(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    store = _store(tmp_path, [_NOW])
+    _write_history(store, _NODE, _rich())
+    store.path_for(_NEW).write_bytes(b"[]")
+    monkeypatch.setattr(store_module, "write_json", lambda *_args, **_kwargs: False)
+
+    assert store.move(_NODE, _NEW) is HistoryMove.FAILED
+
+    assert store.load(_NODE) == _rich()
+    assert store.path_for(_NEW).read_bytes() == b"[]"
 
 
 def test_move_whose_old_file_cannot_be_removed_still_moved(

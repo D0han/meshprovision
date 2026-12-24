@@ -541,8 +541,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   the history file to the new id after the save (`Health history moved to
   !NEW.`), so `mesh status --detail full` keeps its metrics, uptime and
   1d/7d/30d counts. Before, it stayed under the old id. A history the new id
-  already has is kept (the old one is left, with a warning naming it), and a
-  history that cannot be written warns; the renumber stands either way.
+  already has is kept (the old one is left, with a warning naming it), also
+  one a `mesh health` or `mesh status` run writes at the same moment, and a
+  history that cannot be read or written warns; the renumber stands either
+  way.
   A cache directory owned by another user or writable by others is not
   touched (`The health history and region memo entry of !OLD were not
   moved to !NEW: ...`). `mesh db renumber --json` adds `health_history`.
