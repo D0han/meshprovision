@@ -74,12 +74,16 @@ def follow_renumber(ctx: CliContext, old: NodeId, new: NodeId) -> Followed:
         ctx.info(f"Health history moved to {new.display}.")
     elif history is HistoryMove.KEPT:
         ctx.warn(
-            f"{new.display} already has a health history, so it is kept and "
-            f"{old.display}'s is left at {store.path_for(old)}."
+            f"{new.display} already has a health history, so it is kept. "
+            f"{old.display}'s is left at {store.path_for(old)} for reference only: it cannot "
+            "be attached to the new id later, because the database no longer has "
+            f"{old.display} to renumber."
         )
     elif history is HistoryMove.FAILED:
         ctx.warn(
-            f"The health history of {old.display} could not be moved to {new.display}; "
-            f"it stays at {store.path_for(old)}, and {new.display}'s starts empty."
+            f"The health history of {old.display} could not be moved to {new.display}, "
+            f"whose own starts empty. {old.display}'s stays at {store.path_for(old)} for "
+            "reference only: renaming the file does not attach it to the new id, and the "
+            f"database no longer has {old.display} to renumber again."
         )
     return Followed(region=region, history=history)

@@ -127,8 +127,10 @@ def test_a_history_the_new_id_already_has_is_kept_with_a_warning(tmp_path: Path)
     assert _follow(ctx).history is HistoryMove.KEPT
     assert ctx.said == []
     assert ctx.warned == [
-        f"{_NEW.display} already has a health history, so it is kept and "
-        f"{_OLD.display}'s is left at {store.path_for(_OLD)}."
+        f"{_NEW.display} already has a health history, so it is kept. "
+        f"{_OLD.display}'s is left at {store.path_for(_OLD)} for reference only: it cannot "
+        "be attached to the new id later, because the database no longer has "
+        f"{_OLD.display} to renumber."
     ]
 
 
@@ -141,6 +143,8 @@ def test_a_history_that_cannot_be_moved_is_a_warning(tmp_path: Path) -> None:
     assert _follow(ctx).history is HistoryMove.FAILED
     assert ctx.said == []
     assert ctx.warned == [
-        f"The health history of {_OLD.display} could not be moved to {_NEW.display}; "
-        f"it stays at {store.path_for(_OLD)}, and {_NEW.display}'s starts empty."
+        f"The health history of {_OLD.display} could not be moved to {_NEW.display}, "
+        f"whose own starts empty. {_OLD.display}'s stays at {store.path_for(_OLD)} for "
+        "reference only: renaming the file does not attach it to the new id, and the "
+        f"database no longer has {_OLD.display} to renumber again."
     ]
