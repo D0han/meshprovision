@@ -203,6 +203,8 @@ def fleet_summary_json(
     summary: FleetKeySummary,
     notes: Sequence[str],
     names: Mapping[str, str | None] | None = None,
+    *,
+    options: str = "",
 ) -> dict[str, object]:
     """Render health's fleet key summary as a JSON-serializable mapping.
 
@@ -210,6 +212,7 @@ def fleet_summary_json(
         summary: The summary.
         notes: The key data's notes.
         names: Our nodes' short names by hex id, for the renumber hints.
+        options: The global ``mesh`` options the hints' commands repeat.
 
     Returns:
         The counts, every fleet finding (keys as 16-digit digests), each
@@ -236,24 +239,35 @@ def fleet_summary_json(
         "stale_regions": _stale(summary.ages),
         "note": COVERAGE_CAVEAT,
         "notes": list(notes),
-        "renumber": [move_json(move, known.get(move.old)) for move in summary.moves],
+        "renumber": [
+            move_json(move, known.get(move.old), options=options) for move in summary.moves
+        ],
     }
 
 
-def move_command(move: KeyMove) -> str:
+def move_command(move: KeyMove, options: str = "") -> str:
     """Return the command that moves a renumbered node's row.
 
     Args:
         move: The move.
+        options: The global ``mesh`` options to repeat (the run's
+            ``--db-path`` and the like), ``""`` for none.
 
     Returns:
         ``mesh db renumber OLD``: the new id is the one derived from the
         row's recorded key, the same as the one heard.
     """
-    return f"mesh db renumber {terminal_safe(move.old)}"
+    return _mesh(f"db renumber {terminal_safe(move.old)}", options)
 
 
-def move_hint(move: KeyMove, name: str | None, heard: str | None = None) -> str:
+def _mesh(arguments: str, options: str) -> str:
+    """Spell a ``mesh`` command with the global options given (terminal-safe)."""
+    return f"mesh {terminal_safe(options)} {arguments}" if options else f"mesh {arguments}"
+
+
+def move_hint(
+    move: KeyMove, name: str | None, heard: str | None = None, *, options: str = ""
+) -> str:
     """Say in one line that one of our nodes came back under its key-derived id.
 
     Args:
@@ -261,6 +275,8 @@ def move_hint(move: KeyMove, name: str | None, heard: str | None = None) -> str:
         name: Our node's short name, when it has one.
         heard: When and where the new id was heard, said in brackets
             when given (``mesh db renumber``'s list).
+        options: The global ``mesh`` options the command repeats (see
+            :func:`move_command`).
 
     Returns:
         For example ``!cfa44f18 D0h4: now !08513d05 on firmware 2.8; run
@@ -277,20 +293,22 @@ def move_hint(move: KeyMove, name: str | None, heard: str | None = None) -> str:
             f"{terminal_safe(move.refused)}"
         )
     if move.confirmed:
-        return f"{who}: now {new} on firmware 2.8; run `{move_command(move)}`{when}"
+        return f"{who}: now {new} on firmware 2.8; run `{move_command(move, options)}`{when}"
     return (
         f"{who}: may now be {new} on firmware 2.8 (its old id was not heard in the week "
         f"before {new} was, which a clone looks like too: check the device); "
-        f"run `{move_command(move)}`{when}"
+        f"run `{move_command(move, options)}`{when}"
     )
 
 
-def move_json(move: KeyMove, name: str | None) -> dict[str, object]:
+def move_json(move: KeyMove, name: str | None, *, options: str = "") -> dict[str, object]:
     """Render a move for ``--json``.
 
     Args:
         move: The move.
         name: Our node's short name, when it has one.
+        options: The global ``mesh`` options ``command`` repeats, as the
+            text's line does (see :func:`move_command`).
 
     Returns:
         ``old``, ``new``, ``short_name``, ``confirmed``, ``last_heard``
@@ -304,7 +322,7 @@ def move_json(move: KeyMove, name: str | None) -> dict[str, object]:
         "confirmed": move.confirmed,
         "last_heard": iso(move.last_heard),
         "regions": list(move.regions),
-        "command": move_command(move),
+        "command": move_command(move, options),
         "refused": move.refused,
     }
 
@@ -313,22 +331,27 @@ MOVE_HINTS_SHOWN: Final[int] = 3
 """The most renumber hints a report names below its table; the rest are counted."""
 
 
-def move_lines(moves: Sequence[KeyMove], names: Mapping[str, str | None]) -> tuple[str, ...]:
+def move_lines(
+    moves: Sequence[KeyMove], names: Mapping[str, str | None], *, options: str = ""
+) -> tuple[str, ...]:
     """Render a report's renumber hints, at most :data:`MOVE_HINTS_SHOWN` of them.
 
     Args:
         moves: The moves, in order.
         names: Our nodes' short names, by hex id.
+        options: The global ``mesh`` options every command repeats (see
+            :func:`move_command`).
 
     Returns:
         One :func:`move_hint` line per move, then, when there are more,
         how many more and where to see them.
     """
-    lines = [move_hint(move, names.get(move.old)) for move in moves]
+    lines = [move_hint(move, names.get(move.old), options=options) for move in moves]
     hidden = len(lines) - MOVE_HINTS_SHOWN
     if hidden <= 0:
         return tuple(lines)
     return (
         *lines[:MOVE_HINTS_SHOWN],
-        f"{hidden} more node(s) on their firmware 2.8 id: `mesh db renumber` lists them",
+        f"{hidden} more node(s) on their firmware 2.8 id: `{_mesh('db renumber', options)}` "
+        "lists them",
     )

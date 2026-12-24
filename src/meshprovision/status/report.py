@@ -235,6 +235,9 @@ class StatusReport:
             hears on their firmware 2.8 key-derived id, by old id (see
             :func:`~meshprovision.network.keycheck.key_moves`): a hint to
             run ``mesh db renumber``, never counted in the exit code.
+        command_options: The global ``mesh`` options (``--db-path`` and
+            the like, as given on the command line) the hints' commands
+            repeat, in the text and in ``--json``; ``""`` for none.
     """
 
     generated_at: datetime
@@ -249,6 +252,7 @@ class StatusReport:
     network_requests: int = 0
     archived_count: int = 0
     renumber: tuple[KeyMove, ...] = ()
+    command_options: str = ""
 
     @property
     def counts(self) -> Mapping[Availability, int]:

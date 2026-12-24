@@ -16,6 +16,7 @@ from __future__ import annotations
 import time
 from typing import TYPE_CHECKING, Final
 
+from meshprovision.cli.command_text import invocation_globals
 from meshprovision.cli.common import echo_json
 from meshprovision.health.keys import StoredMoves, stored_key_moves
 from meshprovision.network.freshness import age_text
@@ -105,7 +106,11 @@ def _stale_note(age: RegionAge) -> str:
 def _document(stored: StoredMoves) -> dict[str, object]:
     """Build the ``--json`` document."""
     return {
-        "candidates": [move_json(move, stored.names.get(move.old)) for move in stored.moves],
+        # The text's line gets the options from ctx.info; the JSON says them itself.
+        "candidates": [
+            move_json(move, stored.names.get(move.old), options=invocation_globals())
+            for move in stored.moves
+        ],
         "key_data": {
             "checked": stored.checked,
             "error": stored.error,

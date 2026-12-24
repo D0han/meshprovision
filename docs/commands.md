@@ -1146,9 +1146,10 @@ command, as the list does: `!cfa44f18 D0h4: heard as !08513d05 on firmware
 2.8, but a renumber is refused: ...`. At most three are named, then how
 many more. Only the stored data is read, never fetched for this; the exit
 code does not change. `--json` adds `renumber` (each `old`, `new`,
-`short_name`, `confirmed`, `last_heard`, `regions`, `command`, `refused`:
-why `command` would be refused, else `null`; empty without any), every
-other key kept.
+`short_name`, `confirmed`, `last_heard`, `regions`, `command`: the line's
+command, with the `--db-path`, `--template-path` or `--env-file` given on
+the command line, `refused`: why `command` would be refused, else `null`;
+empty without any), every other key kept.
 
 **Cache note:** every outbound request goes through the TTL disk cache; a
 second run inside the TTL performs zero network calls. A response that is
@@ -2018,7 +2019,7 @@ them with care:
 | `list` | `nodes` (each `node_id`, `short_name`, `long_name`, `hw_model`, `firmware_type`, `firmware_version`, `management`, `region`, `role`, `authorized_admin_keys`, `notes`, `archived_at`) |
 | `forget` | `node_id`, `archived_at`, `discarded_extra_content` |
 | `renumber` | see below |
-| `renumber` (no `OLD`) | `candidates` (each `old`, `new`, `short_name`, `confirmed`, `last_heard`, `regions`, `command`, `refused`), `key_data` (`checked`, `error`, `regions`: each `region`, `fetched_at`, `stale`) |
+| `renumber` (no `OLD`) | `candidates` (each `old`, `new`, `short_name`, `confirmed`, `last_heard`, `regions`, `command` (as the text names it, with the global file options given), `refused`), `key_data` (`checked`, `error`, `regions`: each `region`, `fetched_at`, `stale`) |
 
 - `verify` layers cross-reference checks, a weak-key audit over every key
   row, and alias-aware cross-fleet duplicate detection on top of the

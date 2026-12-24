@@ -960,6 +960,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- The renumber hints of `mesh status` and `mesh health`, and the `command`
+  in their `--json` and in `mesh db renumber`'s list `--json`, repeat the
+  `--db-path`, `--template-path` and `--env-file` given on the command line
+  (before: only the list's text did), so a copied command acts on the same
+  database.
 - A command that only reads the cache directory no longer creates it when
   it is missing: `mesh db renumber` without arguments, the `mesh status`
   renumber hints, `mesh health`'s key summary without fetching, `mesh

@@ -13,11 +13,13 @@ directory.
 
 from __future__ import annotations
 
+import dataclasses
 from datetime import timedelta
 from typing import TYPE_CHECKING
 
 import click
 
+from meshprovision.cli.command_text import invocation_globals
 from meshprovision.cli.common import (
     CONTEXT_SETTINGS,
     echo_json_text,
@@ -130,6 +132,7 @@ def health(
     )
     with ctx.http_client(sends=not no_fetch) as client:
         report = run_health(ctx.settings, options, client=client)
+        report = dataclasses.replace(report, command_options=invocation_globals())
     if not report.nodes:
         ctx.info(
             f"No active nodes in {ctx.settings.db_path}: nothing to assess. Add one with "

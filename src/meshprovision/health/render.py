@@ -281,7 +281,7 @@ def _keys_lines(report: HealthReport) -> Text:
     if report.keys is not None:
         text.append("\n")
         text.append_text(fleet_summary_line(report.keys, now=report.generated_at.timestamp()))
-        for line in move_lines(report.keys.moves, _names(report)):
+        for line in move_lines(report.keys.moves, _names(report), options=report.command_options):
             text.append(f"\n{line}", style="yellow")
     for note in report.key_notes:
         text.append(f"\n{terminal_safe(note)}", style="dim")
@@ -832,7 +832,9 @@ def health_to_json_dict(report: HealthReport) -> dict[str, object]:
         "refresh": None if refresh is None else _refresh_json(refresh),
         "keys": None
         if report.keys is None
-        else fleet_summary_json(report.keys, report.key_notes, _names(report)),
+        else fleet_summary_json(
+            report.keys, report.key_notes, _names(report), options=report.command_options
+        ),
         "key_notes": list(report.key_notes),
         "nodes": [
             {

@@ -177,6 +177,8 @@ class HealthReport:
         keys: The fleet's key findings (``None`` when they could not be
             summed up); never part of the exit code.
         key_notes: Notes about the key data (stale, not refreshed, skipped).
+        command_options: The global ``mesh`` options the renumber hints'
+            commands repeat (see :class:`~meshprovision.status.report.StatusReport`).
     """
 
     generated_at: datetime
@@ -188,6 +190,7 @@ class HealthReport:
     network_requests: int = 0
     keys: FleetKeySummary | None = None
     key_notes: tuple[str, ...] = ()
+    command_options: str = ""
 
     @property
     def source_failures(self) -> tuple[SourceFailure, ...]:

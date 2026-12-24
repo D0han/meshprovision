@@ -7,6 +7,7 @@ it, the exit code does not change, and ``--json`` adds a ``renumber`` list.
 from __future__ import annotations
 
 import json
+import shlex
 import time
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Final
@@ -262,3 +263,65 @@ def test_a_move_that_runs_has_no_refusal_in_the_json(
 
     (hint,) = document["keys"]["renumber"]
     assert hint["refused"] is None
+
+
+def test_the_hint_and_its_json_command_carry_the_db_path_given(
+    runner: CliRunner,
+    env: dict[str, str],
+    seed_db: Callable[..., Path],
+    keypair: KeyPair,
+    mock_sources: Callable[..., respx.MockRouter],
+) -> None:
+    """rs88 D88-1: a copied command acts on the database the report was about."""
+    db_path = _seed(seed_db, keypair)
+    new = key_derived_id(keypair.public)
+    seed_move(env, old=_OLD, new=new, public_key=keypair.public)
+    del env["MESHPROVISION_DB_PATH"]
+    command = f"mesh --db-path {shlex.quote(str(db_path))} db renumber {_OLD.hex}"
+
+    with mock_sources(nodes=_heard()):
+        text = invoke(runner, ["--db-path", str(db_path), "status"], env)
+        document = json.loads(
+            invoke(runner, ["--db-path", str(db_path), "status", "--json"], env).stdout
+        )
+
+    assert text.exit_code == 0, text.stderr
+    assert f"run `{command}`" in " ".join(text.stdout.split())
+    assert [hint["command"] for hint in document["renumber"]] == [command]
+
+
+def test_the_health_hint_and_its_json_command_carry_the_db_path_given(
+    runner: CliRunner, env: dict[str, str], seed_db: Callable[..., Path], keypair: KeyPair
+) -> None:
+    db_path = _seed(seed_db, keypair)
+    new = key_derived_id(keypair.public)
+    seed_move(env, old=_OLD, new=new, public_key=keypair.public)
+    del env["MESHPROVISION_DB_PATH"]
+    command = f"mesh --db-path {shlex.quote(str(db_path))} db renumber {_OLD.hex}"
+
+    with respx_mock(assert_all_mocked=True):
+        text = invoke(runner, ["--db-path", str(db_path), "health", "--no-fetch"], env)
+        document = json.loads(
+            invoke(
+                runner, ["--db-path", str(db_path), "health", "--no-fetch", "--json"], env
+            ).stdout
+        )
+
+    assert text.exit_code == 0, text.stderr
+    assert f"run `{command}`" in " ".join(text.stdout.split())
+    assert [hint["command"] for hint in document["keys"]["renumber"]] == [command]
+
+
+def test_without_global_options_the_json_command_is_plain(
+    runner: CliRunner, env: dict[str, str], seed_db: Callable[..., Path], keypair: KeyPair
+) -> None:
+    _seed(seed_db, keypair)
+    new = key_derived_id(keypair.public)
+    seed_move(env, old=_OLD, new=new, public_key=keypair.public)
+
+    with respx_mock(assert_all_mocked=True):
+        document = json.loads(invoke(runner, ["health", "--no-fetch", "--json"], env).stdout)
+
+    assert [hint["command"] for hint in document["keys"]["renumber"]] == [
+        f"mesh db renumber {_OLD.hex}"
+    ]

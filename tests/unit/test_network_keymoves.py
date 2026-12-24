@@ -428,3 +428,21 @@ def test_more_hints_than_three_are_counted_with_where_to_see_them() -> None:
 
 def test_the_hint_cap_is_three() -> None:
     assert MOVE_HINTS_SHOWN == 3
+
+
+def test_the_command_repeats_the_global_options_given() -> None:
+    """rs88 D88-1: the text and the JSON name the same command."""
+    move = KeyMove(_OLD, _NEW, True, _T0, ("PL",))
+    options = "--db-path 'my nodes.ods'"
+    command = f"mesh --db-path 'my nodes.ods' db renumber {_OLD}"
+
+    assert move_command(move, options) == command
+    assert move_json(move, "D0h4", options=options)["command"] == command
+    assert f"run `{command}`" in move_hint(move, "D0h4", options=options)
+    assert move_lines([move], {}, options=options) == (move_hint(move, None, options=options),)
+
+
+def test_the_count_of_more_hints_repeats_the_global_options_given() -> None:
+    lines = move_lines(_numbered(MOVE_HINTS_SHOWN + 1), {}, options="--db-path x.ods")
+
+    assert lines[-1].endswith("`mesh --db-path x.ods db renumber` lists them")

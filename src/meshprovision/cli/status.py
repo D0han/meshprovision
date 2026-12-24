@@ -35,6 +35,7 @@ from typing import TYPE_CHECKING, Final, NoReturn
 
 import click
 
+from meshprovision.cli.command_text import invocation_globals
 from meshprovision.cli.common import (
     CONTEXT_SETTINGS,
     echo_json_text,
@@ -298,7 +299,8 @@ def _run_once(ctx: CliContext, options: StatusOptions, client: CachedHTTPClient)
     Returns:
         The assembled, read-only :class:`~meshprovision.status.report.StatusReport`.
     """
-    return run_status(ctx.settings, options, client=client)
+    report = run_status(ctx.settings, options, client=client)
+    return dataclasses.replace(report, command_options=invocation_globals())
 
 
 def _watch_loop(

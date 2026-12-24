@@ -7,6 +7,7 @@ nothing is fetched, and the database is never written.
 from __future__ import annotations
 
 import json
+import shlex
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import TYPE_CHECKING, Final
@@ -107,6 +108,24 @@ def test_the_json_lists_each_candidate_and_the_key_data(
     assert [region["region"] for region in document["key_data"]["regions"]] == ["PL"]
     assert document["key_data"]["regions"][0]["stale"] is False
     assert keypair.public.hex() not in result.stdout
+
+
+def test_the_json_command_carries_the_db_path_given_as_the_line_does(
+    runner: CliRunner, env: dict[str, str], seed_db: Callable[..., Path], keypair: KeyPair
+) -> None:
+    """rs88 D88-1: a script running ``command`` acts on the database that was listed."""
+    db_path = _seed(seed_db, keypair)
+    new = key_derived_id(keypair.public)
+    seed_move(env, old=_OLD, new=new, public_key=keypair.public)
+    del env["MESHPROVISION_DB_PATH"]
+    command = f"mesh --db-path {shlex.quote(str(db_path))} db renumber {_OLD.hex}"
+
+    text = invoke(runner, ["--db-path", str(db_path), "db", "renumber"], env)
+    listed = invoke(runner, ["--db-path", str(db_path), "db", "renumber", "--json"], env)
+
+    assert f"run `{command}`" in _text(text.stderr)
+    (candidate,) = json.loads(listed.stdout)["candidates"]
+    assert candidate["command"] == command
 
 
 def test_the_printed_command_moves_the_row_and_the_list_is_then_empty(

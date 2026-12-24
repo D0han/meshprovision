@@ -718,7 +718,7 @@ def _caption(report: StatusReport, extra: ExtraColumns | None) -> Text:
     if extra is not None and extra.caption is not None:
         caption.append("\n")
         caption.append_text(extra.caption)
-    for line in move_lines(report.renumber, _names(report)):
+    for line in move_lines(report.renumber, _names(report), options=report.command_options):
         caption.append("\n")
         caption.append(line, style="yellow")
     return caption
@@ -820,7 +820,10 @@ def report_to_json_dict(report: StatusReport) -> dict[str, object]:
             for failure in report.failures
         ],
         "nodes": [node.to_json_dict() for node in report.nodes],
-        "renumber": [move_json(move, names.get(move.old)) for move in report.renumber],
+        "renumber": [
+            move_json(move, names.get(move.old), options=report.command_options)
+            for move in report.renumber
+        ],
     }
 
 
