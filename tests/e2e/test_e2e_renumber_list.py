@@ -76,6 +76,7 @@ def test_a_node_heard_on_its_key_derived_id_is_listed_with_the_command(
     assert (
         f"!{_OLD.hex} D0h4: now {new.display} on firmware 2.8; run `mesh db renumber {_OLD.hex}`"
     ) in text
+    assert f"`mesh db renumber {_OLD.hex}` ({new.display} last heard " in text
     assert ", PL)" in text
     assert _text(NOT_HEARD_NOTE) in text
     assert "Nothing" not in text
@@ -254,6 +255,7 @@ def test_a_node_whose_old_id_was_never_heard_is_listed_as_unconfirmed(
     assert json.loads(result.stdout)["candidates"][0]["confirmed"] is False
     assert f"!{_OLD.hex} D0h4: may now be {new.display}" in text
     assert "a clone looks like too" in text
+    assert f"`mesh db renumber {_OLD.hex}` ({new.display} last heard " in text
 
 
 def test_a_node_whose_old_id_went_quiet_weeks_before_is_listed_as_unconfirmed(

@@ -960,6 +960,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- `mesh db renumber`'s list names whose last sighting it gives: `(!NEW
+  last heard <time>, PL)`, not `(last heard ...)` after the old id's name.
 - The renumber hints of `mesh status` and `mesh health`, and the `command`
   in their `--json` and in `mesh db renumber`'s list `--json`, repeat the
   `--db-path`, `--template-path` and `--env-file` given on the command line

@@ -72,7 +72,8 @@ def _print(ctx: CliContext, stored: StoredMoves) -> None:
         ctx.info(_nothing(stored))
     for move in stored.moves:
         regions = ", ".join(map(terminal_safe, move.regions))
-        heard = f"last heard {time_text(move.last_heard)}, {regions}"
+        # Named: after OLD's name, a bare "last heard" reads as OLD's.
+        heard = f"!{terminal_safe(move.new)} last heard {time_text(move.last_heard)}, {regions}"
         ctx.info(move_hint(move, stored.names.get(move.old), heard))
     ctx.info(NOT_HEARD_NOTE)
 
