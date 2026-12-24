@@ -1140,8 +1140,8 @@ source failure, a skipped entry or a failed field conversion still exits
 stored shows a reported node's recorded public key advertised on the id
 firmware 2.8 derives from it (the evidence
 [`mesh db renumber`](#mesh-db) without arguments lists), a line below the
-table says so, for example `!cfa44f18 D0h4: now !08513d05 on firmware
-2.8; run `mesh db renumber cfa44f18`` (`may now be` when the old id was
+table says so, for example ``!cfa44f18 D0h4: now !08513d05 on firmware
+2.8; run `mesh db renumber cfa44f18` `` (`may now be` when the old id was
 not heard in the week before, which a clone looks like too). A move
 `mesh db renumber OLD` would refuse says why instead of naming the
 command, as the list does: `!cfa44f18 D0h4: heard as !08513d05 on firmware
@@ -2139,8 +2139,8 @@ them with care:
   renumber, from the key data `mesh network` stored (offline, nothing is
   fetched; see [`mesh network keys`](#mesh-network-keys)). A node is listed
   when its recorded public key was heard advertised on the id firmware
-  2.8 derives from it, that id being no other row's: `!OLD NAME: now !NEW
-  on firmware 2.8; run `mesh db renumber OLD`` when the old id was heard
+  2.8 derives from it, that id being no other row's: ``!OLD NAME: now !NEW
+  on firmware 2.8; run `mesh db renumber OLD` `` when the old id was heard
   last before the new one first was, at most a week before (what `mesh
   network keys` calls a *migration*), `may now be !NEW` when the old id was
   not heard at all, or only longer before, in any region (a clone looks the

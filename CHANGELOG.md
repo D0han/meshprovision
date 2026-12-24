@@ -14,8 +14,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   a pointer from `docs/troubleshooting.md` and the README's command table.
 - `mesh status` and `mesh health` name a node the stored `mesh network` key
   data hears on its firmware 2.8 key-derived id, below the table (status)
-  or the `Keys:` line (health): `!OLD NAME: now !NEW on firmware 2.8; run
-  `mesh db renumber OLD``, at most three, then how many more; a move that
+  or the `Keys:` line (health): ``!OLD NAME: now !NEW on firmware 2.8; run
+  `mesh db renumber OLD` ``, at most three, then how many more; a move that
   command would refuse says why instead (as `mesh db renumber` without
   arguments does). Read from what is stored, never fetched for it; exit
   codes unchanged. `--json` adds `renumber` (status: top level; health: in
