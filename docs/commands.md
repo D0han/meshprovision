@@ -2160,7 +2160,8 @@ them with care:
   region of ours is fresh; a region of ours whose key data is over a week
   old or was never fetched, no key data at all, or key data that could not
   be read is named, and the line then says `Nothing known to renumber:`
-  and why. Only default-channel
+  and why. A database with no active nodes says only that (`Nothing to
+  renumber: the database has no active nodes.`). Only default-channel
   NodeInfo shows keys: `mesh db renumber OLD` moves a node that is not
   listed just the same. `--force`, `--yes` and `--discard-extra-content`
   without `OLD` are a usage error (exit code 2).
@@ -2510,6 +2511,10 @@ document, in ASCII. A UTF-8 STDOUT is unaffected.
 | 130 | INTERRUPTED |
 
 (From `meshprovision.errors.ExitCode`.)
+
+Answering no when `mesh provision`, `mesh adopt`, `mesh db forget`, `mesh
+db renumber` or `mesh db restore` asks to confirm prints `Aborted.` and
+exits 130 as well, with nothing changed.
 
 Exit code 130 (`INTERRUPTED`) also covers SIGTERM (`kill`) and SIGHUP (a
 dropped SSH session) while `mesh provision`, `mesh admin bootstrap` or

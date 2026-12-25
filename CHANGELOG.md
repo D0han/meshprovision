@@ -960,6 +960,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- `mesh db verify` names the severity of each group of problems once
+  (`error: 1 problem(s) (error):`), and `mesh db renumber` on a database
+  with no active nodes says only that, not a region name from the shared
+  cache. Docs: answering no at a confirmation exits 130.
 - `mesh db forget`'s question and `mesh db renumber`'s note that no key data
   is stored no longer spell the global options (`--db-path ...`) into
   command names they only mention.

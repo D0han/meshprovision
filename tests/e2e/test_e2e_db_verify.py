@@ -6,6 +6,7 @@ import json
 import os
 import shutil
 import subprocess
+from collections import Counter
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -100,6 +101,32 @@ def test_db_verify_survives_a_real_libreoffice_save(
     assert "Database OK." in result.stderr
     # R82 N1: a tab written as a raw character came back as a space.
     assert ods.load_database(db_path).nodes[0]["notes"] == _NOTES
+
+
+def test_the_text_groups_the_problems_by_severity_named_once(
+    runner: CliRunner, env: dict[str, str], seed_db: Callable[..., Path]
+) -> None:
+    """rs89 D89-5: it read "error: 1 error problem(s):"."""
+    node = NodeRecord(
+        node_id="deadbe01", short_name="MT00", authorized_admin_keys=("cafe0009_pub",)
+    )
+    weak = KeyRecord.from_material(
+        "deadbe01", KeyType.ADMIN_PUBLIC, bytes(32), origin=KeyOrigin.CAPTURED
+    )
+    seed_db(nodes=[node], keys=[weak])
+
+    problems = json.loads(invoke(runner, ["db", "verify", "--json"], env).stdout)["problems"]
+    result = invoke(runner, ["db", "verify"], env)
+
+    counts = Counter(problem["severity"] for problem in problems)
+    assert counts["critical"] and counts["error"]
+    headers = [line for line in result.stderr.splitlines() if "problem(s)" in line]
+    prefixes = {"critical": "error", "error": "error", "warning": "warning"}
+    assert headers == [
+        f"{prefix}: {counts[severity]} problem(s) ({severity}):"
+        for severity, prefix in prefixes.items()
+        if counts[severity]
+    ]
 
 
 def test_db_verify_all_zero_admin_key_exits_six(

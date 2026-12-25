@@ -41,6 +41,8 @@ _NO_DATA: Final[str] = (
     "run `mesh network keys` to collect it."
 )
 
+_NO_NODES: Final[str] = "Nothing to renumber: the database has no active nodes."
+
 
 def list_candidates(ctx: CliContext, *, json_output: bool) -> None:
     """List the rows the stored key data shows renumbered, with the command for each.
@@ -62,6 +64,10 @@ def _print(ctx: CliContext, stored: StoredMoves) -> None:
     """Print the candidates and the notes about the key data, to stderr."""
     if stored.error is not None:
         ctx.warn(f"The stored key data could not be read: {stored.error}")
+    elif not stored.names:
+        # The shared cache may hold other fleets' regions: nothing about them here.
+        ctx.info(_NO_NODES)
+        return
     elif not stored.checked:
         ctx.info(_NO_DATA)
     else:

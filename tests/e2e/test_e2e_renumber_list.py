@@ -476,3 +476,24 @@ def test_the_no_data_note_spells_only_the_command_to_run_with_the_options(
         "No key data from mesh network is stored, so no move can be seen: "
         f"run `mesh --db-path {given} network keys` to collect it."
     ) in text
+
+
+@pytest.mark.parametrize("archived", [False, True], ids=["empty", "all-archived"])
+@pytest.mark.parametrize("fetched_ago", [None, 600.0, 54 * DAY_SECONDS])
+def test_a_database_without_active_nodes_names_no_region(
+    runner: CliRunner,
+    env: dict[str, str],
+    seed_db: Callable[..., Path],
+    fetched_ago: float | None,
+    archived: bool,
+) -> None:
+    """rs89 D89-6: the shared cache's key data may come from another setup."""
+    gone = NodeRecord(node_id=_OLD.hex, archived_at=datetime(2026, 1, 1, tzinfo=UTC))
+    seed_db(nodes=[gone] if archived else [])
+    if fetched_ago is not None:
+        seed_region(env, fetched_ago=fetched_ago)
+
+    result = invoke(runner, ["db", "renumber"], env)
+
+    assert result.exit_code == 0, result.stderr
+    assert result.stderr.strip() == "Nothing to renumber: the database has no active nodes."

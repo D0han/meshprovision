@@ -171,7 +171,8 @@ def db_verify(ctx: CliContext, *, strict: bool, json_output: bool) -> None:
             items = [problem for problem in report.problems if problem.severity is severity]
             if not items:
                 continue
-            emit(f"{len(items)} {severity} problem(s):")
+            # The emitter's own prefix is only "error:" or "warning:".
+            emit(f"{len(items)} problem(s) ({severity}):")
             for problem in items:
                 emit(f"  {_problem_line(problem)}")
     if not json_output:
