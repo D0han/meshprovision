@@ -22,8 +22,11 @@ command whose result is printed on STDERR (the five above, `mesh adopt
 --dry-run` and `mesh peers` without `--apply`) exits `1` when it could not
 print it, and a confirmation, prompt or choice refuses with exit code `5`,
 as `--non-interactive` does, since nobody can see it. A STDOUT that cannot
-be written fails the command with exit code `1`; `mesh provision` checks
-it before any device write, when it prints the plan. A command
+be written fails the command with exit code `1`, also when its reader
+closed the pipe: `mesh network graph | head -1` exits `1` when `head` is
+gone before the whole report is written, and with the report's own code
+(`3`, say) when a short one was written in time. `mesh provision` checks
+STDOUT before any device write, when it prints the plan. A command
 that stops on an error prints nothing on STDOUT, `--json` or not; the
 error goes to STDERR and the exit code says which kind it was (see
 [Exit codes](#exit-codes)). The exception is the confirmation:
