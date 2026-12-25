@@ -19,6 +19,7 @@ from meshprovision.network.keycheck import (
     summarize_fleet,
 )
 from meshprovision.network.keys import (
+    MAX_KEY_HOURS,
     MIGRATION_MAX_GAP_SECONDS,
     FindingKind,
     FleetKey,
@@ -95,6 +96,16 @@ def test_the_thirteen_heard_while_the_device_was_heard_elsewhere_in_time_is_a_cl
     own = _at(_DEVICE, _NOW - 40 * DAY_SECONDS, _NOW - 39 * DAY_SECONDS)
 
     assert _check(own, *friend_sightings(_DIGEST)).verdict is MeshVerdict.CLONE
+
+
+def test_a_quiet_clone_stays_one_once_the_devices_oldest_hours_are_dropped() -> None:
+    """Heard hourly for 20 days, the other id on days 1 to 3 only (rs89 L1)."""
+    began = _H - 20 * DAY_SECONDS
+    every = _at(_DEVICE, began + 10, _H + 20)
+    own = dataclasses.replace(every, hours=every.hours[-MAX_KEY_HOURS:])
+    other = _at("b0000001", began + DAY_SECONDS, began + 3 * DAY_SECONDS)
+
+    assert _check(own, other).verdict is MeshVerdict.CLONE
 
 
 def test_alternating_with_another_id_without_a_shared_hour_is_a_clone() -> None:

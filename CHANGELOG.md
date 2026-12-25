@@ -960,6 +960,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- `mesh network keys`, `mesh health` and the mesh key check keep calling a
+  key a *clone* when the other id has been quiet for a while: only the
+  newest 168 hours of a sighting are kept, and once the busier id's older
+  ones were dropped the same evidence read as a hand-over (a warning, no
+  exit code 6).
 - The `mesh health` history and `mesh network` stores remove the temp
   files a killed write left behind (`*.json.tmp-*`) once they are an hour
   old; before, they were never removed and not counted in the size cap.

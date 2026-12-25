@@ -598,19 +598,36 @@ def heard_together(members: Sequence[KeySeen]) -> bool:
     sightings (one id last heard at 10:05 and the other first at 10:40 share
     the hour but not the time: a hand-over). Alternated: the hourly
     sightings, in time order, switch ids more often than a chain of
-    hand-overs can. Fewer than two ids never are.
+    hand-overs can, or one id whose older hours were dropped
+    (:data:`MAX_KEY_HOURS`) was heard before and after the other. Fewer
+    than two ids never are.
     """
     ids = {entry.node for entry in members}
     if len(ids) < 2:
         return False
     for a, b in combinations(members, 2):
         overlap = a.first <= b.last and b.first <= a.last
-        if a.node != b.node and overlap and set(a.hours) & set(b.hours):
+        if a.node == b.node:
+            continue
+        if overlap and set(a.hours) & set(b.hours):
+            return True
+        if _outlasted(a, b) or _outlasted(b, a):
             return True
     events = sorted((hour, entry.first, entry.node) for entry in members for hour in entry.hours)
     sequence = [node for _, _, node in events]
     switches = sum(1 for a, b in pairwise(sequence) if a != b)
     return switches > len(ids) - 1
+
+
+def _outlasted(a: KeySeen, b: KeySeen) -> bool:
+    """Tell whether ``a``, its older hours dropped, was heard before and after ``b``'s last.
+
+    Only for a sighting holding all :data:`MAX_KEY_HOURS`: the hours that
+    showed the two ids alternating may be the ones dropped, and a clone
+    once reported must not turn into a hand-over with no new evidence.
+    With every hour kept, the hours themselves decide.
+    """
+    return len(a.hours) >= MAX_KEY_HOURS and a.first < b.last < a.last
 
 
 def _changed_keys(window: tuple[KeySeen, ...], ours: Mapping[str, FleetKey]) -> list[KeyFinding]:

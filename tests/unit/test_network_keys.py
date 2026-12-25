@@ -13,6 +13,7 @@ from meshprovision.crypto.redact import fingerprint
 from meshprovision.health.history import HOUR_SECONDS, floor_hour
 from meshprovision.network import render
 from meshprovision.network.keys import (
+    MAX_KEY_HOURS,
     MIGRATION_MAX_GAP_SECONDS,
     FindingKind,
     FleetKey,
@@ -665,6 +666,65 @@ def test_heard_together_is_the_scans_clone_rule() -> None:
     assert not heard_together(one_after_another)
     assert not heard_together((_seen("a"),))
     assert not heard_together(())
+
+
+def _hourly(node: str, start: int, count: int) -> KeySeen:
+    """A sighting heard every hour, ``count`` times from ``start``, merged as stored."""
+    seen = _seen(node, _DIGEST, start)
+    for step in range(1, count):
+        seen = merge_seen(seen, _seen(node, _DIGEST, start + step * HOUR_SECONDS))
+    return seen
+
+
+@pytest.mark.parametrize("days", [4, 20])
+def test_a_clone_stays_one_once_the_originals_oldest_hours_are_dropped(days: int) -> None:
+    """A heard hourly throughout, B on days 1 to 3 only (rs89 L1)."""
+    began = _H - 20 * 24 * HOUR_SECONDS
+    original = _hourly("a", began, days * 24)
+    copy = _hourly("b", began + 24 * HOUR_SECONDS, 48)
+
+    scan = scan_keys((original, copy), (FleetKey("a"),), start=_START)
+
+    assert (min(original.hours) > copy.last) is (days == 20)
+    assert [(f.kind, f.severity) for f in scan.findings] == [(FindingKind.CLONE, Severity.CRITICAL)]
+    assert scan.fleet_critical
+    assert heard_together((copy, original))
+
+
+def test_a_clone_stays_one_when_the_window_clips_both_first_sightings() -> None:
+    began = _H - 31 * 24 * HOUR_SECONDS
+    original = _hourly("a", began, 31 * 24)
+    copy = _hourly("b", began + 12 * HOUR_SECONDS, 48)
+
+    scan = scan_keys((original, copy), (), start=_START)
+
+    assert [f.kind for f in scan.findings] == [FindingKind.CLONE]
+
+
+def test_a_hand_over_to_an_id_with_dropped_hours_stays_one() -> None:
+    """The new id is heard for weeks, but never before the old one went quiet."""
+    began = _H - 20 * 24 * HOUR_SECONDS
+    old = _hourly("a", began, 48)
+    new = _hourly("b", began + 48 * HOUR_SECONDS, 18 * 24)
+
+    scan = scan_keys((old, new), (), start=_START)
+
+    assert len(new.hours) == MAX_KEY_HOURS
+    assert [f.kind for f in scan.findings] == [FindingKind.HANDOVER]
+
+
+def test_the_span_alone_is_no_alternation_while_every_hour_is_kept() -> None:
+    """One hour short of the cap, the hours themselves decide."""
+    outer = KeySeen(
+        "a",
+        _DIGEST,
+        _H - 500 * HOUR_SECONDS,
+        _H + 20,
+        tuple(_H - n * HOUR_SECONDS for n in reversed(range(MAX_KEY_HOURS - 1))),
+    )
+    inner = _seen("b", _DIGEST, _H - 400 * HOUR_SECONDS)
+
+    assert not heard_together((outer, inner))
 
 
 def test_coverage_counts_listed_nodes_that_advertised_a_key() -> None:
