@@ -749,9 +749,10 @@ def db_forget(
             return
 
         question = (
-            f"Archive {display.display}? It will be left out of `mesh status`, `mesh health` "
-            "and `mesh network`, and refused by `mesh provision`/`mesh admin bootstrap`/"
-            "`mesh adopt`, but its row (admin keys, notes) stays in the database."
+            # No backticks: these are not commands to run (they would get the global options).
+            f"Archive {display.display}? It will be left out of status, health and network "
+            "reports, and refused by mesh provision, mesh admin bootstrap and mesh adopt, "
+            "but its row (admin keys, notes) stays in the database."
         )
         if not ctx.confirm(question, default=False):
             raise click.Abort()

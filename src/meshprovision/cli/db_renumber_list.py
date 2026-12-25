@@ -37,7 +37,7 @@ NOT_HEARD_NOTE: Final[str] = (
 """Said after every list: the key data sees only default-channel NodeInfo."""
 
 _NO_DATA: Final[str] = (
-    "No `mesh network` key data is stored, so no move can be seen: "
+    "No key data from mesh network is stored, so no move can be seen: "
     "run `mesh network keys` to collect it."
 )
 

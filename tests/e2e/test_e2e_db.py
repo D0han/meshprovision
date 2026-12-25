@@ -791,6 +791,23 @@ def test_db_forget_refuses_without_confirmation_when_non_interactive(
     assert loaded.nodes[0]["archived_at"] == ""
 
 
+def test_the_forget_question_spells_no_global_options(
+    runner: CliRunner, env: dict[str, str], seed_db: Callable[..., Path]
+) -> None:
+    """rs89 D89-3: the commands it speaks of are not commands to run."""
+    db_path = seed_db(nodes=[NodeRecord(node_id="deadbe01", short_name="MT00")])
+
+    result = invoke(runner, ["--db-path", str(db_path), "db", "forget", "deadbe01"], env)
+
+    assert result.exit_code == ExitCode.PROVISIONING
+    text = " ".join(result.stderr.split())
+    assert (
+        "Archive !deadbe01? It will be left out of status, health and network reports, and "
+        "refused by mesh provision, mesh admin bootstrap and mesh adopt, but its row"
+    ) in text
+    assert "--db-path" not in text
+
+
 @pytest.mark.parametrize("answer", ["n\n", "\n"], ids=["no", "bare_enter"])
 def test_db_forget_declined_at_the_prompt_changes_nothing(
     runner: CliRunner, env: dict[str, str], seed_db: Callable[..., Path], answer: str

@@ -960,6 +960,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- `mesh db forget`'s question and `mesh db renumber`'s note that no key data
+  is stored no longer spell the global options (`--db-path ...`) into
+  command names they only mention.
 - `mesh status` and `mesh health` name the nodes sure to have moved first
   among their renumber hints, and the count of the rest says `some possibly
   clones` when one of them is only a `may now be`.

@@ -169,7 +169,7 @@ def test_without_key_data_it_says_so_and_lists_nothing(
 
     assert result.exit_code == 0, result.stderr
     text = _text(result.stderr)
-    assert "No `mesh network` key data is stored" in text
+    assert "No key data from mesh network is stored" in text
     assert "Nothing known to renumber: no key data is stored." in text
     assert "Nothing to renumber." not in text
     assert document["candidates"] == []
@@ -186,7 +186,7 @@ def test_stored_key_data_without_a_move_lists_nothing_and_no_data_note(
 
     assert result.exit_code == 0, result.stderr
     assert "Nothing to renumber." in result.stderr
-    assert "No `mesh network` key data" not in result.stderr
+    assert "No key data from" not in result.stderr
 
 
 def test_stale_key_data_is_named_with_its_age(
@@ -390,7 +390,7 @@ def test_a_region_of_ours_never_fetched_is_named_beside_one_that_was(
 
     assert "PL key data was never fetched (`mesh network keys` fetches it)." in text
     assert "DE key data" not in text
-    assert "No `mesh network` key data" not in text
+    assert "No key data from" not in text
 
 
 def test_a_candidate_whose_pending_keypair_disagrees_with_its_key_is_refused(
@@ -461,3 +461,18 @@ def test_the_help_says_how_renumbering_is_found(
 
     assert result.exit_code == 0, result.stderr
     assert says in _text(result.stdout)
+
+
+def test_the_no_data_note_spells_only_the_command_to_run_with_the_options(
+    runner: CliRunner, env: dict[str, str], seed_db: Callable[..., Path], keypair: KeyPair
+) -> None:
+    """rs89 D89-3: a sentence about key data is no command."""
+    db_path = _seed(seed_db, keypair)
+    given = shlex.quote(str(db_path))
+
+    text = _text(invoke(runner, ["--db-path", str(db_path), "db", "renumber"], env).stderr)
+
+    assert (
+        "No key data from mesh network is stored, so no move can be seen: "
+        f"run `mesh --db-path {given} network keys` to collect it."
+    ) in text
