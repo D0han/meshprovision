@@ -406,7 +406,7 @@ The same refusal (exit code 5, no bypass flag) covers a node with no row
 of its own whose public key is exactly one row's recorded key when that
 row cannot be moved automatically: the row was archived via `mesh db
 forget` (the hint says to clear its `archived_at` cell by hand, then run
-`mesh db renumber OLD`, or `mesh db renumber OLD NEW --force` when the
+`mesh db renumber OLD NEW`, with `--force` when the
 device reports an id not derived from that key), or the row sits at the id firmware >= 2.8
 derives from that key while the device reports another id, as a node
 moved by `mesh db renumber` and then put back on firmware < 2.8 does (the
@@ -793,7 +793,7 @@ match (the backup's own public key already belongs to a registered
 `<id>_pub` row); or a paired node-db export's `myNodeNum`. Two of these
 disagreeing is a refusal unless `--force` is passed (which then falls
 back to the same precedence order). One disagreement is refused even with
-`--force`, naming `mesh db renumber OLD` instead: the public key is
+`--force`, naming `mesh db renumber OLD NEW` instead: the public key is
 `OLD`'s (a live row) while `--node-id` and `myNodeNum` (whichever are
 given) both say `NEW`, the id firmware >= 2.8 derives from that key, and
 `NEW` has no row. When `--force` overrides a paired

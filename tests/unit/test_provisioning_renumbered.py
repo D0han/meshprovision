@@ -253,7 +253,7 @@ def test_an_archived_rows_key_is_refused_naming_the_row_and_the_way_back(
     assert (error.old, error.new) == (_OLD.display, new.display)
     assert error.hint is not None
     assert "archived_at" in error.hint
-    command = _OLD.hex if derived else f"{_OLD.hex} {new.hex} --force"
+    command = f"{_OLD.hex} {new.hex}" + ("" if derived else " --force")
     assert f"`mesh db renumber {command}`" in error.hint
     with pytest.raises(NodeRenumberedError):
         refuse_key_held_elsewhere(live, nodes=nodes, keys=keys)

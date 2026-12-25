@@ -259,7 +259,8 @@ def _refuse_renumbered_backup(
     old_row = db_nodes.find(pubkey_match)
     if old_row is None or old_row.is_archived or db_nodes.find(new) is not None:
         return
-    raise renumbered_error(pubkey_match, new, evidence=SAME_KEY_EVIDENCE)
+    # Both ids: OLD alone is refused when a leftover pending keypair is for another key.
+    raise renumbered_error(pubkey_match, new, evidence=SAME_KEY_EVIDENCE, name_both=True)
 
 
 def _load_backup_bundle(

@@ -1204,7 +1204,7 @@ def test_a_device_holding_an_archived_rows_key_is_refused_with_the_way_back(
         "was archived via `mesh db forget`"
     ) in " ".join(result.stderr.split())
     assert "archived_at" in result.stderr
-    assert f"`mesh db renumber {_OLD.hex}`" in result.stderr
+    assert f"`mesh db renumber {_OLD.hex} {new.hex}`" in " ".join(result.stderr.split())
     assert "backs authorized admin" not in result.stderr
     assert iface.localNode.written_sections == []
     assert db_fingerprint(db_path) == before

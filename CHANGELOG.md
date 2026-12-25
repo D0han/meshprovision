@@ -982,6 +982,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `mesh provision` and `mesh adopt`, refusing a renumbered device by its
   recorded key, name `mesh db renumber OLD NEW` when `OLD` also has a
   pending keypair for another key: `mesh db renumber OLD` is refused then.
+  `mesh adopt --from-backup` and the refusal for an archived row's key
+  always name both ids.
 - `mesh db renumber OLD` on a row already at the id its pending keypair
   derives (moved there after an interrupted `mesh provision`) says to run
   `mesh provision` on the device, instead of naming a renumber to the same
@@ -1000,9 +1002,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   old; before, they were never removed and not counted in the size cap.
 - Hints name plain `mesh db renumber OLD` where the recorded key derives
   the new id: `mesh network keys` (our key unheard or late on its derived
-  id), `mesh provision`, `mesh adopt` and `mesh adopt --from-backup`
+  id), `mesh provision` and `mesh adopt`
   refusing a device that reports a row's recorded key under its derived
-  id (also an archived row's), `mesh db verify`'s shared `device_id`
+  id, `mesh db verify`'s shared `device_id`
   warning, and the interrupted-provision error. A pending keypair's
   refusal and the `--force` cases keep `mesh db renumber OLD NEW`.
 - `mesh db renumber`'s list names whose last sighting it gives: `(!NEW

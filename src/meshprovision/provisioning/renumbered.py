@@ -209,12 +209,8 @@ def key_held_elsewhere_error(
         return None
     held, new, derived = record.node, live.node_id, key_derived_id(public)
     if record.is_archived:
-        # Derived from the recorded key: OLD alone names it; else NEW and --force.
-        command = (
-            f"mesh db renumber {held.hex}"
-            if derived == new
-            else f"{renumber_command(held, new)} --force"
-        )
+        # Both ids: OLD alone is refused when a leftover pending keypair is for another key.
+        command = renumber_command(held, new) + ("" if derived == new else " --force")
         return NodeRenumberedError(
             f"This device, reporting {new.display}, has the public key recorded for "
             f"{held.display}, whose row was archived via `mesh db forget`: it is that node, "
