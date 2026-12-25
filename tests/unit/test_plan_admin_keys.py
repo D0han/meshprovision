@@ -1002,3 +1002,62 @@ def test_a_key_without_an_audit_summary_is_named_as_flagged(
         build_plan(_all_weak_inputs(make_live, template, weak))
 
     assert "WEAK_pub (flagged as compromised)" in excinfo.value.message
+
+
+def test_a_degenerate_key_is_never_offered_the_flag(make_live, template, make_admin_key) -> None:
+    """rs89 T6: without the flag given either, it cannot help."""
+    zero = make_admin_key("ZERO", public=bytes(32), audit_ok=False, audit_overridable=False)
+
+    with pytest.raises(WeakAdminKeysRefusedError) as excinfo:
+        build_plan(_all_weak_inputs(make_live, template, zero))
+
+    assert excinfo.value.overridable is False
+    assert excinfo.value.hint == _NO_FLAG
+
+
+def test_admin_nodes_resolving_to_no_key_is_not_a_weak_key_refusal(
+    make_live, template, make_admin_key
+) -> None:
+    inputs = _all_weak_inputs(make_live, template, make_admin_key("ADMIN1", audit_ok=False))
+    unresolved = dataclasses.replace(inputs, admin_keys=())
+
+    refuse_no_usable_admin_key(unresolved, plan_admin_key_material(unresolved))
+
+
+def test_weak_keys_the_template_does_not_name_are_not_refused(
+    make_live, template, make_admin_key
+) -> None:
+    inputs = _all_weak_inputs(make_live, template, make_admin_key("ADMIN1", audit_ok=False))
+    unnamed = dataclasses.replace(
+        inputs, template=inputs.template.model_copy(update={"admin_nodes": ()})
+    )
+
+    refuse_no_usable_admin_key(unnamed, plan_admin_key_material(inputs))
+
+
+def test_a_resolved_key_is_overridable_unless_said_otherwise() -> None:
+    key = ResolvedAdminKey(
+        ref="ADMIN1",
+        key_ref="ADMIN1_pub",
+        public=bytes(range(32)),
+        has_private=False,
+        audit_ok=False,
+        fingerprint="sha256:00000000",
+    )
+
+    assert key.audit_overridable is True
+
+
+@pytest.mark.parametrize(
+    ("overridable", "allow_weak"), [(True, False), (True, True), (False, True), (False, False)]
+)
+def test_a_weak_key_without_a_summary_is_warned_about_as_flagged(
+    make_live, template, make_admin_key, overridable: bool, allow_weak: bool
+) -> None:
+    good = make_admin_key("GOOD")
+    weak = make_admin_key("WEAK", audit_ok=False, audit_overridable=overridable)
+
+    plan = build_plan(_all_weak_inputs(make_live, template, good, weak, allow_weak=allow_weak))
+
+    (warning,) = [w for w in plan.warnings if "WEAK_pub" in w.message]
+    assert ": flagged as compromised." in warning.message

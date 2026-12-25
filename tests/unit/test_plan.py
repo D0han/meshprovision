@@ -949,6 +949,9 @@ def test_resolved_admin_key_repr_shows_fingerprint_only(make_admin_key) -> None:
     admin = make_admin_key("ADMIN1")
     text = repr(admin)
     assert admin.public.hex() not in text
+    # A leaked bytes field reads b'...', which never contains the hex.
+    assert repr(admin.public) not in text
+    assert "public=b" not in text
     assert admin.fingerprint in text
 
 
