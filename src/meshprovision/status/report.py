@@ -676,6 +676,8 @@ def run_status(
     region list and region memo next to it; it also reads (never writes)
     the reported nodes' health history files, unless
     ``options.expected_interval`` is set, to learn how often each is heard.
+    With no node to report on (no active node, none asked for), no source
+    is queried.
 
     Args:
         settings: Application settings (database path, cache directory,
@@ -746,7 +748,11 @@ def run_status(
         # A reused client (the --watch loop's) keeps counting across calls;
         # the report carries only this run's share of its totals.
         before = active_client.stats
-        collected = collect_observations(sources, ids, force_refresh=options.force_refresh)
+        # With no node to report on, no answer could change the report: nothing is
+        # asked, so a source that is down does not fail an empty database.
+        collected = collect_observations(
+            sources if ids else (), ids, force_refresh=options.force_refresh
+        )
         stats = active_client.stats
         # After collection: every observation predates it, so a node heard
         # while the sources were being fetched never reads as "in the future".

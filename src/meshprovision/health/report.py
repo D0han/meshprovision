@@ -535,8 +535,9 @@ def run_health(
     With ``options.fetch``, runs ``mesh status``'s collection for the
     reported nodes (its own request budget), then refreshes the history of
     every reported node lorastats found (see
-    :mod:`meshprovision.health.refresh` for that budget). Without, it asks
-    nothing and reads only the database and the histories.
+    :mod:`meshprovision.health.refresh` for that budget). Without, or with
+    no node to report on (no active node, none asked for), it asks nothing
+    and reads only the database and the histories.
 
     Args:
         settings: Application settings (database path, cache directory).
@@ -560,6 +561,7 @@ def run_health(
     records = load_records(settings.db_path)
     active = tuple(node_id for node_id, record in records.items() if not record.is_archived)
     ids = options.node_ids or active
+    fetch = options.fetch and bool(ids)
     store = HistoryStore(settings.require_cache_dir() / HISTORY_DIRNAME)
     before = client.stats.network_requests
     status: StatusReport | None = None
@@ -573,7 +575,7 @@ def run_health(
         template_interval=options.template_interval,
         template_preset=options.template_preset,
     )
-    if options.fetch:
+    if fetch:
         status = run_status(settings, status_options, client=client)
         nodes = status.nodes
         active_refresher = refresher or HealthRefresher(
@@ -596,14 +598,14 @@ def run_health(
         for node_id in fleet
     }
     keys, key_notes = fleet_key_summary(
-        settings, active=active, fetch=options.fetch, client=client, now=time.time()
+        settings, active=active, fetch=fetch, client=client, now=time.time()
     )
     generated_at = datetime.now(tz=UTC)
     now = generated_at.timestamp()
     return HealthReport(
         generated_at=generated_at,
         days=options.days,
-        fetched=options.fetch,
+        fetched=fetch,
         nodes=assess_nodes(
             nodes,
             histories,

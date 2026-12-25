@@ -721,6 +721,38 @@ def test_an_empty_database_says_there_is_nothing_to_assess(
     assert result.stdout == ""
 
 
+@pytest.mark.parametrize("archived", [False, True])
+@pytest.mark.parametrize("command", ["health", "status"])
+def test_a_database_without_active_nodes_asks_nothing(
+    runner: CliRunner,
+    env: dict[str, str],
+    seed_db: Callable[..., Path],
+    command: str,
+    archived: bool,
+) -> None:
+    """It asked loranet, and a source nothing needed being down made it exit 7."""
+    gone = NodeRecord(node_id=_A, short_name="D0h5", archived_at=datetime(2026, 1, 1, tzinfo=UTC))
+    seed_db(nodes=[gone] if archived else [])
+
+    with respx.mock(assert_all_mocked=True) as router:
+        table = invoke(runner, [command], env)
+        document = invoke(runner, [command, "--json"], env)
+        assert not router.calls
+
+    assert (table.exit_code, document.exit_code) == (0, 0), document.stderr
+    parsed = json.loads(document.stdout)
+    assert parsed["nodes"] == []
+    if command == "health":
+        assert (parsed["fetched"], parsed["network_requests"], parsed["refresh"]) == (
+            False,
+            0,
+            None,
+        )
+        assert "nothing to assess" in document.stderr
+    else:
+        assert parsed["cache"]["network_requests"] == 0
+
+
 def test_an_unknown_node_without_a_role_names_the_default_interval(
     runner: CliRunner, env: dict[str, str], seed_db: Callable[..., Path]
 ) -> None:

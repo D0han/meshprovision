@@ -960,6 +960,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- `mesh health` and `mesh status` ask no source when the database has no
+  active node (and none is named): right after `mesh init`, a source that
+  was down made them wait for its retries and exit 7.
 - `mesh health` keeps the hop count of a reception just after an hour starts
   when its packet was decoded just before it. The next refresh dropped it.
 - `mesh adopt --from-backup` refuses a path that is not a regular file (a

@@ -849,7 +849,9 @@ file's mtime is unchanged across a full status run.
 Data sources: loranet.pl's bulk `https://loranet.pl/nodes.json` dump
 (preferred for telemetry) and lorastats.pl per-node queries (last-seen
 corroboration); most recent wins, but a last-seen time more than 5 minutes
-ahead of the clock (a gateway with a wrong clock) is ignored. Whether a node
+ahead of the clock (a gateway with a wrong clock) is ignored. With no active
+node in the database and no `--node`, neither source is asked and the exit
+code is `0`. Whether a node
 is online, stale or offline depends on how often it is expected to be heard
 (see **Online, stale, offline** below): a client with default settings is
 stale after 6 h 45 m and offline after 24 h; nothing is ever stale before
@@ -1219,7 +1221,9 @@ lorastats.pl's region list); global `--no-cache` applies to the `mesh status`
 part. Exit code `7` when any node's verdict is `crit`, any source or refresh
 failed, or (unless `--no-fetch`) a database node that is not archived is
 `unknown` (no history and no source has heard it, as `mesh status` counts it),
-else `0`.
+else `0`. With no active node in the database and no `NODE` given there is
+nothing to ask: no request is made (`--json`: `fetched` is `false`,
+`network_requests` `0`) and the exit code is `0`.
 
 **Keys.** Below the table a `Keys:` line sums up the fleet's findings of
 [`mesh network keys`](#mesh-network-keys) over its 30-day window: how many of
