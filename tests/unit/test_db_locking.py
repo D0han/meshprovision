@@ -6,6 +6,7 @@ import errno
 import logging
 import os
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -225,6 +226,35 @@ def test_contended_lock_polls_until_the_holder_releases_within_the_timeout(
 
     assert attempts == 3
     assert sleeps == [locking._POLL_INTERVAL, locking._POLL_INTERVAL]
+
+
+@_POSIX_ONLY
+def test_a_lock_held_for_good_is_given_up_at_the_deadline(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """A fake clock that only waiting moves: a deadline never reached fails, not hangs."""
+    now = [1000.0]
+    sleeps: list[float] = []
+
+    def _wait(seconds: float) -> None:
+        sleeps.append(seconds)
+        now[0] += seconds
+        assert len(sleeps) <= 100, "still waiting long after the deadline"
+
+    def _busy(_fd: int, _operation: int) -> None:
+        raise OSError(errno.EWOULDBLOCK, "Resource temporarily unavailable")
+
+    monkeypatch.setattr(locking.fcntl, "flock", _busy)
+    monkeypatch.setattr(locking, "time", SimpleNamespace(monotonic=lambda: now[0], sleep=_wait))
+    monkeypatch.setattr(locking, "_POLL_INTERVAL", 0.25)
+
+    with (
+        pytest.raises(DatabaseLockedError),
+        locking.exclusive_lock(tmp_path / "nodes_db.ods", timeout=1.0),
+    ):
+        pass
+
+    assert sleeps == [0.25] * 4
 
 
 def test_lock_is_a_noop_without_fcntl(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
@@ -553,6 +583,28 @@ def test_try_lock_takes_the_lock_on_the_file_now_at_the_path(
         with locking.try_lock(lock_path) as other:
             assert other is True
     assert len(calls) == 2
+
+
+def test_try_lock_is_not_held_on_a_file_another_one_took_the_place_of(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """The path exists, but as a new file: whoever locks that one would not see this lock."""
+    assert locking.fcntl is not None
+    lock_path = tmp_path / "fetch.lock"
+    real_flock = locking.fcntl.flock
+    attempts: list[int] = []
+
+    def _always_replaced(fd: int, op: int) -> None:
+        attempts.append(fd)
+        lock_path.unlink()
+        lock_path.touch()
+        real_flock(fd, op)
+
+    monkeypatch.setattr(locking.fcntl, "flock", _always_replaced)
+
+    with locking.try_lock(lock_path) as busy:
+        assert busy is True
+    assert len(attempts) == 3
 
 
 def test_try_lock_skips_as_busy_when_the_file_keeps_being_replaced(

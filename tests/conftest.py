@@ -18,7 +18,10 @@ Two things happen here that MUST happen before anything else:
    prevents that.
 2. An autouse fixture also monkeypatches ``time.sleep`` for every test,
    covering the few call sites (``cli/status.py``'s ``--watch`` loop)
-   that resolve ``time.sleep`` at *call* time rather than import time.
+   that resolve ``time.sleep`` at *call* time rather than import time. It
+   allows :data:`MAX_STUBBED_SLEEPS` calls per test: with nothing really
+   sleeping, a retry loop that lost its limit would otherwise spin for
+   ever instead of failing its test.
 
 The autouse ``_isolated_cwd_and_env`` fixture additionally chdirs every
 test into a fresh ``tmp_path`` and strips every ``MESHPROVISION_*``
@@ -51,6 +54,7 @@ time.sleep = lambda *_a, **_k: None
 import contextlib  # noqa: E402
 import errno  # noqa: E402
 import io  # noqa: E402
+import itertools  # noqa: E402
 import logging  # noqa: E402
 import os  # noqa: E402
 import re  # noqa: E402
@@ -86,6 +90,12 @@ TEST_CONTACT: Final[str] = "d0hanzibi+meshprovision-dev@gmail.com"
 Not a reserved example address: mesh refuses those (lorastats.pl bans IP
 addresses that send a dummy contact), and if a test ever did reach the
 network, the request would carry a contact that reaches the developers."""
+
+MAX_STUBBED_SLEEPS: Final[int] = 1_000_000
+"""How often one test may call the stubbed ``time.sleep`` (a few seconds of spinning).
+
+A contended lock polls against the real clock with it, up to some hundred
+thousand times a second."""
 
 #: ``COLUMNS`` for CLI test runs. Rich hard-wraps stderr at this width (a path
 #: longer than it is split mid-word), so it must exceed any message embedding a
@@ -181,7 +191,13 @@ def _isolated_cwd_and_env(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> No
     for name in list(os.environ):
         if name.startswith("MESHPROVISION_"):
             monkeypatch.delenv(name, raising=False)
-    monkeypatch.setattr(time, "sleep", lambda *_a, **_k: None)
+    sleeps = itertools.count(1)
+
+    def _bounded_sleep(*_a: object, **_k: object) -> None:
+        if next(sleeps) > MAX_STUBBED_SLEEPS:
+            pytest.fail(f"slept over {MAX_STUBBED_SLEEPS} times: a loop that never gives up?")
+
+    monkeypatch.setattr(time, "sleep", _bounded_sleep)
     monkeypatch.setattr(os, "fsync", lambda *_a, **_k: None)
 
 
