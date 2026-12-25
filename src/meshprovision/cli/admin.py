@@ -53,6 +53,7 @@ from meshprovision.errors import (
     SettingsError,
     WeakKeyError,
     WeakKeySeverity,
+    admin_ref_hint,
 )
 from meshprovision.provisioning import connection
 from meshprovision.provisioning.admin_custody import build_admin_table, collect_admins
@@ -698,6 +699,8 @@ def admin_list(ctx: CliContext, *, json_output: bool) -> None:
     if not json_output:
         ctx.require_report_written()
 
-    if any(not summary.present for summary in summaries if summary.in_template):
-        ctx.error("One or more template admin_nodes are missing from the Keys sheet.")
+    missing = [summary.ref for summary in summaries if summary.in_template and not summary.present]
+    if missing:
+        hints = "".join(f"\nHint: {admin_ref_hint(ref)}" for ref in missing)
+        ctx.error(f"Template admin_nodes missing from the Keys sheet: {', '.join(missing)}.{hints}")
         raise SystemExit(int(ExitCode.CONFIG))

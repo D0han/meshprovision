@@ -1592,10 +1592,16 @@ def test_admin_list_with_no_admins_says_so(
 def test_admin_list_with_unregistered_template_ref_exits_two(
     runner: CliRunner, env: dict[str, str], write_template: Callable[..., Path]
 ) -> None:
-    env["MESHPROVISION_TEMPLATE_PATH"] = str(write_template(admin_nodes=["NOPE"]))
+    env["MESHPROVISION_TEMPLATE_PATH"] = str(write_template(admin_nodes=["NOPE", "deadbe01"]))
     result = invoke(runner, ["admin", "list"], env)
     assert result.exit_code == 2
-    assert "missing" in result.stderr.lower()
+    stderr = " ".join(result.stderr.split())
+    assert "error: Template admin_nodes missing from the Keys sheet: NOPE, deadbe01." in stderr
+    assert "Hint: Register it with `mesh admin bootstrap --ref NOPE`" in stderr
+    assert "`mesh admin import NOPE=<BASE64>`" in stderr
+    # A node id gets its own hint: importing a key under it would be refused.
+    assert "Hint: deadbe01 is a node id:" in stderr
+    assert "deadbe01=<BASE64>" not in stderr
 
 
 # ---------------------------------------------------------------------------

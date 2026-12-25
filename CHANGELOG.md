@@ -960,6 +960,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- `mesh admin list` names the template `admin_nodes` missing from the `Keys`
+  sheet and says how to register each.
 - `mesh status` without a node to show prints only the message and the
   summary, not a header row squeezed to one letter per column.
 - `mesh health` and `mesh status` ask no source when the database has no

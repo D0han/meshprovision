@@ -86,6 +86,7 @@ __all__ = [
     "WeakAdminKeysRefusedError",
     "WeakKeyError",
     "WeakKeySeverity",
+    "admin_ref_hint",
     "exit_code_for",
 ]
 
@@ -1224,6 +1225,20 @@ def _is_node_id_text(ref: str) -> bool:
     return len(ref) == 8 and all(char in "0123456789abcdef" for char in ref)
 
 
+def admin_ref_hint(ref: str) -> str:
+    """Say how to register an ``admin_nodes`` entry that has no ``Keys`` row.
+
+    Args:
+        ref: The entry.
+
+    Returns:
+        :data:`ADMIN_REF_HINT` for ``ref``, naming the two commands that
+        register it, or :data:`NODE_ID_ADMIN_REF_HINT` when it is a node id.
+    """
+    template = NODE_ID_ADMIN_REF_HINT if _is_node_id_text(ref) else ADMIN_REF_HINT
+    return template.format(ref=ref)
+
+
 class AdminRefUnresolvedError(AdminKeyError):
     """An ``admin_nodes`` reference does not resolve to a Keys sheet entry.
 
@@ -1243,13 +1258,11 @@ class AdminRefUnresolvedError(AdminKeyError):
         Args:
             message: Human-readable description of what went wrong.
             ref: The unresolved admin node reference.
-            hint: Actionable suggestion; defaults to :data:`ADMIN_REF_HINT`
-                for ``ref``, naming the two commands that register it, or
-                :data:`NODE_ID_ADMIN_REF_HINT` when ``ref`` is a node id.
+            hint: Actionable suggestion; defaults to
+                :func:`admin_ref_hint` for ``ref``.
         """
         if hint is None:
-            template = NODE_ID_ADMIN_REF_HINT if _is_node_id_text(ref) else ADMIN_REF_HINT
-            hint = template.format(ref=ref)
+            hint = admin_ref_hint(ref)
         super().__init__(message, hint=hint)
         self.ref = ref
 
