@@ -670,6 +670,13 @@ def test_gateway_rules(
         assert any(fragment in f.message for f in (*plan.refusals, *plan.notes))
 
 
+def test_an_unknown_gateway_is_only_refused_not_also_noted_for_its_firmware() -> None:
+    plan = _plan(**_gateway_case(gateway=Gateway("!deadbe0a", False)))
+
+    assert _refusals(plan) == ["gateway_not_in_database"]
+    assert "gateway_assumed" not in [note.code for note in plan.notes]
+
+
 @pytest.mark.parametrize(
     ("percent", "age", "code"),
     [
