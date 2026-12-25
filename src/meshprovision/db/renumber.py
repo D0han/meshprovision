@@ -205,6 +205,30 @@ class DerivedId:
     source: IdSource
 
 
+def _conflict_hint(old: NodeId, *, recorded: NodeId, pending: NodeId) -> str:
+    """Say what to do when ``old``'s recorded key and pending keypair derive different ids.
+
+    Never names ``old`` as the new id: a row already at one of the two
+    ids has only the other to move to, or nothing to move.
+    """
+    if pending == old:
+        return (
+            f"{old.display} is the id its pending keypair derives, so the row is already where "
+            "the device is once it holds that key: run `mesh provision` on it, which records "
+            "the key."
+        )
+    if recorded == old:
+        return (
+            f"If the device now reports {pending.display}: `mesh db renumber {old.hex} "
+            f"{pending.hex}`. If it is still at {old.display}, run `mesh provision` "
+            "on it, which recovers or clears the pending keypair."
+        )
+    return (
+        f"Name the id the device now reports: `mesh db renumber {old.hex} "
+        f"{recorded.hex}` or `mesh db renumber {old.hex} {pending.hex}`."
+    )
+
+
 def derive_new_id(
     nodes: NodeRepository,
     keys: KeyRepository,
@@ -247,14 +271,7 @@ def derive_new_id(
             "may hold either.",
             old=old,
             new=None,
-            hint=(
-                f"If the device now reports {pending.display}: `mesh db renumber {old.hex} "
-                f"{pending.hex}`. If it is still at {old.display}, run `mesh provision` "
-                "on it, which recovers or clears the pending keypair."
-                if recorded == old
-                else f"Name the id the device now reports: `mesh db renumber {old.hex} "
-                f"{recorded.hex}` or `mesh db renumber {old.hex} {pending.hex}`."
-            ),
+            hint=_conflict_hint(old, recorded=recorded, pending=pending),
         )
     if recorded is not None:
         derived = DerivedId(recorded, IdSource.RECORDED_KEY)

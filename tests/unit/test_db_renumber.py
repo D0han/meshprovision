@@ -497,6 +497,26 @@ def test_derive_new_id_at_its_own_key_derived_id_never_hints_renumbering_to_itse
     assert "mesh provision" in error.hint
 
 
+def test_derive_new_id_at_its_pending_keypairs_id_names_provision_and_no_renumber(
+    nodes: NodeRepository,
+    keys: KeyRepository,
+    keypair: KeyPair,
+    keypair_factory: Callable[[], KeyPair],
+) -> None:
+    """rs89 L3: the row was moved by the pending keypair's proof; there is nothing to move."""
+    pending = keypair_factory()
+    at_pending = key_derived_id(pending.public)
+    _seed_node(nodes, keys, at_pending, keypair)
+
+    error = _not_derived(nodes, keys, old=at_pending, pending_public=pending.public)
+
+    assert error.hint == (
+        f"{at_pending.display} is the id its pending keypair derives, so the row is already "
+        "where the device is once it holds that key: run `mesh provision` on it, which records "
+        "the key."
+    )
+
+
 def test_derive_new_id_without_any_key_is_refused_naming_the_forced_command(
     nodes: NodeRepository, keys: KeyRepository
 ) -> None:

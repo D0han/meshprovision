@@ -960,6 +960,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- `mesh db renumber OLD` on a row already at the id its pending keypair
+  derives (moved there after an interrupted `mesh provision`) says to run
+  `mesh provision` on the device, instead of naming a renumber to the same
+  id, or to the id of the key it no longer holds.
 - After `mesh db renumber OLD NEW --force`, `mesh db renumber` without
   arguments, `mesh status` and `mesh health` no longer tell you to move the
   row back: an id the row's notes say it had is a move only when it was
