@@ -54,7 +54,9 @@ def make_private_dirs(directory: Path) -> None:
 
     ``Path.mkdir(mode=..., parents=True)`` gives the mode to the last
     directory only: with a umask of 0 the ones between would be writable by
-    everyone. A directory that exists is left as it is.
+    everyone. A directory that exists is left as it is. A root that is not
+    there (a Windows drive that is gone) is its own parent: its ``mkdir``
+    fails, as any other's.
 
     Args:
         directory: The directory.
@@ -62,7 +64,7 @@ def make_private_dirs(directory: Path) -> None:
     Raises:
         OSError: If one cannot be created, or something else is in its place.
     """
-    if not directory.parent.is_dir():
+    if directory.parent != directory and not directory.parent.is_dir():
         make_private_dirs(directory.parent)
     directory.mkdir(mode=_DIR_MODE, exist_ok=True)
 

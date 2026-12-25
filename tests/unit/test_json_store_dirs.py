@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import os
 import stat
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, cast
 
 import pytest
 
@@ -76,3 +76,23 @@ def test_a_file_in_the_way_is_an_error(root: Path) -> None:
     with pytest.raises(OSError):
         make_private_dirs(root / "network" / "PL")
     assert not write_json(root / "network" / "keys.json", {}, what="test file")
+
+
+class _MissingRoot:
+    """A drive that is gone: its own parent, no directory, and it cannot be made."""
+
+    @property
+    def parent(self) -> _MissingRoot:
+        return self
+
+    def is_dir(self) -> bool:
+        return False
+
+    def mkdir(self, **_kwargs: object) -> None:
+        raise FileNotFoundError("no such drive")
+
+
+def test_a_missing_root_is_an_error_every_writer_handles() -> None:
+    """r89-check C1: endless recursion is no OSError, which the writers catch."""
+    with pytest.raises(FileNotFoundError):
+        make_private_dirs(cast("Path", _MissingRoot()))
