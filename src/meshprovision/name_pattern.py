@@ -25,6 +25,7 @@ __all__ = [
     "DEFAULT_MIN_CAPACITY",
     "DEFAULT_WARN_UTILIZATION",
     "LONG_NAME_MAX_BYTES",
+    "MAX_MIN_CAPACITY",
     "SHORT_NAME_MAX_BYTES",
     "SUFFIX_TOKEN",
     "PatternSpec",
@@ -54,6 +55,10 @@ SUFFIX_TOKEN: Final[str] = "{n}"  # noqa: S105 -- a placeholder token, not a pas
 
 DEFAULT_MIN_CAPACITY: Final[int] = 100
 """Default floor for :attr:`~meshprovision.config.template.TemplateConfig.name_min_capacity`."""
+
+MAX_MIN_CAPACITY: Final[int] = 1_000_000_000
+"""Largest accepted ``name_min_capacity``: far more names than any fleet needs, and
+short enough to print (Python refuses to print an integer of over 4300 digits)."""
 
 DEFAULT_WARN_UTILIZATION: Final[float] = 0.9
 """Default namespace-utilization ratio at which a warning is raised."""

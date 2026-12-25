@@ -960,6 +960,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- A template whose `name_min_capacity` is over 1000000000 is refused when it
+  loads. A huge hexadecimal one ended several commands in a traceback.
 - `mesh network` says so when a day of fetched traffic could not be written
   (a full disk) and leaves the fetch unrecorded, so the next run asks for
   those hours again. Before, the fetch counted as done and the hours stayed

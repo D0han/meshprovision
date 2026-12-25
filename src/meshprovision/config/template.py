@@ -74,6 +74,7 @@ from meshprovision.name_pattern import (
     DEFAULT_MIN_CAPACITY,
     DEFAULT_WARN_UTILIZATION,
     LONG_NAME_MAX_BYTES,
+    MAX_MIN_CAPACITY,
     SHORT_NAME_MAX_BYTES,
     PatternSpec,
     TemplateWarning,
@@ -207,7 +208,8 @@ class TemplateConfig(TemplateModel):
         name_suffix_alphabet: Alphabet each ``{n}`` slot draws from.
         name_min_capacity: Namespace-capacity floor for
             :attr:`short_name_pattern`; crossing it below is a warning,
-            or (with :attr:`name_capacity_strict`) a hard error.
+            or (with :attr:`name_capacity_strict`) a hard error. At most
+            :data:`~meshprovision.name_pattern.MAX_MIN_CAPACITY`.
         name_capacity_warn_utilization: Utilization ratio of the
             short-name namespace at which allocating a new name warns
             (:func:`check_capacity_utilization`).
@@ -252,7 +254,7 @@ class TemplateConfig(TemplateModel):
     short_name_pattern: str = "MT{n}{n}"
     long_name_pattern: str = "Meshtastic MT{n}{n}"
     name_suffix_alphabet: str = BASE36_ALPHABET
-    name_min_capacity: int = Field(default=DEFAULT_MIN_CAPACITY, ge=1)
+    name_min_capacity: int = Field(default=DEFAULT_MIN_CAPACITY, ge=1, le=MAX_MIN_CAPACITY)
     name_capacity_warn_utilization: float = Field(default=DEFAULT_WARN_UTILIZATION, gt=0.0, le=1.0)
     name_capacity_strict: bool = False
     is_unmessagable: bool | None = None

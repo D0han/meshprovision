@@ -324,6 +324,23 @@ def test_ensure_capacity_available() -> None:
     assert ensure_capacity_available(spec, 1295) is None
 
 
+def test_a_capacity_floor_too_large_to_print_is_refused_when_the_template_loads() -> None:
+    """It loaded, and the first warning naming it raised ValueError."""
+    with pytest.raises(TemplateValidationError, match="name_min_capacity: ") as exc_info:
+        load_template_text(f"name_min_capacity: 0x{'f' * 5000}\n", source="tpl.yaml")
+
+    assert "less than or equal to 1000000000" in str(exc_info.value)
+
+
+def test_the_largest_capacity_floor_loads_and_warns() -> None:
+    cfg = load_template_text("name_min_capacity: 1000000000\n")
+
+    (warning,) = (w for w in cfg.collect_warnings() if w.code == "capacity_below_floor")
+    assert "1000000000" in warning.message
+    with pytest.raises(TemplateValidationError):
+        load_template_text("name_min_capacity: 1000000001\n")
+
+
 @pytest.mark.parametrize("floor", [36, 10], ids=["at-floor", "above-floor"])
 def test_strict_capacity_floor_accepts_a_pattern_that_meets_it(floor: int) -> None:
     cfg = TemplateConfig(
