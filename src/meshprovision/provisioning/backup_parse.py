@@ -467,7 +467,13 @@ def parse_profile_yaml(text: str, *, source: str) -> ProfileBackup:
         raise BackupParseError(
             f"{source}: invalid YAML: nested too deeply.", source=source
         ) from None
-    except ValueError as exc:
+    except (LookupError, AttributeError):
+        # What PyYAML raises for a value its explicit tag cannot hold
+        # (`!!bool maybe`): named without quoting the source text.
+        raise BackupParseError(
+            f"{source}: invalid YAML: a value does not fit its !! tag.", source=source
+        ) from None
+    except (ValueError, OverflowError) as exc:
         # A scalar PyYAML resolved but cannot construct: a timestamp such as
         # 2026-13-45, or an integer with too many digits. The message names
         # the problem, never the source text.

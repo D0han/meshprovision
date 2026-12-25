@@ -875,6 +875,9 @@ def test_load_template_text_malformed_yaml_raises() -> None:
         pytest.param("2026-13-45", "a value cannot be read (month must be", id="impossible-date"),
         pytest.param("0x_", "a value cannot be read (invalid literal", id="hex-without-digits"),
         pytest.param("1" * 5000, "a value cannot be read (Exceeds the limit", id="huge-integer"),
+        pytest.param(
+            "1" + ":00" * 200 + ".5", "a value cannot be read", id="long-sexagesimal-float"
+        ),
         pytest.param("!!bool maybe", "a value does not fit its !! tag", id="tagged-bool"),
         pytest.param("!!timestamp soon", "a value does not fit its !! tag", id="tagged-date"),
     ],

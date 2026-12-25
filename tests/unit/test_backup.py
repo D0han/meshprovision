@@ -1314,6 +1314,24 @@ def test_parse_profile_yaml_names_an_unreadable_value_without_quoting_it() -> No
     assert "2026-13-45" not in str(exc_info.value)
 
 
+@pytest.mark.parametrize(
+    ("value", "reason"),
+    [
+        ("!!bool maybe", "a value does not fit its !! tag"),
+        ("!!timestamp soon", "a value does not fit its !! tag"),
+        ("1" + ":00" * 200 + ".5", "a value cannot be read"),
+    ],
+    ids=["tagged-bool", "tagged-timestamp", "long-sexagesimal-float"],
+)
+def test_parse_profile_yaml_refuses_a_value_yaml_cannot_construct_without_quoting_it(
+    value: str, reason: str
+) -> None:
+    with pytest.raises(BackupParseError, match=reason) as exc_info:
+        backup.parse_profile_yaml(f"owner: x\nnote: {value}\n", source="p.yaml")
+
+    assert value not in str(exc_info.value)
+
+
 def test_parse_nodedb_json_refuses_an_integer_with_too_many_digits() -> None:
     raw = ('{"myNodeNum": 1, "nodes": [{"num": ' + _TOO_MANY_DIGITS + "}]}").encode()
 

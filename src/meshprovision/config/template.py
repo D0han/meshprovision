@@ -833,9 +833,10 @@ def load_template_text(text: str, *, source: str = "<string>") -> TemplateConfig
         raise TemplateValidationError(
             f"{source} is not valid YAML: nested too deeply.", field=None
         ) from exc
-    except ValueError as exc:
+    except (ValueError, OverflowError) as exc:
         # A scalar PyYAML resolved but cannot construct: a date such as
-        # 2026-13-45, or an integer with too many digits.
+        # 2026-13-45, an integer with too many digits, or a sexagesimal
+        # float too long to convert.
         raise TemplateValidationError(
             f"{source} is not valid YAML: a value cannot be read ({exc}).", field=None
         ) from exc
