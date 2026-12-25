@@ -53,6 +53,9 @@ from tests.unit.network_fixtures import NOW, T0, node_info, packet, row
 
 pytestmark = pytest.mark.unit
 
+_MAX_FEED_CALLS = 100
+"""Far more requests than any test makes; past it a retry loop never ends."""
+
 _O = "ab446357"
 _NODE = NodeObservation(
     node_id=NodeId.from_hex("c464e761"),
@@ -70,6 +73,7 @@ class _Feed:
     calls: list[tuple[str, str, float | None]] = field(default_factory=list)
 
     def _check(self, kind: str, region: str, since: float | None) -> None:
+        assert len(self.calls) < _MAX_FEED_CALLS, "the refresher keeps asking"
         self.calls.append((kind, region, since))
         error = self.fail_for.get((kind, region))
         if error is not None:
@@ -370,6 +374,11 @@ def test_without_regions_asked_our_nodes_regions_are_used_busiest_first() -> Non
 
     assert select_regions([], fleet) == ("A", "B", "C", "D")
     assert NETWORK_DEFAULT_MAX_REGIONS == 4
+
+
+def test_regions_are_ordered_by_nodes_not_by_name_and_a_tie_keeps_the_first_seen() -> None:
+    assert select_regions([], ["B", "Z", "A", "Z"]) == ("Z", "B", "A")
+    assert select_regions([], ["Z", "A"]) == ("Z", "A")
 
 
 def test_without_any_region_known_the_hint_says_how_to_get_one() -> None:
