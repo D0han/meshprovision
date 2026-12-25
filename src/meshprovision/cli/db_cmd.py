@@ -745,29 +745,32 @@ def db_forget(
         record = db.nodes.get(node_id)
         display = record.node
 
-        if record.is_archived:
-            ctx.info(f"Node {display.display} is already archived; nothing to do.")
-            return
+        already_archived_at = record.archived_at
+        if already_archived_at is not None:
+            archived_at = already_archived_at
+        else:
+            question = (
+                # No backticks: these are not commands to run (they would get the global options).
+                f"Archive {display.display}? It will be left out of status, health and network "
+                "reports, and refused by mesh provision, mesh admin bootstrap and mesh adopt, "
+                "but its row (admin keys, notes) stays in the database."
+            )
+            if not ctx.confirm(question, default=False):
+                raise click.Abort()
 
-        question = (
-            # No backticks: these are not commands to run (they would get the global options).
-            f"Archive {display.display}? It will be left out of status, health and network "
-            "reports, and refused by mesh provision, mesh admin bootstrap and mesh adopt, "
-            "but its row (admin keys, notes) stays in the database."
-        )
-        if not ctx.confirm(question, default=False):
-            raise click.Abort()
+            archived_at = datetime.now(tz=UTC)
+            db.nodes.upsert(record.with_updates(archived_at=archived_at))
+            db.db.save()
 
-        now = datetime.now(tz=UTC)
-        db.nodes.upsert(record.with_updates(archived_at=now))
-        db.db.save()
-
-    ctx.success(f"Archived {display.display}.")
+    if already_archived_at is not None:
+        ctx.info(f"Node {display.display} is already archived; nothing to do.")
+    else:
+        ctx.success(f"Archived {display.display}.")
     if json_output:
         echo_json(
             {
                 "node_id": display.hex,
-                "archived_at": schema.utc_timestamp(now),
+                "archived_at": schema.utc_timestamp(archived_at),
                 "discarded_extra_content": discarded_json(db.discarded),
             }
         )

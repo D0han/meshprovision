@@ -779,6 +779,26 @@ def test_db_forget_is_idempotent(
     assert "already archived" in result.stderr
 
 
+def test_db_forget_json_of_an_archived_node_names_when_it_was_archived(
+    runner: CliRunner, env: dict[str, str], seed_db: Callable[..., Path]
+) -> None:
+    """The same document as the run that archived it: stdout was empty."""
+    when = datetime(2026, 11, 2, 8, 30, tzinfo=UTC)
+    path = seed_db(nodes=[NodeRecord(node_id="deadbe01", short_name="MT00", archived_at=when)])
+    before = db_fingerprint(path)
+
+    result = invoke(runner, ["db", "forget", "deadbe01", "--yes", "--json"], env)
+
+    assert result.exit_code == 0
+    assert json.loads(result.stdout) == {
+        "node_id": "deadbe01",
+        "archived_at": "2026-11-02T08:30:00Z",
+        "discarded_extra_content": None,
+    }
+    assert "already archived; nothing to do" in result.stderr
+    assert db_fingerprint(path) == before
+
+
 def test_db_forget_refuses_without_confirmation_when_non_interactive(
     runner: CliRunner, env: dict[str, str], seed_db: Callable[..., Path]
 ) -> None:

@@ -2024,7 +2024,7 @@ them with care:
 | `backup --list` | `backups` (each `path`, `created_at`, `size_bytes`); `known_good` (the same and `provenance`) when there is one; `legacy_backup_notice` when backups sit in an old location |
 | `restore` | `target`, `restored_from`, `pre_restore_backup` |
 | `list` | `nodes` (each `node_id`, `short_name`, `long_name`, `hw_model`, `firmware_type`, `firmware_version`, `management`, `region`, `role`, `authorized_admin_keys`, `notes`, `archived_at`) |
-| `forget` | `node_id`, `archived_at`, `discarded_extra_content` |
+| `forget` | `node_id`, `archived_at` (when it was archived, also for a node that already was), `discarded_extra_content` |
 | `renumber` | see below |
 | `renumber` (no `OLD`) | `candidates` (each `old`, `new`, `short_name`, `confirmed`, `last_heard`, `regions`, `command` (as the text names it, with the global file options given), `refused`), `key_data` (`checked`, `error`, `regions`: each `region`, `fetched_at`, `stale`) |
 
