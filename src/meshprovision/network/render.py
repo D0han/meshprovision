@@ -14,6 +14,7 @@ a data source, the database or a store is passed through
 from __future__ import annotations
 
 from collections.abc import Iterable, Mapping
+from types import MappingProxyType
 from typing import TYPE_CHECKING, Final
 
 from rich import box
@@ -90,13 +91,33 @@ _KIND_LABELS: Final[dict[FindingKind, str]] = {
 }
 
 
-def _finding_text(finding: KeyFinding, known: Mapping[str, str]) -> str:
-    """Describe one key finding in a sentence."""
+_NONE_LEFT: Final[Mapping[tuple[str, str], str]] = MappingProxyType({})
+
+
+def _finding_text(
+    finding: KeyFinding,
+    known: Mapping[str, str],
+    left: Mapping[tuple[str, str], str] = _NONE_LEFT,
+) -> str:
+    """Describe one key finding in a sentence.
+
+    ``left`` holds the ids our rows were moved away from (see
+    :attr:`~meshprovision.network.report.NetworkReport.left_behind`): no
+    command to move a row back to one is named.
+    """
     named = [label(node, known) for node in finding.nodes[:MAX_NAMED]]
     if len(finding.nodes) > MAX_NAMED:
         named.append(f"and {len(finding.nodes) - MAX_NAMED} more")
     listed = ", ".join(named)
     kind = finding.kind
+    if kind is FindingKind.OUR_KEY_ELSEWHERE and (finding.unheard or finding.late):
+        until = left.get((finding.nodes[0], finding.nodes[1]))
+        if until is not None:
+            return (
+                f"{named[0]}'s database key was advertised by {named[1]}, the id its row had "
+                f"until {until}, and not after that day: most likely the node itself before "
+                "the move, otherwise a clone"
+            )
     # Our database key is the one ``mesh db renumber OLD`` derives the new id from.
     if kind is FindingKind.OUR_KEY_ELSEWHERE and finding.unheard:
         ours = finding.nodes[0]
@@ -143,12 +164,14 @@ def _finding_text(finding: KeyFinding, known: Mapping[str, str]) -> str:
     return f"{listed} changed its key"
 
 
-def _finding_line(finding: KeyFinding, known: Mapping[str, str]) -> Text:
+def _finding_line(
+    finding: KeyFinding, known: Mapping[str, str], left: Mapping[tuple[str, str], str]
+) -> Text:
     """Render one key finding as a line."""
     whose = "ours" if finding.fleet else "outsiders"
     line = Text(f"{finding.severity.value.upper():<9}", style=_SEVERITY_STYLES[finding.severity])
     line.append(f" {_KIND_LABELS[finding.kind]} ({whose})  {short_digest(finding.digest)}  ")
-    line.append(terminal_safe(_finding_text(finding, known)))
+    line.append(terminal_safe(_finding_text(finding, known, left)))
     return line
 
 
@@ -197,8 +220,9 @@ def _keys_lines(report: NetworkReport, region: RegionReport) -> Iterable[Text]:
         f"Our nodes: {len(scan.fleet_seen)} of {len(report.fleet)} advertised a key; "
         + (f"{ours} finding(s) involve them." if ours else "no finding involves them.")
     )
+    left = report.left_behind
     for finding in scan.findings:
-        yield _finding_line(finding, known)
+        yield _finding_line(finding, known, left)
     if not scan.findings:
         yield Text("No key finding.")
     if scan.derived:
@@ -235,9 +259,9 @@ def _cross_region_lines(report: NetworkReport) -> Iterable[Text]:
     yield Text(
         "Across regions: " + ", ".join(terminal_safe(r.region) for r in with_data), style="bold"
     )
-    found = report.cross_region
+    found, left = report.cross_region, report.left_behind
     for item in found:
-        yield _finding_line(item.finding, known)
+        yield _finding_line(item.finding, known, left)
         for node, where in item.regions.items():
             yield Text(f"    {label(node, known)}: {', '.join(terminal_safe(w) for w in where)}")
     if not found:

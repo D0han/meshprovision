@@ -291,6 +291,26 @@ def test_our_key_late_on_its_derived_id_names_the_renumber_command() -> None:
     )
 
 
+@pytest.mark.parametrize("why", ["unheard", "late"])
+def test_our_key_on_an_id_the_row_left_names_no_command(why: str) -> None:
+    """r89-check C2: `mesh db renumber a` would take the row back to b."""
+    finding = KeyFinding(
+        FindingKind.OUR_KEY_ELSEWHERE,
+        Severity.CRITICAL,
+        _DIGEST,
+        ("a", "b"),
+        True,
+        unheard=why == "unheard",
+        late=why == "late",
+    )
+
+    assert render._finding_text(finding, {}, {("a", "b"): "2026-12-25"}) == (
+        "a's database key was advertised by b, the id its row had until 2026-12-25, and not "
+        "after that day: most likely the node itself before the move, otherwise a clone"
+    )
+    assert "mesh db renumber a" in render._finding_text(finding, {}, {("a", "c"): "2026-12-25"})
+
+
 @pytest.mark.parametrize("days", [7, 30])
 def test_a_migration_older_than_the_window_is_judged_on_every_stored_sighting(days: int) -> None:
     old = _seen("a", _DIGEST, _H - 10 * 24 * HOUR_SECONDS)

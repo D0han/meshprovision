@@ -960,6 +960,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- `mesh network keys` no longer names a `mesh db renumber` that would take a
+  row back to the id a `--force` renumber moved it away from: the line says
+  the row had that id until then. Still critical (exit code 6).
 - Every directory made in the cache is owner-only, also the ones between
   the cache directory and a region's: with a umask of 0 and a cache
   directory made beforehand, `network/` was writable by every user.

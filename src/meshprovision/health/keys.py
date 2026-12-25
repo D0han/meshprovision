@@ -34,7 +34,6 @@ import dataclasses
 import logging
 from contextlib import nullcontext
 from dataclasses import dataclass, field
-from datetime import UTC, datetime
 from types import MappingProxyType
 from typing import TYPE_CHECKING
 
@@ -48,7 +47,13 @@ from meshprovision.db.ods import OdsDatabase
 from meshprovision.db.renumber import check_renumber, derive_new_id, former_ids
 from meshprovision.errors import DbError, SettingsError
 from meshprovision.health.history import DAY_SECONDS
-from meshprovision.network.keycheck import FleetKeySummary, KeyMove, key_moves, summarize_fleet
+from meshprovision.network.keycheck import (
+    FleetKeySummary,
+    KeyMove,
+    heard_by,
+    key_moves,
+    summarize_fleet,
+)
 from meshprovision.network.keydata import KeyData, load_key_data
 from meshprovision.network.keys import KeyScan, scan_keys
 from meshprovision.network.report import DEFAULT_KEYS_DAYS, FleetNode, fleet_of
@@ -233,9 +238,7 @@ def _left_behind(move: KeyMove, nodes: NodeRepository) -> bool:
     """
     record = nodes.find(NodeId.from_hex(move.old))
     left = None if record is None else former_ids(record.notes).get(move.new)
-    if left is None:
-        return False
-    return datetime.fromtimestamp(move.last_heard, tz=UTC).strftime("%Y-%m-%d") <= left
+    return left is not None and heard_by(move.last_heard, left)
 
 
 def _marked(move: KeyMove, nodes: NodeRepository, keys: KeyRepository, db_path: Path) -> KeyMove:

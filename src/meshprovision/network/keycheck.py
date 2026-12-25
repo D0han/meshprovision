@@ -56,6 +56,7 @@ from __future__ import annotations
 
 from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass
+from datetime import UTC, datetime
 from enum import StrEnum
 from typing import Final
 
@@ -80,6 +81,7 @@ __all__ = [
     "MeshKeyCheck",
     "MeshVerdict",
     "check_device_key",
+    "heard_by",
     "key_moves",
     "summarize_fleet",
 ]
@@ -387,6 +389,22 @@ def key_moves(
         for (old, new, digest), found in sorted(verdicts.items())
         if _Evidence.CONTRADICTED not in found
     )
+
+
+def heard_by(last_heard: float, day: str) -> bool:
+    """Tell whether a sighting is from ``day`` (a UTC ``YYYY-MM-DD``) or before.
+
+    For an id a row's notes say it had until ``day``: such a sighting is
+    from before the row left it, so it is no reason to move the row back.
+
+    Args:
+        last_heard: When the id was last heard, epoch seconds.
+        day: The last day the id was the row's.
+
+    Returns:
+        Whether it was not heard after that day.
+    """
+    return datetime.fromtimestamp(last_heard, tz=UTC).strftime("%Y-%m-%d") <= day
 
 
 class _Evidence(StrEnum):

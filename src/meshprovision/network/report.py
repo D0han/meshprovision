@@ -32,11 +32,13 @@ from meshprovision.datasources.region_memo import REGION_MEMO_FILENAME, RegionMe
 from meshprovision.db.keys import KeyRepository
 from meshprovision.db.nodes import NodeRepository
 from meshprovision.db.ods import OdsDatabase
+from meshprovision.db.renumber import former_ids
 from meshprovision.db.schema import KeyType, ref_for
 from meshprovision.errors import DataSourceError, DbIntegrityError, ExitCode
 from meshprovision.health.history import DAY_SECONDS
 from meshprovision.network.buckets import Traffic, combine
 from meshprovision.network.crossregion import cross_region_findings
+from meshprovision.network.keycheck import heard_by
 from meshprovision.network.keys import FleetKey, KeyScan, Severity, fleet_key, scan_keys
 from meshprovision.network.keystore import KeyStore
 from meshprovision.network.refresh import NetworkRefresh, RegionRefresher, select_regions
@@ -154,11 +156,14 @@ class FleetNode:
         node: Its hex id.
         short_name: Its database short name, terminal-safe.
         key: Its database public key's digest.
+        former: The ids its row's notes say it had, each with the last UTC
+            day it had it (see :func:`~meshprovision.db.renumber.former_ids`).
     """
 
     node: str
     short_name: str
     key: FleetKey
+    former: tuple[tuple[str, str], ...] = ()
 
 
 @dataclass(frozen=True, slots=True)
@@ -228,6 +233,28 @@ class NetworkReport:
             object.__setattr__(self, "_cross_region", found)
             return found
         return self._cross_region
+
+    @property
+    def left_behind(self) -> Mapping[tuple[str, str], str]:
+        """The ids our rows were moved away from, heard with their key only before that.
+
+        Maps ``(our id, former id)`` to the last UTC day the row had the
+        former id. ``mesh db renumber`` of ours would only move the row
+        back to it.
+        """
+        last: dict[tuple[str, str], float] = {}
+        for region in self.regions:
+            for entry in region.keys.seen:
+                key = (entry.node, entry.digest)
+                last[key] = max(entry.last, last.get(key, entry.last))
+        return {
+            (member.node, old): day
+            for member in self.fleet
+            for old, day in member.former
+            if member.key.digest is not None
+            and (heard := last.get((old, member.key.digest))) is not None
+            and heard_by(heard, day)
+        }
 
     @property
     def keys_critical(self) -> bool:
@@ -305,6 +332,7 @@ def fleet_of(db: OdsDatabase) -> tuple[FleetNode, ...]:
             key=fleet_key(
                 record.node_id, public.get(ref_for(record.node_id, KeyType.ADMIN_PUBLIC))
             ),
+            former=tuple(former_ids(record.notes).items()),
         )
         for record in records
         if not record.is_archived

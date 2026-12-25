@@ -9,7 +9,7 @@ from __future__ import annotations
 import json
 import shlex
 import time
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING, Final
 
 import pytest
@@ -17,6 +17,7 @@ from respx import mock as respx_mock
 
 from meshprovision.db.keys import KeyRecord
 from meshprovision.db.nodes import NodeRecord
+from meshprovision.db.renumber import renumber_note
 from meshprovision.db.schema import KeyOrigin, ManagementMode
 from meshprovision.nodeid import NodeId, key_derived_id
 from tests.e2e.conftest import db_fingerprint, invoke
@@ -352,3 +353,38 @@ def test_after_a_forced_renumber_nothing_names_the_way_back(
     assert json.loads(listed.stdout)["candidates"] == []
     assert status["renumber"] == []
     assert health["keys"]["renumber"] == []
+
+
+@pytest.mark.parametrize("since", [False, True], ids=["only-before", "heard-since"])
+def test_network_keys_names_the_way_back_only_when_the_old_id_is_heard_again(
+    runner: CliRunner,
+    env: dict[str, str],
+    seed_db: Callable[..., Path],
+    keypair: KeyPair,
+    since: bool,
+) -> None:
+    """r89-check C2: critical either way, but no command to undo a --force renumber."""
+    old, new = key_derived_id(keypair.public), _OLD
+    until = datetime.now(tz=UTC) - timedelta(days=3 if since else 0)
+    seed_db(
+        nodes=[
+            NodeRecord(
+                node_id=new.hex,
+                short_name="D0h4",
+                management=ManagementMode.TEMPLATE,
+                notes=renumber_note(old, until=until, derived=False),
+            )
+        ],
+        keys=list(KeyRecord.for_keypair(new.hex, keypair, origin=KeyOrigin.GENERATED)),
+    )
+    seed_move(env, old=new, new=old, public_key=keypair.public, old_heard=False)
+
+    result = invoke(runner, ["network", "keys", "--no-fetch", "--region", "PL"], env)
+
+    assert result.exit_code == 6, result.stderr
+    text = " ".join(result.stdout.split())
+    assert "CRITICAL our key on another id (ours)" in text
+    assert (f"run `mesh db renumber {new.hex}`" in text) is since
+    assert (f"the id its row had until {until:%Y-%m-%d}, and not after that day" in text) is (
+        not since
+    )

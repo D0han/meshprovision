@@ -14,7 +14,15 @@ from meshprovision.db import ods_write
 from meshprovision.db.keys import KeyRecord
 from meshprovision.db.nodes import NodeRecord
 from meshprovision.db.schema import KeyType, ref_for
-from meshprovision.network.keys import FindingKind, FleetKey, KeyFinding, KeyScan, Severity
+from meshprovision.health.history import DAY_SECONDS
+from meshprovision.network.keys import (
+    FindingKind,
+    FleetKey,
+    KeyFinding,
+    KeyScan,
+    KeySeen,
+    Severity,
+)
 from meshprovision.network.refresh import NetworkRefresh, RegionFailure
 from meshprovision.network.report import (
     FleetNode,
@@ -181,3 +189,28 @@ def test_the_keys_json_carries_the_crypto_exit_code() -> None:
 
     assert keys_to_json_dict(_report(NOW, critical_ours=True))["exit_code"] == 6
     assert keys_to_json_dict(_report(NOW))["exit_code"] == 0
+
+
+def test_an_id_left_behind_was_heard_with_our_key_in_no_region_after_the_move() -> None:
+    """r89-check C2: the last sighting of any region counts, of our key only."""
+    ours, other = "sha256:" + "a" * 16, "sha256:" + "b" * 16
+    day = 1_800_000_000.0 // DAY_SECONDS * DAY_SECONDS
+    until = datetime.fromtimestamp(day, tz=UTC).strftime("%Y-%m-%d")
+    ends = day + DAY_SECONDS - 1
+
+    def region(name: str, *seen: KeySeen) -> RegionReport:
+        return RegionReport(name, day, KeyScan(seen, (), (), ()))
+
+    def heard(digest: str, last: float) -> KeySeen:
+        return KeySeen("0000000b", digest, day, last, ())
+
+    member = FleetNode("0000000a", "A", FleetKey("0000000a", ours), former=(("0000000b", until),))
+
+    def left(*regions: RegionReport) -> dict[tuple[str, str], str]:
+        return dict(NetworkReport(day, 30, (member,), regions).left_behind)
+
+    before = region("PL", heard(ours, ends), heard(other, ends + 1))
+    assert left(before) == {("0000000a", "0000000b"): until}
+    assert left(before, region("DE", heard(ours, ends + 1))) == {}
+    assert left(region("DE", heard(ours, ends + 1)), before) == {}
+    assert left(region("PL", heard(other, ends))) == {}
