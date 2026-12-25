@@ -960,6 +960,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- `mesh status --watch` giving up after three failed polls says so, not
+  `retrying in ...`, and says it keeps the last report only when there is
+  one.
 - `mesh db forget ID --json` on a node already archived prints the same
   document as the run that archived it, with that time, not nothing.
 - `mesh status` no longer exits 7 (`field(s) could not be coerced`) because

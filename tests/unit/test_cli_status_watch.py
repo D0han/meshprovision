@@ -99,7 +99,12 @@ def test_watch_gives_up_after_three_consecutive_db_errors(
     assert result.exit_code == int(ExitCode.DB)
     assert calls["n"] == 3
     assert result.stderr.count("Poll failed") == 3
-    assert "still broken" in result.stderr
+    # Nothing was ever reported, so no report is kept; the last failure is no retry.
+    assert "keeping the last report" not in result.stderr
+    assert result.stderr.count("(retrying in 1.0s)") == 2
+    assert result.stderr.count("retrying") == 2
+    assert result.stderr.count("Poll failed 3 times in a row; giving up.") == 1
+    assert result.stderr.count("still broken") == 3
 
 
 def test_watch_success_resets_the_consecutive_db_failure_count(
@@ -132,6 +137,8 @@ def test_watch_success_resets_the_consecutive_db_failure_count(
     assert result.exit_code == 0
     assert calls["n"] == 6
     assert result.stderr.count("Poll failed") == 4
+    assert result.stderr.count("(retrying in 1.0s)") == 2
+    assert result.stderr.count("(keeping the last report; retrying in 1.0s)") == 2
     assert result.stdout.count('"generated_at"') == 2
 
 

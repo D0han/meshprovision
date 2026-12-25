@@ -342,12 +342,11 @@ def _watch_loop(
             except DbError as exc:
                 last_db_error = exc
                 consecutive_db_failures += 1
-                ctx.error(
-                    f"Poll failed: {exc.user_message} "
-                    f"(keeping the last report; retrying in {poll}s)"
-                )
                 if consecutive_db_failures >= _WATCH_MAX_CONSECUTIVE_DB_FAILURES:
+                    ctx.error(f"Poll failed {consecutive_db_failures} times in a row; giving up.")
                     raise
+                kept = "keeping the last report; " if last_report is not None else ""
+                ctx.error(f"Poll failed: {exc.user_message} ({kept}retrying in {poll}s)")
                 time.sleep(poll)
                 continue
             consecutive_db_failures = 0
