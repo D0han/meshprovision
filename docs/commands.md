@@ -780,7 +780,8 @@ indefinitely; `mesh status` and `mesh db verify` work the same either way.
 `--from-backup` builds the exact same report and does the exact same
 writes as a live-device adopt, from a Meshtastic app export instead of a
 device — no interface is ever opened. Pass one or two files (repeat the
-flag), auto-detected by content:
+flag), auto-detected by content; each must be a regular file of at most
+8 MiB:
 
 - A **`.cfg` profile** — Radio Config → Backup & Restore → Export in the
   app. Carries names, `channel_url`, full config (including the node's

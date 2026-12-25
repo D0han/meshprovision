@@ -5,8 +5,10 @@ from __future__ import annotations
 import base64
 import codecs
 import json
+import os
 import re
 import traceback
+from pathlib import Path
 from typing import TYPE_CHECKING, NoReturn
 
 import pytest
@@ -19,10 +21,10 @@ from meshprovision.datasources.models import NodeObservation
 from meshprovision.errors import BackupParseError
 from meshprovision.nodeid import NodeId
 from meshprovision.provisioning import backup
+from meshprovision.provisioning.backup_parse import BACKUP_MAX_BYTES
 
 if TYPE_CHECKING:
     from collections.abc import Callable
-    from pathlib import Path
 
     from meshprovision.crypto.keys import KeyPair
 
@@ -1108,6 +1110,42 @@ def test_load_backup_raises_for_unreadable_format(tmp_path) -> None:
 def test_load_backup_raises_for_missing_file(tmp_path) -> None:
     with pytest.raises(BackupParseError):
         backup.load_backup(tmp_path / "does-not-exist.cfg")
+
+
+def test_load_backup_refuses_a_fifo_without_opening_it(tmp_path, monkeypatch) -> None:
+    path = tmp_path / "profile.cfg"
+    os.mkfifo(path)
+
+    def _no_open(*_args: object, **_kwargs: object) -> NoReturn:
+        raise AssertionError("opening a FIFO waits for a writer")
+
+    monkeypatch.setattr(Path, "open", _no_open)
+    with pytest.raises(BackupParseError, match="is not a regular file"):
+        backup.load_backup(path)
+
+
+def test_load_backup_refuses_a_device() -> None:
+    with pytest.raises(BackupParseError, match="is not a regular file"):
+        backup.load_backup(Path(os.devnull))
+
+
+def test_load_backup_reads_a_file_through_a_symlink(tmp_path) -> None:
+    (tmp_path / "real.cfg").write_bytes(_make_cfg_bytes())
+    link = tmp_path / "profile.cfg"
+    link.symlink_to(tmp_path / "real.cfg")
+
+    assert isinstance(backup.load_backup(link), backup.ProfileBackup)
+
+
+@pytest.mark.parametrize("extra", [0, 1])
+def test_load_backup_caps_the_file_size(tmp_path, extra: int) -> None:
+    path = tmp_path / "huge.bin"
+    with path.open("wb") as handle:
+        handle.truncate(BACKUP_MAX_BYTES + extra)  # sparse
+
+    message = "is larger than 8 MiB" if extra else "not a recognized backup format"
+    with pytest.raises(BackupParseError, match=message):
+        backup.load_backup(path)
 
 
 # --- hostile backup files ----------------------------------------------------------------------

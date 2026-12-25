@@ -18,9 +18,10 @@ import base64
 import binascii
 import json
 import math
+import stat
 from collections.abc import Mapping
 from pathlib import Path
-from typing import Any
+from typing import Any, Final
 
 import yaml
 from google.protobuf import json_format
@@ -41,6 +42,7 @@ from meshprovision.provisioning.backup_models import (
 )
 
 __all__ = [
+    "BACKUP_MAX_BYTES",
     "decode_channel_url",
     "load_backup",
     "parse_nodedb_json",
@@ -48,6 +50,9 @@ __all__ = [
     "parse_profile_yaml",
     "sniff_format",
 ]
+
+BACKUP_MAX_BYTES: Final[int] = 8 * 1024 * 1024
+"""Largest backup file read: an app or CLI export is well under a megabyte."""
 
 _NODEDB_MARKER_KEYS: frozenset[str] = frozenset({"nodes", "schemaVersion"})
 """Top-level keys whose presence identifies a node-db JSON export."""
@@ -832,6 +837,37 @@ def parse_nodedb_json(raw: bytes, *, source: str) -> NodeDbBackup:
     )
 
 
+def _read_backup(path: Path) -> bytes:
+    """Read a backup file's bytes, never without end and never waiting for a writer.
+
+    Args:
+        path: Path to the backup file.
+
+    Returns:
+        Its bytes, at most :data:`BACKUP_MAX_BYTES`.
+
+    Raises:
+        BackupParseError: If ``path`` is not a regular file (a FIFO would wait
+            for a writer, a device may never end), is over
+            :data:`BACKUP_MAX_BYTES`, or cannot be read.
+    """
+    source = str(path)
+    try:
+        if not stat.S_ISREG(path.stat().st_mode):
+            raise BackupParseError(f"{source}: is not a regular file.", source=source)
+        with path.open("rb") as handle:
+            raw = handle.read(BACKUP_MAX_BYTES + 1)
+    except OSError as exc:
+        raise BackupParseError(f"{source}: could not be read: {exc}", source=source) from exc
+    if len(raw) > BACKUP_MAX_BYTES:
+        raise BackupParseError(
+            f"{source}: is larger than {BACKUP_MAX_BYTES // (1024 * 1024)} MiB, far more than "
+            "any backup the app or CLI writes.",
+            source=source,
+        )
+    return raw
+
+
 def load_backup(path: Path) -> ProfileBackup | NodeDbBackup:
     """Read and parse one backup file, auto-detecting its format.
 
@@ -845,16 +881,13 @@ def load_backup(path: Path) -> ProfileBackup | NodeDbBackup:
         the detected format.
 
     Raises:
-        BackupParseError: If ``path`` cannot be read, or its content
+        BackupParseError: If ``path`` is not a regular file, is over
+            :data:`BACKUP_MAX_BYTES`, or cannot be read, or its content
             matches none of the three supported formats (or matches one
             but fails that format's own validation).
     """
     source = str(path)
-    try:
-        raw = path.read_bytes()
-    except OSError as exc:
-        raise BackupParseError(f"{source}: could not be read: {exc}", source=source) from exc
-
+    raw = _read_backup(path)
     fmt = sniff_format(raw)
     if fmt is None:
         raise BackupParseError(

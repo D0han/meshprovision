@@ -960,6 +960,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- `mesh adopt --from-backup` refuses a path that is not a regular file (a
+  FIFO, a device) or a file over 8 MiB; it waited for ever on a FIFO, and
+  read `/dev/zero` until memory ran out.
 - A template whose `name_min_capacity` is over 1000000000 is refused when it
   loads. A huge hexadecimal one ended several commands in a traceback.
 - `mesh network` says so when a day of fetched traffic could not be written
