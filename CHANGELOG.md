@@ -960,6 +960,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- `mesh status` without a node to show prints only the message and the
+  summary, not a header row squeezed to one letter per column.
 - `mesh health` and `mesh status` ask no source when the database has no
   active node (and none is named): right after `mesh init`, a source that
   was down made them wait for its retries and exit 7.

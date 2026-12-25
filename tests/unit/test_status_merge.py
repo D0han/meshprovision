@@ -1180,6 +1180,23 @@ def test_build_table_empty_database_still_shows_a_source_failure(local_tz: None)
     assert "loranet: boom" in caption
 
 
+def test_render_console_prints_no_header_row_over_no_nodes() -> None:
+    report = StatusReport(
+        generated_at=NOW,
+        nodes=(),
+        thresholds=Thresholds(),
+        failures=(SourceFailure(source="loranet", message="boom"),),
+    )
+    buf = io.StringIO()
+
+    render.render_console(report, console=Console(file=buf, no_color=True, width=80))
+
+    lines = buf.getvalue().splitlines()
+    assert lines[0] == "No nodes in the database"
+    assert lines[-1] == "loranet: boom"
+    assert len(lines) == 3
+
+
 def test_build_table_all_archived_database_names_the_archived_count(local_tz: None) -> None:
     """Regression test for Round 35's status-reporting review, Finding 3.
 

@@ -740,6 +740,10 @@ def render_console(
 ) -> None:
     """Print a status report's table and summary caption to a console.
 
+    A report without nodes prints the caption alone: a header row over no
+    rows says nothing, and squeezes to a letter per column on a narrow
+    terminal.
+
     The only function in this module permitted to touch a ``Console``.
 
     Args:
@@ -753,7 +757,8 @@ def render_console(
     """
     active_console = console if console is not None else Console(emoji=False)
     table = build_table(report, brief=brief, extra=extra, trends=trends, hidden=hidden)
-    active_console.print(table, markup=False, highlight=False)
+    shown = table if report.nodes else table.caption
+    active_console.print(shown, markup=False, highlight=False)
 
 
 def report_to_json_dict(report: StatusReport) -> dict[str, object]:
