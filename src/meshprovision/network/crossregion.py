@@ -10,7 +10,9 @@ region.
 
 A node id heard with the same key in two regions is one node, its
 sightings merged (:func:`~meshprovision.network.keys.merge_seen`), so a
-node in range of both is never its own clone. Pure: no I/O.
+node in range of both is never its own clone. Only sightings inside the
+regions' windows are pooled, so, unlike a region's own verdict, whether a
+key of ours moved (a migration) can depend on ``--days`` here. Pure: no I/O.
 """
 
 from __future__ import annotations

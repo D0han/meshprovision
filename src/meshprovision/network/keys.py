@@ -441,7 +441,10 @@ def _our_keys(
     """Find our keys on other ids and our ids with other keys.
 
     Whether our key on its derived id is a migration is judged on every
-    stored sighting (not only the window's), so ``--days`` cannot change it.
+    stored sighting (not only the window's), so ``--days`` cannot change a
+    region's verdict. The pooled one
+    (:func:`~meshprovision.network.crossregion.cross_region_findings`) can:
+    it is handed only the regions' windows.
     """
     unclipped = {(entry.node, entry.digest): entry for entry in stored}
     window_by_node = _by(window, lambda entry: entry.node)

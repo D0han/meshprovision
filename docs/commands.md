@@ -1606,6 +1606,9 @@ be told from a move to firmware 2.8 not yet followed by the database); with
 our node heard in another region the pool reads it as a *migration* (info),
 listed under `Across regions:`, and the exit code stays `6` until the
 database follows (`mesh db renumber`) or the region hears our node.
+Only sightings inside the window are pooled: with a `--days` too short to
+include our node's last sighting in the other region, that *migration* is
+not listed (the region's own verdict does not depend on `--days`).
 
 Keys are shown by the usual 8-digit fingerprint; `--json` gives each
 finding's `kind`, `severity`, `key` (the 16-digit digest), `nodes`, `fleet`,
