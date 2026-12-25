@@ -116,6 +116,8 @@ def test_age_text(fetched_at: float | None, text: str) -> None:
     [
         (NOW + FUTURE_SKEW_SECONDS, "less than 1 h old"),
         (NOW + 60, "less than 1 h old"),
+        (NOW - HOUR_SECONDS + 1, "less than 1 h old"),
+        (NOW - HOUR_SECONDS, "1 h old"),
         (NOW - DAY_SECONDS, "1 day old"),
         (NOW - 13 * HOUR_SECONDS, "13 h old"),
         (NOW - 3 * HOUR_SECONDS - 40 * 60, "3 h old"),
@@ -124,6 +126,8 @@ def test_age_text(fetched_at: float | None, text: str) -> None:
     ids=[
         "at-the-skew-allowance",
         "a-minute-ahead",
+        "a-second-short-of-an-hour",
+        "exactly-an-hour",
         "exactly-a-day",
         "past-half-a-day",
         "hours-round-down",
