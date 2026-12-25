@@ -964,6 +964,23 @@ def warsaw_local_tz(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
     time.tzset()
 
 
+def test_an_online_node_with_a_blank_upstream_name_exits_zero(
+    runner: CliRunner,
+    env: dict[str, str],
+    seed_db: Callable[..., Path],
+    mock_sources: Callable[..., respx.MockRouter],
+) -> None:
+    from meshprovision.db.nodes import NodeRecord
+
+    node_hex = _seed_one_node(seed_db, NodeRecord)
+    fields = {"shortName": "", "longName": "  ", "seenBy": {"gw1": int(time.time()) - 60}}
+    with mock_sources(nodes={node_hex: fields}):
+        result = invoke(runner, ["status", "--source", "loranet"], env)
+
+    assert result.exit_code == 0, result.output
+    assert "could not be coerced" not in result.stdout
+
+
 @pytest.mark.usefixtures("warsaw_local_tz")
 def test_table_run_survives_timestamps_at_the_edge_of_the_datetime_range(
     runner: CliRunner,

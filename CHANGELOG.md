@@ -960,6 +960,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- `mesh status` no longer exits 7 (`field(s) could not be coerced`) because
+  a node's name, or another text field, is blank upstream: that is an unset
+  value, not a change of the source's format.
 - `mesh health` counts a packet once when two gateways heard it on either
   side of a full hour; over two refreshes it was counted in both hours, so
   packets and packets per hour read slightly high.

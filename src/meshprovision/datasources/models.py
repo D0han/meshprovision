@@ -80,6 +80,9 @@ class CoercionTracker:
     def coerce(self, raw: object, coerce_fn: Callable[[object], _T | None]) -> _T | None:
         """Coerce ``raw`` via ``coerce_fn``, counting a present-but-failed result.
 
+        A blank string given for a text field (:func:`coerce_str`) is a
+        value nobody set, such as a node without a name, not a failure.
+
         Args:
             raw: The raw value read from the payload, before coercion.
             coerce_fn: The ``coerce_*`` helper to apply.
@@ -88,7 +91,8 @@ class CoercionTracker:
             ``coerce_fn(raw)``.
         """
         result = coerce_fn(raw)
-        if raw is not None and result is None:
+        unset_text = coerce_fn is coerce_str and isinstance(raw, str)
+        if raw is not None and result is None and not unset_text:
             self.failures += 1
         return result
 

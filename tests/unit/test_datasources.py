@@ -247,6 +247,19 @@ def test_coercion_tracker_counts_only_present_but_uncoercible_values() -> None:
     assert tracker.failures == 1
 
 
+@pytest.mark.parametrize("blank", ["", "  "])
+def test_a_blank_text_field_is_unset_not_a_coercion_failure(blank: str) -> None:
+    tracker = CoercionTracker()
+
+    assert tracker.coerce(blank, coerce_str) is None
+    assert tracker.failures == 0
+
+    # Blank where a number belongs, or a number where text does, still is one.
+    assert tracker.coerce(blank, coerce_int) is None
+    assert tracker.coerce(5, coerce_str) is None
+    assert tracker.failures == 2
+
+
 # ---------------------------------------------------------------------------
 # base.py: BaseHTTPDataSource.get_json.
 # ---------------------------------------------------------------------------
