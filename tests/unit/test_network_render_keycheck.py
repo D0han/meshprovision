@@ -178,8 +178,9 @@ def test_stale_note(fetched_at: float | None, why: str, text: str) -> None:
     assert stale_note("PL", fetched_at, why, now=_NOW) == text
 
 
-def test_a_stale_note_makes_the_region_terminal_safe() -> None:
+def test_a_stale_note_makes_the_region_and_the_reason_terminal_safe() -> None:
     assert "\x1b" not in stale_note("P\x1bL", None, "why", now=_NOW)
+    assert "\x1b" not in stale_note("PL", None, "w\x1b[2Jhy", now=_NOW)
 
 
 def _summary(critical: int = 1, *, checked: bool = True) -> FleetKeySummary:
@@ -272,6 +273,13 @@ def test_exactly_three_other_ids_are_named_without_a_count() -> None:
 
     assert f"{FRIEND_IDS[0]}, {FRIEND_IDS[1]}, {FRIEND_IDS[2]} (first" in text
     assert "more" not in text
+
+
+def test_a_fourth_other_id_is_counted() -> None:
+    """rs89 T9: one id more than named must not vanish."""
+    text = verdict_text(_check(MeshVerdict.CLONE, Severity.CRITICAL, *FRIEND_IDS[:4]), now=_NOW)
+
+    assert f"{FRIEND_IDS[2]} and 1 more (first" in text
 
 
 def test_not_seen_without_any_region_says_no_region() -> None:

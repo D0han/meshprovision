@@ -466,6 +466,30 @@ def test_the_command_repeats_the_global_options_given() -> None:
     assert move_lines([move], {}, options=options) == (move_hint(move, None, options=options),)
 
 
+def test_an_unconfirmed_move_s_command_repeats_the_global_options_too() -> None:
+    """rs89 T8: the hint tells the operator to run it, on the same database."""
+    move = KeyMove(_OLD, _NEW, False, _T0, ("PL",))
+    options = "--db-path /x.ods"
+    command = f"mesh {options} db renumber {_OLD}"
+
+    hint = move_hint(move, None, options=options)
+
+    assert "may now be" in hint
+    assert hint.endswith(f"run `{command}`")
+    assert move_lines([move], {}, options=options) == (hint,)
+    assert move_json(move, None, options=options)["command"] == command
+
+
+def test_a_hint_is_terminal_safe_in_its_ids_and_options() -> None:
+    """rs89 T9."""
+    move = KeyMove("cfa4\x1b[31m", "0851\x1b[31m", True, _T0, ("PL",))
+
+    lines = move_lines([move] * (MOVE_HINTS_SHOWN + 1), {}, options="--db-path 'a\x1b[2J.ods'")
+
+    assert len(lines) == MOVE_HINTS_SHOWN + 1
+    assert not any("\x1b" in line for line in lines)
+
+
 def test_the_count_of_more_hints_repeats_the_global_options_given() -> None:
     lines = move_lines(_numbered(MOVE_HINTS_SHOWN + 1), {}, options="--db-path x.ods")
 
