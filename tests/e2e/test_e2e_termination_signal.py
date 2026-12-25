@@ -33,7 +33,8 @@ _TIMEOUT: Final[float] = 30.0
 def _run_child(runner: CliRunner, env: dict[str, str], dev: FakeMeshInterface, ready: int) -> bytes:
     def _block(_section: str) -> BaseException:
         os.write(ready, b"x")
-        time.sleep(_TIMEOUT)
+        # Not time.sleep: tests/conftest.py stubs it, so the write would not block.
+        select.select([], [], [], _TIMEOUT)
         return RuntimeError("the parent never sent the signal")
 
     dev.fail_sections = frozenset({"lora"})
