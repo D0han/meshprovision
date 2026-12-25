@@ -960,6 +960,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- A template that gives a number field a boolean (`tx_power: on`,
+  `hop_limit: yes`, `version: true`) is refused. YAML reads those words as
+  true, which became 1: the radio would have been set to 1 dBm.
 - A template value YAML cannot construct (an impossible date such as
   `2026-13-45`, `0x_`, an integer of thousands of digits, `!!bool maybe`)
   is a template error (exit code 2), and a warning for `mesh status`,

@@ -52,6 +52,7 @@ from meshprovision.config.template_sections import (
     PowerSection,
     SecuritySection,
     TelemetrySection,
+    TemplateModel,
 )
 from meshprovision.db.observed_keys import (
     OBSERVED_PREFIX,
@@ -185,7 +186,7 @@ def _normalize_str_tuple(value: object) -> tuple[str, ...]:
     return tuple(items)
 
 
-class TemplateConfig(BaseModel):
+class TemplateConfig(TemplateModel):
     """The full provisioning template.
 
     Immutable once validated (``frozen=True``): :meth:`_check_consistency`

@@ -85,6 +85,19 @@ def test_template_validate_refuses_an_impossible_date(
     assert "is not valid YAML: a value cannot be read" in result.stderr
 
 
+def test_template_validate_refuses_a_boolean_transmit_power(
+    runner: CliRunner, env: dict[str, str], tmp_path: Path
+) -> None:
+    template = tmp_path / "on.yaml"
+    template.write_text("version: 1\nlora:\n  tx_power: on\n", encoding="utf-8")
+    env["MESHPROVISION_TEMPLATE_PATH"] = str(template)
+
+    result = invoke(runner, ["template", "validate"], env)
+
+    assert result.exit_code == 2, result.output
+    assert "lora.tx_power: Value error, Input should be a number" in result.stderr
+
+
 def test_template_validate_refuses_a_repeated_key(
     runner: CliRunner, env: dict[str, str], tmp_path: Path, write_template: Callable[..., Path]
 ) -> None:

@@ -15,9 +15,16 @@ from __future__ import annotations
 import difflib
 import reprlib
 from collections.abc import Mapping
-from typing import Final
+from typing import Final, get_args
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    ValidationInfo,
+    field_validator,
+    model_validator,
+)
 
 from meshprovision.enums import (
     EnumTable,
@@ -45,6 +52,7 @@ __all__ = [
     "PowerSection",
     "SecuritySection",
     "TelemetrySection",
+    "TemplateModel",
 ]
 
 _VALUE_REPR: Final[reprlib.Repr] = reprlib.Repr()
@@ -164,7 +172,41 @@ def _enum_hint(value: int | str, valid: list[str], *, field: str) -> str | None:
     return f"Did you mean {' or '.join(close)}?" if close else None
 
 
-class DeviceSection(BaseModel):
+class TemplateModel(BaseModel):
+    """Base of the template and its sections: a number field refuses a boolean.
+
+    YAML reads ``on``, ``yes`` and ``true`` as a boolean and pydantic turns
+    that into 1, so ``tx_power: on`` would set the radio to 1 dBm.
+    """
+
+    @field_validator("*", mode="before")
+    @classmethod
+    def _refuse_bool_for_a_number(cls, value: object, info: ValidationInfo) -> object:
+        """Refuse a boolean given for an ``int`` or ``float`` field.
+
+        Args:
+            value: The raw field value.
+            info: Names the field being validated.
+
+        Returns:
+            ``value`` unchanged.
+
+        Raises:
+            ValueError: If ``value`` is a boolean and the field a number.
+        """
+        if not isinstance(value, bool) or info.field_name is None:
+            return value
+        annotation = cls.model_fields[info.field_name].annotation
+        accepted = get_args(annotation) or (annotation,)
+        if int in accepted or float in accepted:
+            raise ValueError(
+                "Input should be a number, not true or false "
+                "(YAML reads on, off, yes and no as true or false)"
+            )
+        return value
+
+
+class DeviceSection(TemplateModel):
     """``config.device`` fields applied at provisioning time.
 
     Field names and types are drawn from the installed
@@ -294,7 +336,7 @@ class DeviceSection(BaseModel):
         return self
 
 
-class LoraSection(BaseModel):
+class LoraSection(TemplateModel):
     """``config.lora`` fields applied at provisioning time.
 
     Field names and types are drawn from the installed
@@ -438,7 +480,7 @@ class LoraSection(BaseModel):
         return self
 
 
-class PositionSection(BaseModel):
+class PositionSection(TemplateModel):
     """``config.position`` fields applied at provisioning time.
 
     Field names and types are drawn from the installed
@@ -526,7 +568,7 @@ class PositionSection(BaseModel):
         return _canonicalize_enum_field(value, table=gps_mode_table(), field="position.gps_mode")
 
 
-class PowerSection(BaseModel):
+class PowerSection(TemplateModel):
     """``config.power`` fields applied at provisioning time.
 
     Field names and types are drawn from the installed
@@ -577,7 +619,7 @@ class PowerSection(BaseModel):
         return value
 
 
-class TelemetrySection(BaseModel):
+class TelemetrySection(TemplateModel):
     """``ModuleConfig.telemetry`` fields applied at provisioning time.
 
     Field names and types are drawn from the installed
@@ -633,7 +675,7 @@ class TelemetrySection(BaseModel):
     health_screen_enabled: bool | None = None
 
 
-class NeighborInfoSection(BaseModel):
+class NeighborInfoSection(TemplateModel):
     """``ModuleConfig.neighbor_info`` fields applied at provisioning time.
 
     Attributes:
@@ -653,7 +695,7 @@ class NeighborInfoSection(BaseModel):
     transmit_over_lora: bool | None = None
 
 
-class DefaultChannelSection(BaseModel):
+class DefaultChannelSection(TemplateModel):
     """The primary (index-0) channel's ``ModuleSettings`` fields.
 
     Scoped to channel index 0 only -- meshprovision has no secondary-channel
@@ -678,7 +720,7 @@ class DefaultChannelSection(BaseModel):
     is_muted: bool | None = None
 
 
-class SecuritySection(BaseModel):
+class SecuritySection(TemplateModel):
     """``config.security`` fields applied at provisioning time.
 
     Field names and types are drawn from the installed

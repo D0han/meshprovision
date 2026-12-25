@@ -1045,6 +1045,60 @@ def test_the_example_template_names_every_field_of_each_section(
     assert missing == []
 
 
+def _number_fields() -> list[str]:
+    """Every int or float field of the template, dotted, from the models themselves."""
+    found: list[str] = []
+    for name, field in TemplateConfig.model_fields.items():
+        annotation = field.annotation
+        if isinstance(annotation, type) and issubclass(annotation, BaseModel):
+            found += [
+                f"{name}.{inner}"
+                for inner, inner_field in annotation.model_fields.items()
+                if re.search(r"\b(int|float)\b", str(inner_field.annotation))
+            ]
+        elif annotation in (int, float):
+            found.append(name)
+    return found
+
+
+def test_the_number_fields_include_the_ones_a_boolean_would_change_silently() -> None:
+    assert {
+        "version",
+        "name_min_capacity",
+        "name_capacity_warn_utilization",
+        "lora.hop_limit",
+        "lora.tx_power",
+        "lora.frequency_offset",
+        "position.position_broadcast_secs",
+        "power.adc_multiplier_override",
+        "default_channel.position_precision",
+    } <= set(_number_fields())
+
+
+@pytest.mark.parametrize("word", ["on", "no"])
+@pytest.mark.parametrize("field", _number_fields())
+def test_a_boolean_is_refused_for_every_number_field(field: str, word: str) -> None:
+    section, _, name = field.rpartition(".")
+    text = f"{section}:\n  {name}: {word}\n" if section else f"{name}: {word}\n"
+
+    with pytest.raises(TemplateValidationError) as exc_info:
+        load_template_text(text, source="tpl.yaml")
+
+    message = str(exc_info.value)
+    assert f"  {field}: " in message
+    assert "Input should be a number, not true or false" in message
+
+
+def test_a_boolean_is_still_a_boolean_where_the_field_is_one() -> None:
+    cfg = load_template_text(
+        "lora:\n  tx_enabled: off\n  ignore_mqtt: yes\nname_capacity_strict: on\n"
+    )
+
+    assert cfg.lora.tx_enabled is False
+    assert cfg.lora.ignore_mqtt is True
+    assert cfg.name_capacity_strict is True
+
+
 def test_admin_key_refs_and_option_state() -> None:
     cfg = TemplateConfig(
         admin_nodes=["A", "B"], enabled_options=["mqtt"], disabled_options=["serial"]
