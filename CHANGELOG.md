@@ -960,6 +960,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- `mesh health` counts a packet once when two gateways heard it on either
+  side of a full hour; over two refreshes it was counted in both hours, so
+  packets and packets per hour read slightly high.
 - A template that gives a number field a boolean (`tx_power: on`,
   `hop_limit: yes`, `version: true`) is refused. YAML reads those words as
   true, which became 1: the radio would have been set to 1 dBm.

@@ -127,6 +127,19 @@ def test_a_packet_counts_in_the_hour_it_was_first_heard() -> None:
     assert (hours[_H + HOUR_SECONDS].packets, hours[_H + HOUR_SECONDS].receptions) == (0, 1)
 
 
+def test_a_packet_heard_on_both_sides_of_an_hour_is_counted_once_over_two_refreshes() -> None:
+    before = _rx(_H - 2, gateway="0000000a", packet="1")
+    after = _rx(_H + 2, gateway="0000000b", packet="1")
+    first = _summary([before, after], since=None, fetched_at=_H + 10)
+    # The next refresh asks from _H, and lorastats answers with the hour's margin.
+    second = _summary([before, after], since=_H, fetched_at=_H + 700)
+
+    hours = _hours(merge(first, second))
+
+    assert {hour - _H: b.packets for hour, b in hours.items()} == {-HOUR_SECONDS: 1, 0: 0}
+    assert {hour - _H: b.receptions for hour, b in hours.items()} == {-HOUR_SECONDS: 1, 0: 1}
+
+
 def test_hops_are_counted_only_for_decoded_packets_with_both_hop_values() -> None:
     receptions = [
         _rx(_H + 1, packet="1", hop_limit=7),

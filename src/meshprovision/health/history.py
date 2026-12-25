@@ -433,7 +433,8 @@ def summarize(
     """Build the history one refresh contributes.
 
     Rows before ``since`` are left out: they belong to hours the history
-    already has complete. Every hour from ``since`` up to the hour of
+    already has complete (they only tell that a packet heard again since
+    was counted there). Every hour from ``since`` up to the hour of
     ``fetched_at`` that lorastats still holds gets a bucket, an empty one
     when nothing was heard. lorastats deletes its oldest reports first, so
     it holds every hour from that of the oldest reception it returned, and
@@ -462,7 +463,9 @@ def summarize(
     kept = [r for r in returned if r.time >= start]
     packets = {p.packet_id: p for p in decoded if p.time >= start}
     first_heard: dict[str, int] = {}
-    for reception in sorted(kept, key=lambda r: r.time):
+    # Over every row returned: a packet first heard just before `since` was
+    # counted by the refresh before this one, in the hour it was first heard.
+    for reception in sorted(returned, key=lambda r: r.time):
         first_heard.setdefault(reception.packet_id, floor_hour(reception.time))
     by_hour: dict[int, list[Reception]] = {}
     for reception in kept:
