@@ -514,6 +514,9 @@ def test_adopt_with_no_fetch_asks_nothing(
         "PL key data is 9 days old (--no-fetch); a clone heard since then is not seen"
         in document["warnings"]
     )
+    assert document["mesh_key_check"]["notes"] == [
+        "PL key data is 9 days old (--no-fetch); a clone heard since then is not seen"
+    ]
 
 
 def test_adopt_fetches_a_stale_region_once(

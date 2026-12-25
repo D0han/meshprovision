@@ -214,6 +214,12 @@ def test_dry_run_warns_when_adopt_would_overwrite_existing_key_material(
     assert "deadbe01_pub already holds different key material" in result.stderr
     assert "deadbe01_priv already holds different key material" in result.stderr
 
+    listed = invoke(runner, ["adopt", "--port", "/dev/ttyFAKE0", "--dry-run", "--json"], env)
+
+    warnings = json.loads(listed.stdout)["warnings"]
+    for ref in ("deadbe01_pub", "deadbe01_priv"):
+        assert any(f"{ref} already holds different key material" in line for line in warnings)
+
 
 def test_adopt_registers_the_nodes_own_public_and_private_key(
     runner: CliRunner, env: dict[str, str], bus: DeviceBus, keypair_factory: Callable[[], KeyPair]
@@ -398,6 +404,51 @@ def test_force_re_adopts_and_demotes_with_explicit_confirmation(
     loaded = ods.load_database(Path(env["MESHPROVISION_DB_PATH"]))
     persisted = NodeRecord.from_row(loaded.nodes[0])
     assert persisted.management is ManagementMode.OBSERVED
+
+
+@pytest.mark.parametrize("management", [None, ManagementMode.OBSERVED, ManagementMode.TEMPLATE])
+def test_the_adopt_question_says_when_a_node_is_demoted(
+    runner: CliRunner,
+    env: dict[str, str],
+    bus: DeviceBus,
+    seed_db: Callable[..., Path],
+    management: ManagementMode | None,
+) -> None:
+    """rs89 T10: only a template-managed node loses its management."""
+    if management is not None:
+        seed_db(nodes=[NodeRecord(node_id="deadbe01", management=management)])
+    bus.use(FakeMeshInterface("deadbe01"))
+
+    result = invoke(
+        runner,
+        ["--interactive", "adopt", "--port", "/dev/ttyFAKE0", "--force"],
+        env,
+        input="n\n",
+    )
+
+    assert result.exit_code == int(ExitCode.INTERRUPTED)
+    text = " ".join(result.stderr.split())
+    demoted = (
+        "Node !deadbe01 is currently template-managed; re-adopting will mark it observed, and "
+        "mesh provision will not manage it again until it is re-enrolled with --enroll. Continue?"
+    )
+    assert (demoted in text) is (management is ManagementMode.TEMPLATE)
+    assert ("Record !deadbe01's current state in the database?" in text) is (
+        management is not ManagementMode.TEMPLATE
+    )
+
+
+@pytest.mark.parametrize("json_output", [False, True])
+def test_adopt_says_what_it_recorded_in_text_only(
+    runner: CliRunner, env: dict[str, str], bus: DeviceBus, json_output: bool
+) -> None:
+    bus.use(FakeMeshInterface("deadbe01"))
+    flags = ["--json"] if json_output else []
+
+    result = invoke(runner, ["adopt", "--port", "/dev/ttyFAKE0", "--yes", *flags], env)
+
+    assert result.exit_code == 0, result.stderr
+    assert ("Recorded !deadbe01 as observed." in result.stderr) is not json_output
 
 
 # --- admin-key rotation refusal (C37-1) ------------------------------------
