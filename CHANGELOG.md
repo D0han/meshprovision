@@ -960,6 +960,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- `mesh health` keeps the hop count of a reception just after an hour starts
+  when its packet was decoded just before it. The next refresh dropped it.
 - `mesh adopt --from-backup` refuses a path that is not a regular file (a
   FIFO, a device) or a file over 8 MiB; it waited for ever on a FIFO, and
   read `/dev/zero` until memory ran out.

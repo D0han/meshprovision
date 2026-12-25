@@ -434,8 +434,9 @@ def summarize(
 
     Rows before ``since`` are left out: they belong to hours the history
     already has complete (they only tell that a packet heard again since
-    was counted there). Every hour from ``since`` up to the hour of
-    ``fetched_at`` that lorastats still holds gets a bucket, an empty one
+    was counted there, and how many hops it started with). Every hour from
+    ``since`` up to the hour of ``fetched_at`` that lorastats still holds
+    gets a bucket, an empty one
     when nothing was heard. lorastats deletes its oldest reports first, so
     it holds every hour from that of the oldest reception it returned, and
     is assumed to hold every hour that starts after ``fetched_at -``
@@ -461,7 +462,11 @@ def summarize(
     start = float("-inf") if since is None else since
     returned = list(receptions)
     kept = [r for r in returned if r.time >= start]
-    packets = {p.packet_id: p for p in decoded if p.time >= start}
+    rows = list(decoded)
+    packets = {p.packet_id: p for p in rows if p.time >= start}
+    # Over every row returned, like first_heard: a packet decoded just before
+    # `since` still gives a reception after it the hop count.
+    known = {p.packet_id: p for p in rows} | packets
     first_heard: dict[str, int] = {}
     # Over every row returned: a packet first heard just before `since` was
     # counted by the refresh before this one, in the hour it was first heard.
@@ -484,7 +489,7 @@ def summarize(
         fetched_at=fetched_at,
         last_heard=max((r.time for r in kept), default=None),
         hours=tuple(
-            _bucket(hour, by_hour[hour], first_heard, packets, own_byte) for hour in sorted(by_hour)
+            _bucket(hour, by_hour[hour], first_heard, known, own_byte) for hour in sorted(by_hour)
         ),
     )
 
