@@ -2491,8 +2491,9 @@ def test_apply_plan_logs_a_commit_failure_that_another_exception_would_hide(
         apply_plan(plan, session, keypair=generate_keypair())  # type: ignore[arg-type]
 
     assert iface.localNode.transaction_calls[-1] == "<commit>"
-    assert [r.getMessage() for r in caplog.records if r.levelno == logging.WARNING] == [
-        "Could not commit the settings transaction: [Errno 5] simulated commit failure"
+    assert [r.getMessage() for r in caplog.records if r.levelno >= logging.WARNING] == [
+        "Could not commit the settings transaction: [Errno 5] simulated commit failure; "
+        f"{FAILED_COMMIT_HINT}"
     ]
 
 

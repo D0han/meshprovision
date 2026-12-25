@@ -661,6 +661,36 @@ def _verify_after_apply(
     return dataclasses.replace(outcome, public_key_fingerprint=fingerprint, record=record)
 
 
+def _commit_after_interrupt(iface: MeshInterface) -> None:
+    """Send the settings commit once more after an interrupt cut it short, and say so.
+
+    One attempt only, and a further interrupt ends it: the library waits for
+    space in its send queue without a timeout, so holding signals back here
+    could hang on a stuck device. The caller re-raises the interrupt, so the
+    database is never updated for this run. When the first commit did reach
+    the device, it gets two.
+
+    Args:
+        iface: The interface the transaction was opened on.
+    """
+    _logger.warning(
+        "Interrupted before the settings transaction was committed; sending the commit once more"
+    )
+    try:
+        iface.localNode.commitSettingsTransaction()
+    except KeyboardInterrupt:
+        _logger.error(
+            "Interrupted again: the settings may not be committed; %s", FAILED_COMMIT_HINT
+        )
+    except (*DEVICE_EXCEPTIONS, *connection.device_io_errors()) as exc:
+        _logger.error("Could not commit the settings transaction: %s; %s", exc, FAILED_COMMIT_HINT)
+    else:
+        _logger.warning(
+            "The settings commit was sent; once the device has rebooted, run `mesh provision` "
+            "again to check it and write what is left"
+        )
+
+
 def apply_plan(
     plan: ChangePlan,
     session: DeviceSession,
@@ -747,6 +777,12 @@ def apply_plan(
     not have landed), anything deferred is SKIPPED, and nothing is re-read
     -- an open transaction holds its writes in memory only, so a read-back
     could confirm values a reboot then loses.
+
+    An interrupt (Ctrl-C, or SIGTERM/SIGHUP raised as one) still commits the
+    open transaction before it propagates. One that lands before that commit
+    is sent -- during it, or a second one while it is being sent -- gets one
+    more commit attempt, and the log says whether that went out; see
+    :func:`_commit_after_interrupt`.
 
     Every reconnect (the one mid-plan refresh right after committing the
     transaction, when ``default_channel``/``security`` remain to be
@@ -843,26 +879,6 @@ def apply_plan(
         not s.is_empty for s in non_security_sections
     )
 
-    if needs_transaction:
-        try:
-            iface.localNode.beginSettingsTransaction()
-        except (*DEVICE_EXCEPTIONS, *connection.device_io_errors()) as exc:
-            results.append(
-                WriteResult(
-                    "<verify>", WriteStatus.FAILED, f"Could not begin a settings transaction: {exc}"
-                )
-            )
-            results.extend(
-                _skip_unwritten(
-                    [
-                        *([] if plan.name_change.is_empty else ["owner"]),
-                        *(s.section for s in plan.sections),
-                    ],
-                    "could not begin a settings transaction",
-                )
-            )
-            return _stopped(plan, results, security_attempted=False)
-
     # Only a reconnecting session defers `security` to its own write,
     # after the transaction commits -- see this function's docstring for
     # why a non-reconnecting session (InPlaceSession/--no-reconnect) must
@@ -881,37 +897,75 @@ def apply_plan(
 
     commit_exc: BaseException | None = None
     body_finished = False
+    # True once no transaction can be left open: the commit was sent, or it (or
+    # the begin) failed with a device error, which is reported on its own.
+    commit_settled = not needs_transaction
     try:
-        name_failure = _run_name_phase(iface, plan)
-        if name_failure is not None:
-            results.append(name_failure)
-            stop_reason = "the owner (name) write failed"
-
-        section_results, sent, stop_reason = _write_in_order(
-            iface,
-            sections_to_write,
-            key_plan=plan.key_plan,
-            keypair=keypair,
-            firmware_version=plan.firmware_version,
-            stop_reason=stop_reason,
-        )
-        results.extend(section_results)
-        attempted.extend(sent)
-        body_finished = True
-    finally:
-        # Unconditional once opened, even when a section above failed
-        # partway through: an untransacted write saves (and mostly reboots) after
-        # every section, so a transaction left open would otherwise leave
-        # whatever already reached the device un-persisted.
         if needs_transaction:
             try:
-                iface.localNode.commitSettingsTransaction()
+                iface.localNode.beginSettingsTransaction()
             except (*DEVICE_EXCEPTIONS, *connection.device_io_errors()) as exc:
-                commit_exc = exc
-                if not body_finished:
-                    # Another exception is already propagating and wins;
-                    # without this the commit failure would vanish.
-                    _logger.warning("Could not commit the settings transaction: %s", exc)
+                commit_settled = True
+                results.append(
+                    WriteResult(
+                        "<verify>",
+                        WriteStatus.FAILED,
+                        f"Could not begin a settings transaction: {exc}",
+                    )
+                )
+                results.extend(
+                    _skip_unwritten(
+                        [
+                            *([] if plan.name_change.is_empty else ["owner"]),
+                            *(s.section for s in plan.sections),
+                        ],
+                        "could not begin a settings transaction",
+                    )
+                )
+                return _stopped(plan, results, security_attempted=False)
+
+        try:
+            name_failure = _run_name_phase(iface, plan)
+            if name_failure is not None:
+                results.append(name_failure)
+                stop_reason = "the owner (name) write failed"
+
+            section_results, sent, stop_reason = _write_in_order(
+                iface,
+                sections_to_write,
+                key_plan=plan.key_plan,
+                keypair=keypair,
+                firmware_version=plan.firmware_version,
+                stop_reason=stop_reason,
+            )
+            results.extend(section_results)
+            attempted.extend(sent)
+            body_finished = True
+        finally:
+            # Unconditional once opened, even when a section above failed
+            # partway through: an untransacted write saves (and mostly reboots) after
+            # every section, so a transaction left open would otherwise leave
+            # whatever already reached the device un-persisted.
+            if needs_transaction:
+                try:
+                    iface.localNode.commitSettingsTransaction()
+                except (*DEVICE_EXCEPTIONS, *connection.device_io_errors()) as exc:
+                    commit_exc = exc
+                    if not body_finished:
+                        # Another exception is already propagating and wins;
+                        # without this the commit failure would vanish.
+                        _logger.error(
+                            "Could not commit the settings transaction: %s; %s",
+                            exc,
+                            FAILED_COMMIT_HINT,
+                        )
+                commit_settled = True
+    except KeyboardInterrupt:
+        # Ctrl-C, SIGTERM or SIGHUP before the commit went out: during it, or a
+        # second one while the `finally` above was still sending it.
+        if not commit_settled:
+            _commit_after_interrupt(iface)
+        raise
 
     if commit_exc is not None:
         results.append(

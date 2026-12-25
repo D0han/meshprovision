@@ -960,6 +960,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- `mesh provision` interrupted (Ctrl-C, SIGTERM, SIGHUP) just before or
+  while the settings transaction is committed sends the commit once more
+  before it exits 130, and says whether it went out; when it did not, or
+  when the commit after an interrupted write fails, it says to power-cycle
+  the device first. Before, it said only `Interrupted.`, and on firmware
+  before 2.8 the next run could report `No changes needed` for settings
+  the device would lose at its next power cycle.
 - A `--db-path` or `--template-path` naming something that is there but not
   a regular file (a FIFO, a device) is refused as that, not as "not found"
   with a `mesh init` to run. `mesh status` and `mesh health` no longer wait

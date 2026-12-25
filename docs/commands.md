@@ -432,32 +432,42 @@ this too. Nothing is written to the device or the database. See
 for the out-of-band procedure a genuine rotation requires.
 
 **Transactional guarantee:** the writes go in one settings transaction;
-after it commits and the device reboots, the run reconnects, re-reads the
-config once and compares every section it sent to intent (a reconnect
-between the commit and a deferred `security` write checks only the node's
-identity); key writes are additionally verified by reading the public key
-back off the device. There is no rollback on the device: a write that
-landed stays. Any unconfirmed write marks the node `UNCERTAIN`, leaves the
-ODS **unchanged**, logs a warning, and exits non-zero. A run that stops
-early lists every section it never sent as "Not written". If committing
-the settings transaction fails, each section already sent is reported
-`unconfirmed` (the device may or may not have saved it) and is not
-re-read: the writes may sit only in the device's memory, where a power
-loss drops them, yet a re-run would read them as current and plan
-nothing. On firmware before 2.8, power-cycle the device (this discards
-any unsaved settings), then run `mesh provision` again. Firmware 2.8
-and later save an abandoned transaction by themselves, without a reboot,
+after it commits and the device reboots, the run reconnects, re-reads
+the config once and compares every section it sent to intent (a
+reconnect between the commit and a deferred `security` write checks only
+the node's identity); key writes are additionally verified by reading
+the public key back off the device. There is no rollback on the device:
+a write that landed stays. Any unconfirmed write marks the node
+`UNCERTAIN`, leaves the ODS **unchanged**, logs a warning, and exits
+non-zero. A run that stops early lists every section it never sent as
+"Not written". If committing the settings transaction fails, each
+section already sent is reported `unconfirmed` (the device may or may
+not have saved it) and is not re-read: the writes may sit only in the
+device's memory, where a power loss drops them, yet a re-run would read
+them as current and plan nothing. The same holds when the commit is
+interrupted: Ctrl-C, SIGTERM or SIGHUP during the writes still commits
+what was sent, and one that cuts the commit itself short gets one more
+commit attempt before the run exits 130. The database is not updated,
+and the log says whether that attempt went out, with the advice below
+when it did not. (The device may then get two commits; that this is
+harmless is not tried on a device.) A run killed with SIGKILL, by a
+second SIGTERM, or by the host losing power leaves the same state and
+cannot report it. After any of these, on firmware before 2.8,
+power-cycle the device (this discards any unsaved settings), then run
+`mesh provision` again: a re-run without the power cycle can say "No
+changes needed" for settings the device never saved. Firmware 2.8 and
+later save an abandoned transaction by themselves, without a reboot,
 when the first admin message from any client arrives 60 s or more after
 its last write (read in the firmware source, 2.8.0 to 2.8.3; not tried
 on a device), so whether such writes persist or are lost depends on
 timing: wait at least 60 s, then run `mesh provision` again. Its first
 admin message makes the firmware save them, so what the re-run reads is
-what the node keeps, and it plans whatever still differs. Disconnect other clients, such as the
-phone app, while provisioning: the firmware has one settings
-transaction for every client, so their writes would be committed with
-ours. Whenever a `security`
-section that sets `is_managed` was sent but never confirmed, the run
-warns that the node may now be locked to its admin keys.
+what the node keeps, and it plans whatever still differs. Disconnect
+other clients, such as the phone app, while provisioning: the firmware
+has one settings transaction for every client, so their writes would be
+committed with ours. Whenever a `security` section that sets
+`is_managed` was sent but never confirmed, the run warns that the node
+may now be locked to its admin keys.
 
 **Concurrent-write guarantee:** writers (`mesh provision`, `mesh adopt`,
 `mesh admin bootstrap`/`import`, `mesh db forget`/`renumber`/`restore` and
