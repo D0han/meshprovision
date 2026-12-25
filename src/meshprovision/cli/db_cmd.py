@@ -508,6 +508,12 @@ def db_restore(
     path = ctx.settings.db_path
     resolved_backup_dir = backups.backup_dir_for(path, backup_dir)
 
+    list_hint = (
+        f"mesh db backup --list --backup-dir {shlex.quote(str(backup_dir))}"
+        if backup_dir is not None
+        else "mesh db backup --list"
+    )
+
     if use_known_good and backup is not None:
         raise click.UsageError("Pass either BACKUP or --known-good, not both.")
     if use_known_good:
@@ -521,6 +527,7 @@ def db_restore(
             raise AtomicWriteError(
                 f"No known-good copy exists yet under {known_good_path(path).parent}.",
                 path=str(path),
+                hint=f"Pick a backup: `{list_hint}`",
             )
         if status.provenance is not KnownGoodProvenance.VERIFIED:
             raise AtomicWriteError(
@@ -542,12 +549,6 @@ def db_restore(
     )
     if not ctx.confirm(question, default=False):
         raise click.Abort()
-
-    list_hint = (
-        f"mesh db backup --list --backup-dir {shlex.quote(str(backup_dir))}"
-        if backup_dir is not None
-        else "mesh db backup --list"
-    )
 
     # Set once the backup's content validated, so a write failure after it
     # is never blamed on the backup (no validation error is an

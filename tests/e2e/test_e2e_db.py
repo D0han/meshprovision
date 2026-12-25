@@ -585,6 +585,7 @@ def test_db_restore_known_good_with_none_yet_is_a_clear_error(
 
     assert result.exit_code == 4
     assert "No known-good copy exists yet" in result.stderr
+    assert "Hint: Pick a backup: `mesh db backup --list`" in result.stderr
 
 
 def test_db_backup_list_shows_the_known_good_line_when_present(
