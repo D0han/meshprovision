@@ -27,6 +27,7 @@ from meshprovision.health.history import (
     NodeInfoSeen,
     PositionPoint,
     TelemetryPoint,
+    answered_hours,
     floor_hour,
     merge,
     prune,
@@ -294,6 +295,15 @@ def test_a_node_heard_every_6_hours_with_48_hours_held_learns_6_hours() -> None:
     hours = [(bucket.hour, bucket.receptions) for bucket in history.hours]
     assert sum(1 for _, received in hours if received) == 8
     assert learned_interval(hours, now=now) == timedelta(hours=6)
+
+
+def test_a_first_refresh_without_any_row_answers_for_no_hour() -> None:
+    """Not even the current one: how far back lorastats keeps rows it has none of is unknown."""
+    answered = answered_hours(
+        None, since=None, fetched_at=_NOW, retention=HISTORY_RETENTION_SECONDS
+    )
+
+    assert list(answered) == []
 
 
 def test_with_an_old_since_silent_hours_start_at_the_oldest_reception_returned() -> None:
