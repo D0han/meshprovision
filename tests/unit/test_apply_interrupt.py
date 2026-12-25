@@ -231,3 +231,55 @@ def test_an_interrupt_at_any_line_leaves_no_write_uncommitted(make_live) -> None
     else:
         pytest.fail("apply_plan never ran to its end")
     assert interrupted_after_a_write > 3
+
+
+def test_an_interrupt_in_a_plan_with_no_transaction_sends_no_commit(
+    make_live, caplog: pytest.LogCaptureFixture
+) -> None:
+    iface, node = _node()
+    node.write_script = [_INTERRUPT()]
+    plan = _lora_plan(make_live)
+    security_only = dataclasses.replace(
+        plan,
+        sections=(
+            SectionChange(
+                section="security",
+                kind=detect.SectionKind.CONFIG,
+                changes=(
+                    FieldChange(
+                        section="security",
+                        field="admin_channel_enabled",
+                        current=False,
+                        desired=True,
+                    ),
+                ),
+            ),
+        ),
+    )
+
+    _interrupted_run(security_only, iface, caplog)
+
+    assert node.commit_attempts == 0
+
+
+def test_an_interrupt_while_the_second_commit_is_announced_is_still_reported(
+    make_live, caplog: pytest.LogCaptureFixture, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from meshprovision.provisioning import apply as apply_module
+
+    iface, node = _node()
+    node.commit_script = [_INTERRUPT()]
+    real = apply_module._logger.warning
+    calls = {"n": 0}
+
+    def noisy(msg: str, *args: Any, **kwargs: Any) -> None:
+        calls["n"] += 1
+        if "sending the commit once more" in msg:
+            raise KeyboardInterrupt
+        real(msg, *args, **kwargs)
+
+    monkeypatch.setattr(apply_module._logger, "warning", noisy)
+
+    messages = _interrupted_run(_lora_plan(make_live), iface, caplog)
+
+    assert any(FAILED_COMMIT_HINT in m for m in messages)

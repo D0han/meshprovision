@@ -673,10 +673,11 @@ def _commit_after_interrupt(iface: MeshInterface) -> None:
     Args:
         iface: The interface the transaction was opened on.
     """
-    _logger.warning(
-        "Interrupted before the settings transaction was committed; sending the commit once more"
-    )
     try:
+        _logger.warning(
+            "Interrupted before the settings transaction was committed; "
+            "sending the commit once more"
+        )
         iface.localNode.commitSettingsTransaction()
     except KeyboardInterrupt:
         _logger.error(
