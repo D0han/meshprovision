@@ -301,7 +301,7 @@ def test_node_repo_upsert_find_get_exists_delete(nodes: NodeRepository, db: OdsD
 
 
 def test_node_repo_get_missing_raises(nodes: NodeRepository) -> None:
-    with pytest.raises(NodeNotFoundError):
+    with pytest.raises(NodeNotFoundError, match=r"^Node !deadbe01 not"):
         nodes.get("deadbe01")
 
 

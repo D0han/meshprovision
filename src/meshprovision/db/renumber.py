@@ -170,7 +170,7 @@ def _check_not_archived(nodes: NodeRepository, *, old: NodeId, new: NodeId | Non
     record = nodes.find(old)
     if record is None:
         raise NodeNotFoundError(
-            f"Node {old.hex!r} not found in database",
+            f"Node {old.display} not found in database",
             node_id=old.hex,
             source="database",
             hint=_NOT_FOUND_HINT,

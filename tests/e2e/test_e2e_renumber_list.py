@@ -433,7 +433,7 @@ def test_a_second_renumber_names_where_to_find_the_id(
 
     assert again.exit_code == 3
     text = _text(again.stderr)
-    assert f"Node '{_OLD.hex}' not found in database" in text
+    assert f"Node {_OLD.display} not found in database" in text
     assert (
         "Name the id the database has: `mesh db list`; `mesh db renumber` lists the nodes "
         "that came back under a new id."

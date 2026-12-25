@@ -960,6 +960,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- "Node ... not found in database" writes the id as `!deadbeef`, like the
+  other messages.
 - `mesh admin list` names the template `admin_nodes` missing from the `Keys`
   sheet and says how to register each.
 - `mesh status` without a node to show prints only the message and the

@@ -158,9 +158,11 @@ class NodeRepository:
         """
         record = self.find(node_id)
         if record is None:
-            hex_id = NodeId.parse(node_id).hex
+            missing = NodeId.parse(node_id)
             raise NodeNotFoundError(
-                f"Node {hex_id!r} not found in database", node_id=hex_id, source="database"
+                f"Node {missing.display} not found in database",
+                node_id=missing.hex,
+                source="database",
             )
         return record
 
