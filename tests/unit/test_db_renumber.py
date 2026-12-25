@@ -85,6 +85,14 @@ def test_renumber_note_takes_the_utc_day_of_a_local_time() -> None:
     assert "until 2026-12-25 " in renumber_note(_OLD, until=local)
 
 
+def test_renumber_note_of_an_id_not_derived_from_the_key_says_it_was_forced() -> None:
+    """rs89 D89-1: the note is permanent; it must not call the new id key-derived."""
+    note = renumber_note(_OLD, until=_NOW, derived=False)
+
+    assert note == "node id was !deadbe01 until 2026-11-01 (moved by hand with --force)"
+    assert former_ids(note) == {_OLD.hex: "2026-11-01"}
+
+
 def test_former_ids_reads_every_renumber_note_with_its_last_day() -> None:
     first = renumber_note(_OLD, until=_NOW)
     back = renumber_note(_THIRD, until=_NOW + timedelta(days=1))

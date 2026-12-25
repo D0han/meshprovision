@@ -59,6 +59,42 @@ def _seed_keyed(seed_db: Callable[..., Path], keypair: KeyPair, **fields: object
     )
 
 
+@pytest.mark.parametrize(
+    ("proof", "why"),
+    [
+        ("none", "moved by hand with --force"),
+        ("recorded", "firmware 2.8 key-derived id"),
+        ("pending", "firmware 2.8 key-derived id"),
+    ],
+)
+def test_the_note_of_a_forced_move_calls_only_a_derived_id_key_derived(
+    runner: CliRunner,
+    env: dict[str, str],
+    seed_db: Callable[..., Path],
+    keypair: KeyPair,
+    proof: str,
+    why: str,
+) -> None:
+    db_path = _seed_keyed(seed_db, keypair, notes="roof")
+    pending = generate_keypair()
+    pending_keys.write_pending(db_path, _OLD, pending, now=datetime.now(tz=UTC))
+    new = {
+        "none": NodeId.from_hex("12345678"),
+        "recorded": key_derived_id(keypair.public),
+        "pending": key_derived_id(pending.public),
+    }[proof]
+
+    result = invoke(
+        runner, ["db", "renumber", _OLD.hex, new.hex, "--force", "--yes", "--json"], env
+    )
+
+    assert result.exit_code == 0, result.stderr
+    note = json.loads(result.stdout)["note"]
+    assert note.endswith(f" ({why})")
+    rows = {row["node_id"]: row for row in ods.load_database(db_path).nodes}
+    assert rows[new.hex]["notes"] == f"roof; {note}"
+
+
 def test_a_fresh_key_avoids_the_ids_of_the_other_rows_but_not_its_own(
     runner: CliRunner,
     env: dict[str, str],

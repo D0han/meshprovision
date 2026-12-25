@@ -2102,7 +2102,8 @@ them with care:
   backup and a confirmation (`--yes` to skip it), it moves the `Nodes`
   row (with `; node id was !OLD until <date> (firmware 2.8 key-derived
   id)` appended to `notes` on the same line, `<date>` being the UTC
-  date), the `OLD_pub`/`OLD_priv`/`OLD_psk` key rows
+  date; `(moved by hand with --force)` when `NEW` derives from no key
+  `OLD` is known to hold), the `OLD_pub`/`OLD_priv`/`OLD_psk` key rows
   (material, origin and timestamp kept) and every `authorized_admin_keys`
   reference to them, on every row; then, after the save, the node's
   pending-keypair file, its lorastats region memo entry and its `mesh

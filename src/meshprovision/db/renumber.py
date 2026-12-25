@@ -51,6 +51,7 @@ __all__ = [
     "check_renumber",
     "derive_new_id",
     "former_ids",
+    "is_derived_id",
     "renumber_note",
     "renumber_rows",
 ]
@@ -99,19 +100,22 @@ class Renumbered:
     note: str
 
 
-def renumber_note(old: NodeId, *, until: datetime) -> str:
+def renumber_note(old: NodeId, *, until: datetime, derived: bool = True) -> str:
     """Say which id a node had until when, for its ``notes`` cell.
 
     Args:
         old: The id the node had.
         until: When it stopped having it (the UTC date is used).
+        derived: Whether its new id is known to derive from its key.
 
     Returns:
         For example ``"node id was !deadbe01 until 2026-11-01 (firmware
-        2.8 key-derived id)"``.
+        2.8 key-derived id)"``; ``(moved by hand with --force)`` for an id
+        not ``derived``.
     """
     day = until.astimezone(UTC).strftime("%Y-%m-%d")
-    return f"node id was {old.display} until {day} (firmware 2.8 key-derived id)"
+    why = "firmware 2.8 key-derived id" if derived else "moved by hand with --force"
+    return f"node id was {old.display} until {day} ({why})"
 
 
 _FORMER_ID_RE: Final[re.Pattern[str]] = re.compile(
@@ -382,6 +386,26 @@ def check_new_id(nodes: NodeRepository, keys: KeyRepository, *, old: NodeId, new
         )
 
 
+def is_derived_id(
+    keys: KeyRepository, *, old: NodeId, new: NodeId, pending_public: bytes | None = None
+) -> bool:
+    """Tell whether ``new`` derives from a key ``old`` holds, whoever else holds it.
+
+    Args:
+        keys: The key repository.
+        old: The id whose row moves.
+        new: The id it moves to.
+        pending_public: The public half of ``old``'s pending keypair, if any.
+
+    Returns:
+        Whether firmware 2.8 derives ``new`` from ``old``'s recorded public
+        key or its pending keypair.
+    """
+    stored = keys.find(ref_for(old.hex, KeyType.ADMIN_PUBLIC))
+    held = (pending_public, None if stored is None else stored.material())
+    return any(public is not None and key_derived_id(public) == new for public in held)
+
+
 def _check_proof(
     keys: KeyRepository, *, old: NodeId, new: NodeId, pending_public: bytes | None
 ) -> None:
@@ -453,7 +477,13 @@ def _renamed(refs: tuple[str, ...], renames: Mapping[str, str]) -> tuple[str, ..
 
 
 def renumber_rows(
-    nodes: NodeRepository, keys: KeyRepository, *, old: NodeId, new: NodeId, now: datetime
+    nodes: NodeRepository,
+    keys: KeyRepository,
+    *,
+    old: NodeId,
+    new: NodeId,
+    now: datetime,
+    derived: bool = True,
 ) -> Renumbered:
     """Move ``old``'s row, key rows and key references to ``new``, in memory only.
 
@@ -465,6 +495,8 @@ def renumber_rows(
         old: The id whose row moves.
         new: The id it moves to.
         now: The time recorded on every changed row, and in the note.
+        derived: Whether ``new`` is known to derive from the node's key,
+            for the note (see :func:`is_derived_id`).
 
     Returns:
         What was moved.
@@ -475,7 +507,7 @@ def renumber_rows(
     record = nodes.get(old)
     moved = _move_keys(keys, old=old, new=new)
     renames = dict(zip(_own_refs(old), _own_refs(new), strict=True))
-    note = renumber_note(old, until=now)
+    note = renumber_note(old, until=now, derived=derived)
     nodes.delete(old)
     nodes.upsert(
         record.with_updates(

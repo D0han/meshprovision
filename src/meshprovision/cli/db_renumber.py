@@ -36,6 +36,7 @@ from meshprovision.db.renumber import (
     Renumbered,
     check_renumber,
     derive_new_id,
+    is_derived_id,
     renumber_rows,
 )
 from meshprovision.db.schema import KeyType, ref_for
@@ -197,7 +198,14 @@ def db_renumber(
         )
         if not ctx.confirm(_question(old, new, derived), default=False):
             raise click.Abort()
-        moved = renumber_rows(db.nodes, db.keys, old=old, new=new, now=datetime.now(tz=UTC))
+        moved = renumber_rows(
+            db.nodes,
+            db.keys,
+            old=old,
+            new=new,
+            now=datetime.now(tz=UTC),
+            derived=is_derived_id(db.keys, old=old, new=new, pending_public=pending_public),
+        )
         db.db.save()
         # The headline first: whatever follows the save (and may warn) comes after it.
         ctx.success(f"Renumbered {old.display} to {new.display}.")

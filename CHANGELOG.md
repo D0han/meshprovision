@@ -960,6 +960,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- The note `mesh db renumber OLD NEW --force` adds to the row says
+  `(moved by hand with --force)` when `NEW` is not derived from a key `OLD`
+  is known to hold, not `(firmware 2.8 key-derived id)`.
 - `mesh provision` and `mesh adopt`, refusing a renumbered device by its
   recorded key, name `mesh db renumber OLD NEW` when `OLD` also has a
   pending keypair for another key: `mesh db renumber OLD` is refused then.
