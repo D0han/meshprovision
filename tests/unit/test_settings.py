@@ -56,6 +56,35 @@ def test_overrides_beat_both(tmp_path: Path) -> None:
     assert settings.contact == "d0hanzibi+fromoverride@gmail.com"
 
 
+def test_an_override_of_none_keeps_the_environments_value() -> None:
+    settings = load_settings(
+        environ={"MESHPROVISION_DB_PATH": "fleet.ods"},
+        overrides={"db_path": None},
+        search_dotenv=False,
+    )
+
+    assert settings.db_path == Path("fleet.ods")
+
+
+def test_spaces_around_an_environment_value_are_dropped() -> None:
+    settings = load_settings(
+        environ={
+            "MESHPROVISION_DB_PATH": "fleet.ods ",
+            "MESHPROVISION_TEMPLATE_PATH": " fleet.yaml",
+            "MESHPROVISION_CONTACT": " d0hanzibi+me@gmail.com ",
+        },
+        search_dotenv=False,
+    )
+
+    assert settings.db_path == Path("fleet.ods")
+    assert settings.template_path == Path("fleet.yaml")
+    assert settings.contact == "d0hanzibi+me@gmail.com"
+
+
+def test_a_log_level_given_directly_is_stripped_and_upper_cased() -> None:
+    assert Settings(log_level=" debug ").log_level == "DEBUG"
+
+
 def test_blank_value_treated_as_unset(tmp_path: Path) -> None:
     settings = load_settings(environ={"MESHPROVISION_CONTACT": "   "}, search_dotenv=False)
     assert settings.contact is None
@@ -280,6 +309,8 @@ def test_contact_problem_takes_the_domain_after_the_last_at_sign() -> None:
         "ops@examples.org",
         "ops@example.org.pl",
         "https://github.com/someone",
+        "https://mastodon.pl/@me",
+        "https://me@mesh-example.pl/x",
         "HTTPS://lorastats.pl/contact",
         "kontakt@xn--dz-fja.pl",
         "d0hanzibi+ops@gmail.com (Jan Kowalski)",
