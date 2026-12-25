@@ -410,3 +410,14 @@ def test_move_replaces_an_older_entry_of_the_new_id(tmp_path: Path) -> None:
 
     assert memo.move(_A, _B) == "Zachód"
     assert _memo(tmp_path, now).region_for(_B) == "Zachód"
+
+
+def test_move_is_seen_by_the_same_memo_that_already_read_the_file(tmp_path: Path) -> None:
+    """rs89 T7: its own copy of the entries follows."""
+    memo = _memo(tmp_path)
+    memo.remember(_A, "PL")
+    assert memo.region_for(_A) == "PL"
+
+    memo.move(_A, _B)
+
+    assert (memo.region_for(_A), memo.region_for(_B)) == (None, "PL")
