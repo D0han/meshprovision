@@ -26,6 +26,7 @@ outside the database and are moved by the caller after the save.
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from enum import StrEnum
@@ -49,6 +50,7 @@ __all__ = [
     "check_new_id",
     "check_renumber",
     "derive_new_id",
+    "former_ids",
     "renumber_note",
     "renumber_rows",
 ]
@@ -110,6 +112,28 @@ def renumber_note(old: NodeId, *, until: datetime) -> str:
     """
     day = until.astimezone(UTC).strftime("%Y-%m-%d")
     return f"node id was {old.display} until {day} (firmware 2.8 key-derived id)"
+
+
+_FORMER_ID_RE: Final[re.Pattern[str]] = re.compile(
+    r"\bnode id was !([0-9a-f]{8}) until (\d{4}-\d{2}-\d{2})\b"
+)
+"""How a :func:`renumber_note` reads in a ``notes`` cell."""
+
+
+def former_ids(notes: str) -> dict[str, str]:
+    """Read the ids a node had from the renumber notes in its ``notes`` cell.
+
+    Args:
+        notes: The cell's text.
+
+    Returns:
+        Each former hex id, with the last UTC day it was the node's
+        (``YYYY-MM-DD``).
+    """
+    former: dict[str, str] = {}
+    for node, day in _FORMER_ID_RE.findall(notes):
+        former[node] = max(day, former.get(node, day))
+    return former
 
 
 def append_note(notes: str, note: str) -> str:

@@ -325,3 +325,30 @@ def test_without_global_options_the_json_command_is_plain(
     assert [hint["command"] for hint in document["keys"]["renumber"]] == [
         f"mesh db renumber {_OLD.hex}"
     ]
+
+
+def test_after_a_forced_renumber_nothing_names_the_way_back(
+    runner: CliRunner,
+    env: dict[str, str],
+    seed_db: Callable[..., Path],
+    keypair: KeyPair,
+    mock_sources: Callable[..., respx.MockRouter],
+) -> None:
+    """rs89 L2: OLD's sightings with the recorded key are from before the move."""
+    old, new = key_derived_id(keypair.public), _OLD
+    seed_db(
+        nodes=[NodeRecord(node_id=old.hex, short_name="D0h4", management=ManagementMode.TEMPLATE)],
+        keys=list(KeyRecord.for_keypair(old.hex, keypair, origin=KeyOrigin.GENERATED)),
+    )
+    seed_move(env, old=new, new=old, public_key=keypair.public, old_heard=False)
+
+    moved = invoke(runner, ["db", "renumber", old.hex, new.hex, "--force", "--yes"], env)
+    listed = invoke(runner, ["db", "renumber", "--json"], env)
+    with mock_sources(nodes=_heard()):
+        status = json.loads(invoke(runner, ["status", "--json"], env).stdout)
+    health = json.loads(invoke(runner, ["health", "--no-fetch", "--json"], env).stdout)
+
+    assert moved.exit_code == 0, moved.stderr
+    assert json.loads(listed.stdout)["candidates"] == []
+    assert status["renumber"] == []
+    assert health["keys"]["renumber"] == []

@@ -960,6 +960,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- After `mesh db renumber OLD NEW --force`, `mesh db renumber` without
+  arguments, `mesh status` and `mesh health` no longer tell you to move the
+  row back: an id the row's notes say it had is a move only when it was
+  heard with the key after that day.
 - `mesh network keys`, `mesh health` and the mesh key check keep calling a
   key a *clone* when the other id has been quiet for a while: only the
   newest 168 hours of a sighting are kept, and once the busier id's older

@@ -7,7 +7,7 @@ import contextlib
 import hashlib
 import logging
 import time
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -22,6 +22,7 @@ from meshprovision.db import ods_write, pending_keys
 from meshprovision.db.keys import KeyRecord, KeyRepository
 from meshprovision.db.nodes import NodeRecord, NodeRepository
 from meshprovision.db.ods import OdsDatabase
+from meshprovision.db.renumber import renumber_note
 from meshprovision.db.schema import KeyType, ref_for
 from meshprovision.health import keys as health_keys
 from meshprovision.health.keys import fleet_key_summary, stored_key_moves
@@ -386,6 +387,37 @@ def test_the_fleet_key_summary_marks_what_the_guards_would_refuse(
 
     assert summary is not None
     assert [(move.new, move.refused) for move in summary.moves] == [(new, "nope")]
+
+
+@pytest.mark.parametrize(
+    ("days_ago", "listed"),
+    [
+        pytest.param(0, False, id="moved-away-today"),
+        pytest.param(2, True, id="heard-after-the-move"),
+    ],
+)
+def test_a_move_back_to_an_id_the_notes_name_needs_it_heard_since(
+    tmp_path: Path, empty_ods: Path, days_ago: int, listed: bool
+) -> None:
+    """rs89 L2: OLD's stored sightings from before a --force renumber are no move back."""
+    settings, new = _seed_move(tmp_path, empty_ods)
+    db = OdsDatabase(empty_ods)
+    db.load()
+    nodes = NodeRepository(db)
+    until = datetime.now(UTC) - timedelta(days=days_ago)
+    note = renumber_note(NodeId.from_hex(new), until=until)
+    nodes.upsert(nodes.get(_OURS).with_updates(notes=f"roof; {note}"), now=until)
+    db.save()
+
+    stored = stored_key_moves(settings, now=time.time())
+    summary, _ = fleet_key_summary(
+        settings, active=(_OURS,), fetch=False, client=_client(settings), now=time.time()
+    )
+
+    assert summary is not None
+    expected = [new] if listed else []
+    assert [move.new for move in stored.moves] == expected
+    assert [move.new for move in summary.moves] == expected
 
 
 def test_a_guard_check_failing_keeps_the_hint_unmarked(

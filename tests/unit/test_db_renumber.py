@@ -22,6 +22,7 @@ from meshprovision.db.renumber import (
     append_note,
     check_renumber,
     derive_new_id,
+    former_ids,
     renumber_note,
     renumber_rows,
 )
@@ -82,6 +83,21 @@ def test_renumber_note_takes_the_utc_day_of_a_local_time() -> None:
     local = datetime(2026, 12, 24, 23, 30, tzinfo=timezone(timedelta(hours=-5)))
 
     assert "until 2026-12-25 " in renumber_note(_OLD, until=local)
+
+
+def test_former_ids_reads_every_renumber_note_with_its_last_day() -> None:
+    first = renumber_note(_OLD, until=_NOW)
+    back = renumber_note(_THIRD, until=_NOW + timedelta(days=1))
+    again = renumber_note(_OLD, until=_NOW + timedelta(days=2))
+
+    assert former_ids("") == {}
+    assert former_ids("roof, was !deadbe01") == {}
+    assert former_ids(NOTE_SEPARATOR.join(("roof", first))) == {_OLD.hex: "2026-11-01"}
+    for notes in ((first, back, again), (again, back, first)):
+        assert former_ids(NOTE_SEPARATOR.join(notes)) == {
+            _OLD.hex: "2026-11-03",
+            _THIRD.hex: "2026-11-02",
+        }
 
 
 @pytest.mark.parametrize(

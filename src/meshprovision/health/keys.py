@@ -17,7 +17,9 @@ key-derived id (:func:`~meshprovision.network.keycheck.key_moves`). Each
 move, there and in the fleet key summary, is checked with the guards
 ``mesh db renumber OLD`` applies (:func:`renumber_refusal`, on the
 database already loaded for the fleet), so a hint never names a command
-that would be refused.
+that would be refused. A move back to an id the row's notes say it had,
+not heard since the day it left it, is dropped: after ``mesh db renumber
+OLD NEW --force`` the stored sightings of OLD are from before the move.
 
 Strictly read-only toward the database: the only files written are the
 network stores in the trusted cache directory (and none by the renumber
@@ -32,6 +34,7 @@ import dataclasses
 import logging
 from contextlib import nullcontext
 from dataclasses import dataclass, field
+from datetime import UTC, datetime
 from types import MappingProxyType
 from typing import TYPE_CHECKING
 
@@ -42,7 +45,7 @@ from meshprovision.db import pending_keys
 from meshprovision.db.keys import KeyRepository
 from meshprovision.db.nodes import NodeRepository
 from meshprovision.db.ods import OdsDatabase
-from meshprovision.db.renumber import check_renumber, derive_new_id
+from meshprovision.db.renumber import check_renumber, derive_new_id, former_ids
 from meshprovision.errors import DbError, SettingsError
 from meshprovision.health.history import DAY_SECONDS
 from meshprovision.network.keycheck import FleetKeySummary, KeyMove, key_moves, summarize_fleet
@@ -204,8 +207,9 @@ def renumber_refusal(
 def _guarded(
     moves: tuple[KeyMove, ...], db: OdsDatabase, settings: Settings
 ) -> tuple[KeyMove, ...]:
-    """Mark each move ``mesh db renumber OLD`` would refuse (see :func:`renumber_refusal`).
+    """Drop the moves already undone, and mark each one ``mesh db renumber OLD`` would refuse.
 
+    See :func:`_left_behind` and :func:`renumber_refusal`.
     A move whose check fails unexpectedly is kept unmarked (the command
     applies the guards itself): one node's failure never costs the others'
     hints, nor ``mesh health`` its whole key summary.
@@ -213,7 +217,25 @@ def _guarded(
     if not moves:
         return moves
     nodes, keys = NodeRepository(db), KeyRepository(db)
-    return tuple(_marked(move, nodes, keys, settings.db_path) for move in moves)
+    return tuple(
+        _marked(move, nodes, keys, settings.db_path)
+        for move in moves
+        if not _left_behind(move, nodes)
+    )
+
+
+def _left_behind(move: KeyMove, nodes: NodeRepository) -> bool:
+    """Tell whether ``move`` would only take a row back to an id it was moved away from.
+
+    The row's notes say it had the id until a day (see
+    :func:`~meshprovision.db.renumber.renumber_note`), and the id was not
+    heard with the key after that day.
+    """
+    record = nodes.find(NodeId.from_hex(move.old))
+    left = None if record is None else former_ids(record.notes).get(move.new)
+    if left is None:
+        return False
+    return datetime.fromtimestamp(move.last_heard, tz=UTC).strftime("%Y-%m-%d") <= left
 
 
 def _marked(move: KeyMove, nodes: NodeRepository, keys: KeyRepository, db_path: Path) -> KeyMove:

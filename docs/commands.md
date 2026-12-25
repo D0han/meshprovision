@@ -2146,7 +2146,9 @@ them with care:
   not heard at all, or only longer before, in any region (a clone looks the
   same: check the device). Each line ends with when and where the new id
   was last heard: `(!NEW last heard <time>, PL)`. Our node heard with the
-  key at the same time as the new id, or after it, is not listed. A move the
+  key at the same time as the new id, or after it, is not listed, nor is a
+  move back to an id the row's `notes` say it had (a `node id was !X until
+  <date>` entry), unless that id was heard with the key after that day. A move the
   guards below would refuse says why instead of naming the command.
   `Nothing to renumber.` otherwise, when the key data was read and every
   region of ours is fresh; a region of ours whose key data is over a week
