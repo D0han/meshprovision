@@ -960,6 +960,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Every directory made in the cache is owner-only, also the ones between
+  the cache directory and a region's: with a umask of 0 and a cache
+  directory made beforehand, `network/` was writable by every user.
 - `mesh db verify` names the severity of each group of problems once
   (`error: 1 problem(s) (error):`), and `mesh db renumber` on a database
   with no active nodes says only that, not a region name from the shared

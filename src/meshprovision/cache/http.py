@@ -82,7 +82,7 @@ from urllib.parse import urlencode
 import httpx
 
 from meshprovision.config.env_trust import directory_is_private
-from meshprovision.datasources.json_store import read_json, write_json
+from meshprovision.datasources.json_store import make_private_dirs, read_json, write_json
 from meshprovision.errors import (
     CacheError,
     HttpError,
@@ -1490,7 +1490,7 @@ class CachedHTTPClient:
         _sweep_stale_entry_temps(path)
         tmp = path.with_name(f"{path.name}.tmp-{os.getpid()}-{uuid.uuid4().hex}")
         try:
-            path.parent.mkdir(parents=True, exist_ok=True)
+            make_private_dirs(path.parent)
             fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL, _ENTRY_FILE_MODE)
             with os.fdopen(fd, "wb") as handle:
                 handle.write(json.dumps(entry).encode("utf-8"))

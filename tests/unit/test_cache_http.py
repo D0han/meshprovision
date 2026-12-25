@@ -1135,6 +1135,8 @@ def test_cache_root_is_owner_only_after_the_first_write(tmp_path: Path) -> None:
         os.umask(previous_umask)
 
     assert client.cache_dir.stat().st_mode & 0o777 == 0o700
+    shard = client.path_for_key(cache_key("GET", URL)).parent
+    assert shard.stat().st_mode & 0o777 == 0o700
 
 
 @respx.mock

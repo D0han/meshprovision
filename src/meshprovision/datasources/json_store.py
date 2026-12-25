@@ -25,7 +25,14 @@ from typing import TYPE_CHECKING, Any, Final
 if TYPE_CHECKING:
     from pathlib import Path
 
-__all__ = ["TEMP_MAX_AGE_SECONDS", "create_json", "read_json", "sweep_temps", "write_json"]
+__all__ = [
+    "TEMP_MAX_AGE_SECONDS",
+    "create_json",
+    "make_private_dirs",
+    "read_json",
+    "sweep_temps",
+    "write_json",
+]
 
 _logger = logging.getLogger(__name__)
 
@@ -40,6 +47,24 @@ process's write in progress."""
 
 _TEMP_RE: Final[re.Pattern[str]] = re.compile(r"\.json\.tmp-[0-9]+-[0-9a-f]{32}\Z")
 """The name :func:`write_json` and :func:`create_json` give a temp file."""
+
+
+def make_private_dirs(directory: Path) -> None:
+    """Create ``directory`` and every missing parent, each owner-only.
+
+    ``Path.mkdir(mode=..., parents=True)`` gives the mode to the last
+    directory only: with a umask of 0 the ones between would be writable by
+    everyone. A directory that exists is left as it is.
+
+    Args:
+        directory: The directory.
+
+    Raises:
+        OSError: If one cannot be created, or something else is in its place.
+    """
+    if not directory.parent.is_dir():
+        make_private_dirs(directory.parent)
+    directory.mkdir(mode=_DIR_MODE, exist_ok=True)
 
 
 def read_json(path: Path, *, max_bytes: int, what: str) -> Any:
@@ -75,8 +100,8 @@ def read_json(path: Path, *, max_bytes: int, what: str) -> Any:
 def write_json(path: Path, document: object, *, what: str) -> bool:
     """Replace ``path`` with ``document`` as JSON, atomically; never raises.
 
-    The parent directory is created owner-only when missing, the file
-    owner-only.
+    Missing parent directories are created owner-only
+    (:func:`make_private_dirs`), the file owner-only.
 
     Args:
         path: The file.
@@ -90,7 +115,7 @@ def write_json(path: Path, document: object, *, what: str) -> bool:
     """
     tmp = path.with_name(f"{path.name}.tmp-{os.getpid()}-{uuid.uuid4().hex}")
     try:
-        path.parent.mkdir(mode=_DIR_MODE, parents=True, exist_ok=True)
+        make_private_dirs(path.parent)
         fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL, _FILE_MODE)
         with os.fdopen(fd, "wb") as handle:
             handle.write(json.dumps(document).encode("utf-8"))
@@ -125,7 +150,7 @@ def create_json(path: Path, document: object, *, what: str) -> bool | None:
     raw = json.dumps(document).encode("utf-8")
     tmp = path.with_name(f"{path.name}.tmp-{os.getpid()}-{uuid.uuid4().hex}")
     try:
-        path.parent.mkdir(mode=_DIR_MODE, parents=True, exist_ok=True)
+        make_private_dirs(path.parent)
         fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL, _FILE_MODE)
         with os.fdopen(fd, "wb") as handle:
             handle.write(raw)

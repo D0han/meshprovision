@@ -49,7 +49,12 @@ from datetime import UTC, datetime
 from types import MappingProxyType
 from typing import TYPE_CHECKING, Final
 
-from meshprovision.datasources.json_store import read_json, sweep_temps, write_json
+from meshprovision.datasources.json_store import (
+    make_private_dirs,
+    read_json,
+    sweep_temps,
+    write_json,
+)
 from meshprovision.db.locking import try_lock
 from meshprovision.health.history import (
     DAY_SECONDS,
@@ -324,7 +329,7 @@ class RegionStore:
         """
         directory = self.path_for(region)
         with contextlib.suppress(OSError):
-            directory.mkdir(mode=0o700, parents=True, exist_ok=True)
+            make_private_dirs(directory)
         return try_lock(directory / FETCH_LOCK_FILENAME)
 
     def learned_relays(self, region: str) -> Mapping[int, LearnedRelay]:
