@@ -441,6 +441,20 @@ def test_confirmed_hints_come_first_and_a_hidden_doubt_is_said() -> None:
     )
 
 
+def test_one_doubtful_move_among_the_hidden_is_enough_to_say_so() -> None:
+    """r89-check C3: the rest is one sure move and one a clone could explain."""
+    moves = _numbered(MOVE_HINTS_SHOWN + 2)
+    moves[1] = dataclasses.replace(moves[1], confirmed=False)
+
+    lines = move_lines(moves, {})
+
+    assert lines == (
+        *(move_hint(moves[n], None) for n in (0, 2, 3)),
+        "2 more node(s) on their firmware 2.8 id, some possibly clones: `mesh db renumber` "
+        "lists them",
+    )
+
+
 def test_an_unconfirmed_hint_that_is_shown_casts_no_doubt_on_the_hidden() -> None:
     moves = _numbered(MOVE_HINTS_SHOWN)
     doubtful = [dataclasses.replace(moves[0], confirmed=False), *moves[1:]]
