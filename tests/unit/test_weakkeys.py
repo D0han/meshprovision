@@ -217,9 +217,10 @@ def test_public_blocklist_entry_matches_with_either_bit_255() -> None:
     public = generate_keypair().public
     flipped = public[:-1] + bytes([public[-1] ^ 0x80])
 
-    result = audit_public_key(flipped, known_bad=frozenset({public}))
+    for key, listed in ((flipped, public), (public, flipped)):
+        result = audit_public_key(key, known_bad=frozenset({listed}))
 
-    assert WeakKeyCheck.BLOCKLIST in {f.check for f in result.findings}
+        assert WeakKeyCheck.BLOCKLIST in {f.check for f in result.findings}
 
 
 # ---------------------------------------------------------------------------
@@ -439,6 +440,34 @@ def test_is_monotonic_run() -> None:
     assert is_monotonic_run(bytes([1, 5, 2, 9] * 8)) is False
 
 
+def test_a_repeated_byte_is_no_monotonic_run() -> None:
+    """rs89 T3: a delta of 0 is the repeated-byte check's alone."""
+    raw = b"\x07" * 32
+
+    assert is_monotonic_run(raw) is False
+    found = {f.check for f in audit_public_key(raw, known_bad=frozenset()).findings}
+    assert WeakKeyCheck.REPEATED_BYTE in found
+    assert WeakKeyCheck.MONOTONIC not in found
+
+
+def test_findings_are_sorted_critical_first_then_by_check_name() -> None:
+    """rs89 T2: neither the severity alone nor the name alone."""
+    mixed = audit_node(public=b"\x07" * 32, firmware_version="unknown", known_bad=frozenset())
+    critical = audit_public_key(bytes(32), known_bad=frozenset())
+
+    assert [(f.severity.value, f.check.value) for f in mixed.findings] == [
+        ("critical", "repeated_byte"),
+        ("warning", "firmware_window"),
+        ("warning", "low_entropy"),
+    ]
+    assert [(f.severity.value, f.check.value) for f in critical.findings] == [
+        ("critical", "all_zero"),
+        ("critical", "low_entropy"),
+        ("critical", "repeated_byte"),
+        ("critical", "small_order"),
+    ]
+
+
 def test_is_monotonic_run_rejects_non_unit_step_arithmetic_progression() -> None:
     """A uniform step other than +-1 must not be flagged monotonic.
 
@@ -593,6 +622,18 @@ def test_low_entropy_severity_at_exact_hamming_boundary_is_still_warning() -> No
     assert len(set(at_max)) < MIN_DISTINCT_BYTES
     assert is_low_entropy(at_max) is True
     assert _low_entropy_finding(at_max).severity == "warning"
+
+
+@pytest.mark.parametrize("weight", [LOW_HAMMING_MIN, LOW_HAMMING_MAX])
+def test_low_entropy_at_a_hamming_limit_blames_the_distinct_bytes(weight: int) -> None:
+    """rs89 T5: the reason follows the severity's bounds, and the detail has both numbers."""
+    raw = bytes([0xFF] * (weight // 8)) + bytes(32 - weight // 8)
+
+    finding = _low_entropy_finding(raw)
+
+    assert finding.severity == "warning"
+    assert "abnormally few distinct byte values" in finding.reason
+    assert finding.detail == f"hamming_weight={weight}, distinct_bytes=2"
 
 
 def test_is_low_entropy_false_exactly_on_hamming_limits() -> None:
