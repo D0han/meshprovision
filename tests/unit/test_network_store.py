@@ -364,6 +364,31 @@ def test_a_store_that_cannot_be_written_never_raises(tmp_path: Path) -> None:
     assert store.state(_REGION) == RegionState()
 
 
+@pytest.mark.parametrize("failing", [0, 1])
+def test_one_day_that_cannot_be_written_leaves_the_update_unrecorded(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, failing: int
+) -> None:
+    store = _store(tmp_path)
+    hours = [_bucket(_HOUR - 24 * HOUR_SECONDS), _bucket(_HOUR)]
+    real_write_json = store_module.write_json
+    days: list[str] = []
+
+    def _write(path: Path, document: object, *, what: str) -> bool:
+        if path.name[:4].isdigit():
+            days.append(path.name)
+            if len(days) - 1 == failing:
+                return False
+        return real_write_json(path, document, what=what)
+
+    monkeypatch.setattr(store_module, "write_json", _write)
+
+    assert store.update(_REGION, hours, fetched_at=NOW) is False
+
+    assert len(days) == 2  # the other day is still stored
+    assert store.load(_REGION, start=0) == (hours[1 - failing],)
+    assert store.state(_REGION) == RegionState()
+
+
 def _resolution(byte: int, node: str | None, confidence: Confidence) -> Resolution:
     return Resolution(byte, confidence, node)
 

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import contextlib
 import os
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
@@ -566,38 +566,53 @@ def test_an_unwritable_store_is_not_fetched_and_says_why(tmp_path: Path) -> None
     assert not list(network.rglob("*.probe"))
 
 
-def test_a_fetch_that_could_not_be_recorded_is_logged(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
-) -> None:
-    refresher, _, store, _ = _setup(tmp_path)
-    monkeypatch.setattr(store, "update", lambda *_a, **_k: False)
+def _fail_writes_of(monkeypatch: pytest.MonkeyPatch, failing: Callable[[str], bool]) -> None:
+    """Make the store's writes of the files ``failing`` names fail, as on a full disk."""
+    real_write_json = store_module.write_json
 
-    with caplog.at_level("WARNING"):
-        refresher.refresh(["Zachód"])
+    def _write(path: Path, document: object, *, what: str) -> bool:
+        return not failing(path.name) and real_write_json(path, document, what=what)
 
-    assert "could not record the Zachód fetch" in caplog.text
+    monkeypatch.setattr(store_module, "write_json", _write)
+
+
+def _assert_traffic_unrecorded(outcome: NetworkRefresh, store: RegionStore) -> None:
+    assert outcome.refreshed == ()
+    (failure,) = outcome.failures
+    assert failure.region == "Zachód"
+    assert "traffic data" in failure.message
+    assert "not recorded" in failure.message
+    assert str(store.path_for("Zachód")) in failure.message
+    assert failure.hint is not None
+    assert store.state("Zachód") == RegionState()
 
 
 def test_a_state_file_that_cannot_be_written_is_reported_as_not_recorded(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """rs72 T4: the day files and the probe are written; only state.json fails."""
     refresher, _, store, _ = _setup(tmp_path)
-    real_write_json = store_module.write_json
+    _fail_writes_of(monkeypatch, lambda name: name == "state.json")
 
-    def _fail_state(path: Path, document: object, *, what: str) -> bool:
-        if path.name == "state.json":
-            return False
-        return real_write_json(path, document, what=what)
+    _assert_traffic_unrecorded(refresher.refresh(["Zachód"]), store)
 
-    monkeypatch.setattr(store_module, "write_json", _fail_state)
 
-    with caplog.at_level("WARNING"):
-        outcome = refresher.refresh(["Zachód"])
+def test_a_day_file_that_cannot_be_written_leaves_the_fetch_unrecorded(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """rs91 L91-2: the probe and state.json fit on a nearly full disk, the day files do not."""
+    refresher, feed, store, now = _setup(tmp_path, node_lists=False)
+    with monkeypatch.context() as patch:
+        _fail_writes_of(patch, lambda name: name[:4].isdigit())
+        _assert_traffic_unrecorded(refresher.refresh(["Zachód"]), store)
+    assert store.load("Zachód", start=0) == ()
 
-    assert outcome.refreshed == ("Zachód",)
-    assert store.state("Zachód").fetched_at is None
-    assert "could not record the Zachód fetch" in caplog.text
+    now[0] += 60
+    assert refresher.refresh(["Zachód"]).refreshed == ("Zachód",)
+
+    # The whole window was asked for again, and is stored now.
+    assert feed.calls == [("raw", "Zachód", None), ("raw", "Zachód", None)]
+    assert store.load("Zachód", start=0) != ()
 
 
 def test_a_writable_store_leaves_no_probe_behind(tmp_path: Path) -> None:

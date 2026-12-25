@@ -271,16 +271,18 @@ class RegionStore:
                 replaced, so it cannot void the request budget.
 
         Returns:
-            Whether the fetch was recorded: ``False`` when the state file
-            could not be written, so the request budget does not see it.
+            Whether the fetch was recorded: ``False`` when a day file or the
+            state file could not be written. The state file is then left as
+            it was, so the next refresh asks for the same hours again.
         """
         now = self._clock()
         by_day: defaultdict[str, list[RegionHour]] = defaultdict(list)
         for bucket in prune(hours, now=now):
             by_day[_day_of(bucket.hour)].append(bucket)
+        stored = True
         for day, new in sorted(by_day.items()):
             merged = prune(merge(self._read_day(region, day), new), now=now)
-            self._write_day(region, day, merged)
+            stored = self._write_day(region, day, merged) and stored
         previous = self.state(region).fetched_at
         if previous is not None and previous <= now + FUTURE_SKEW_SECONDS:
             fetched_at = max(previous, fetched_at)
@@ -289,7 +291,8 @@ class RegionStore:
             "region": region,
             "fetched_at": fetched_at,
         }
-        recorded = write_json(self.path_for(region) / _STATE_FILENAME, state, what=_WHAT)
+        # Recorded only with every day stored: a recorded fetch is not asked for again.
+        recorded = stored and write_json(self.path_for(region) / _STATE_FILENAME, state, what=_WHAT)
         self._sweep(now)
         return recorded
 
@@ -411,13 +414,17 @@ class RegionStore:
         }
         return tuple(hours[hour] for hour in sorted(hours))
 
-    def _write_day(self, region: str, day: str, hours: tuple[RegionHour, ...]) -> None:
-        """Write one day file, dropping its oldest hours until it fits :data:`DAY_MAX_BYTES`."""
+    def _write_day(self, region: str, day: str, hours: tuple[RegionHour, ...]) -> bool:
+        """Write one day file, dropping its oldest hours until it fits :data:`DAY_MAX_BYTES`.
+
+        Returns:
+            Whether the file was written.
+        """
         document = _day_document(region, day, hours)
         while len(json.dumps(document).encode("utf-8")) > DAY_MAX_BYTES and hours:
             hours = hours[1:]
             document = _day_document(region, day, hours)
-        write_json(self.path_for(region) / f"{day}.json", document, what=_WHAT)
+        return write_json(self.path_for(region) / f"{day}.json", document, what=_WHAT)
 
     def _sweep(self, now: float) -> None:
         """Delete expired day files, then the oldest beyond the bounds, then dead regions.

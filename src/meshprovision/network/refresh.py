@@ -281,8 +281,8 @@ class RegionRefresher:
                             refreshed.append(region)
                         else:
                             nodes[region] = self._feed.nodes(region)
-                    except _KeysNotRecordedError:
-                        failures.append(self._keys_unrecorded(region))
+                    except _NotRecordedError as exc:
+                        failures.append(self._unrecorded(region, exc.what))
                     except DataSourceError as exc:
                         failures.append(RegionFailure(region, exc.message, exc.hint))
                         down = _tripped(exc, region)
@@ -319,11 +319,11 @@ class RegionRefresher:
             "and has free space.",
         )
 
-    def _keys_unrecorded(self, region: str) -> RegionFailure:
-        """Report a region whose fetched key sightings could not be written."""
+    def _unrecorded(self, region: str, what: str) -> RegionFailure:
+        """Report a region whose fetched key sightings or traffic could not be written."""
         return RegionFailure(
             region,
-            f"Could not write the key data to {self._store.path_for(region)}; the fetch was "
+            f"Could not write the {what} to {self._store.path_for(region)}; the fetch was "
             "not recorded, so the next run asks for it again.",
             hint="Check that the cache directory (MESHPROVISION_CACHE_DIR) is writable "
             "and has free space.",
@@ -350,8 +350,8 @@ class RegionRefresher:
 
         Raises:
             meshprovision.errors.DataSourceError: If the request fails.
-            _KeysNotRecordedError: If the key sightings could not be
-                written; the fetch is then not recorded either.
+            _NotRecordedError: If the key sightings or the traffic could
+                not be written; the fetch is then not recorded either.
         """
         now = self._clock()
         previous = self._store.state(region).fetched_at
@@ -375,13 +375,9 @@ class RegionRefresher:
         # Keys first: a fetch recorded without its keys would read as fresh
         # for a week with its sightings lost.
         if not self._keys.update(region, observe(parsed.keys, self._known_bad)):
-            raise _KeysNotRecordedError
+            raise _NotRecordedError("key data")
         if not self._store.update(region, hours, fetched_at=now):
-            _logger.warning(
-                "could not record the %s fetch in %s; the next run will fetch it again",
-                region,
-                self._store.path_for(region),
-            )
+            raise _NotRecordedError("traffic data")
         _logger.info(
             "lorastats: %d reception(s) in %s, %d row(s) skipped",
             len(parsed.receptions),
@@ -391,8 +387,21 @@ class RegionRefresher:
         return parsed.skipped
 
 
-class _KeysNotRecordedError(Exception):
-    """A fetch's key sightings could not be written (see :meth:`RegionRefresher._fetch`)."""
+class _NotRecordedError(Exception):
+    """Part of a fetch could not be written (see :meth:`RegionRefresher._fetch`).
+
+    Attributes:
+        what: The part, as the failure names it.
+    """
+
+    def __init__(self, what: str) -> None:
+        """Record which part it was.
+
+        Args:
+            what: The part, as the failure names it.
+        """
+        super().__init__(what)
+        self.what = what
 
 
 def _narrower_since(since: int | None, now: float) -> int | None:

@@ -960,6 +960,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- `mesh network` says so when a day of fetched traffic could not be written
+  (a full disk) and leaves the fetch unrecorded, so the next run asks for
+  those hours again. Before, the fetch counted as done and the hours stayed
+  missing without a message.
 - `mesh provision` interrupted (Ctrl-C, SIGTERM, SIGHUP) just before or
   while the settings transaction is committed sends the commit once more
   before it exits 130, and says whether it went out; when it did not, or
