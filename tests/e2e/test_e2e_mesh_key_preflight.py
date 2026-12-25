@@ -519,6 +519,25 @@ def test_adopt_with_no_fetch_asks_nothing(
     ]
 
 
+def test_adopt_keeps_the_stale_note_beside_a_clone_finding(
+    runner: CliRunner, env: dict[str, str], bus: DeviceBus, seed_db: Callable[..., Path]
+) -> None:
+    """r89-check C4: a finding does not hide how old its data is, in the JSON either."""
+    _fleet_in_pl(env, seed_db)
+    _, key = _keyed_device(bus)
+    _seed(env, _NODE, fingerprint(key, chars=16), fetched_ago=9 * _DAY)
+
+    result = invoke(runner, ["adopt", *_PORT, "--yes", "--no-fetch", "--json"], env)
+
+    assert result.exit_code == 0, result.output
+    document = json.loads(result.stdout)
+    note = "PL key data is 9 days old (--no-fetch); a clone heard since then is not seen"
+    assert document["mesh_key_check"]["verdict"] == "clone"
+    assert document["mesh_key_check"]["notes"] == [note]
+    assert note in document["warnings"]
+    _no_key_leaks(result, key)
+
+
 def test_adopt_fetches_a_stale_region_once(
     runner: CliRunner, env: dict[str, str], bus: DeviceBus, seed_db: Callable[..., Path]
 ) -> None:
