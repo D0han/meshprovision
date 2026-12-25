@@ -354,7 +354,8 @@ def db_backup(
         return
 
     if not path.is_file():
-        raise AtomicWriteError(f"Nothing to back up: {path} does not exist.", path=str(path))
+        reason = "is not a regular file" if path.exists() else "does not exist"
+        raise AtomicWriteError(f"Nothing to back up: {path} {reason}.", path=str(path))
 
     # Pruned only once the copy is known to load: a broken database backed up
     # by cron must not push the last good backups out.

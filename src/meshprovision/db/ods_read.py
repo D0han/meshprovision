@@ -24,6 +24,7 @@ from __future__ import annotations
 
 import io
 import os
+import stat
 import xml.parsers.expat
 import xml.sax
 import xml.sax.handler
@@ -369,6 +370,30 @@ def _read_sheet(name: str, table_elem: Any, width: int | None = None) -> SheetDa
     return SheetData(name=name, header=header, rows=tuple(data_rows))
 
 
+def not_a_regular_file(path: Path) -> DbReadError:
+    """Build the error for a database path naming a FIFO, a device or a socket.
+
+    Args:
+        path: The database path, as configured.
+
+    Returns:
+        The error to raise. Its hint names no ``mesh init``: something is there.
+    """
+    return DbReadError(
+        f"Node database is not a regular file: {path}",
+        hint="Point --db-path or MESHPROVISION_DB_PATH at the .ods file itself.",
+    )
+
+
+def _is_special_file(path: Path) -> bool:
+    """Report whether ``path`` is there but neither a file nor a directory."""
+    try:
+        mode = path.stat().st_mode
+    except OSError:
+        return False  # opening it reports the reason
+    return not (stat.S_ISREG(mode) or stat.S_ISDIR(mode))
+
+
 def read_db_file(path: Path) -> tuple[bytes, os.stat_result]:
     """Read a database file's bytes and stat in one shot, off the same fd.
 
@@ -385,10 +410,13 @@ def read_db_file(path: Path) -> tuple[bytes, os.stat_result]:
         The file's raw bytes and its ``fstat`` result at read time.
 
     Raises:
-        DbReadError: If ``path`` cannot be opened or read (permissions,
-            I/O) -- distinct from a file that reads fine but is not
+        DbReadError: If ``path`` is not a regular file (opening a FIFO
+            would wait for a writer), or cannot be opened or read
+            (permissions, I/O) -- distinct from a file that reads fine but is not
             valid ODF content, which :func:`read_raw` reports instead.
     """
+    if _is_special_file(path):
+        raise not_a_regular_file(path)
     try:
         with path.open("rb") as fh:
             stat_result = os.fstat(fh.fileno())

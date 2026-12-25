@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -57,6 +58,20 @@ def test_template_validate_missing_file_exits_two(
     assert f"Run `mesh init` to create a starter template at {missing}" in result.stderr
     assert "--template-path or MESHPROVISION_TEMPLATE_PATH" in result.stderr
     assert "src/meshprovision/examples" not in result.stderr
+
+
+def test_template_validate_names_a_fifo_as_one(
+    runner: CliRunner, env: dict[str, str], tmp_path: Path
+) -> None:
+    fifo = tmp_path / "fifo.yaml"
+    os.mkfifo(fifo)
+    env["MESHPROVISION_TEMPLATE_PATH"] = str(fifo)
+
+    result = invoke(runner, ["template", "validate"], env)
+
+    assert result.exit_code == 2
+    assert f"Template is not a regular file: {fifo}" in " ".join(result.stderr.split())
+    assert "mesh init" not in result.stderr
 
 
 def test_template_validate_malformed_yaml_exits_two(

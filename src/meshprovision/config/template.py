@@ -685,8 +685,8 @@ def load_template(path: Path | str) -> TemplateConfig:
 
     Raises:
         TemplateValidationError: If the path's leading ``~user`` cannot
-            be expanded, the file does not exist, is not
-            UTF-8, is not valid YAML, its top level is not a mapping, or
+            be expanded, the file does not exist, is not a regular
+            file or not UTF-8, is not valid YAML, its top level is not a mapping, or
             its contents fail :class:`TemplateConfig` validation.
         MeshprovisionError: Any structured error a
             :class:`TemplateConfig` validator raised directly (for
@@ -702,6 +702,14 @@ def load_template(path: Path | str) -> TemplateConfig:
             hint="Use an absolute path or ~/ in --template-path or MESHPROVISION_TEMPLATE_PATH.",
         ) from exc
     if not resolved.is_file():
+        if resolved.exists():
+            raise TemplateValidationError(
+                f"Template is not a regular file: {resolved}",
+                field=None,
+                hint=(
+                    "Point --template-path or MESHPROVISION_TEMPLATE_PATH at the YAML file itself."
+                ),
+            )
         raise TemplateValidationError(
             f"Template file not found: {resolved}",
             field=None,

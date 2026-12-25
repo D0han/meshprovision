@@ -24,6 +24,8 @@ cannot pass for a reason unrelated to the lock actually working.
 
 from __future__ import annotations
 
+import os
+import stat
 from pathlib import Path
 
 import pytest
@@ -200,6 +202,23 @@ def test_a_directory_at_the_database_path_says_so(tmp_path: Path, kwargs: dict[s
         _open(tmp_path, **kwargs)
     assert info.value.hint is not None
     assert "MESHPROVISION_DB_PATH" in info.value.hint
+
+
+@pytest.mark.parametrize("kwargs", [{}, {"for_write": True}, {"must_exist": False}])
+def test_a_fifo_at_the_database_path_is_named_and_left_alone(
+    tmp_path: Path, kwargs: dict[str, bool]
+) -> None:
+    """It said "not found, run mesh init"; with ``must_exist=False`` it was replaced."""
+    fifo = tmp_path / "nodes.ods"
+    os.mkfifo(fifo)
+
+    with pytest.raises(DbReadError, match="Node database is not a regular file") as info:
+        _open(fifo, **kwargs)
+
+    assert info.value.hint is not None
+    assert "MESHPROVISION_DB_PATH" in info.value.hint
+    assert "mesh init" not in info.value.hint
+    assert stat.S_ISFIFO(fifo.stat().st_mode)
 
 
 def test_a_missing_database_still_says_run_mesh_init(tmp_path: Path) -> None:

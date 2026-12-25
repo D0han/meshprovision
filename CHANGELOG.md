@@ -960,6 +960,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- A `--db-path` or `--template-path` naming something that is there but not
+  a regular file (a FIFO, a device) is refused as that, not as "not found"
+  with a `mesh init` to run. `mesh status` and `mesh health` no longer wait
+  for ever on a FIFO.
 - `mesh status --watch` giving up after three failed polls says so, not
   `retrying in ...`, and says it keeps the last report only when there is
   one.

@@ -672,20 +672,20 @@ def database_not_found(path: Path) -> SchemaError:
 def database_file_present(path: Path) -> bool:
     """Report whether the node database file exists, refusing what cannot be one.
 
-    Unlike :meth:`Path.is_file`, a directory at ``path`` or a parent the
-    user cannot search is reported as such, rather than as "not found,
-    run mesh init" or a bare :class:`PermissionError`.
+    Unlike :meth:`Path.is_file`, a directory or special file at ``path``,
+    or a parent the user cannot search, is reported as such, rather than
+    as "not found, run mesh init" or a bare :class:`PermissionError`.
 
     Args:
         path: The database path, as configured.
 
     Returns:
-        ``True`` for a regular file; ``False`` when nothing is there (or
-        something that is neither a file nor a directory, as before).
+        ``True`` for a regular file; ``False`` when nothing is there.
 
     Raises:
-        DbReadError: If ``path`` is a directory, or cannot be examined
-            for any reason other than being absent.
+        DbReadError: If ``path`` is a directory or another thing that is
+            not a regular file (a FIFO, a device), or cannot be examined for
+            any reason other than being absent.
     """
     try:
         mode = path.stat().st_mode
@@ -698,7 +698,9 @@ def database_file_present(path: Path) -> bool:
             f"Node database path is a directory, not a file: {path}",
             hint="Point --db-path or MESHPROVISION_DB_PATH at the .ods file itself.",
         )
-    return stat.S_ISREG(mode)
+    if not stat.S_ISREG(mode):
+        raise ods_read.not_a_regular_file(path)
+    return True
 
 
 def _read_and_parse(path: Path) -> tuple[LoadedDatabase, bytes, os.stat_result]:

@@ -6,6 +6,7 @@ import errno
 import json
 import os
 import shutil
+import stat
 import zipfile
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -1495,3 +1496,23 @@ def test_a_directory_at_the_database_path_is_named_as_one(
     assert result.exit_code == ExitCode.DB
     assert f"Node database path is a directory, not a file: {tmp_path}" in result.stderr
     assert "mesh init" not in result.stderr
+
+
+@pytest.mark.parametrize(
+    "args",
+    [["db", "list"], ["db", "backup"], ["status"], ["health", "--no-fetch"], ["network", "keys"]],
+    ids=lambda args: " ".join(args),
+)
+def test_a_special_file_at_the_database_path_is_named_as_one(
+    runner: CliRunner, env: dict[str, str], tmp_path: Path, args: list[str]
+) -> None:
+    """A socket stands for any of them: opening one fails, where a FIFO would wait for ever."""
+    special = tmp_path / "nodes.ods"
+    os.mknod(special, stat.S_IFSOCK | 0o600)
+
+    result = invoke(runner, args, {**env, "MESHPROVISION_DB_PATH": str(special)})
+
+    assert result.exit_code == ExitCode.DB
+    assert "is not a regular file" in result.stderr
+    assert "mesh init" not in result.stderr
+    assert "does not exist" not in result.stderr
