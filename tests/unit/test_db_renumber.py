@@ -481,8 +481,10 @@ def test_derive_new_id_refuses_a_pending_keypair_deriving_another_id_naming_both
     assert f"recorded key derives {recorded.display}" in error.message
     assert f"derives {other.display}" in error.message
     assert error.hint is not None
-    assert f"`mesh db renumber {_OLD.hex} {recorded.hex}`" in error.hint
-    assert f"`mesh db renumber {_OLD.hex} {other.hex}`" in error.hint
+    assert error.hint == (
+        f"Name the id the device now reports: `mesh db renumber {_OLD.hex} {recorded.hex}` "
+        f"or `mesh db renumber {_OLD.hex} {other.hex}`."
+    )
 
 
 def test_derive_new_id_at_its_own_key_derived_id_never_hints_renumbering_to_itself(
@@ -500,9 +502,11 @@ def test_derive_new_id_at_its_own_key_derived_id_never_hints_renumbering_to_itse
     error = _not_derived(nodes, keys, old=at_key, pending_public=pending_public)
 
     assert error.hint is not None
-    assert f"`mesh db renumber {at_key.hex} {at_key.hex}`" not in error.hint
-    assert f"`mesh db renumber {at_key.hex} {pending.hex}`" in error.hint
-    assert "mesh provision" in error.hint
+    assert error.hint == (
+        f"If the device now reports {pending.display}: `mesh db renumber {at_key.hex} "
+        f"{pending.hex}`. If it is still at {at_key.display}, run `mesh provision` on it, "
+        "which recovers or clears the pending keypair."
+    )
 
 
 def test_derive_new_id_at_its_pending_keypairs_id_names_provision_and_no_renumber(
