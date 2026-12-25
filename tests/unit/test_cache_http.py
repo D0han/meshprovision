@@ -662,6 +662,22 @@ def test_https_downgrade_hint_names_target_without_query(tmp_path: Path) -> None
 
 
 @respx.mock
+def test_an_http_to_http_redirect_is_followed(tmp_path: Path) -> None:
+    """Only a downgrade is refused: a plain HTTP request had no HTTPS to lose."""
+    source = "http://example.invalid/data.json"
+    respx.get(source).mock(
+        return_value=httpx.Response(302, headers={"Location": "http://example.invalid/moved"})
+    )
+    moved = respx.get("http://example.invalid/moved").mock(
+        return_value=httpx.Response(200, json={"a": 1})
+    )
+    client = _make_client(tmp_path, now=[0.0])
+
+    assert client.get(source).json() == {"a": 1}
+    assert moved.call_count == 1
+
+
+@respx.mock
 def test_relative_same_host_redirect_is_followed(tmp_path: Path) -> None:
     respx.get(URL).mock(return_value=httpx.Response(301, headers={"Location": "/moved.json"}))
     moved = respx.get("https://example.invalid/moved.json").mock(
@@ -1027,9 +1043,11 @@ def test_corrupt_entry_is_a_miss_and_unlinked(tmp_path: Path) -> None:
     path = client.path_for_key(key)
     path.write_bytes(b"not valid json{{{")
 
-    response = client.get(URL)
+    # Not stored again, so the file is gone only if the read removed it.
+    response = client.get(URL, store=False)
     assert response.from_cache is False
     assert route.call_count == 2
+    assert not path.exists()
 
 
 @respx.mock
@@ -1045,9 +1063,10 @@ def test_version_bump_is_treated_as_miss(tmp_path: Path) -> None:
     entry["version"] = 999
     path.write_text(json.dumps(entry))
 
-    response = client.get(URL)
+    response = client.get(URL, store=False)
     assert response.from_cache is False
     assert route.call_count == 2
+    assert not path.exists()
 
 
 _NOW = 1_700_000_000.0
