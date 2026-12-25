@@ -803,8 +803,9 @@ def load_template_text(text: str, *, source: str = "<string>") -> TemplateConfig
     Raises:
         TemplateValidationError: If ``text`` is empty or comments-only
             (a YAML document that parses to ``None``), is not valid
-            YAML (a mapping that repeats a key, an alias, or nesting too
-            deep for the parser included), its top level
+            YAML (a mapping that repeats a key, an alias, nesting too
+            deep for the parser, or a value PyYAML cannot construct
+            included), its top level
             is not a mapping, or its contents fail
             :class:`TemplateConfig` validation. An empty document is
             rejected rather than silently treated as ``{}``, since that
@@ -822,6 +823,17 @@ def load_template_text(text: str, *, source: str = "<string>") -> TemplateConfig
     except RecursionError as exc:
         raise TemplateValidationError(
             f"{source} is not valid YAML: nested too deeply.", field=None
+        ) from exc
+    except ValueError as exc:
+        # A scalar PyYAML resolved but cannot construct: a date such as
+        # 2026-13-45, or an integer with too many digits.
+        raise TemplateValidationError(
+            f"{source} is not valid YAML: a value cannot be read ({exc}).", field=None
+        ) from exc
+    except (LookupError, AttributeError) as exc:
+        # What PyYAML raises for a value its explicit tag cannot hold (`!!bool foo`).
+        raise TemplateValidationError(
+            f"{source} is not valid YAML: a value does not fit its !! tag.", field=None
         ) from exc
 
     if data is None:

@@ -80,12 +80,17 @@ def test_expected_interval_overrides_every_node(
     assert [node["modem_preset"] for node in nodes] == ["SHORT_FAST", None]
 
 
+@pytest.mark.parametrize(
+    "text",
+    ["device: [unclosed\n", "version: 1\nlong_name_pattern: 2026-13-45\n"],
+    ids=["syntax", "impossible-date"],
+)
 def test_an_unloadable_template_is_skipped_with_a_warning(
-    runner: CliRunner, env: dict[str, str], seed_db: Callable[..., Path], tmp_path: Path
+    runner: CliRunner, env: dict[str, str], seed_db: Callable[..., Path], tmp_path: Path, text: str
 ) -> None:
     _seed(seed_db)
     broken = tmp_path / "broken.yaml"
-    broken.write_text("device: [unclosed\n", encoding="utf-8")
+    broken.write_text(text, encoding="utf-8")
     env = {**env, "MESHPROVISION_TEMPLATE_PATH": str(broken)}
 
     result = invoke(runner, ["health", "--no-fetch", "--json"], env)

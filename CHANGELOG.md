@@ -960,6 +960,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- A template value YAML cannot construct (an impossible date such as
+  `2026-13-45`, `0x_`, an integer of thousands of digits, `!!bool maybe`)
+  is a template error (exit code 2), and a warning for `mesh status`,
+  `mesh health` and `mesh db verify`; before, it was a traceback.
 - `mesh network keys` no longer names a `mesh db renumber` that would take a
   row back to the id a `--force` renumber moved it away from: the line says
   the row had that id until then. Still critical (exit code 6).
