@@ -158,6 +158,26 @@ def test_apply_plan_dry_run_never_writes(make_live) -> None:
     assert all(r.status == WriteStatus.SKIPPED for r in outcome.results)
 
 
+def test_apply_plan_dry_run_of_an_empty_plan_has_no_record_to_store(make_live) -> None:
+    template = minimal_template()
+    live = make_live(template, security=make_security(empty=True))
+    inputs = PlanInputs(live=live, template=template, db_entry=None, state=detect.NodeState.FACTORY)
+    plan = dataclasses.replace(
+        build_plan(inputs),
+        sections=(),
+        name_change=NameChange("MT00", "MT00", "Mesh MT00", "Mesh MT00", None, None, False),
+        key_plan=KeyPlan(),
+    )
+    assert plan.is_empty
+    session = InPlaceSession(FakeIfaceForApply())  # type: ignore[arg-type]
+
+    dry = apply_plan(plan, session, dry_run=True)
+    real = apply_plan(plan, session)
+
+    assert (dry.dry_run, dry.record) == (True, None)
+    assert real.record is not None
+
+
 def test_apply_plan_dry_run_skips_a_rename_too(make_live) -> None:
     """--dry-run's owner/rename preview line was untested.
 
