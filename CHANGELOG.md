@@ -960,6 +960,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- `mesh status` and `mesh health` name the nodes sure to have moved first
+  among their renumber hints, and the count of the rest says `some possibly
+  clones` when one of them is only a `may now be`.
 - The note `mesh db renumber OLD NEW --force` adds to the row says
   `(moved by hand with --force)` when `NEW` is not derived from a key `OLD`
   is known to hold, not `(firmware 2.8 key-derived id)`.

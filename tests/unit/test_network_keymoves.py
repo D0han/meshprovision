@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import dataclasses
 from typing import Final
 
 import pytest
@@ -424,6 +425,29 @@ def test_more_hints_than_three_are_counted_with_where_to_see_them() -> None:
     assert lines[MOVE_HINTS_SHOWN:] == (
         "2 more node(s) on their firmware 2.8 id: `mesh db renumber` lists them",
     )
+
+
+def test_confirmed_hints_come_first_and_a_hidden_doubt_is_said() -> None:
+    """rs89 D89-2: the count must not assert a move a clone could explain."""
+    moves = _numbered(MOVE_HINTS_SHOWN + 2)
+    doubtful = [dataclasses.replace(m, confirmed=n not in (0, 3)) for n, m in enumerate(moves)]
+
+    lines = move_lines(doubtful, {})
+
+    assert lines == (
+        *(move_hint(doubtful[n], None) for n in (1, 2, 4)),
+        "2 more node(s) on their firmware 2.8 id, some possibly clones: `mesh db renumber` "
+        "lists them",
+    )
+
+
+def test_an_unconfirmed_hint_that_is_shown_casts_no_doubt_on_the_hidden() -> None:
+    moves = _numbered(MOVE_HINTS_SHOWN)
+    doubtful = [dataclasses.replace(moves[0], confirmed=False), *moves[1:]]
+
+    lines = move_lines(doubtful, {})
+
+    assert lines == tuple(move_hint(m, None) for m in (moves[1], moves[2], doubtful[0]))
 
 
 def test_the_hint_cap_is_three() -> None:

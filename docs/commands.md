@@ -1146,8 +1146,9 @@ table says so, for example ``!cfa44f18 D0h4: now !08513d05 on firmware
 not heard in the week before, which a clone looks like too). A move
 `mesh db renumber OLD` would refuse says why instead of naming the
 command, as the list does: `!cfa44f18 D0h4: heard as !08513d05 on firmware
-2.8, but a renumber is refused: ...`. At most three are named, then how
-many more. Only the stored data is read, never fetched for this; the exit
+2.8, but a renumber is refused: ...`. At most three are named, those sure
+to have moved first, then how many more (`, some possibly clones` when one
+of the rest is a `may now be`). Only the stored data is read, never fetched for this; the exit
 code does not change. `--json` adds `renumber` (each `old`, `new`,
 `short_name`, `confirmed`, `last_heard`, `regions`, `command`: the line's
 command, with the `--db-path`, `--template-path` or `--env-file` given on

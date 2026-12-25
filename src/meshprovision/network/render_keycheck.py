@@ -337,21 +337,24 @@ def move_lines(
     """Render a report's renumber hints, at most :data:`MOVE_HINTS_SHOWN` of them.
 
     Args:
-        moves: The moves, in order.
+        moves: The moves, in order; the confirmed ones are named first.
         names: Our nodes' short names, by hex id.
         options: The global ``mesh`` options every command repeats (see
             :func:`move_command`).
 
     Returns:
         One :func:`move_hint` line per move, then, when there are more,
-        how many more and where to see them.
+        how many more (some possibly clones, when any of those is not
+        confirmed) and where to see them.
     """
-    lines = [move_hint(move, names.get(move.old), options=options) for move in moves]
-    hidden = len(lines) - MOVE_HINTS_SHOWN
-    if hidden <= 0:
-        return tuple(lines)
+    ordered = sorted(moves, key=lambda move: not move.confirmed)
+    shown, hidden = ordered[:MOVE_HINTS_SHOWN], ordered[MOVE_HINTS_SHOWN:]
+    lines = tuple(move_hint(move, names.get(move.old), options=options) for move in shown)
+    if not hidden:
+        return lines
+    doubt = "" if all(move.confirmed for move in hidden) else ", some possibly clones"
     return (
-        *lines[:MOVE_HINTS_SHOWN],
-        f"{hidden} more node(s) on their firmware 2.8 id: `{_mesh('db renumber', options)}` "
-        "lists them",
+        *lines,
+        f"{len(hidden)} more node(s) on their firmware 2.8 id{doubt}: "
+        f"`{_mesh('db renumber', options)}` lists them",
     )
