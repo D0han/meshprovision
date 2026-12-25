@@ -395,7 +395,8 @@ pending keypair an interrupted run wrote for another id that still has a
 row — in both cases only when the reported id is the one derived from
 that key. The message names the row and the command that moves it,
 `mesh db renumber OLD` for the key match, `mesh db renumber OLD NEW` for
-the pending keypair (see [`mesh db`](#mesh-db)); re-run afterwards.
+the pending keypair, or for a key match while `OLD` also has a pending
+keypair for another key (see [`mesh db`](#mesh-db)); re-run afterwards.
 A pending keypair of an id with no row (an interrupted factory
 provisioning) is instead recovered for the new id, and its file cleared
 once the row is saved. A node whose id has a row of its own only ever uses its

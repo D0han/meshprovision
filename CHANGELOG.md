@@ -960,6 +960,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- `mesh provision` and `mesh adopt`, refusing a renumbered device by its
+  recorded key, name `mesh db renumber OLD NEW` when `OLD` also has a
+  pending keypair for another key: `mesh db renumber OLD` is refused then.
 - `mesh db renumber OLD` on a row already at the id its pending keypair
   derives (moved there after an interrupted `mesh provision`) says to run
   `mesh provision` on the device, instead of naming a renumber to the same

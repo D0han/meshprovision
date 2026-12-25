@@ -30,10 +30,11 @@ written. Nothing here writes anything.
 
 from __future__ import annotations
 
+import logging
 from typing import TYPE_CHECKING, Final
 
 from meshprovision.crypto.keys import public_key_matches
-from meshprovision.db.pending_keys import find_pending_holding
+from meshprovision.db.pending_keys import find_pending_holding, load_pending
 from meshprovision.db.schema import KeyType, is_canonical_node_owner
 from meshprovision.device_id import same_hardware, trusted_device_id
 from meshprovision.errors import NodeRenumberedError, PlanConflictError
@@ -96,7 +97,9 @@ def renumber_command(old: NodeId, new: NodeId) -> str:
     return f"mesh db renumber {old.hex} {new.hex}"
 
 
-def renumbered_error(old: NodeId, new: NodeId, *, evidence: str) -> NodeRenumberedError:
+def renumbered_error(
+    old: NodeId, new: NodeId, *, evidence: str, name_both: bool = False
+) -> NodeRenumberedError:
     """Build the refusal for a device that is ``old`` now reporting ``new``.
 
     Args:
@@ -104,6 +107,8 @@ def renumbered_error(old: NodeId, new: NodeId, *, evidence: str) -> NodeRenumber
         new: The id the device reports now.
         evidence: Why the device is ``old`` (:data:`SAME_KEY_EVIDENCE` or
             :data:`PENDING_KEY_EVIDENCE`).
+        name_both: Whether the command must name ``new`` whatever the
+            evidence (``mesh db renumber OLD`` would be refused).
 
     Returns:
         The error, its hint naming the command: ``mesh db renumber OLD`` for
@@ -112,7 +117,10 @@ def renumbered_error(old: NodeId, new: NodeId, *, evidence: str) -> NodeRenumber
     """
     # A matching device_id corroborates the key; a mismatching one (a possible
     # clone) keeps the explicit OLD NEW so the operator reads both ids.
-    plain = evidence in (SAME_KEY_EVIDENCE, f"{SAME_KEY_EVIDENCE} and device_id")
+    plain = not name_both and evidence in (
+        SAME_KEY_EVIDENCE,
+        f"{SAME_KEY_EVIDENCE} and device_id",
+    )
     command = f"mesh db renumber {old.hex}" if plain else None
     return NodeRenumberedError(
         f"This is {old.display} ({evidence}) now reporting {new.display}: firmware >= 2.8 "
@@ -382,12 +390,27 @@ def refuse_renumbered(
             )
         else:
             evidence = SAME_KEY_EVIDENCE
-        raise renumbered_error(record.node, live.node_id, evidence=evidence)
+        raise renumbered_error(
+            record.node,
+            live.node_id,
+            evidence=evidence,
+            name_both=_pending_disagrees(db_path, record.node, live.node_id),
+        )
     recovered = refuse_renumbered_pending(live, db_path=db_path, nodes=nodes)
     by_hardware = renumbered_by_hardware(live, nodes=nodes)
     if by_hardware is not None:
         raise _hardware_renumbered_error(by_hardware, live)
     return recovered
+
+
+def _pending_disagrees(db_path: Path, old: NodeId, new: NodeId) -> bool:
+    """Tell whether ``old``'s pending keypair derives another id than ``new``.
+
+    ``mesh db renumber OLD`` then refuses to choose between the recorded
+    key and the pending one; naming ``new`` moves the row.
+    """
+    pending = load_pending(db_path, old, log_level=logging.DEBUG)
+    return pending is not None and key_derived_id(pending.public) != new
 
 
 def renumbered_pending(

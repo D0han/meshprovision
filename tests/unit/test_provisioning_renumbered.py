@@ -13,6 +13,7 @@ from meshprovision.db import pending_keys
 from meshprovision.db.keys import KeyRecord, KeyRepository
 from meshprovision.db.nodes import NodeRecord, NodeRepository
 from meshprovision.db.pending_keys import PendingKeypair
+from meshprovision.db.renumber import check_renumber
 from meshprovision.db.schema import KeyOrigin, KeyType, ManagementMode
 from meshprovision.errors import NodeRenumberedError
 from meshprovision.nodeid import NodeId, key_derived_id
@@ -707,6 +708,33 @@ def test_a_held_pending_keypair_outranks_a_matching_hardware_id(
     assert PENDING_KEY_EVIDENCE in caught.value.message
     assert caught.value.hint is not None
     assert caught.value.hint.endswith(f"`{renumber_command(_OLD, new)}`")
+
+
+@pytest.mark.parametrize("same_key", [False, True], ids=["another-key", "the-recorded-key"])
+def test_a_key_match_names_both_ids_when_the_pending_keypair_disagrees(
+    make_live: Callable[..., LiveConfig],
+    nodes: NodeRepository,
+    keys: KeyRepository,
+    keypair: KeyPair,
+    keypair_factory: Callable[[], KeyPair],
+    tmp_path: Path,
+    same_key: bool,
+) -> None:
+    """rs89 L4: `mesh db renumber OLD` is refused then; the command named must run."""
+    db_path = tmp_path / "nodes_db.ods"
+    _row(nodes, _OLD.hex)
+    _key(keys, _OLD.hex, keypair.public)
+    left = keypair if same_key else keypair_factory()
+    pending_keys.write_pending(db_path, _OLD, left, now=_EARLIER)
+    new = key_derived_id(keypair.public)
+
+    with pytest.raises(NodeRenumberedError) as caught:
+        refuse_renumbered(_live(make_live, keypair, new), nodes=nodes, keys=keys, db_path=db_path)
+
+    command = f"mesh db renumber {_OLD.hex}" if same_key else renumber_command(_OLD, new)
+    assert caught.value.hint is not None
+    assert caught.value.hint.endswith(f"`{command}`")
+    check_renumber(nodes, keys, old=_OLD, new=new, pending_public=left.public)
 
 
 @pytest.mark.parametrize("recorded", [_HW, _OTHER_HW])
