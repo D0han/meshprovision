@@ -64,7 +64,7 @@ from meshprovision.cli.common import (
 from meshprovision.cli.db_discard import discard_extra_content_option, discarded_json
 from meshprovision.cli.db_renumber import db_renumber
 from meshprovision.cli.help_format import MeshGroup
-from meshprovision.config.fleets import read_fleets
+from meshprovision.config.fleets import fleets_path, read_fleets
 from meshprovision.db import atomic_writer, backups, locking, ods, schema
 from meshprovision.db.known_good import (
     KnownGoodProvenance,
@@ -151,7 +151,9 @@ def db_verify(ctx: CliContext, *, strict: bool, json_output: bool) -> None:
 
         fleet_problems: list[DbProblem]
         try:
-            fleet_problems = check_fleets(db_session.nodes, read_fleets(ctx.settings.template_path))
+            template_path = ctx.settings.template_path
+            fleets, expected = read_fleets(template_path), fleets_path(template_path)
+            fleet_problems = check_fleets(db_session.nodes, fleets, expected=expected)
         except TemplateValidationError as exc:
             ctx.warn(f"Could not load the fleets for cross-checking: {exc.user_message}")
             fleet_problems = [fleets_unavailable()]

@@ -73,6 +73,7 @@ class DbProblemKind(StrEnum):
     NON_CANONICAL_NODE_OWNER = "non_canonical_node_owner"
     DUPLICATE_DEVICE_ID = "duplicate_device_id"
     FLEETS_UNAVAILABLE = "fleets_unavailable"
+    FLEETS_FILE_MISSING = "fleets_file_missing"
     UNKNOWN_FLEET = "unknown_fleet"
     MANAGED_IN_UNMANAGED_FLEET = "managed_in_unmanaged_fleet"
 

@@ -21,9 +21,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   already have stays. An unknown fleet is refused with exit code 2: also a
   row's, when `fleets.yaml` is missing or does not define it, and `mesh
   peers` then warns of the node and does not send it. `mesh peers --apply`
-  is refused on a device of a `manage: false` fleet (exit code 5). `mesh
-  admin bootstrap` follows the row's fleet too. For a node in no fleet the
-  plan is unchanged.
+  is refused on a device of a `manage: false` fleet, or of one defined
+  nowhere (exit code 5). `mesh admin bootstrap` follows the row's fleet
+  too. For a node in no fleet the plan is unchanged.
 - `fleets.yaml`, an optional file beside the template that says what each
   fleet is (see `docs/configuration.md`, Fleets): whether mesh manages its
   nodes, whether their names come from the patterns or from you, their
@@ -35,7 +35,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   fleet and of a file that does not load, and `mesh fleet list` shows what
   the file says (`--json`: `fleets_path`, and `managed`, `names`, `watch`
   per fleet).
-  Without the file, no check or table changes. An example ships as
+  Without the file, `mesh db verify` warns once if active nodes have a
+  fleet, with their number and the expected path; nothing else changes in
+  these commands. An example ships as
   `examples/fleets.example.yaml`.
 - Fleets: a name that groups nodes, and a watch level per node, in new
   `fleet` and `watch` columns of the `Nodes` sheet (see `docs/commands.md`,

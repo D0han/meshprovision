@@ -194,10 +194,37 @@ def mixed_db(seed_db: Callable[..., Path]) -> Path:
     )
 
 
-@pytest.mark.usefixtures("mixed_db")
-def test_verify_without_a_file_says_nothing_of_fleets(
-    runner: CliRunner, env: dict[str, str]
+def test_verify_warns_of_filled_fleet_cells_without_a_file(
+    runner: CliRunner, env: dict[str, str], seed_db: Callable[..., Path]
 ) -> None:
+    path = seed_db(
+        nodes=[
+            NodeRecord(node_id="deadbe01"),
+            NodeRecord(node_id="deadbe02", fleet="town"),
+            NodeRecord(node_id="deadbe03", fleet="friends"),
+            NodeRecord(node_id="deadbe04", fleet="town", archived_at=_WHEN),
+        ]
+    )
+    edit_ods_cell(path, "Nodes", "fleet", 2, "Hill Tops")
+    expected = Path(env["MESHPROVISION_TEMPLATE_PATH"]).with_name("fleets.yaml")
+
+    [problem] = _fleet_problems(_json(runner, ["db", "verify"], env))
+
+    assert (problem["kind"], problem["severity"]) == ("fleets_file_missing", "warning")
+    assert (problem["sheet"], problem["ref"]) == ("Nodes", "deadbe01,deadbe02,deadbe03")
+    assert f"3 active node(s) have a fleet, but there is no {expected}" in problem["message"]
+
+
+def test_verify_says_nothing_of_the_file_when_no_active_node_has_a_fleet(
+    runner: CliRunner, env: dict[str, str], seed_db: Callable[..., Path]
+) -> None:
+    seed_db(
+        nodes=[
+            NodeRecord(node_id="deadbe01"),
+            NodeRecord(node_id="deadbe02", fleet="town", archived_at=_WHEN),
+        ]
+    )
+
     assert _fleet_problems(_json(runner, ["db", "verify"], env)) == []
 
 

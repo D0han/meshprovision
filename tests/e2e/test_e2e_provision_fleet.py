@@ -744,6 +744,41 @@ def test_peers_writes_nothing_to_a_device_of_an_unmanaged_fleet(
     assert _untouched(device)
 
 
+@pytest.mark.parametrize(
+    ("text", "why"),
+    [
+        (None, "but there is no {} to say what that is"),
+        ("fleets: {town: }", "which {} does not define"),
+    ],
+    ids=["no-file", "not-defined"],
+)
+def test_peers_writes_nothing_to_a_device_whose_fleet_is_defined_nowhere(
+    runner: CliRunner,
+    env: dict[str, str],
+    bus: DeviceBus,
+    friend_and_own: tuple[int, int],
+    text: str | None,
+    why: str,
+) -> None:
+    friend, _own = friend_and_own
+    fleets_file = Path(env["MESHPROVISION_TEMPLATE_PATH"]).with_name("fleets.yaml")
+    if text is not None:
+        fleets_file.write_text(text, encoding="utf-8")
+    device = bus.use(FakeMeshInterface(NodeId.from_int(friend).hex))
+    argv = ["peers", "--port", "/dev/ttyFAKE0"]
+
+    report = invoke(runner, argv, env)
+    refused = invoke(runner, [*argv, "--apply"], env)
+
+    assert report.exit_code == 0
+    assert refused.exit_code == ExitCode.PROVISIONING
+    message = "".join(refused.stderr.split())
+    expected = f"!deadbe0f, is in fleet 'friends', {why.format(fleets_file)}, so nothing is"
+    assert "".join(expected.split()) in message
+    assert "`meshfleetsetdeadbe0f--no-fleet`" in message
+    assert _untouched(device)
+
+
 def test_peers_refuses_a_broken_fleets_file_before_connecting(
     runner: CliRunner, env: dict[str, str], bus: DeviceBus, fleets_file: Path
 ) -> None:

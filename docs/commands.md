@@ -2133,7 +2133,9 @@ them with care:
   define (`unknown_fleet`, one per fleet) and of a node whose `management`
   is `template` in a fleet with `manage: false`
   (`managed_in_unmanaged_fleet`); a file that does not load is itself a
-  warning (`fleets_unavailable`).
+  warning (`fleets_unavailable`). Without the file it warns once when active
+  nodes have a fleet (`fleets_file_missing`), with their number and the path
+  where the file is expected.
 - `backup` writes only into the backup directory and never rewrites the
   database itself.
 - `restore` replaces the live database with another file, so unlike
@@ -2301,8 +2303,8 @@ whole fleet.
 
 A node whose fleet the file does not define, or that has no file to define
 it, is not sent either; a warning names it. On a device that is itself in a
-`manage: false` fleet, `--apply` is refused before anything is written (exit
-code 5); the report without it still works.
+`manage: false` fleet, or in one defined nowhere, `--apply` is refused before
+anything is written (exit code 5); the report without it still works.
 
 Without `--apply` it only prints what is missing. With `--apply` it writes
 and then reconnects and re-reads the device, so a write the firmware

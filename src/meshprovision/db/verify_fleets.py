@@ -14,7 +14,10 @@ from meshprovision.db.verify import DbProblem, DbProblemKind, ProblemSeverity
 from meshprovision.fleet import fleet_problem
 
 if TYPE_CHECKING:
+    from pathlib import Path
+
     from meshprovision.config.fleets import Fleets
+    from meshprovision.db.node_record import NodeRecord
     from meshprovision.db.nodes import NodeRepository
 
 __all__ = ["check_fleets", "fleets_unavailable"]
@@ -33,22 +36,40 @@ def fleets_unavailable() -> DbProblem:
     )
 
 
-def check_fleets(nodes: NodeRepository, fleets: Fleets | None) -> list[DbProblem]:
+def _file_missing(records: list[NodeRecord], expected: Path) -> DbProblem:
+    """Say that these rows have a fleet, and no file says what it is."""
+    return DbProblem(
+        kind=DbProblemKind.FLEETS_FILE_MISSING,
+        severity=ProblemSeverity.WARNING,
+        message=(
+            f"{len(records)} active node(s) have a fleet, but there is no {expected} to say what "
+            "it is, so `mesh provision` refuses them: restore the file (or check "
+            "--template-path), or take them out with `mesh fleet set NODE --no-fleet`."
+        ),
+        sheet="Nodes",
+        ref=",".join(sorted(record.node_id for record in records)),
+    )
+
+
+def check_fleets(
+    nodes: NodeRepository, fleets: Fleets | None, *, expected: Path
+) -> list[DbProblem]:
     """Find active rows that do not fit the fleets file.
 
     Args:
         nodes: The already-open node repository.
-        fleets: The fleets, or ``None`` when there is no file: then
-            nothing is checked here.
+        fleets: The fleets, or ``None`` when there is no file.
+        expected: Where the fleets file is looked for.
 
     Returns:
-        One problem per fleet the file does not define, then one per node
+        Without a file, one problem for all rows with a fleet. With one, a
+        problem per fleet the file does not define, then one per node
         ``mesh provision`` manages in a fleet the file says it does not.
         Text that is no fleet name is left to ``unrecognized_value``.
     """
-    if fleets is None:
-        return []
     active = [record for record in nodes.all() if record.fleet and not record.is_archived]
+    if fleets is None:
+        return [_file_missing(active, expected)] if active else []
     unknown: dict[str, list[str]] = {}
     for record in active:
         if record.fleet not in fleets.rules and fleet_problem(record.fleet) is None:

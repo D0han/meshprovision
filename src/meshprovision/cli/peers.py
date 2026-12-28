@@ -120,7 +120,7 @@ def peers(
     key, or whose recorded key fails the weak-key audit, is reported and
     left alone. A node of a fleet with manage: false in fleets.yaml, or of
     one not defined there, is not sent, and nothing is written to a device
-    that is itself of a fleet with manage: false.
+    that is itself of such a fleet.
 
     Args:
         ctx: The shared CLI context, injected by :data:`~meshprovision.
@@ -141,7 +141,7 @@ def peers(
         TemplateValidationError: If there is a fleets file that is not
             valid (exit code 2).
         PlanConflictError: With ``--apply``, if the device is of a
-            ``manage: false`` fleet (exit code 5).
+            ``manage: false`` fleet, or of one not defined (exit code 5).
         SystemExit: With a non-zero code when a write failed or was not
             confirmed by the read-back.
     """

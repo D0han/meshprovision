@@ -27,6 +27,8 @@ from meshprovision.provisioning import connection, detect, peers
 from meshprovision.provisioning.device_write import DEVICE_EXCEPTIONS
 
 if TYPE_CHECKING:
+    from pathlib import Path
+
     from meshprovision.cli.common import CliContext, DbSession
     from meshprovision.config.fleets import Fleets
     from meshprovision.provisioning.apply import DeviceSession
@@ -200,19 +202,37 @@ def _planned_nodes(plan: peers.PeersPlan) -> tuple[NodeId, ...]:
     return (*(action.contact.node_id for action in plan.actions), *plan.unfavorite)
 
 
-def _refuse_observed_device(db: DbSession, own: NodeId, fleets: Fleets | None) -> None:
-    """Refuse to write to a device that is itself only observed.
+def _refuse_own_fleet(db: DbSession, own: NodeId, fleets: Fleets | None, *, expected: Path) -> None:
+    """Refuse to write to a device whose own fleet is only observed, or defined nowhere.
 
     Args:
         db: The open database session.
         own: The connected device's id.
         fleets: The fleets file, or ``None`` when there is none.
+        expected: Where the fleets file is looked for.
 
     Raises:
-        PlanConflictError: If its row is in a ``manage: false`` fleet.
+        PlanConflictError: If its row is in a ``manage: false`` fleet, or in
+            one that no fleets file defines.
     """
     record = db.nodes.find(own)
-    if fleets is None or record is None or record.fleet not in fleets.unmanaged:
+    if record is None or not record.fleet:
+        return
+    if fleets is None or record.fleet not in fleets.rules:
+        why = (
+            f"but there is no {expected} to say what that is"
+            if fleets is None
+            else f"which {expected} does not define"
+        )
+        raise PlanConflictError(
+            f"The connected device, {own.display}, is in fleet {record.fleet!r}, {why}, so "
+            "nothing is written to it.",
+            field="fleet",
+            hint="Run it without --apply to only see the report, define the fleet in that file "
+            "(or check --template-path), or take the node out of it with "
+            f"`mesh fleet set {own.hex} --no-fleet`.",
+        )
+    if record.fleet not in fleets.unmanaged:
         return
     raise PlanConflictError(
         f"Fleet {record.fleet!r} has manage: false in {fleets.path}, so nothing is written to "
@@ -265,7 +285,7 @@ def run_peers(
         db, session, known_bad=known_bad, prune_archived=prune_archived, left_out=left_out
     )
     if apply:
-        _refuse_observed_device(db, own, fleets)
+        _refuse_own_fleet(db, own, fleets, expected=fleets_path(ctx.settings.template_path))
     others = [record for record in in_fleets if record.node != own]
     not_sent = [record.node.display for record in others if record.fleet in observed]
     if not_sent:
