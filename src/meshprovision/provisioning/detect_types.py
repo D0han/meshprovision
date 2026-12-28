@@ -322,6 +322,10 @@ class LiveConfig:
         device_id: ``MyNodeInfo.device_id`` as lowercase hex, ``""`` when
             the device reported none or an all-zero one (see
             :mod:`meshprovision.device_id`).
+        build_env: Name of the firmware build (``MyNodeInfo.pio_env``),
+            ``""`` when the device reported none.
+        bootloader_version: ``DeviceMetadata.bootloader_version`` as
+            ``X.Y.Z``, ``""`` when the device reported none.
         region_presets: ``FromRadio.region_presets`` (firmware 2.8 and
             later, sent once per connection): the regions the firmware
             has a plan for, each with its :class:`RegionPresetGroup`, by
@@ -382,6 +386,8 @@ class LiveConfig:
     firmware_version: str = ""
     has_xeddsa: bool | None = None
     device_id: str = ""
+    build_env: str = ""
+    bootloader_version: str = ""
     region_presets: Mapping[str, RegionPresetGroup] | None = None
     security: LiveSecurity = field(default_factory=LiveSecurity)
     sections: Mapping[str, Mapping[str, object]] = field(
@@ -469,6 +475,7 @@ class LiveConfig:
             f"long_name={self.long_name!r}, hw_model={self.hw_model!r}, "
             f"hw_model_raw={self.hw_model_raw!r}, role_raw={self.role_raw!r}, "
             f"firmware_version={self.firmware_version!r}, device_id={self.device_id!r}, "
+            f"build_env={self.build_env!r}, bootloader_version={self.bootloader_version!r}, "
             f"security={self.security!r}, "
             f"sections={_redacted_sections(self.sections)!r}, "
             f"module_sections={_redacted_sections(self.module_sections)!r}, "

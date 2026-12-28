@@ -24,6 +24,7 @@ from dataclasses import dataclass
 from enum import StrEnum
 from typing import TYPE_CHECKING, Final
 
+from meshprovision.lora_ota import lora_ota_support
 from meshprovision.provisioning import detect
 from meshprovision.provisioning.plan_admin_keys import KeyPlan, ResolvedAdminKey
 from meshprovision.provisioning.plan_warnings import PlanWarning
@@ -490,6 +491,10 @@ class ChangePlan:
             for :meth:`to_record`.
         device_id: The device's hardware id (``MyNodeInfo.device_id``,
             ``""`` when unknown), carried through for :meth:`to_record`.
+        build_env: The device's firmware build name (``""`` when unknown),
+            carried through for :meth:`to_record`.
+        bootloader_version: The device's bootloader version (``""`` when
+            unknown), carried through for :meth:`to_record`.
         region_table_differences: See :mod:`~meshprovision.provisioning.plan_device`.
         db_entry: The database row this plan was built against, used as
             :meth:`to_record`'s default baseline.
@@ -510,6 +515,8 @@ class ChangePlan:
     role: str = ""
     region: str = ""
     device_id: str = ""
+    build_env: str = ""
+    bootloader_version: str = ""
     region_table_differences: tuple[str, ...] = ()
     db_entry: NodeRecord | None = None
 
@@ -698,6 +705,9 @@ class ChangePlan:
             "warnings": [w.to_json_dict() for w in self.warnings],
             "ble_pin_set": self.ble_pin_set,
             "device_id": self.device_id or None,
+            "build_env": self.build_env or None,
+            "bootloader_version": self.bootloader_version or None,
+            "lora_ota": lora_ota_support(self.build_env),
             "region_table_differences": list(self.region_table_differences),
         }
 
@@ -780,6 +790,8 @@ class ChangePlan:
             "role": self.role,
             "region": self.region,
             "device_id": self.device_id or base.device_id,  # blank: not reported
+            "build_env": self.build_env or base.build_env,
+            "bootloader_version": self.bootloader_version or base.bootloader_version,
             "management": ManagementMode.TEMPLATE,
         }
         if self.key_plan.desired_admin_key_refs or self.key_plan.rejected_admin_key_refs:

@@ -16,7 +16,7 @@ import re
 from enum import StrEnum
 from typing import Final
 
-__all__ = ["LoraOta", "lora_ota_support"]
+__all__ = ["LoraOta", "build_line", "lora_ota_support"]
 
 _NODE_BUILD: Final[re.Pattern[str]] = re.compile(r".+-tiny-router(?:-.+)?", re.IGNORECASE)
 _HUB_BUILD: Final[re.Pattern[str]] = re.compile(r".+-ota-hub", re.IGNORECASE)
@@ -49,3 +49,23 @@ def lora_ota_support(build_env: str) -> LoraOta | None:
     if _NODE_BUILD.fullmatch(name):
         return LoraOta.NODE
     return LoraOta.NONE
+
+
+def build_line(build_env: str, bootloader_version: str) -> str | None:
+    """Describe a device's firmware build in one line.
+
+    Args:
+        build_env: The reported build name, ``""`` when unknown.
+        bootloader_version: The reported bootloader version, ``""`` when
+            unknown.
+
+    Returns:
+        For example ``"firmware build: rak4631 (LoRaOTA: none), bootloader
+        0.9.2"``, or ``None`` when the device reported neither.
+    """
+    if not build_env and not bootloader_version:
+        return None
+    support = lora_ota_support(build_env)
+    build = "not reported" if support is None else f"{build_env} (LoRaOTA: {support.value})"
+    bootloader = f", bootloader {bootloader_version}" if bootloader_version else ""
+    return f"firmware build: {build}{bootloader}"

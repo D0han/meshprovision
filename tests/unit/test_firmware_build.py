@@ -10,7 +10,7 @@ from meshprovision.firmware import (
     is_fork_build,
     parse_firmware_version,
 )
-from meshprovision.lora_ota import LoraOta, lora_ota_support
+from meshprovision.lora_ota import LoraOta, build_line, lora_ota_support
 
 pytestmark = pytest.mark.unit
 
@@ -102,3 +102,16 @@ def test_bootloader_version_text(packed: object, expected: str) -> None:
 )
 def test_lora_ota_support(build_env: str, expected: LoraOta | None) -> None:
     assert lora_ota_support(build_env) is expected
+
+
+@pytest.mark.parametrize(
+    ("build_env", "bootloader", "expected"),
+    [
+        ("rak4631", "0.9.2", "firmware build: rak4631 (LoRaOTA: none), bootloader 0.9.2"),
+        ("heltec-v4-ota-hub", "", "firmware build: heltec-v4-ota-hub (LoRaOTA: hub)"),
+        ("", "0.9.2", "firmware build: not reported, bootloader 0.9.2"),
+        ("", "", None),
+    ],
+)
+def test_build_line(build_env: str, bootloader: str, expected: str | None) -> None:
+    assert build_line(build_env, bootloader) == expected

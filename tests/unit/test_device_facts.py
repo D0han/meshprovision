@@ -89,6 +89,22 @@ def test_read_device_id_from_my_info() -> None:
     assert detect.read_device_id(SimpleNamespace(myInfo=locked)) == ""  # type: ignore[arg-type]
 
 
+def test_read_build_env_from_my_info() -> None:
+    my_info = mesh_pb2.MyNodeInfo(my_node_num=0xA0CB5CC4, pio_env="rak4631-tiny-router")
+
+    assert detect.read_build_env(SimpleNamespace(myInfo=my_info)) == "rak4631-tiny-router"  # type: ignore[arg-type]
+    for silent in (mesh_pb2.MyNodeInfo(my_node_num=1), SimpleNamespace(), None):
+        assert detect.read_build_env(SimpleNamespace(myInfo=silent)) == ""  # type: ignore[arg-type]
+
+
+def test_read_bootloader_version_from_metadata() -> None:
+    metadata = mesh_pb2.DeviceMetadata(bootloader_version=0x020603)
+
+    assert detect.read_bootloader_version(SimpleNamespace(metadata=metadata)) == "2.6.3"  # type: ignore[arg-type]
+    for silent in (mesh_pb2.DeviceMetadata(), SimpleNamespace(), None):
+        assert detect.read_bootloader_version(SimpleNamespace(metadata=silent)) == ""  # type: ignore[arg-type]
+
+
 # --- region table ----------------------------------------------------------------
 
 

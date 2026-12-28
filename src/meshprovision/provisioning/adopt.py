@@ -55,6 +55,7 @@ from meshprovision.db.nodes import NodeRecord
 from meshprovision.db.schema import BLE_PIN_LENGTH, KeyOrigin, KeyType, ManagementMode
 from meshprovision.device_id import same_hardware, trusted_device_id
 from meshprovision.errors import AdoptionRefusedError, KeyMaterialError
+from meshprovision.lora_ota import build_line, lora_ota_support
 from meshprovision.provisioning import detect, pipeline
 from meshprovision.provisioning.device_notices import notifications_json
 from meshprovision.provisioning.key_registry import adopt_canonical_ref, register_observed_key
@@ -319,6 +320,10 @@ class AdoptionReport:
             re-adopt keeps the recorded ones (see :func:`adopted_record`).
         device_id: The device's hardware id (``MyNodeInfo.device_id``),
             ``""`` when unknown; recorded when set.
+        build_env: The device's firmware build name, ``""`` when unknown;
+            recorded when set.
+        bootloader_version: The device's bootloader version, ``""`` when
+            unknown; recorded when set.
         region_table_differences: How the device's own region table
             differs from this build's (see
             :func:`~meshprovision.provisioning.plan_device.region_table_differences`).
@@ -349,6 +354,8 @@ class AdoptionReport:
     source: str = "device"
     admin_keys_reported: bool = True
     device_id: str = ""
+    build_env: str = ""
+    bootloader_version: str = ""
     region_table_differences: tuple[str, ...] = ()
     device_notifications: tuple[DeviceNotification, ...] = ()
 
@@ -376,6 +383,10 @@ class AdoptionReport:
         if not self.admin_keys_reported:
             kept = "; the recorded ones are kept" if self.existing is not None else ""
             lines.append(f"admin keys: not reported by this source{kept}")
+
+        build = build_line(self.build_env, self.bootloader_version)
+        if build is not None:
+            lines.append(build)
 
         if self.firmware_vulnerable:
             lines.append(
@@ -468,6 +479,9 @@ class AdoptionReport:
             "warnings": list(self.warnings),
             "source": self.source,
             "device_id": self.device_id or None,
+            "build_env": self.build_env or None,
+            "bootloader_version": self.bootloader_version or None,
+            "lora_ota": lora_ota_support(self.build_env),
             "region_table_differences": list(self.region_table_differences),
             "device_notifications": notifications_json(self.device_notifications),
         }
@@ -729,6 +743,8 @@ def build_adoption_report(
         own_public_key_captured=live.security.has_public_key,
         own_private_key_captured=own_private_key_captured,
         device_id=live.device_id,
+        build_env=live.build_env,
+        bootloader_version=live.bootloader_version,
         region_table_differences=differences,
     )
 
@@ -894,6 +910,10 @@ def adopted_record(
         changes["gps_alt"] = report.gps_alt
     if report.device_id:
         changes["device_id"] = report.device_id
+    if report.build_env:
+        changes["build_env"] = report.build_env
+    if report.bootloader_version:
+        changes["bootloader_version"] = report.bootloader_version
 
     return base.with_updates(**changes).touched(now=now)
 

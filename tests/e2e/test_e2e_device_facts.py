@@ -248,3 +248,31 @@ def test_adopt_keeps_a_hundred_notifications_and_warns_how_many_more(
     document = json.loads(result.stdout)
     assert len(document["device_notifications"]) == 100
     assert _MORE in document["warnings"]
+
+
+@pytest.mark.parametrize("command", ["provision", "adopt"])
+def test_the_firmware_build_is_read_recorded_and_listed(
+    runner: CliRunner, env: dict[str, str], bus: DeviceBus, command: str
+) -> None:
+    iface = bus.use(FakeMeshInterface("deadbe01", short_name="AB01", long_name="Adopted 01"))
+    if command == "provision":
+        iface = bus.use(FakeMeshInterface("deadbe01"))
+    iface.myInfo.pio_env = "seeed_solar-tiny-router"
+    iface.metadata.bootloader_version = 0x020603
+
+    dry = invoke(runner, [command, "--port", "/dev/ttyFAKE0", "--dry-run", "--json"], env)
+    result = invoke(runner, [command, "--port", "/dev/ttyFAKE0", "--yes", "--json"], env)
+
+    facts = {
+        "build_env": "seeed_solar-tiny-router",
+        "bootloader_version": "2.6.3",
+        "lora_ota": "node",
+    }
+    for run in (dry, result):
+        assert run.exit_code == 0, run.stderr
+        document = json.loads(run.stdout)
+        shown = document["plan"] if command == "provision" else document
+        assert facts.items() <= shown.items()
+    listed = invoke(runner, ["db", "list", "--json"], env)
+    [node] = json.loads(listed.stdout)["nodes"]
+    assert facts.items() <= node.items()

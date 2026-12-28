@@ -498,7 +498,8 @@ before the plan), and `plan`: `node_id`, `state`, `is_new`, `name_change`
 (the current and desired short name, long name and `is_unmessagable`),
 `sections`, `key_plan`, `lockdown` (`enable`, `reason`, `gates`),
 `warnings`, `ble_pin_set`, `device_id` (the hardware id, `null` when
-unknown) and `region_table_differences` (one entry per region the
+unknown), `build_env`, `bootloader_version` and `lora_ota` (the firmware
+build, each `null` when the device did not report it) and `region_table_differences` (one entry per region the
 device's own table lists differently, `[]` when none; see
 [Device facts](#device-facts)). Each of `sections` has `section`, `kind`,
 `reboots_device` (whether that section's own write reboots the device
@@ -638,6 +639,19 @@ the device says about itself during the connection (see [Firmware
   reports one hardware id on two active rows (`duplicate_device_id`).
   `--json` has it as `plan.device_id` (provision) and `device_id` (adopt),
   `null` when unknown.
+- **Firmware build.** The build name (`MyNodeInfo.pio_env`, the PlatformIO
+  environment, for example `rak4631`) and the bootloader version
+  (`DeviceMetadata.bootloader_version`, shown as `X.Y.Z`) are recorded in
+  the `build_env` and `bootloader_version` columns of the node's row, and
+  kept when the device reports none; so after a change to firmware that
+  reports no build name, clear or correct the cell by hand. `lora_ota`
+  follows from the build name: `node` for a `*-tiny-router*` build of the
+  nightly fork (it takes firmware updates over LoRa), `hub` for its
+  `*-ota-hub` build, `none` for any other. `mesh adopt` prints them
+  (`firmware build:` line). `--json` has `build_env`, `bootloader_version`
+  and `lora_ota` in `plan` (provision) and at the top level (adopt), `null`
+  when the device did not report them, and in `mesh db list --json` as
+  recorded. Nothing is refused or warned about because of them.
 - **Client notifications.** What the firmware tells the client when it
   refuses or changes part of a write (`LORA_REGION_REQUIRES_LICENSE`,
   `LOW_ENTROPY_KEY_RESTORE_REJECTED`, `MANAGED_MODE_REQUIRES_ADMIN_KEY`,
@@ -2041,7 +2055,7 @@ them with care:
 | `backup` | `source`, `backup`, `created_at`, `size_bytes` |
 | `backup --list` | `backups` (each `path`, `created_at`, `size_bytes`); `known_good` (the same and `provenance`) when there is one; `legacy_backup_notice` when backups sit in an old location |
 | `restore` | `target`, `restored_from`, `pre_restore_backup` |
-| `list` | `nodes` (each `node_id`, `short_name`, `long_name`, `hw_model`, `firmware_type`, `firmware_version`, `management`, `region`, `role`, `authorized_admin_keys`, `notes`, `archived_at`) |
+| `list` | `nodes` (each `node_id`, `short_name`, `long_name`, `hw_model`, `firmware_type`, `firmware_version`, `management`, `region`, `role`, `authorized_admin_keys`, `notes`, `archived_at`, `build_env`, `bootloader_version`, `lora_ota`; text that is not recorded is `""`) |
 | `forget` | `node_id`, `archived_at` (when it was archived, also for a node that already was), `discarded_extra_content` |
 | `renumber` | see below |
 | `renumber` (no `OLD`) | `candidates` (each `old`, `new`, `short_name`, `confirmed`, `last_heard`, `regions`, `command` (as the text names it, with the global file options given), `refused`), `key_data` (`checked`, `error`, `regions`: each `region`, `fetched_at`, `stale`) |

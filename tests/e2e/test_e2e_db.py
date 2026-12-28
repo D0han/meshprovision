@@ -639,6 +639,8 @@ def test_db_list_json_reports_every_node(
                 role="CLIENT",
                 authorized_admin_keys=("ADMIN1_pub",),
                 notes="a note",
+                build_env="seeed_solar-tiny-router",
+                bootloader_version="2.6.3",
             )
         ]
     )
@@ -661,6 +663,9 @@ def test_db_list_json_reports_every_node(
             "authorized_admin_keys": ["ADMIN1_pub"],
             "notes": "a note",
             "archived_at": None,
+            "build_env": "seeed_solar-tiny-router",
+            "bootloader_version": "2.6.3",
+            "lora_ota": "node",
         }
     ]
 

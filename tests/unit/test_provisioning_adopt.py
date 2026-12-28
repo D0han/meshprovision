@@ -1419,6 +1419,46 @@ def test_adopt_keeps_a_recorded_hardware_id_the_device_does_not_report(make_live
     assert adopted_record(report, now=datetime(2026, 1, 1, tzinfo=UTC)).device_id == _HW_A
 
 
+def test_adopt_records_and_shows_the_firmware_build(make_live, template) -> None:
+    live = dataclasses.replace(
+        make_live(template, security=make_security()),
+        build_env="seeed_solar-tiny-router",
+        bootloader_version="2.6.3",
+    )
+
+    report = build_adoption_report(
+        live, existing=None, public_keys={}, template=template, known_bad=frozenset()
+    )
+
+    record = adopted_record(report, now=datetime(2026, 1, 1, tzinfo=UTC))
+    assert (record.build_env, record.bootloader_version) == ("seeed_solar-tiny-router", "2.6.3")
+    document = report.to_json_dict()
+    assert document["build_env"] == "seeed_solar-tiny-router"
+    assert document["bootloader_version"] == "2.6.3"
+    assert document["lora_ota"] == "node"
+    assert (
+        "firmware build: seeed_solar-tiny-router (LoRaOTA: node), bootloader 2.6.3"
+        in report.describe()
+    )
+
+
+def test_adopt_keeps_a_recorded_build_the_device_does_not_report(make_live, template) -> None:
+    live = make_live(template, security=make_security())
+    existing = NodeRecord(node_id=live.node_id.hex, build_env="rak4631", bootloader_version="0.9.2")
+
+    report = build_adoption_report(
+        live, existing=existing, public_keys={}, template=template, known_bad=frozenset()
+    )
+
+    record = adopted_record(report, now=datetime(2026, 1, 1, tzinfo=UTC))
+    assert (record.build_env, record.bootloader_version) == ("rak4631", "0.9.2")
+    document = report.to_json_dict()
+    assert document["build_env"] is None
+    assert document["bootloader_version"] is None
+    assert document["lora_ota"] is None
+    assert not any("firmware build" in line for line in report.describe())
+
+
 def test_adopt_reports_a_differing_region_table(make_live, template) -> None:
     from types import MappingProxyType
 

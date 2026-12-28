@@ -785,6 +785,8 @@ def build_plan(inputs: PlanInputs) -> ChangePlan:
         role=template.device.role,
         region=template.lora.region,
         device_id=live.device_id,
+        build_env=live.build_env,
+        bootloader_version=live.bootloader_version,
         region_table_differences=region_table_differences(live.region_presets),
         db_entry=inputs.db_entry,
     )

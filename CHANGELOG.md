@@ -9,6 +9,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Firmware build facts (see `docs/commands.md`, Device facts). `mesh
+  provision` and `mesh adopt` record the build name the device reports
+  (`MyNodeInfo.pio_env`) and its bootloader version in new `build_env` and
+  `bootloader_version` columns of the `Nodes` sheet, and keep them when a
+  device reports none; a third new column, `lora_ota`, says what that
+  build can do with firmware updates over LoRa (`node`, `hub` or `none`;
+  derived, never typed). `mesh adopt` prints a `firmware build:` line;
+  `--json` of both, and of `mesh db list`, has the three fields. An older
+  database loads with the columns empty and the next save adds them. An
+  older mesh reads a database that has them, but refuses to write it
+  unless run with `--discard-extra-content`, which drops them.
 - Docs: "My node changed id after upgrading to 2.8" in
   `docs/firmware-compatibility.md` (see it, move it, fix the template), with
   a pointer from `docs/troubleshooting.md` and the README's command table.

@@ -11,6 +11,7 @@ import pytest
 from meshprovision.config.template import TemplateConfig, load_template_text
 from meshprovision.db.node_record import NodeRecord
 from meshprovision.errors import PlanConflictError
+from meshprovision.lora_ota import lora_ota_support
 from meshprovision.lora_radio import (
     SUB_GHZ_ONLY_HW_MODELS,
     WIDE_ONLY_HW_MODELS,
@@ -409,3 +410,34 @@ def test_a_region_this_build_has_no_band_for_is_not_a_crash() -> None:
     template = _with_lora(_template(), region="FUTURE_REGION")
 
     assert _refusal(template, hw_model="RAK4631") is None
+
+
+@pytest.mark.parametrize(
+    ("reported", "recorded", "expected"),
+    [
+        (("rak4631-tiny-router", "0.9.2"), ("rak4631", "0.6.1"), ("rak4631-tiny-router", "0.9.2")),
+        (("", ""), ("rak4631", "0.6.1"), ("rak4631", "0.6.1")),
+        (("rak4631", ""), ("", "0.6.1"), ("rak4631", "0.6.1")),
+    ],
+    ids=["replaced", "blank-keeps", "each-on-its-own"],
+)
+def test_the_plan_records_the_firmware_build_and_a_blank_never_erases(
+    reported: tuple[str, str],
+    recorded: tuple[str, str],
+    expected: tuple[str, str],
+) -> None:
+    template = _template()
+    row = NodeRecord(node_id="a0cb5cc4", build_env=recorded[0], bootloader_version=recorded[1])
+    live = dataclasses.replace(
+        _live(template), node_id=row.node, build_env=reported[0], bootloader_version=reported[1]
+    )
+
+    plan = _plan(template, live, db_entry=row)
+
+    record = plan.to_record()
+    assert (record.build_env, record.bootloader_version) == expected
+    document = plan.to_json_dict()
+    assert document["build_env"] == (reported[0] or None)
+    assert document["bootloader_version"] == (reported[1] or None)
+    support = lora_ota_support(reported[0])
+    assert document["lora_ota"] == support

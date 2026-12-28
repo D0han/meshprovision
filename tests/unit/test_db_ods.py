@@ -2624,7 +2624,10 @@ def test_a_nodes_sheet_from_before_a_build_column_loads_and_gains_it(
     db.replace("Nodes", [updated.to_row()])
     db.save()
 
-    assert ods_read.read_raw(path).sheets["Nodes"].header[-1] == "lora_ota"
+    sheet = ods_read.read_raw(path).sheets["Nodes"]
+    assert sheet.header[-1] == "lora_ota"
+    # The cell itself: a load would recompute an empty one, but LibreOffice shows it.
+    assert sheet.rows[0][-1].text == "node"
     reread = ods.OdsDatabase(path)
     reread.load()
     assert reread.warnings == ()

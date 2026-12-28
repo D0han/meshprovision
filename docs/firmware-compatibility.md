@@ -216,6 +216,11 @@ What a device says about itself during the connection, and how
 meshprovision uses it (see [Device facts](commands.md#device-facts) for
 the command behaviour). Nothing here was tried on a device.
 
+- **`MyNodeInfo.pio_env` and `DeviceMetadata.bootloader_version`.** The
+  build's PlatformIO environment, and the bootloader version packed as
+  `major << 16 | minor << 8 | patch` (nRF52 only; 0: not reported). Read from the
+  pinned protobufs' field comments; which firmware fills them is
+  UNVERIFIED, and an empty one is recorded as unknown.
 - **`MyNodeInfo.device_id`, the hardware id.** Re-read at every boot
   through each platform's `getDeviceId` (`NodeDB.cpp`), 16 bytes, zero-padded
   where the source is shorter. VERIFIED at v2.8.3 by reading each

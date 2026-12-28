@@ -54,6 +54,7 @@ from meshprovision.crypto.redact import SecretBytes
 from meshprovision.device_id import device_id_hex
 from meshprovision.enums import MODULE_SECTIONS
 from meshprovision.errors import DetectionError, NodeIdError
+from meshprovision.firmware import bootloader_version_text, build_env_text
 from meshprovision.nodeid import NodeId
 from meshprovision.provisioning.detect_types import (
     CHANNEL_SECTIONS,
@@ -92,6 +93,8 @@ __all__ = [
     "is_factory_long_name",
     "is_factory_short_name",
     "live_config_from_protobufs",
+    "read_bootloader_version",
+    "read_build_env",
     "read_device_id",
     "read_live_config",
     "read_node_id",
@@ -334,6 +337,8 @@ def live_config_from_protobufs(
     firmware_version: str = "",
     has_xeddsa: bool | None = None,
     device_id: str = "",
+    build_env: str = "",
+    bootloader_version: str = "",
     region_presets: Mapping[str, RegionPresetGroup] | None = None,
     default_channel: Mapping[str, object] = MappingProxyType({}),
     channels: tuple[LiveChannel, ...] = (),
@@ -358,6 +363,8 @@ def live_config_from_protobufs(
         firmware_version: Firmware version string.
         has_xeddsa: See :attr:`LiveConfig.has_xeddsa`.
         device_id: See :attr:`LiveConfig.device_id`.
+        build_env: See :attr:`LiveConfig.build_env`.
+        bootloader_version: See :attr:`LiveConfig.bootloader_version`.
         region_presets: See :attr:`LiveConfig.region_presets`.
         default_channel: See :attr:`LiveConfig.default_channel`. The
             actual channel read happens in the caller (mirrors how
@@ -411,6 +418,8 @@ def live_config_from_protobufs(
         firmware_version=firmware_version,
         has_xeddsa=has_xeddsa,
         device_id=device_id,
+        build_env=build_env,
+        bootloader_version=bootloader_version,
         region_presets=(
             MappingProxyType(dict(region_presets)) if region_presets is not None else None
         ),
@@ -478,6 +487,34 @@ def read_device_id(iface: MeshInterface) -> str:
     """
     raw = getattr(getattr(iface, "myInfo", None), "device_id", None)
     return device_id_hex(raw) if isinstance(raw, bytes | bytearray) else ""
+
+
+def read_build_env(iface: MeshInterface) -> str:
+    """Read the name of a connected device's firmware build.
+
+    Args:
+        iface: A connected, already-handshaked ``MeshInterface``.
+
+    Returns:
+        ``MyNodeInfo.pio_env``, or ``""`` when the device sent none or an
+        unusable one (see :func:`~meshprovision.firmware.build_env_text`).
+    """
+    return build_env_text(getattr(getattr(iface, "myInfo", None), "pio_env", None))
+
+
+def read_bootloader_version(iface: MeshInterface) -> str:
+    """Read a connected device's bootloader version.
+
+    Args:
+        iface: A connected, already-handshaked ``MeshInterface``.
+
+    Returns:
+        ``DeviceMetadata.bootloader_version`` as ``X.Y.Z``, or ``""`` when
+        the device sent none
+        (see :func:`~meshprovision.firmware.bootloader_version_text`).
+    """
+    metadata = getattr(iface, "metadata", None)
+    return bootloader_version_text(getattr(metadata, "bootloader_version", None))
 
 
 def _enum_number_name(table: enums.EnumTable, number: int) -> str:
@@ -585,6 +622,8 @@ def read_live_config(iface: MeshInterface) -> LiveConfig:
             firmware_version=firmware_version,
             has_xeddsa=has_xeddsa,
             device_id=read_device_id(iface),
+            build_env=read_build_env(iface),
+            bootloader_version=read_bootloader_version(iface),
             region_presets=read_region_presets(iface),
             default_channel=default_channel,
             channels=_read_channels(iface),
