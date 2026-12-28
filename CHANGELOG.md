@@ -9,6 +9,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Watch levels take effect (see `docs/commands.md`, Watch levels). A node's
+  level is its `watch` cell, else its fleet's `watch` in `fleets.yaml`, else
+  `normal`. `critical`: `mesh status` also exits 7 while the node is only
+  stale, and in `mesh health` the warnings for silence, silent hours, low
+  battery, boots and a single gateway are `crit`. `quiet`: the node is shown,
+  but its state never changes the exit code of either command, and it does
+  not count in other nodes' importance. Failed sources count as before. The
+  nodes in the `--json` of both commands get a `watch` key when a reported
+  node is critical or quiet. `mesh fleet set --no-watch` empties the cell,
+  and the warning of `mesh fleet add` about exit codes follows the level.
+  Without a watch value and a fleet nothing changes.
 - `mesh status`, `mesh health` and `mesh db list` by fleet (see
   `docs/commands.md`, `mesh status`, Fleets). `--fleet NAME` (repeatable)
   limits them to a fleet's nodes; an unknown name is refused with exit code
@@ -54,8 +65,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `mesh fleet`). `mesh fleet list` counts each fleet's nodes, `mesh fleet
   add` creates an observed row for a node you cannot connect to (a
   friend's, say), and `mesh fleet set` changes the two values on any number
-  of nodes; `mesh db list --json` has both. The watch level is only
-  recorded so far: no other command uses it. A cell that
+  of nodes; `mesh db list --json` has both. A cell that
   holds anything else is kept and reported (`unrecognized_value` in `mesh db
   verify`), and never stops the database from loading. An older database
   loads with the columns empty and the next save adds them; an older mesh

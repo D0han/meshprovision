@@ -497,8 +497,10 @@ filled, the file is needed: without it, or without that fleet in it, both
 refuse the node, and `mesh peers` does not send it. `mesh peers`, and the
 `sync_peers` step, leave the nodes of a `manage: false` fleet out; a favorite
 a device already has is left alone. An invalid file ends each of them before
-it connects; `mesh peers` does not check the settings in `set`. `watch` is
-only checked and shown so far.
+it connects; `mesh peers` does not check the settings in `set`. `watch`
+decides which nodes' states make `mesh status` and `mesh health` exit `7`
+(see [Watch levels](commands.md#watch-levels)); without a readable file, only
+a node's own `watch` cell does.
 
 `mesh status` and `mesh health` take a managed node's expected interval and
 modem preset from its fleet's template. They and `mesh db list` only show

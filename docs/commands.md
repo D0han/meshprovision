@@ -1063,7 +1063,7 @@ mesh status --no-history-refresh
 | `--expected-interval` | Expect every reported node every HOURS (at most 48) instead of the learned interval; 0.5 gives the fixed thresholds |
 | `--detail` | Table columns: `brief`, `default` (the default) or `full` (below) |
 | `--history-refresh`, `--no-history-refresh` | Whether the table refreshes a node's health history over an hour old (on by default, below) |
-| `--fail-on-offline`, `--no-fail-on-offline` | Whether an offline or unseen database node makes the exit code non-zero (on by default, below) |
+| `--fail-on-offline`, `--no-fail-on-offline` | Whether an offline or unseen database node, or a stale one watched as `critical`, makes the exit code non-zero (on by default, below) |
 
 The table columns are: Node, Short, Long, Mgmt, Status, Last seen, Every,
 Timestamp, Metrics, Batt, Volt, ChUtil, AirTx, Seen By, Uptime; the default
@@ -1211,6 +1211,9 @@ that answered but had an entry it could not parse (`skipped_entries` in
 source failure, a skipped entry or a failed field conversion still exits
 `7`). The summary line counts the unseen nodes
 ("without a last-seen time") and `--json` gives their number as `unseen`.
+A node's [watch level](#watch-levels) changes which of its states count: a
+`critical` one also when stale (the summary line then has `1 stale critical
+node(s)`), a `quiet` one never.
 
 **Renumber hints.** When the key data [`mesh network`](#mesh-network)
 stored shows a reported node's recorded public key advertised on the id
@@ -1269,9 +1272,11 @@ and the modem preset shown when no source reports one come from the template
 with its own fleet's settings over it. A fleet that the file does not define,
 a missing file or one that does not load is a warning, never a failure: the
 nodes are shown under the name in their row and judged with the template
-alone. `--watch` reads the file once, when it starts, and gives each such
+alone, and watched as `normal` unless their own `watch` cell says otherwise.
+`--watch` reads the file once, when it starts, and gives each such
 warning once. The nodes of a `manage: false` fleet are shown, and count in
-the exit code, like any other.
+the exit code, like any other, unless they are watched as
+[`quiet`](#watch-levels).
 
 ## `mesh health`
 
@@ -1304,7 +1309,8 @@ lorastats.pl's region list); global `--no-cache` applies to the `mesh status`
 part. Exit code `7` when any node's verdict is `crit`, any source or refresh
 failed, or (unless `--no-fetch`) a database node that is not archived is
 `unknown` (no history and no source has heard it, as `mesh status` counts it),
-else `0`. With no active node in the database and no `NODE` given there is
+else `0`. The verdict of a node watched as [`quiet`](#watch-levels) does not
+count. With no active node in the database and no `NODE` given there is
 nothing to ask: no request is made (`--json`: `fetched` is `false`,
 `network_requests` `0`) and the exit code is `0`.
 
@@ -1408,7 +1414,7 @@ database, and the limits below. `--json` carries all of it:
 | Level | Keys |
 |---|---|
 | top | `generated_at`, `days`, `fetched`, `network_requests`, `failures` (per source or node), `refresh` (`refreshed`, `no_region`, `skipped_rows`; `null` with `--no-fetch`), `keys`, `key_notes` (see Keys above), `nodes` |
-| each node | `node_id`, `display`, `short_name`, `long_name`, `lorastats_region`, `role`, `history_fetched_at`, `expected_interval_seconds`, `expected_interval_source`, `stale_after_seconds`, `offline_after_seconds`, `modem_preset`, `online_local_nodes`, `verdict`, `findings`, `importance`, `suggestions`, `drift`, `metrics` |
+| each node | `node_id`, `display`, `short_name`, `long_name`, `lorastats_region`, `role`, `history_fetched_at`, `expected_interval_seconds`, `expected_interval_source`, `stale_after_seconds`, `offline_after_seconds`, `modem_preset`, `online_local_nodes`, `verdict`, `findings`, `importance`, `suggestions`, `drift`, `metrics`, and `fleet` and `watch` as in `mesh status` |
 
 **Verdict.** `crit` if any rule below says so, else `warn` if any does, else
 `ok`; `unknown` when there is no history and no last-seen time at all. Each
@@ -1429,6 +1435,11 @@ never `--expected-interval`). These are heuristics, not firmware limits:
 | mean transmit air utilization | over 5% | over 10% | 10% is the common duty-cycle limit |
 | longest run of silent covered hours | 5 `E` or more, at least 6 | | outages hidden by a fresh last-seen (as long as the offline rule, so a few lost packets of a slow node do not count) |
 
+For a node watched as [`critical`](#watch-levels) five of these rules have no
+warning, only `crit`, at the thresholds under Warn: not heard, battery (not its
+trend), one gateway only, boots, and the longest run of silent hours. The rule for
+a node never heard at all is unchanged.
+
 **Importance** (`high` from 5 points, `medium` from 2, else `low`) counts what
 our other nodes (the active database nodes and any `NODE` asked for) would lose
 without the node: 3 if it is an MQTT gateway (it uplinks its own packets or one
@@ -1436,7 +1447,9 @@ of ours, or its gateway check saw it uplink anything); 3 per node of ours it is
 the only gateway of (with 20+ receptions); 2 per node of ours whose busiest
 relay byte is unambiguously its own and carried at least half of that node's
 relayed receptions (20+); 1 for a router role (`ROUTER`, `ROUTER_LATE`,
-`ROUTER_CLIENT`, `REPEATER`).
+`ROUTER_CLIENT`, `REPEATER`). A node watched as [`quiet`](#watch-levels) is
+none of these others: its traffic makes no other node more important. It gets
+an importance itself.
 
 The level is then raised to how much the node's **region** relied on it, when
 [`mesh network`](#mesh-network) stored that region at most 48 hours ago: the
@@ -2381,6 +2394,7 @@ mesh fleet add deadbe0f --fleet friends --short-name EX1 --long-name "Example fr
 mesh fleet set deadbe01 deadbe02 --fleet hilltops
 mesh fleet set deadbe01 --watch critical
 mesh fleet set deadbe02 --no-fleet
+mesh fleet set deadbe01 --no-watch      # its fleet's default again
 ```
 
 A fleet is a name that groups nodes: the ones on hilltops, the ones you
@@ -2399,14 +2413,14 @@ default watch level, which template settings differ) goes in an optional
 `mesh provision` and `mesh peers` follow that file (see [Provisioning by
 fleet](#provisioning-by-fleet)). `mesh status` and `mesh health` show each
 node's fleet, judge the node by that fleet's settings and take `--fleet` (see
-**Fleets** under [`mesh status`](#mesh-status)); they do not use the watch
-level yet.
+**Fleets** under [`mesh status`](#mesh-status)), and follow its [watch level](#watch-levels).
 
 | Option | Meaning |
 |---|---|
 | `--fleet NAME` (`add`, `set`) | The fleet: letters a-z, digits and dashes, at most 32 characters, not starting with a dash; capitals are read as lower case. Required for `add` |
 | `--no-fleet` (`set`) | Take the nodes out of their fleet; not together with `--fleet` |
-| `--watch` (`add`, `set`) | `critical`, `normal` or `quiet`. An empty cell means the fleet's default; to empty it again, clear the cell in LibreOffice |
+| `--watch` (`add`, `set`) | `critical`, `normal` or `quiet`. See [Watch levels](#watch-levels); an empty cell means the fleet's default |
+| `--no-watch` (`set`) | Empty the nodes' `watch` cell; not together with `--watch` |
 | `--short-name`, `--long-name` (`add`) | The node's names, at most 4 and 24 bytes (UTF-8) |
 | `-y`/`--yes` (`add`, `set`) | Assume yes to the confirmation |
 | `--discard-extra-content` (`add`, `set`) | Save even though the database holds content mesh does not keep (see [Content mesh does not keep](#content-mesh-does-not-keep)) |
@@ -2425,16 +2439,17 @@ level yet.
   not guessed. It is an active node from then on: `mesh status`, `mesh
   health` and `mesh network` report it, one that was never heard makes
   `mesh status` and `mesh health` exit `7`, as does an offline one for
-  `mesh status` and a critical one for `mesh health`; its names count as
+  `mesh status` and a `crit` verdict for `mesh health`, unless it is watched
+  as `quiet`, by `--watch quiet` or by its fleet; its names count as
   taken when `mesh provision` picks one. If `fleets.yaml` defines its fleet,
   without `manage: false`, `mesh peers` (also as the last step of `mesh
   provision`) handles it like every other row, so a device that already
   holds the node favorites it, and that favorite stays on the device. `add`
-  warns about the exit codes, and about the favorite where it applies,
-  before it asks.
+  warns about the exit codes (for a quiet node it says that there are none),
+  and about the favorite where it applies, before it asks.
   A node that has a row, archived or not, is refused with exit code `4`.
   For a node you can connect to, use [`mesh adopt`](#mesh-adopt).
-- `set` changes the fleet, the watch value or both on every `NODE` named,
+- `set` changes or empties the fleet, the watch value or both on every `NODE` named,
   and nothing else on the row; `last_updated_ts` stays as it was. It checks
   them all first: one that is not in the database (exit code `3`) or archived (exit
   code `5`) leaves every one unchanged. A node that already has the values
@@ -2447,6 +2462,23 @@ With `--json`, each prints one document:
 | `list` | `fleets_path` (`null` without a `fleets.yaml`), `fleets` (each `fleet`, `managed`, `names` (`pattern`, `manual`, or `null` when not managed), `watch` (the fleet's default), `active`, `archived`, `watch_set`: the count of `critical`, `normal` and `quiet`), `no_fleet` (only the last three). `managed`, `names` and `watch` are all `null` for a fleet the file does not define |
 | `add` | `node_id`, `short_name`, `long_name`, `management`, `fleet`, `watch`, `discarded_extra_content` |
 | `set` | `nodes` (each `node_id`, `fleet`, `watch`, `changed`), `discarded_extra_content` |
+
+### Watch levels
+
+A node's level is its own `watch` cell, else its fleet's `watch` in
+`fleets.yaml`, else `normal`:
+
+| Level | `mesh status` exits `7` when the node is | `mesh health` |
+|---|---|---|
+| `critical` | stale, offline or unseen | not heard, silent hours, low battery, boots and one gateway only are `crit` where they would be `warn`, so they exit `7` |
+| `normal` | offline or unseen | as described under [`mesh health`](#mesh-health) |
+| `quiet` | never | shown with its verdict, which never changes the exit code; not counted in other nodes' importance |
+
+The thresholds are the same for every level. A failed source, an entry or
+field that could not be read, and a failed history refresh exit `7` whatever
+the level, also when they concern a quiet node. When a reported node is
+`critical` or `quiet`, each node in the `--json` of both commands has its
+level as `watch`, and `mesh health NODE` names it in the first line.
 
 ## `mesh template`
 
@@ -2661,7 +2693,9 @@ adopt` and the other commands that write do not. A crontab line needs:
   failed source, or a source entry or field it could not read (with
   `--no-fail-on-offline`, only for the source problems),
   `mesh health` for a `crit` verdict, an unseen database node, or a
-  failed source or history refresh; both exit `0` otherwise. `2` (a
+  failed source or history refresh; both exit `0` otherwise. A node's
+  [watch level](#watch-levels) can add its stale state, or take the node
+  out. `2` (a
   configuration error, for example no `MESHPROVISION_CONTACT`) and `4`
   (the database could not be read) mean no report was made; see
   [Exit codes](#exit-codes). A command that would have to ask something
