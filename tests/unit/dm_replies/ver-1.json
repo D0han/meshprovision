@@ -1,0 +1,8 @@
+{
+  "version": 1,
+  "command": "ver",
+  "parser": "ver/1",
+  "parts": [
+    "BL 2.6.3 (0x020603) @0xf4000\nSD FWID 0x0123 v7.3.0\nFW 2.8.4.2612262108 @b91ac37 seeed_solar-tiny-router-gps\nup 1d 02h06m, reset soft\nOTA installed 2.8.4.2612262108 277/277 seed"
+  ]
+}

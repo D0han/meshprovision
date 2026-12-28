@@ -1,0 +1,9 @@
+{
+  "version": 1,
+  "command": "directs",
+  "parser": "directs/1",
+  "parts": [
+    "DIR 1/2 n=8\n!deadbe02 EX02 14.3 4m\n!deadbe03 EX03 13.3 46m\n!deadbe04 EX04 13.0 2m\n!deadbe05 EX05 13.0 38m\n!deadbe06 EX06 12.8 0m\n!deadbe07 EX07 12.5 5m",
+    "DIR 2/2 n=8\n!deadbe08 EX05 12.5 12h\n!deadbe09 EX08 -0.8 30m"
+  ]
+}

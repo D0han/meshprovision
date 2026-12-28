@@ -39,6 +39,7 @@ from meshprovision.cli.common import (
     resolve_non_interactive,
 )
 from meshprovision.cli.db_cmd import db
+from meshprovision.cli.dm import dm
 from meshprovision.cli.fleet import fleet
 from meshprovision.cli.health import health
 from meshprovision.cli.help_format import MeshGroup, help_requested
@@ -278,5 +279,6 @@ for command in (
     peers,
     fleet,
     ota,
+    dm,
 ):
     cli.add_command(command)

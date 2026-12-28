@@ -1,0 +1,117 @@
+"""``dm/anonymise.py``: no id and no known name is left, and the shape is."""
+
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+import pytest
+
+from meshprovision.dm.anonymise import anonymise
+from meshprovision.dm.parse import DmCommand, parse_reply
+from meshprovision.nodeid import NodeId
+
+pytestmark = pytest.mark.unit
+
+_NODE = NodeId.from_hex("0a1b2c3d")
+_OTHER = NodeId.from_hex("4e5f6071")
+
+
+def _run(*parts: str, names: tuple[str, ...] = (), known: tuple[NodeId, ...] = ()) -> list[str]:
+    return list(anonymise(parts, node=_NODE, names=names, known=known))
+
+
+def test_an_id_gets_the_same_replacement_everywhere() -> None:
+    assert _run("!4e5f6071 !0a1b2c3d", "!4E5F6071 then !99aabbcc") == [
+        "!deadbe02 !deadbe01",
+        "!deadbe02 then !deadbe03",
+    ]
+
+
+def test_the_replying_node_is_always_the_first() -> None:
+    assert _run("!4e5f6071") == ["!deadbe02"]
+
+
+def test_an_id_already_of_that_form_is_not_mixed_up_with_another() -> None:
+    assert _run("!deadbe01 !0a1b2c3d") == ["!deadbe02 !deadbe01"]
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        ("node 4e5f6071.", "node deadbe02."),
+        ("node 0x4e5f6071", "node 0xdeadbe02"),
+        (f"num {_OTHER.num}", f"num {0xDEADBE02}"),
+        (f"num {_NODE.num}", f"num {0xDEADBE01}"),
+        ("node 6071", "node be02"),
+        ("Meshtastic 2C3D", "Meshtastic be01"),
+        ("SD FWID 0x6071", "SD FWID 0x6071"),
+        ("xyz4e5f6071", "xyz4e5f6071"),
+    ],
+)
+def test_the_other_spellings_of_an_id(text: str, expected: str) -> None:
+    assert _run(text, known=(_OTHER,)) == [expected]
+
+
+def test_the_short_form_of_an_id_that_only_the_text_names() -> None:
+    assert _run("6071 is !4e5f6071") == ["be02 is !deadbe02"]
+
+
+def test_known_names_go_the_longest_first_and_consistently() -> None:
+    names = ("ANNA", "ANNA on the hill", "")
+
+    assert _run("ANNA on the hill, ANNA, (ANNA) JOANNA", names=names) == ["N01, N02, (N02) JOANNA"]
+
+
+def test_a_name_of_symbols_is_replaced_and_one_of_digits_is_not() -> None:
+    assert _run("x🦊y n=8 12.5", names=("🦊", "8", "12.5")) == ["xN01y n=8 12.5"]
+
+
+def test_a_name_is_replaced_as_a_whole_word_only() -> None:
+    assert _run("ANNA JOANN ANN", names=("ANN",)) == ["ANNA JOANN N01"]
+
+
+def test_a_name_that_is_an_id_does_not_break_the_id() -> None:
+    assert _run("!4e5f6071", names=("4e5f6071",)) == ["!deadbe02"]
+
+
+def test_a_firmware_version_is_not_taken_for_a_node_number() -> None:
+    node = NodeId.from_int(2612262108)
+
+    assert _run("FW 2.8.4.2612262108", known=(node,)) == ["FW 2.8.4.2612262108"]
+
+
+def test_an_indented_neighbor_line_is_one_too() -> None:
+    assert _run("  !4e5f6071 ZOE 14.3 4m ") == ["!deadbe02 N01 14.3 4m"]
+
+
+def test_a_name_is_text_not_a_pattern() -> None:
+    assert _run("a.c abc", names=("a.c",)) == ["N01 abc"]
+
+
+def test_a_neighbors_name_goes_even_if_the_database_does_not_know_it() -> None:
+    text = "DIR 1/1 n=3\r\n!4e5f6071 ZOE 14.3 4m\r\n!0a1b2c3d 8 1.0 2h\n!99aabbcc ZOE 1.0 0m"
+
+    assert _run(text) == [
+        "DIR 1/1 n=3\r\n!deadbe02 N01 14.3 4m\r\n!deadbe01 N02 1.0 2h\n!deadbe03 N01 1.0 0m"
+    ]
+
+
+def test_every_captured_reply_reads_the_same_once_anonymised() -> None:
+    """The point of a fixture: ids and names differ, everything else does not."""
+    for path in (Path(__file__).parent / "dm_replies").glob("*.json"):
+        item = json.loads(path.read_text(encoding="utf-8"))
+        command = DmCommand(item["command"])
+        before = parse_reply(command, item["parts"])
+
+        after = parse_reply(command, _run(*item["parts"]))
+
+        assert (after.parser, after.unparsed) == (before.parser, ())
+        assert _without_names(dict(after.fields)) == _without_names(dict(before.fields))
+
+
+def _without_names(fields: dict[str, object]) -> dict[str, object]:
+    neighbors = fields.get("neighbors")
+    if isinstance(neighbors, list):
+        fields["neighbors"] = [(entry["snr"], entry["age"]) for entry in neighbors]
+    return fields

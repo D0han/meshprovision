@@ -1,0 +1,8 @@
+{
+  "version": 1,
+  "command": "help",
+  "parser": "help/1",
+  "parts": [
+    "!list_favorites|!list_ignored|!directs [page]\n!addfav|!unfav|!addign|!unignore ID\n!nodeinfo ID\n!ver\n!ota help"
+  ]
+}

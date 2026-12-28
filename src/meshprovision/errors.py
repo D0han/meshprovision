@@ -52,6 +52,7 @@ __all__ = [
     "DbValidationError",
     "DetectionError",
     "DeviceNotFoundError",
+    "DmReplyError",
     "DuplicateNodeError",
     "EnumMappingError",
     "ExitCode",
@@ -320,6 +321,14 @@ class OtaPackageError(ConfigError):
 
     Covers an unreadable path, a file that is no such package, and a
     package whose checksums do not match its content.
+    """
+
+
+class DmReplyError(ConfigError):
+    """A reply given to ``mesh dm`` cannot be used.
+
+    Covers a file that cannot be read, empty or oversized text, an id no
+    stored reply has, and a fixture file that cannot be created.
     """
 
 

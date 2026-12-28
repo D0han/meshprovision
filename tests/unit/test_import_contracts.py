@@ -46,6 +46,7 @@ CLI_COMMAND_MODULES: Final[frozenset[str]] = frozenset(
         "db_cmd",
         "db_list",
         "db_renumber",
+        "dm",
         "fleet",
         "fleet_firmware",
         "health",
@@ -160,7 +161,8 @@ _OTA_CLI_FORBIDDEN: Final[tuple[str, ...]] = (
     "meshprovision.datasources",
     "meshprovision.cli.transport",
 )
-"""``mesh ota`` reads a file and the database: it contacts no node and no website."""
+"""``mesh ota`` and ``mesh dm`` read files and the database: they contact no node and no
+website."""
 
 FORBIDDEN_IMPORTS: Final[tuple[tuple[str, tuple[str, ...]], ...]] = (
     ("errors.py", ("meshprovision",)),
@@ -185,6 +187,11 @@ FORBIDDEN_IMPORTS: Final[tuple[tuple[str, tuple[str, ...]], ...]] = (
         ("meshtastic", "httpx", "meshprovision.cli", "meshprovision.db", "meshprovision.config"),
     ),
     ("cli/ota.py", _OTA_CLI_FORBIDDEN),
+    ("cli/dm.py", _OTA_CLI_FORBIDDEN),
+    (
+        "dm/store.py",
+        ("meshtastic", "httpx", "meshprovision.cli", "meshprovision.db", "meshprovision.config"),
+    ),
     ("provisioning/discovery.py", ("meshtastic", "meshprovision.provisioning.connection")),
     ("config/settings.py", ("meshprovision.config.template",)),
     ("config/fleets.py", ("meshprovision.db", "meshprovision.provisioning", "meshprovision.cli")),
@@ -278,6 +285,8 @@ STDLIB_PLUS: Final[tuple[tuple[str, tuple[str, ...]], ...]] = (
         ("cryptography", "meshprovision.crypto.keys", "meshprovision.crypto.weakkeys"),
     ),
     ("config/env_trust.py", ("meshprovision.errors",)),
+    ("dm/parse.py", ("meshprovision.firmware",)),
+    ("dm/anonymise.py", ("meshprovision.dm.parse", "meshprovision.nodeid")),
     ("remote/budget.py", ("meshprovision.lora_regions",)),
     (
         "remote/diff.py",

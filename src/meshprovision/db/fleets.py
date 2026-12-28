@@ -36,6 +36,7 @@ __all__ = [
     "apply_changes",
     "plan_changes",
     "refuse_existing_node",
+    "require_active_node",
     "summarize_fleets",
 ]
 
@@ -191,6 +192,35 @@ def add_observed_node(
     )
 
 
+def require_active_node(nodes: NodeRepository, node: NodeId) -> NodeRecord:
+    """Return a node's row, refusing one that is missing or archived.
+
+    Args:
+        nodes: The node repository.
+        node: The node.
+
+    Returns:
+        Its row.
+
+    Raises:
+        NodeNotFoundError: If it has no row.
+        NodeArchivedError: If it is archived.
+    """
+    record = nodes.find(node)
+    if record is None:
+        raise NodeNotFoundError(
+            f"Node {node.display} not found in database",
+            node_id=node.hex,
+            source="database",
+            hint=_NOT_FOUND_HINT,
+        )
+    if record.is_archived:
+        raise NodeArchivedError(
+            f"Node {node.display} was archived via `mesh db forget`.", node_id=node.display
+        )
+    return record
+
+
 def plan_changes(
     nodes: NodeRepository,
     targets: Iterable[NodeId],
@@ -221,18 +251,7 @@ def plan_changes(
     }
     changes = []
     for node in dict.fromkeys(targets):
-        record = nodes.find(node)
-        if record is None:
-            raise NodeNotFoundError(
-                f"Node {node.display} not found in database",
-                node_id=node.hex,
-                source="database",
-                hint=_NOT_FOUND_HINT,
-            )
-        if record.is_archived:
-            raise NodeArchivedError(
-                f"Node {node.display} was archived via `mesh db forget`.", node_id=node.display
-            )
+        record = require_active_node(nodes, node)
         changes.append(NodeChange(before=record, after=record.with_updates(**cells)))
     return tuple(changes)
 

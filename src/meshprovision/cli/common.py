@@ -799,8 +799,9 @@ class CliContext:
 
         ``mesh db list``, ``mesh fleet list``, ``mesh fleet firmware``, ``mesh
         ota inspect``, ``mesh admin list``, ``mesh db verify``, ``mesh template
-        validate`` and ``mesh init`` print their result there, not on STDOUT; dropping it like a
-        progress line would exit 0 having reported nothing.
+        validate``, ``mesh dm show``, ``mesh dm fixture`` and ``mesh init`` print
+        their result there, not on STDOUT; dropping it like a progress line would
+        exit 0 having reported nothing.
 
         Raises:
             BrokenPipeError: If :attr:`stderr_closed` (exit code 1 via
