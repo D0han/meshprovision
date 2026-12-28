@@ -1,14 +1,17 @@
-"""``mesh dm`` group -- ``import``, ``show``, ``fixture``.
+"""``mesh dm`` group -- ``ask``, ``import``, ``show``, ``fixture``.
 
 A node running the nightly fork answers admin commands (``!ver``, ``!ota``,
 ``!directs``, ``!help``) sent to it as a private message. ``import`` keeps
 such an answer, pasted from the phone app, ``show`` prints the ones kept and
-``fixture`` writes a copy without ids and known names.
+``fixture`` writes a copy without ids and known names. ``ask --dry-run``
+works out what sending a command would cost and whether it would be allowed.
 
 Everything here is offline: these commands send nothing, receive nothing
 and connect to no device. ``import --record`` writes to the database, the
 others only to the reply store in the cache directory
-(:mod:`meshprovision.dm.store`) and the file named.
+(:mod:`meshprovision.dm.store`) and the file named; ``ask`` writes nothing.
+This module names no transport and no send API
+(``tests/unit/test_readonly_dm_boundary.py``).
 """
 
 from __future__ import annotations
@@ -16,6 +19,7 @@ from __future__ import annotations
 import contextlib
 import os
 import sys
+import time
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Final
 
@@ -34,12 +38,17 @@ from meshprovision.cli.db_discard import (
     discarded_json,
 )
 from meshprovision.cli.help_format import MeshGroup
+from meshprovision.cli.remote_facts import air_util_tx, destination_facts, gateway_facts
 from meshprovision.cli.streams import print_operator_line
 from meshprovision.db.fleets import require_active_node
+from meshprovision.dm.airtime import read_journal
 from meshprovision.dm.anonymise import anonymise
 from meshprovision.dm.parse import DmCommand, device_facts, parse_reply
 from meshprovision.dm.store import MAX_REPLY_SIZE, REPLIES_DIRNAME, ReplyStore
-from meshprovision.errors import DmReplyError
+from meshprovision.errors import DmReplyError, ExitCode, SettingsError
+from meshprovision.health.store import HISTORY_DIRNAME, HistoryStore
+from meshprovision.remote.dm_plan import DmInputs, plan_dm
+from meshprovision.remote.dm_render import dm_plan_to_json, render_dm_text
 from meshprovision.termsafe import json_dumps_safe, terminal_safe
 
 if TYPE_CHECKING:
@@ -51,7 +60,7 @@ if TYPE_CHECKING:
     from meshprovision.dm.store import StoredReply
     from meshprovision.nodeid import NodeId
 
-__all__ = ["dm", "dm_fixture", "dm_import", "dm_show"]
+__all__ = ["dm", "dm_ask", "dm_fixture", "dm_import", "dm_show"]
 
 _FIXTURE_VERSION: Final[int] = 1
 
@@ -70,7 +79,11 @@ class _CommandType(click.Choice[str]):
 
 @click.group(name="dm", cls=MeshGroup, context_settings=CONTEXT_SETTINGS)
 def dm() -> None:
-    """Keep and read a node's replies to admin commands sent as private messages."""
+    """Keep and read a node's replies to admin commands sent as private messages.
+
+    This version of mesh sends no command itself: ask --dry-run only
+    estimates what one would cost and whether it would be allowed.
+    """
 
 
 def _store(ctx: CliContext, *, create: bool) -> ReplyStore:
@@ -131,6 +144,115 @@ def _field_text(value: object) -> str:
     if any(isinstance(item, dict) for item in value):
         return f"{len(value)} listed"
     return ", ".join(map(str, value))
+
+
+@dm.command(name="ask")
+@click.argument("node_id", metavar="NODE", callback=node_id_callback)
+@click.argument(
+    "command", metavar="COMMAND", type=_CommandType(list(DmCommand), case_sensitive=False)
+)
+@click.option(
+    "--gateway",
+    callback=node_id_callback,
+    required=True,
+    metavar="NODE",
+    help=(
+        "The database node whose radio would send the command: checks that NODE's recorded "
+        "admin keys include its key. Nothing connects to it."
+    ),
+)
+@click.option(
+    "--dry-run",
+    is_flag=True,
+    default=False,
+    help="Estimate only. Nothing is sent. Required in this version.",
+)
+@click.option(
+    "--transmit",
+    is_flag=True,
+    default=False,
+    help="Send the command. Not available in this version.",
+)
+@_json_option
+@pass_cli
+@handle_cli_errors
+def dm_ask(
+    ctx: CliContext,
+    *,
+    node_id: NodeId,
+    command: str,
+    gateway: NodeId,
+    dry_run: bool,
+    transmit: bool,
+    json_output: bool,
+) -> None:
+    """Estimate what asking NODE a command would cost; nothing is sent.
+
+    COMMAND is ver, help, ota or directs. Works out from the template, the
+    database, the local health history and the airtime journal whether the
+    command would be allowed and what it would cost each relay on the way,
+    which are often other people's nodes: over all commands of an hour, at
+    most 36 s of airtime (a policy of this tool, not a legal limit).
+
+    The figures are a planning estimate, not a measurement. Exit code 5 when
+    a rule refuses the command.
+
+    Args:
+        ctx: The shared CLI context, injected by :data:`~meshprovision.
+            cli.common.pass_cli`.
+        node_id: The node to ask.
+        command: The command.
+        gateway: The node whose radio would send it, from ``--gateway``.
+        dry_run: Estimate only, from ``--dry-run``; required.
+        transmit: Send it, from ``--transmit``; refused in this version.
+        json_output: Whether to emit JSON, from ``--json``.
+
+    Raises:
+        SettingsError: With ``--transmit``, or without ``--dry-run`` (exit
+            code 2), before anything is read.
+        SystemExit: With exit code 5 when an offline rule refuses it.
+    """
+    if transmit:
+        raise SettingsError(
+            "--transmit is not available in this version, which sends no command.",
+            hint="Use --dry-run for the estimate, and send the command from the phone app.",
+        )
+    if not dry_run:
+        raise SettingsError(
+            "mesh dm ask needs --dry-run: this version only estimates, and sends nothing.",
+            hint=(
+                f"`mesh dm ask {node_id.hex} {command} --gateway {gateway.hex} --dry-run` "
+                "prints the estimate."
+            ),
+        )
+    lora = ctx.load_template().lora
+    with ctx.open_database() as db:
+        record = db.nodes.find(node_id)
+        gateway_record = db.nodes.find(gateway)
+        public_keys = db.keys.public_key_map()
+    cache_dir = ctx.trusted_cache_dir(create=False)
+    now = time.time()
+    reading = air_util_tx(HistoryStore(cache_dir / HISTORY_DIRNAME).load(node_id), now=now)
+    plan = plan_dm(
+        DmInputs(
+            destination=destination_facts(node_id, record, public_keys, reading),
+            gateway=gateway_facts(gateway, gateway_record, public_keys),
+            region=lora.region,
+            preset=lora.modem_preset if lora.use_preset else None,
+            hop_limit=lora.hop_limit,
+            override_duty_cycle=lora.override_duty_cycle,
+            command=DmCommand(command),
+            build_env="" if record is None else record.build_env,
+            journal=read_journal(cache_dir),
+            now=now,
+        )
+    )
+    if json_output:
+        echo_json(dm_plan_to_json(plan))
+    else:
+        ctx.print_out(render_dm_text(plan))
+    if plan.refusals:
+        raise SystemExit(int(ExitCode.PROVISIONING))
 
 
 @dm.command(name="import")

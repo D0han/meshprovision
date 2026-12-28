@@ -39,7 +39,7 @@ from meshprovision.cli.common import (
     pass_cli,
 )
 from meshprovision.cli.help_format import MeshCommand, MeshGroup
-from meshprovision.db.schema import ManagementMode
+from meshprovision.cli.remote_facts import air_util_tx, destination_facts, gateway_facts
 from meshprovision.errors import ExitCode, SettingsError
 from meshprovision.health.store import HISTORY_DIRNAME, HistoryStore
 from meshprovision.remote.plan import (
@@ -47,12 +47,7 @@ from meshprovision.remote.plan import (
     plan_dry_run,
     template_sections,
 )
-from meshprovision.remote.plan_types import (
-    AirUtilReading,
-    Destination,
-    DryRunInputs,
-    Gateway,
-)
+from meshprovision.remote.plan_types import DryRunInputs
 from meshprovision.remote.render import plan_to_json, render_text
 
 if TYPE_CHECKING:
@@ -61,8 +56,8 @@ if TYPE_CHECKING:
     from meshprovision.cli.common import CliContext
     from meshprovision.config.template import TemplateConfig
     from meshprovision.db.nodes import NodeRecord
-    from meshprovision.health.history import NodeHistory
     from meshprovision.nodeid import NodeId
+    from meshprovision.remote.plan_types import AirUtilReading
 
 __all__ = ["remote"]
 
@@ -173,7 +168,7 @@ def diff(
         gateway_record = None if gateway is None else db.nodes.find(gateway)
         public_keys = db.keys.public_key_map()
     history = HistoryStore(ctx.trusted_cache_dir(create=False) / HISTORY_DIRNAME).load(node)
-    reading = _air_util_tx(history, now=time.time())
+    reading = air_util_tx(history, now=time.time())
     plan = plan_dry_run(
         _inputs(
             template, node, dest_record, gateway, gateway_record, public_keys, reading, sections
@@ -185,47 +180,6 @@ def diff(
         ctx.print_out(render_text(plan))
     if plan.refusals:
         raise SystemExit(int(ExitCode.PROVISIONING))
-
-
-def _air_util_tx(history: NodeHistory, *, now: float) -> AirUtilReading | None:
-    """Return the newest telemetry point with an ``air_util_tx``; its age is clamped at 0."""
-    for point in reversed(history.telemetry):
-        if point.air_util_tx is not None:
-            return AirUtilReading(point.air_util_tx, max(0.0, now - point.time))
-    return None
-
-
-def _destination(
-    node: NodeId,
-    record: NodeRecord | None,
-    public_keys: Mapping[str, bytes],
-    reading: AirUtilReading | None,
-) -> Destination:
-    if record is None:
-        return Destination(label=node.display, found=False)
-    return Destination(
-        label=node.display,
-        found=True,
-        archived=record.is_archived,
-        template_managed=record.management is ManagementMode.TEMPLATE,
-        firmware=record.firmware_version,
-        authorized_keys=frozenset(
-            public_keys[ref] for ref in record.authorized_admin_keys if ref in public_keys
-        ),
-        air_util_tx=reading,
-    )
-
-
-def _gateway(node: NodeId, record: NodeRecord | None, public_keys: Mapping[str, bytes]) -> Gateway:
-    if record is None:
-        return Gateway(label=node.display, found=False)
-    return Gateway(
-        label=node.display,
-        found=True,
-        archived=record.is_archived,
-        firmware=record.firmware_version,
-        public_key=public_keys.get(record.public_key_ref),
-    )
 
 
 def _inputs(
@@ -252,8 +206,8 @@ def _inputs(
         )
     }
     return DryRunInputs(
-        destination=_destination(node, dest_record, public_keys, reading),
-        gateway=None if gateway is None else _gateway(gateway, gateway_record, public_keys),
+        destination=destination_facts(node, dest_record, public_keys, reading),
+        gateway=None if gateway is None else gateway_facts(gateway, gateway_record, public_keys),
         region=template.lora.region,
         preset=template.lora.modem_preset if template.lora.use_preset else None,
         hop_limit=template.lora.hop_limit,

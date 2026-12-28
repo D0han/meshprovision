@@ -1,7 +1,7 @@
 """The write-free certification of ``meshprovision.remote``.
 
 No module in it can talk to a device, send a packet, plan or apply a change, read a file
-or the clock, or reach names dynamically; and only ``cli/remote.py`` uses it. Like
+or the clock, or reach names dynamically; and only the modules in ``_IMPORTERS`` use it. Like
 ``test_import_contracts.py``, it checks each module's *own* import statements and names,
 walked with ``ast.walk`` over the whole tree (function bodies and ``TYPE_CHECKING`` blocks
 included), not what they import transitively: ``provisioning/plan_diff.py`` and
@@ -32,6 +32,8 @@ _REMOTE_MODULES: Final[frozenset[str]] = frozenset(
         "__init__.py",
         "budget.py",
         "diff.py",
+        "dm_plan.py",
+        "dm_render.py",
         "firmware.py",
         "ledger.py",
         "plan.py",
@@ -260,30 +262,35 @@ def test_no_remote_module_does_io_or_reaches_names_dynamically(module: str) -> N
     assert (calls, attributes) == ([], [])
 
 
-def test_only_the_remote_command_imports_it() -> None:
-    """Only ``mesh remote diff --dry-run`` imports the package; a new importer is deliberate.
+_IMPORTERS: Final[dict[str, tuple[str, ...]]] = {
+    "cli/dm.py": ("dm_plan", "dm_render"),
+    "cli/remote.py": ("plan", "plan_types", "render"),
+    "cli/remote_facts.py": ("plan_types",),
+    "dm/airtime.py": ("dm_plan",),
+}
+"""Who imports the package, and which of its modules; a new importer is deliberate."""
+
+
+def test_only_the_offline_commands_import_it() -> None:
+    """Only ``mesh remote diff --dry-run`` and ``mesh dm ask --dry-run`` use the package.
 
     So ``build_plan`` can never be handed remote data. It checks import statements only, so a
     dynamic import elsewhere in ``src`` is not caught; inside ``remote/`` the standard-library
     allow-list above rules that out.
     """
     importers = {
-        path.relative_to(PACKAGE).as_posix(): sorted(
+        path.relative_to(PACKAGE).as_posix(): [
             name for name in _imported(_tree(path)) if _matches(name, "meshprovision.remote")
-        )
+        ]
         for path in PACKAGE.rglob("*.py")
         if REMOTE not in path.parents
     }
     importers = {path: names for path, names in importers.items() if names}
 
-    assert list(importers) == ["cli/remote.py"]
-    assert all(
-        any(
-            _matches(name, f"meshprovision.remote.{module}")
-            for module in ("plan", "plan_types", "render")
-        )
-        for name in importers["cli/remote.py"]
-    )
+    assert sorted(importers) == sorted(_IMPORTERS)
+    for path, names in importers.items():
+        allowed = [f"meshprovision.remote.{module}" for module in _IMPORTERS[path]]
+        assert all(any(_matches(name, ok) for ok in allowed) for name in names), path
 
 
 @pytest.mark.parametrize("module", _MODULES)

@@ -7,7 +7,7 @@ from datetime import UTC, datetime
 import click
 import pytest
 
-from meshprovision.cli import remote as remote_cli
+from meshprovision.cli import remote_facts
 from meshprovision.cli.remote import remote
 from meshprovision.db.nodes import NodeRecord
 from meshprovision.db.schema import ManagementMode
@@ -68,19 +68,19 @@ def test_air_util_tx_reading() -> None:
         ),
     )
 
-    reading = remote_cli._air_util_tx(history, now=1000.0)
+    reading = remote_facts.air_util_tx(history, now=1000.0)
 
     assert reading == AirUtilReading(2.5, 50.0)
 
 
 def test_air_util_tx_reading_of_an_empty_history() -> None:
-    assert remote_cli._air_util_tx(NodeHistory(node=NODE), now=1000.0) is None
+    assert remote_facts.air_util_tx(NodeHistory(node=NODE), now=1000.0) is None
 
 
 def test_air_util_tx_reading_of_a_future_point_has_age_zero() -> None:
     history = NodeHistory(node=NODE, telemetry=(TelemetryPoint(2000.0, air_util_tx=3.0),))
 
-    assert remote_cli._air_util_tx(history, now=1000.0) == AirUtilReading(3.0, 0.0)
+    assert remote_facts.air_util_tx(history, now=1000.0) == AirUtilReading(3.0, 0.0)
 
 
 def test_destination_and_gateway_facts() -> None:
@@ -94,8 +94,8 @@ def test_destination_and_gateway_facts() -> None:
     gateway_record = NodeRecord(node_id="deadbe0a", firmware_version="2.7.26")
     reading = AirUtilReading(1.0, 2.0)
 
-    destination = remote_cli._destination(NODE, record, public_keys, reading)
-    gateway = remote_cli._gateway(GATEWAY, gateway_record, public_keys)
+    destination = remote_facts.destination_facts(NODE, record, public_keys, reading)
+    gateway = remote_facts.gateway_facts(GATEWAY, gateway_record, public_keys)
 
     assert destination.label == "!deadbe01"
     assert destination.found is True
@@ -113,11 +113,13 @@ def test_an_observed_archived_or_missing_row() -> None:
     observed = NodeRecord(node_id="deadbe01")
     archived = NodeRecord(node_id="deadbe01", archived_at=datetime(2026, 1, 1, tzinfo=UTC))
 
-    assert remote_cli._destination(NODE, observed, {}, None).template_managed is False
-    assert remote_cli._destination(NODE, observed, {}, None).archived is False
-    assert remote_cli._destination(NODE, archived, {}, None).archived is True
-    assert remote_cli._destination(NODE, None, {}, None).found is False
-    assert remote_cli._gateway(GATEWAY, None, {}).found is False
-    assert remote_cli._gateway(GATEWAY, NodeRecord(node_id="deadbe0a"), {}).public_key is None
-    assert remote_cli._gateway(GATEWAY, NodeRecord(node_id="deadbe0a"), {}).archived is False
-    assert remote_cli._gateway(GATEWAY, archived, {}).archived is True
+    assert remote_facts.destination_facts(NODE, observed, {}, None).template_managed is False
+    assert remote_facts.destination_facts(NODE, observed, {}, None).archived is False
+    assert remote_facts.destination_facts(NODE, archived, {}, None).archived is True
+    assert remote_facts.destination_facts(NODE, None, {}, None).found is False
+    assert remote_facts.gateway_facts(GATEWAY, None, {}).found is False
+    assert (
+        remote_facts.gateway_facts(GATEWAY, NodeRecord(node_id="deadbe0a"), {}).public_key is None
+    )
+    assert remote_facts.gateway_facts(GATEWAY, NodeRecord(node_id="deadbe0a"), {}).archived is False
+    assert remote_facts.gateway_facts(GATEWAY, archived, {}).archived is True

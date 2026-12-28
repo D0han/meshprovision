@@ -82,6 +82,7 @@ CLI_HELPER_MODULES: Final[frozenset[str]] = frozenset(
         "provision_apply",
         "provision_fleet",
         "provision_keys",
+        "remote_facts",
         "renumber_follow",
         "setup",
         "signals",
@@ -161,8 +162,7 @@ _OTA_CLI_FORBIDDEN: Final[tuple[str, ...]] = (
     "meshprovision.datasources",
     "meshprovision.cli.transport",
 )
-"""``mesh ota`` and ``mesh dm`` read files and the database: they contact no node and no
-website."""
+"""``mesh ota`` reads files and the database: it contacts no node and no website."""
 
 FORBIDDEN_IMPORTS: Final[tuple[tuple[str, tuple[str, ...]], ...]] = (
     ("errors.py", ("meshprovision",)),
@@ -187,7 +187,11 @@ FORBIDDEN_IMPORTS: Final[tuple[tuple[str, tuple[str, ...]], ...]] = (
         ("meshtastic", "httpx", "meshprovision.cli", "meshprovision.db", "meshprovision.config"),
     ),
     ("cli/ota.py", _OTA_CLI_FORBIDDEN),
-    ("cli/dm.py", _OTA_CLI_FORBIDDEN),
+    ("cli/dm.py", _REMOTE_CLI_FORBIDDEN),
+    (
+        "dm/airtime.py",
+        ("meshtastic", "httpx", "meshprovision.cli", "meshprovision.db", "meshprovision.config"),
+    ),
     (
         "dm/store.py",
         ("meshtastic", "httpx", "meshprovision.cli", "meshprovision.db", "meshprovision.config"),
@@ -217,6 +221,7 @@ FORBIDDEN_IMPORTS: Final[tuple[tuple[str, tuple[str, ...]], ...]] = (
     ("cli/health.py", _READ_ONLY_CLI_FORBIDDEN),
     ("cli/network.py", _READ_ONLY_CLI_FORBIDDEN),
     ("cli/remote.py", _REMOTE_CLI_FORBIDDEN),
+    ("cli/remote_facts.py", (*_CLI_COMMANDS, *_REMOTE_CLI_FORBIDDEN)),
     ("cli/status.py", _READ_ONLY_CLI_FORBIDDEN),
     ("cli/template_cmd.py", _READ_ONLY_CLI_FORBIDDEN),
     (
@@ -291,6 +296,29 @@ STDLIB_PLUS: Final[tuple[tuple[str, tuple[str, ...]], ...]] = (
     (
         "remote/diff.py",
         ("meshprovision.provisioning.plan_diff", "meshprovision.provisioning.plan_types"),
+    ),
+    (
+        "remote/dm_plan.py",
+        (
+            "meshprovision.dm.parse",
+            "meshprovision.firmware",
+            "meshprovision.lora_ota",
+            "meshprovision.remote.budget",
+            "meshprovision.remote.firmware",
+            "meshprovision.remote.ledger",
+            "meshprovision.remote.plan",
+            "meshprovision.remote.plan_types",
+        ),
+    ),
+    (
+        "remote/dm_render.py",
+        (
+            "meshprovision.remote.budget",
+            "meshprovision.remote.dm_plan",
+            "meshprovision.remote.plan",
+            "meshprovision.remote.plan_types",
+            "meshprovision.remote.render",
+        ),
     ),
     ("remote/firmware.py", ("meshprovision.firmware",)),
     ("remote/ledger.py", ("meshprovision.lora_regions", "meshprovision.remote.budget")),

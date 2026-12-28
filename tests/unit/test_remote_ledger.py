@@ -23,6 +23,7 @@ from meshprovision.remote.ledger import (
     DECODED_REQUEST_BYTES,
     WINDOW_SECONDS,
     Ledger,
+    command_ledger,
     diff_ledger,
     firmware_retransmit_timer_seconds,
     firmware_spurious_factor,
@@ -289,3 +290,44 @@ def test_unanswered_charge_has_no_multiplier() -> None:
 
 def test_the_presets_are_the_budget_presets() -> None:
     assert set(PRESETS) == set(PRESET_RADIO)
+
+
+def test_a_command_is_one_request_with_several_replies() -> None:
+    ledger = command_ledger(
+        "LONG_FAST", "EU_868", (199, 107), max_replies=3, slot_ms=44, cw=8, gateway_attempts=5
+    )
+    request, first, second, largest = (
+        air_time_seconds("LONG_FAST", size) for size in (54, 199, 107, 255)
+    )
+    factor = 1 + 241 / 512
+
+    assert ledger.spurious_factor == pytest.approx(factor)
+    assert ledger.budget_seconds == 36.0
+    assert ledger.gateway_seconds == pytest.approx(request * factor)
+    assert ledger.gateway_unanswered_seconds == pytest.approx(5 * request)
+    assert ledger.destination_seconds == pytest.approx((first + second) * factor)
+    assert ledger.relay_seconds == pytest.approx((request + first + second) * factor)
+    assert ledger.relay_largest_replies_seconds == pytest.approx((request + 3 * largest) * factor)
+
+
+def test_a_command_with_one_reply_costs_what_a_diff_of_one_section_does() -> None:
+    diff = diff_ledger("LONG_SLOW", "EU_868", (142,), slot_ms=155, cw=7, gateway_attempts=3)
+    command = command_ledger(
+        "LONG_SLOW", "EU_868", (142,), max_replies=1, slot_ms=155, cw=7, gateway_attempts=3
+    )
+
+    for name in ("gateway", "gateway_unanswered", "relay", "relay_largest_replies", "destination"):
+        assert getattr(command, f"{name}_seconds") == pytest.approx(
+            getattr(diff, f"{name}_seconds")
+        )
+
+
+@pytest.mark.parametrize(
+    ("replies", "region", "match"),
+    [((), "EU_868", "replies"), ((100, 100), "EU_868", "replies"), ((100,), "MARS", "region")],
+)
+def test_command_ledger_validation(replies: tuple[int, ...], region: str, match: str) -> None:
+    with pytest.raises(ValueError, match=match):
+        command_ledger(
+            "LONG_FAST", region, replies, max_replies=1, slot_ms=44, cw=7, gateway_attempts=5
+        )

@@ -23,6 +23,7 @@ Every constant ends with its class in brackets.
 from __future__ import annotations
 
 from collections.abc import Iterable, Mapping
+from enum import StrEnum
 from types import MappingProxyType
 from typing import Final
 
@@ -60,6 +61,7 @@ from meshprovision.remote.plan_types import (
     Gateway,
     GatewayAuthorization,
     LinkTiming,
+    MeshFacts,
     NoteCode,
     RefusalCode,
     ReplySize,
@@ -195,7 +197,7 @@ _MAX_HOP_LIMIT: Final[int] = MAX_LINKS
 :data:`~meshprovision.remote.budget.MAX_LINKS` is."""
 
 
-_CODE_ORDER: Final[Mapping[RefusalCode | NoteCode, int]] = MappingProxyType(
+_CODE_ORDER: Final[Mapping[StrEnum, int]] = MappingProxyType(
     {code: index for index, code in enumerate((*RefusalCode, *NoteCode))}
 )
 """Declaration order, which is report order (a code is in one enum only)."""
@@ -289,18 +291,20 @@ def _destination_findings(dest: Destination, traits: FirmwareTraits) -> tuple[Fi
             )
         )
     elif not traits.admin_key_fallback:
-        redacted = _dotted(PRIVATE_KEY_REDACTED_MIN_FIRMWARE)
-        findings.append(
-            Finding(
-                NoteCode.ADMIN_KEY_FALLBACK,
-                f"{node} runs firmware below {redacted}, which decrypts the gateway's "
-                "requests only once it has heard the gateway's node info.",
-            )
-        )
+        findings.append(_key_fallback_note(node))
     return tuple(findings)
 
 
-def _model_findings(inputs: DryRunInputs) -> tuple[Finding, ...]:
+def _key_fallback_note(node: str) -> Finding:
+    redacted = _dotted(PRIVATE_KEY_REDACTED_MIN_FIRMWARE)
+    return Finding(
+        NoteCode.ADMIN_KEY_FALLBACK,
+        f"{node} runs firmware below {redacted}, which decrypts the gateway's "
+        "requests only once it has heard the gateway's node info.",
+    )
+
+
+def _model_findings(inputs: MeshFacts) -> tuple[Finding, ...]:
     findings: list[Finding] = []
     if inputs.region != MODELLED_REGION:
         findings.append(
@@ -471,7 +475,7 @@ def _authorization(
 
 
 def _gateway_findings(
-    inputs: DryRunInputs,
+    inputs: MeshFacts,
 ) -> tuple[GatewayAuthorization, int, tuple[Finding, ...]]:
     node = inputs.destination.label
     gateway = inputs.gateway
@@ -601,12 +605,14 @@ def _share_findings(ledger: Ledger, worst: Ledger, region: str) -> tuple[Finding
     return tuple(findings)
 
 
-def _path_note(inputs: DryRunInputs, max_links: int) -> Finding:
+def _path_note(
+    inputs: MeshFacts, max_links: int, *, shown: str = "deadlines and run times"
+) -> Finding:
     hop_limit = inputs.hop_limit
     capped = f", the model stops at {MAX_LINKS}" if hop_limit + 1 > MAX_LINKS else ""
     return Finding(
         NoteCode.PATH_UNKNOWN,
-        f"the path to {inputs.destination.label} is unknown offline: deadlines and run times "
+        f"the path to {inputs.destination.label} is unknown offline: {shown} "
         f"are shown for 1 to {max_links} links (the template's hop limit {hop_limit} allows "
         f"{hop_limit + 1}{capped}). On a first contact every rebroadcasting node that hears a "
         "request with hops left sends it again, not only the nodes on the path; what one "
@@ -650,9 +656,16 @@ def _sorted(
     )
 
 
-def _validate(inputs: DryRunInputs) -> None:
+def _validate_facts(inputs: MeshFacts) -> None:
     if not 0 <= inputs.hop_limit <= _MAX_HOP_LIMIT:
         raise ValueError(f"hop_limit must be 0..{_MAX_HOP_LIMIT}, got {inputs.hop_limit}")
+    reading = inputs.destination.air_util_tx
+    if reading is not None and reading.age_seconds < 0:
+        raise ValueError(f"air_util_tx.age_seconds must not be negative, got {reading.age_seconds}")
+
+
+def _validate(inputs: DryRunInputs) -> None:
+    _validate_facts(inputs)
     for label, names in (
         ("template_sections", inputs.template_sections),
         ("requested_sections", inputs.requested_sections),
@@ -660,9 +673,6 @@ def _validate(inputs: DryRunInputs) -> None:
         unknown = sorted(set(names) - set(SECTION_CHOICES))
         if unknown:
             raise ValueError(f"{label} has unknown sections: {', '.join(unknown)}")
-    reading = inputs.destination.air_util_tx
-    if reading is not None and reading.age_seconds < 0:
-        raise ValueError(f"air_util_tx.age_seconds must not be negative, got {reading.age_seconds}")
 
 
 def plan_dry_run(inputs: DryRunInputs) -> DryRunPlan:

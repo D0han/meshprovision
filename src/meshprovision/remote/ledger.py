@@ -1,4 +1,4 @@
-"""What one planned remote diff costs in airtime, per transmitter, in one rolling hour.
+"""What one planned remote diff, or admin command, costs in airtime in one rolling hour.
 
 Three transmitters pay:
 
@@ -46,6 +46,7 @@ __all__ = [
     "DECODED_REQUEST_BYTES",
     "WINDOW_SECONDS",
     "Ledger",
+    "command_ledger",
     "diff_ledger",
     "firmware_retransmit_timer_seconds",
     "firmware_spurious_factor",
@@ -158,7 +159,7 @@ def firmware_spurious_factor(preset: str, slot_ms: int, cw: int) -> float:
 
 @dataclass(frozen=True, slots=True)
 class Ledger:
-    """One planned diff's airtime, per transmitter, in one rolling window.
+    """One planned diff's (or admin command's) airtime, per transmitter, in one rolling window.
 
     Attributes:
         preset: The modem preset.
@@ -265,5 +266,59 @@ def diff_ledger(
         relay_largest_replies_seconds=(
             diff_airtime_seconds(preset, (MAX_REPLY_BYTES,) * count) * factor
         ),
+        destination_seconds=reply_air * factor,
+    )
+
+
+def command_ledger(
+    preset: str,
+    region: str,
+    reply_bytes: Sequence[int],
+    *,
+    max_replies: int,
+    slot_ms: int,
+    cw: int,
+    gateway_attempts: int,
+) -> Ledger:
+    """Return the ledger of one request that several packets answer.
+
+    :func:`diff_ledger` charges a request for each reply; an admin command sent as a private
+    message is one request, and its answer may come in several packets. The model is the same.
+
+    Args:
+        preset: A key of :data:`~meshprovision.remote.budget.PRESET_RADIO`.
+        region: A key of :data:`~meshprovision.lora_regions.REGION_BANDS`.
+        reply_bytes: The on-air size of each packet of the answer.
+        max_replies: The most packets the answer may have, for
+            :attr:`Ledger.relay_largest_replies_seconds`.
+        slot_ms: The relays' slot time in milliseconds.
+        cw: The contention-window exponent of the relays.
+        gateway_attempts: The gateway's transmissions of the request while it is unanswered.
+
+    Returns:
+        The ledger.
+
+    Raises:
+        ValueError: If ``reply_bytes`` is empty or longer than ``max_replies``, the region is
+            unknown, or another argument is out of range.
+    """
+    if not 1 <= len(reply_bytes) <= max_replies:
+        raise ValueError(f"a command has 1..{max_replies} replies, got {len(reply_bytes)}")
+    if region not in REGION_BANDS:
+        raise ValueError(f"region must be one of the known regions, got {region!r}")
+    factor = firmware_spurious_factor(preset, slot_ms, cw)
+    request_air = air_time_seconds(preset, REQUEST_BYTES)
+    reply_air = sum(air_time_seconds(preset, size) for size in reply_bytes)
+    largest_air = max_replies * air_time_seconds(preset, MAX_REPLY_BYTES)
+    return Ledger(
+        preset=preset,
+        region=region,
+        cw=cw,
+        budget_seconds=relay_budget_seconds(region),
+        spurious_factor=factor,
+        gateway_seconds=request_air * factor,
+        gateway_unanswered_seconds=unanswered_request_seconds(preset, gateway_attempts),
+        relay_seconds=(request_air + reply_air) * factor,
+        relay_largest_replies_seconds=(request_air + largest_air) * factor,
         destination_seconds=reply_air * factor,
     )

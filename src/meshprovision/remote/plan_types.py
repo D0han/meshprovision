@@ -2,7 +2,8 @@
 
 What :func:`~meshprovision.remote.plan.plan_dry_run` takes (the facts about the destination,
 the gateway and the template) and returns (the requests, refusals, notes and the modelled
-cost). Pure data: no rule lives here.
+cost). The facts and findings are shared with :mod:`~meshprovision.remote.dm_plan`. Pure
+data: no rule lives here.
 """
 
 from __future__ import annotations
@@ -16,6 +17,8 @@ from meshprovision.remote.ledger import Ledger
 __all__ = [
     "AirUtilReading",
     "Destination",
+    "DmNoteCode",
+    "DmRefusalCode",
     "DryRunInputs",
     "DryRunPlan",
     "Estimate",
@@ -23,6 +26,7 @@ __all__ = [
     "Gateway",
     "GatewayAuthorization",
     "LinkTiming",
+    "MeshFacts",
     "NoteCode",
     "RefusalCode",
     "ReplySize",
@@ -109,6 +113,22 @@ class NoteCode(StrEnum):
     NEVER_WRITTEN = "never_written"
 
 
+class DmRefusalCode(StrEnum):
+    """Why a plan refuses an admin command, besides the codes of :class:`RefusalCode`."""
+
+    NOT_A_FORK_BUILD = "not_a_fork_build"
+    NO_LORA_OTA = "no_lora_ota"
+    BUDGET_SPENT = "budget_spent"
+    TOO_SOON = "too_soon"
+
+
+class DmNoteCode(StrEnum):
+    """What a plan of an admin command tells, besides the codes of :class:`NoteCode`."""
+
+    ANSWER_NOT_SEEN = "answer_not_seen"
+    PAGE_COUNT_UNKNOWN = "page_count_unknown"
+
+
 @dataclass(frozen=True, slots=True)
 class Finding:
     """One refusal or note.
@@ -118,7 +138,7 @@ class Finding:
         message: The sentence shown to the user.
     """
 
-    code: RefusalCode | NoteCode
+    code: RefusalCode | NoteCode | DmRefusalCode | DmNoteCode
     message: str
 
 
@@ -179,18 +199,16 @@ class Gateway:
 
 
 @dataclass(frozen=True, slots=True)
-class DryRunInputs:
-    """Everything :func:`plan_dry_run` needs, as plain facts.
+class MeshFacts:
+    """What every offline plan starts from.
 
     Attributes:
-        destination: The node to read.
+        destination: The node to ask.
         gateway: The gateway, or ``None`` when ``--gateway`` is not given.
         region: The template's region.
         preset: The template's modem preset, or ``None`` when it runs none.
         hop_limit: The template's hop limit.
         override_duty_cycle: The template sets ``lora.override_duty_cycle``.
-        template_sections: The sections the template sets (see :func:`template_sections`).
-        requested_sections: The ``--section`` names; empty means a full diff.
     """
 
     destination: Destination
@@ -199,6 +217,17 @@ class DryRunInputs:
     preset: str | None
     hop_limit: int
     override_duty_cycle: bool
+
+
+@dataclass(frozen=True, slots=True)
+class DryRunInputs(MeshFacts):
+    """Everything :func:`plan_dry_run` needs, as plain facts.
+
+    Attributes:
+        template_sections: The sections the template sets (see :func:`template_sections`).
+        requested_sections: The ``--section`` names; empty means a full diff.
+    """
+
     template_sections: frozenset[str]
     requested_sections: frozenset[str] = frozenset()
 

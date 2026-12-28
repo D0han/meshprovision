@@ -7,9 +7,11 @@ forever (:mod:`~meshprovision.remote.refused`), a section diff that tells "not r
 (:mod:`~meshprovision.remote.ledger`), the offline plan of a read-only diff
 (:mod:`~meshprovision.remote.plan`, with its types in
 :mod:`~meshprovision.remote.plan_types`) and its text and JSON report
-(:mod:`~meshprovision.remote.render`). Nothing in this package sends a packet, opens a device,
-reads a file or the clock, or writes anything, and only ``mesh remote diff --dry-run``
-(``cli/remote.py``) uses it, to print an offline estimate;
+(:mod:`~meshprovision.remote.render`), and the same for one admin command sent as a private
+message (:mod:`~meshprovision.remote.dm_plan`, :mod:`~meshprovision.remote.dm_render`).
+Nothing in this package sends a packet, opens a device, reads a file or the clock, or writes
+anything, and only ``mesh remote diff --dry-run`` and ``mesh dm ask --dry-run`` use it, to
+print an offline estimate;
 ``tests/unit/test_remote_write_free.py`` holds it to that.
 
 Values marked *policy* are choices, not measurements; *measured* ones come from simulator

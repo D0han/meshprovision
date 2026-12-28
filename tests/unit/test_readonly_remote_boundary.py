@@ -61,7 +61,7 @@ _ALLOWED_IMPORTS: Final[tuple[str, ...]] = (
     "click",
     "meshprovision.cli.common",
     "meshprovision.cli.help_format",
-    "meshprovision.db.schema",
+    "meshprovision.cli.remote_facts",
     "meshprovision.errors",
     "meshprovision.health.store",
     "meshprovision.remote.plan",
@@ -70,7 +70,6 @@ _ALLOWED_IMPORTS: Final[tuple[str, ...]] = (
     # TYPE_CHECKING only
     "meshprovision.config.template",
     "meshprovision.db.nodes",
-    "meshprovision.health.history",
     "meshprovision.nodeid",
 )
 """Exactly what ``cli/remote.py`` imports: an allow-list, so ``os``, ``sys``, ``importlib``,
@@ -192,3 +191,21 @@ def test_open_database_is_referenced_once() -> None:
         or (isinstance(node, ast.Name) and node.id == "open_database")
     ]
     assert len(references) == 1
+
+
+def test_the_shared_facts_module_only_reads_what_it_is_given() -> None:
+    """``cli/remote_facts.py`` builds plain facts for this command and ``mesh dm ask``."""
+    tree = _tree(CLI_REMOTE.with_name("remote_facts.py"))
+    allowed = (
+        "__future__",
+        "collections.abc",
+        "typing",
+        "meshprovision.db.nodes",
+        "meshprovision.db.schema",
+        "meshprovision.health.history",
+        "meshprovision.nodeid",
+        "meshprovision.remote.plan_types",
+    )
+
+    assert _identifiers(tree) & (_CLI_FORBIDDEN | _FORBIDDEN_CALLS | {"open_database"}) == set()
+    assert [n for n in _imported(tree) if not any(_matches(n, ok) for ok in allowed)] == []
