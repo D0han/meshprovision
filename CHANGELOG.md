@@ -9,6 +9,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- `mesh dm listen --gateway NODE [--for 10m]`: connect to a node of yours,
+  normally with `--host`, and store the replies other nodes send to it (see
+  `docs/commands.md`, Listening for replies). Only private, PKI-encrypted texts
+  to the gateway from nodes in the database, received since it started, are
+  stored; other packets are counted by reason, and named with `mesh -v`.
+  Ctrl-C keeps what was received. It sends nothing over the mesh. A reply it
+  stores has no `command` (`null` in `mesh dm show --json`); an older mesh
+  counts such a file as unusable and does not show it. Not yet tried on a real
+  gateway.
 - `mesh dm ask NODE ver|help|ota|directs --gateway NODE --dry-run`: an offline
   estimate of what an admin command to a node on the nightly fork would cost
   each relay, and whether it would be allowed (see `docs/commands.md`, Planning

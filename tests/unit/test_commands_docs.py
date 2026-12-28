@@ -11,6 +11,7 @@ import pytest
 
 import meshprovision
 from meshprovision.cli.main import cli
+from meshprovision.dm.listen import IgnoreReason
 from meshprovision.dm.parse import DmCommand
 from meshprovision.lora_regions import REGION_BANDS
 from meshprovision.provisioning.plan import PlanWarningCode
@@ -211,6 +212,19 @@ def test_the_remote_section_states_each_value(phrase: str) -> None:
 
 def _ask_section() -> str:
     return _between(_DOCS, "### Planning a command", "## `mesh template`")
+
+
+def test_the_dm_listen_options_and_reasons_are_documented() -> None:
+    section = _between(_DOCS, "### Listening for replies", "### Planning a command")
+    listen = cli.commands["dm"].commands["listen"]  # type: ignore[attr-defined]
+    provision = {name for param in cli.commands["provision"].params for name in param.opts}
+    rows = re.findall(r"^\| `(--[\w-]+)`", section, flags=re.MULTILINE)
+    text = " ".join(section.split())
+
+    assert sorted(rows) == sorted(
+        name for param in listen.params for name in param.opts if name not in provision
+    )
+    assert [reason.value for reason in IgnoreReason if reason.value not in text] == []
 
 
 def test_every_dm_ask_option_has_a_row() -> None:

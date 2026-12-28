@@ -14,14 +14,14 @@ the `mesh remote diff --dry-run` and `mesh dm ask --dry-run` reports,
 `--dry-run` change lines and the
 `mesh db backup --list` listing. Logging, prompts, warnings and errors go
 to STDERR, and so does the human-readable result of `mesh init`, `mesh db list`, `mesh fleet list`,
-`mesh fleet firmware`, `mesh ota inspect`, `mesh dm show`, `mesh dm fixture`,
+`mesh fleet firmware`, `mesh ota inspect`, `mesh dm show`, `mesh dm fixture`, `mesh dm listen`,
 `mesh admin list`, `mesh db verify`
 and `mesh template validate` (with `--json`, their document goes to
 STDOUT). So `mesh status --json | jq .` never needs filtering. A STDERR
 that closes mid-run (`mesh provision --yes 2>&1 | head`) never stops a
 write in progress: its remaining messages are dropped and the run, device
 writes and database save included, finishes. Two things still fail: a
-command whose result is printed on STDERR (the ten above, `mesh adopt
+command whose result is printed on STDERR (the eleven above, `mesh adopt
 --dry-run` and `mesh peers` without `--apply`) exits `1` when it could not
 print it, and a confirmation, prompt or choice refuses with exit code `5`,
 as `--non-interactive` does, since nobody can see it. A STDOUT that cannot
@@ -2598,14 +2598,18 @@ mesh dm import deadbe01 directs -                    # paste, then Ctrl-D
 mesh dm import deadbe01 ver reply.txt --record       # also update the node's row
 mesh dm show deadbe01
 mesh dm fixture deadbe01-20261228T200000Z --out ver.json
+mesh dm listen --gateway deadbe0a --host 192.0.2.10  # receive replies; sends nothing
 ```
 
 A node running the nightly fork answers admin commands sent to it as a private
 message: `!ver`, `!ota`, `!directs`, `!help`. These commands keep such answers
-and read them, and estimate what asking would cost. They are offline: **mesh
-sends nothing and receives nothing**.
+and read them, and estimate what asking would cost. **mesh sends no message**,
+and all but `listen` are offline.
 You ask in the phone app, from an account whose key is one of the node's admin
 keys, and paste what comes back.
+
+**`listen --gateway NODE`** connects to a node of yours and stores the replies
+it receives; see [Listening for replies](#listening-for-replies).
 
 **`ask NODE COMMAND --gateway NODE --dry-run`** plans one command and prints a
 report; see [Planning a command](#planning-a-command).
@@ -2650,7 +2654,8 @@ one puts old facts in the row.
 **`show NODE`** prints the stored replies of a node, the oldest first: the id,
 the text as it came (control characters escaped) and what mesh reads out of it
 now, so a newer mesh may read more out of an old reply. `--json` prints
-`node_id`, `replies` (each `id`, `command`, `stored_at`, `parts`: the raw text,
+`node_id`, `replies` (each `id`, `command` (`null` for a reply `listen`
+received), `stored_at`, `parts`: the raw text,
 and `parsed`: `parser`, `fields`, `unparsed`) and `unusable`, the number of
 damaged files left out.
 
@@ -2675,13 +2680,72 @@ the newest 50 of a node and 1000 in all. They stay under the id you gave;
 
 | Exit code | When |
 |---|---|
-| `0` | Stored, shown or written, whether or not the format is known; `ask`: allowed |
+| `0` | Stored, shown or written, whether or not the format is known; `ask`: allowed; `listen`: ran to its end, also without a reply |
 | `1` | The result could not be written to STDERR or STDOUT |
 | `2` | `FILE` cannot be read, or is empty or too long; no reply has that `ID`; `--out` exists or cannot be created; the cache directory is not safe to use; a usage error, such as `--record` for another command than `ver`; `ask` with `--transmit` or without `--dry-run`, before anything is read, or with a template that is not valid |
-| `3` | The reply could not be stored; with `--record`, the node is not in the database |
-| `4` | `--record`, `fixture` or `ask`: the database is missing, locked or cannot be read or written |
-| `5` | `--record`: the node is archived, or nobody can answer the question; `ask`: a rule refuses the command (the report is printed first) |
-| `130` | You declined to record; the reply is stored |
+| `3` | The reply could not be stored (`listen` stops then); with `--record`, the node is not in the database |
+| `4` | `--record`, `fixture`, `ask` or `listen`: the database is missing, locked or cannot be read or written |
+| `5` | `--record`: the node is archived, or nobody can answer the question; `ask`: a rule refuses the command (the report is printed first); `listen`: the gateway cannot be reached, is another node than `--gateway`, or the connection was down for a minute (what was received is stored) |
+| `130` | You declined to record; the reply is stored. `listen`: stopped by Ctrl-C, SIGTERM or SIGHUP; what was received is stored |
+
+### Listening for replies
+
+```bash
+mesh dm listen --gateway deadbe0a --host 192.0.2.10              # 10 minutes
+mesh -v dm listen --gateway deadbe0a --host 192.0.2.10 --for 1h  # says why a packet is ignored
+```
+
+`mesh dm listen` connects to a node of yours, the gateway, and stores the
+replies that other nodes send to it. **It sends nothing over the mesh**: to
+the gateway itself go only the request for its configuration, a keepalive
+every 5 minutes and the goodbye. (The gateway's own firmware goes on
+acknowledging and relaying as always.) The command itself has to be sent by
+other means.
+
+| Option | Meaning |
+|---|---|
+| `--gateway` NODE | Required. The node to connect to, which the replies are sent to. When another node answers, the run stops with exit code `5`. |
+| `--for` TIME | How long to listen: a whole number with `s`, `m` or `h`, at most `1h` (default `10m`). Counts from when the connection is up. |
+
+The transport options are those of [`mesh provision`](#mesh-provision),
+normally `--host` to a meshtasticd.
+
+A packet is stored when it is a text message, PKI-encrypted, to the gateway,
+from a node in the database (an archived one too), and received since the
+command was started. Every other one is only counted, under the first of these reasons that
+applies: not text (or not readable by the gateway), not PKI-encrypted, not to
+the gateway, not from a database node, without a receive time, received before
+listening began. With `mesh -v`, a line on STDERR names the sender and the
+reason of each; its text is never printed. After connecting, the gateway may
+replay the positions and telemetry it holds, so many packets that are not text
+are normal.
+
+Messages of one node are stored as one reply until it has been quiet for 20 s,
+or listening ends. mesh does not know what was asked, so the reply's `command`
+is `null` (`show` prints `(unsolicited)`), and a format counts as known only
+when every line of the reply fits it. Two replies within 20 s become one, which
+is then not read; ask one thing at a time. A person's message is stored too, as
+a reply of unknown format. Each stored reply gets a line on STDERR with the
+node, the parser that knew it, the time and its id, and the run ends with a
+summary. The database is only read.
+
+**Before you use it:**
+
+- The receive time is by the gateway's clock. If that is behind this
+  computer's, new replies are ignored as received before listening began (`-v`
+  shows by how much); if it is ahead, old ones may be stored.
+- What the gateway delivers to mesh it does not deliver again: messages that
+  waited in it for the phone app, also ones mesh ignores, will not appear
+  there. That is so for every `mesh` command that connects. (Read in the
+  source of firmware 2.8.4.)
+- In that source a node serves one TCP client at a time and disconnects the
+  previous one. So connecting may cut off another program (the phone app over
+  the network, a monitor), and that one's reconnecting may cut off mesh. The
+  library then reconnects by itself, and the two may take turns; replies can be
+  lost meanwhile. Do not run both.
+- Not tried on a real gateway yet: how a meshtasticd really behaves with
+  several clients, whether it delivers waiting texts on connect, and whether a
+  text reaches a client while another one is connected.
 
 ### Planning a command
 
@@ -3054,8 +3118,8 @@ db renumber`, `mesh db restore`, `mesh fleet add`, `mesh fleet set` or `mesh dm 
 exits 130 as well, with nothing changed in the database.
 
 Exit code 130 (`INTERRUPTED`) also covers SIGTERM (`kill`) and SIGHUP (a
-dropped SSH session) while `mesh provision`, `mesh admin bootstrap` or
-`mesh peers` has a device connected: they act like Ctrl-C, so an
+dropped SSH session) while `mesh provision`, `mesh admin bootstrap`,
+`mesh peers` or `mesh dm listen` has a device connected: they act like Ctrl-C, so an
 open settings transaction is still committed, a pending keypair is still
 reported and the connection is closed, and the command prints
 `Interrupted by SIGTERM.` (or `SIGHUP`). A second signal ends the process at
