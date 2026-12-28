@@ -412,10 +412,15 @@ def test_an_input_out_of_range_is_a_programming_error(overrides: dict[str, Any])
 
 
 def test_loading_the_planner_loads_nothing_that_can_connect() -> None:
-    """At run time too, whatever its imports load in turn."""
+    """At run time too, whatever its imports load in turn.
+
+    ``socket`` and ``ssl`` are not listed: the standard library's own ``email`` and
+    ``zipfile`` import ``socket`` on Python 3.11 and 3.12 whatever the planner does.
+    The static import test above is what keeps a connection out of this code.
+    """
     code = (
         "import sys, meshprovision.remote.dm_plan, meshprovision.remote.dm_render;"
-        "print([m for m in ('meshtastic','serial','bleak','pubsub','httpx','socket','ssl',"
+        "print([m for m in ('meshtastic','serial','bleak','pubsub','httpx',"
         "'asyncio','subprocess') if m in sys.modules])"
     )
     result = subprocess.run(
