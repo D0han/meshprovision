@@ -41,6 +41,7 @@ from meshprovision.db import schema
 from meshprovision.db.schema import BLE_PIN_LENGTH, FirmwareType, KeyType, ManagementMode
 from meshprovision.device_id import normalize_device_id
 from meshprovision.enums import hw_model_table, region_table, role_table
+from meshprovision.fleet import Watch, canonical_fleet, canonical_watch, watch_level
 from meshprovision.lora_ota import LoraOta, lora_ota_support
 from meshprovision.nodeid import NodeId
 
@@ -146,6 +147,12 @@ class NodeRecord(BaseModel):
             ``""`` when never reported.
         bootloader_version: Bootloader version as ``X.Y.Z``, ``""`` when
             never reported.
+        fleet: Name of the fleet this node belongs to, ``""`` for none.
+            Text that is not a fleet name (see :mod:`meshprovision.fleet`)
+            is kept as typed.
+        watch: How closely the node is watched, ``""`` for its fleet's
+            default. Text that is no :class:`~meshprovision.fleet.Watch`
+            value is kept as typed; read :attr:`watch_level` instead.
     """
 
     model_config = ConfigDict(
@@ -175,6 +182,8 @@ class NodeRecord(BaseModel):
     device_id: str = ""
     build_env: str = ""
     bootloader_version: str = ""
+    fleet: str = ""
+    watch: str = ""
 
     @field_validator("node_id")
     @classmethod
@@ -261,6 +270,32 @@ class NodeRecord(BaseModel):
             ValueError: If ``value`` is not 1 to 16 bytes of hex.
         """
         return normalize_device_id(value)
+
+    @field_validator("fleet")
+    @classmethod
+    def _validate_fleet(cls, value: str) -> str:
+        """Normalize ``fleet`` (see :func:`~meshprovision.fleet.canonical_fleet`).
+
+        Args:
+            value: The raw ``fleet`` value.
+
+        Returns:
+            The canonical name; text that is not one, trimmed.
+        """
+        return canonical_fleet(value)
+
+    @field_validator("watch")
+    @classmethod
+    def _validate_watch(cls, value: str) -> str:
+        """Normalize ``watch`` (see :func:`~meshprovision.fleet.canonical_watch`).
+
+        Args:
+            value: The raw ``watch`` value.
+
+        Returns:
+            The canonical value; text that is not one, trimmed.
+        """
+        return canonical_watch(value)
 
     @field_validator("ble_pin")
     @classmethod
@@ -369,6 +404,16 @@ class NodeRecord(BaseModel):
         return lora_ota_support(self.build_env)
 
     @property
+    def watch_level(self) -> Watch | None:
+        """How closely this node itself asks to be watched.
+
+        Returns:
+            The level, or ``None`` when :attr:`watch` is empty or not
+            recognized: its fleet's default then applies.
+        """
+        return watch_level(self.watch)
+
+    @property
     def is_archived(self) -> bool:
         """Whether this node has been archived (soft-deleted) via ``mesh db forget``.
 
@@ -446,6 +491,8 @@ class NodeRecord(BaseModel):
             "build_env": self.build_env,
             "bootloader_version": self.bootloader_version,
             "lora_ota": self.lora_ota or "",
+            "fleet": self.fleet,
+            "watch": self.watch,
         }
 
     @classmethod
@@ -516,6 +563,8 @@ class NodeRecord(BaseModel):
             device_id=row.get("device_id", ""),
             build_env=row.get("build_env", ""),
             bootloader_version=row.get("bootloader_version", ""),
+            fleet=row.get("fleet", ""),
+            watch=row.get("watch", ""),
         )
 
     def with_updates(self, **changes: object) -> NodeRecord:

@@ -53,6 +53,7 @@ from typing import Final
 
 from meshprovision import chipsets, enums
 from meshprovision.errors import SchemaError
+from meshprovision.fleet import Watch, fleet_problem, watch_problem
 from meshprovision.lora_ota import lora_ota_support
 from meshprovision.nodeid import NodeId
 
@@ -249,6 +250,11 @@ class ColumnSpec:
             sits in its slot -- titled or not -- is the operator's
             content, never this column: it is read as extra content (see
             :func:`meshprovision.db.ods.schema_width_for_header`).
+        problem: Says why a non-empty ``TEXT`` cell is not a value mesh
+            recognizes, or ``None`` when it is. Such a cell is kept as
+            typed and reported as a load warning; unlike an ``ENUM``
+            cell it never refuses the load. ``allowed`` then only fills
+            the dropdown.
     """
 
     name: str
@@ -265,6 +271,7 @@ class ColumnSpec:
     secret: bool = False
     legacy_optional: bool = False
     appended_after_extra_content: bool = False
+    problem: Callable[[str], str | None] | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -728,6 +735,35 @@ NODES_SHEET_SPEC: Final[SheetSpec] = SheetSpec(
             ),
             legacy_optional=True,
             appended_after_extra_content=True,
+        ),
+        ColumnSpec(
+            name="fleet",
+            description=(
+                "The fleet this node belongs to, or empty for none: a name of your own "
+                "(letters a-z, digits and dashes, at most 32), such as 'hilltops'. "
+                "Set it here or with 'mesh fleet set'."
+            ),
+            kind=ColumnKind.TEXT,
+            width="1.3in",
+            legacy_optional=True,
+            appended_after_extra_content=True,
+            problem=fleet_problem,
+        ),
+        ColumnSpec(
+            name="watch",
+            description=(
+                "How closely this node is watched: critical, normal or quiet, or empty "
+                "for its fleet's default. Set it here or with 'mesh fleet set'."
+            ),
+            # TEXT, not ENUM, as for lora_ota: a value a later mesh adds, or a typo,
+            # is a warning (see ColumnSpec.problem), not a database that does not load.
+            kind=ColumnKind.TEXT,
+            allowed=tuple(Watch),
+            validation_name="mp_watch",
+            width="0.9in",
+            legacy_optional=True,
+            appended_after_extra_content=True,
+            problem=watch_problem,
         ),
     ),
 )

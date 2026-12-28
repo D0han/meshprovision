@@ -141,6 +141,7 @@ def build_records() -> tuple[tuple[NodeRecord, ...], tuple[KeyRecord, ...]]:
             ble_pin=SecretStr("014725"),
             management=ManagementMode.TEMPLATE,
             build_env="heltec-v3",
+            fleet="town",
         ),
         NodeRecord(
             node_id="deadbe02",
@@ -159,6 +160,8 @@ def build_records() -> tuple[tuple[NodeRecord, ...], tuple[KeyRecord, ...]]:
             # column so "000042" round-trips as six characters, not 42.
             ble_pin=SecretStr("000042"),
             management=ManagementMode.TEMPLATE,
+            fleet="mobile",
+            watch="quiet",
         ),
         NodeRecord(
             node_id="deadbe03",
@@ -176,6 +179,8 @@ def build_records() -> tuple[tuple[NodeRecord, ...], tuple[KeyRecord, ...]]:
             management=ManagementMode.TEMPLATE,
             build_env="rak4631-tiny-router",
             bootloader_version="0.9.2",
+            fleet="hilltops",
+            watch="critical",
         ),
     )
 

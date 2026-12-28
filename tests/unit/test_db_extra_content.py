@@ -788,7 +788,7 @@ def test_a_padded_legacy_nodes_header_with_trailing_blanks_keeps_its_legacy_widt
 
     width = ods.schema_width_for_header("Nodes", [*legacy, "", "  "])
 
-    assert names[-1] == "lora_ota"
+    assert names[-1] == "watch"
     assert width == len(names) - 1
 
 

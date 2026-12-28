@@ -99,6 +99,10 @@ class IntegrityWarningKind(StrEnum):
     file from the two schema sheets' columns alone; only the ``notes``
     column is there for the operator's own text."""
 
+    UNRECOGNIZED_VALUE = "unrecognized_value"
+    """A cell holds text its column does not know (see
+    :attr:`~meshprovision.db.schema.ColumnSpec.problem`); it is kept as typed."""
+
 
 @dataclass(frozen=True, slots=True)
 class IntegrityWarning:
@@ -113,7 +117,9 @@ class IntegrityWarning:
             (and the value actually used).
         kind: See :class:`IntegrityWarningKind`.
         detail: For :attr:`IntegrityWarningKind.EXTRA_CONTENT`, where the
-            content sits, for example ``"sheet 'Inventory', 3 cell(s)"``.
+            content sits, for example ``"sheet 'Inventory', 3 cell(s)"``;
+            for :attr:`IntegrityWarningKind.UNRECOGNIZED_VALUE`, what is
+            wrong with the value.
     """
 
     sheet: str
@@ -141,6 +147,8 @@ class IntegrityWarning:
                 "a save would delete it, so commands that write this database refuse it "
                 "unless run with --discard-extra-content"
             )
+        if self.kind == IntegrityWarningKind.UNRECOGNIZED_VALUE:
+            return f"{self.cell}: {self.column} value {self.detail}; it is kept as it is, unused"
         return (
             f"{self.cell}: cached {self.column} value {self.cached!r} disagrees with "
             f"recomputed value {self.recomputed!r}; using the recomputed value"
@@ -409,6 +417,38 @@ def _apply_recompute(
     return merged
 
 
+def _unrecognized_values(
+    sheet_spec: schema.SheetSpec, validated: Mapping[str, str], ods_row: int
+) -> list[IntegrityWarning]:
+    """Report every cell of a row holding text its column does not know.
+
+    Args:
+        sheet_spec: The row's column layout.
+        validated: The row's already-validated values.
+        ods_row: The row's 1-based ODS row number, for the cell reference.
+
+    Returns:
+        One :attr:`IntegrityWarningKind.UNRECOGNIZED_VALUE` warning per such
+        cell, in column order.
+    """
+    warnings: list[IntegrityWarning] = []
+    for col in sheet_spec.columns:
+        value = validated.get(col.name, "")
+        problem = col.problem(value) if col.problem is not None else None
+        if problem is not None:
+            warnings.append(
+                IntegrityWarning(
+                    sheet=sheet_spec.name,
+                    cell=f"{sheet_spec.name}.{sheet_spec.letter(col.name)}{ods_row}",
+                    column=col.name,
+                    cached=value,
+                    kind=IntegrityWarningKind.UNRECOGNIZED_VALUE,
+                    detail=problem,
+                )
+            )
+    return warnings
+
+
 def _load_sheet_rows(
     sheet_data: ods_read.SheetData,
     sheet_spec: schema.SheetSpec,
@@ -443,6 +483,9 @@ def _load_sheet_rows(
             warnings.append(coercion)
             _logger.warning("%s", coercion.message())
         validated = cell_validation.validate_row(sheet_spec, ods_row, raw_values)
+        for unrecognized in _unrecognized_values(sheet_spec, validated, ods_row):
+            warnings.append(unrecognized)
+            _logger.warning("%s", unrecognized.message())
         records.append(_apply_recompute(sheet_spec, validated, ods_row, warnings))
         ods_row += 1
     return tuple(records)

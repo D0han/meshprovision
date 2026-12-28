@@ -36,6 +36,14 @@ LibreOffice, not a CSV dump.
 | `build_env` | TEXT, legacy-optional | Name of the firmware build (its PlatformIO environment, for example `rak4631` or `seeed_solar-tiny-router`), as `mesh provision`/`mesh adopt` last read it from the device (`MyNodeInfo.pio_env`); never cleared by a run that reads none. Type it in for a node you cannot connect to. This and the next two columns load empty from a database written before they existed, and the next save adds them; a column of your own in their place stays extra content, as for `device_id` |
 | `bootloader_version` | TEXT, legacy-optional | Bootloader version as `X.Y.Z`, as `mesh provision`/`mesh adopt` last read it from the device (`DeviceMetadata.bootloader_version`); empty when the device reported none, and never cleared by a run that reads none. May be typed in |
 | `lora_ota` | DERIVED, code-only, legacy-optional | What the build can do with firmware updates over LoRa (LoRaOTA), derived by code from `build_env` (`meshprovision.lora_ota.lora_ota_support`): `node` for a `*-tiny-router*` build, `hub` for a `*-ota-hub` build, `none` for any other, empty when `build_env` is. A value typed here is replaced, with a warning |
+| `fleet` | TEXT, legacy-optional | Name of the fleet this node belongs to, empty for none: a name of your own, letters a-z, digits and dashes, at most 32 characters, not starting with a dash (`hilltops`); capitals are read as lower case. Typed here or set with [`mesh fleet`](commands.md#mesh-fleet). `mesh provision`, `mesh adopt` and `mesh db renumber` keep it. Loads empty from a database written before it existed, as `build_env` does |
+| `watch` | TEXT (dropdown `mp_watch`), legacy-optional | How closely this node is watched: `critical`, `normal` or `quiet`, empty for its fleet's default. Recorded only: no report or exit code uses it yet. Typed here or set with [`mesh fleet`](commands.md#mesh-fleet), kept and loaded like `fleet` |
+
+`fleet` and `watch` are TEXT, not ENUM: a cell holding anything else (a
+typo, or a value a later mesh writes) never stops the database from
+loading. It is reported as a warning at every load, by `mesh db verify` as
+`unrecognized_value`, is kept as typed by every save, and counts as empty
+for `watch`.
 
 ## Keys sheet
 
@@ -107,7 +115,8 @@ otherwise reported by fingerprint only, never its raw material;
   comment.
 - **Dropdowns** (`table:content-validation`) on every fixed-value column.
   LibreOffice treats validation as advisory, so the loader re-validates
-  every value anyway and reports the offending sheet/row/column.
+  every value anyway and reports the offending sheet/row/column (`watch`
+  only warns, see above).
 - **Rows are always sorted.** The `Nodes` sheet is ordered by `long_name`
   (falling back to `short_name` when empty), case-insensitively and in
   natural/human order — `MT2` before `MT11`, not the reverse — tie-broken
@@ -268,6 +277,9 @@ fake nodes:
 - `deadbe02` / `MT02` / "Meshtastic MT02" / `TRACKER_T1000_E`.
 - `deadbe03` / `MT03` / "Meshtastic MT03" / `RAK4631` — deliberately
   provisioned with **zero** admin keys, to show that is a valid outcome.
+
+They are in three example fleets, `town`, `mobile` (`quiet`) and
+`hilltops` (`critical`).
 
 Keys: `deadbe01_pub`, `deadbe01_psk` and `example-admin_pub`.
 

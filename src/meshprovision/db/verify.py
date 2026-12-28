@@ -60,6 +60,7 @@ class DbProblemKind(StrEnum):
     INTEGRITY_WARNING = "integrity_warning"
     COERCED_CELL = "coerced_cell"
     EXTRA_CONTENT = "extra_content"
+    UNRECOGNIZED_VALUE = "unrecognized_value"
     UNRESOLVED_ADMIN_REF = "unresolved_admin_ref"
     UNRESOLVED_TEMPLATE_REF = "unresolved_template_ref"
     DUPLICATE_PUBLIC_KEY = "duplicate_public_key"
@@ -361,13 +362,18 @@ _WARNING_PROBLEM_KINDS: dict[IntegrityWarningKind, tuple[DbProblemKind, ProblemS
     # An error: every write command refuses this database until it is moved
     # (see OdsDatabase.refuse_if_save_would_delete_content).
     IntegrityWarningKind.EXTRA_CONTENT: (DbProblemKind.EXTRA_CONTENT, ProblemSeverity.ERROR),
+    IntegrityWarningKind.UNRECOGNIZED_VALUE: (
+        DbProblemKind.UNRECOGNIZED_VALUE,
+        ProblemSeverity.WARNING,
+    ),
 }
 
 
 def _check_integrity_warnings(warnings: Sequence[IntegrityWarning]) -> list[DbProblem]:
     """Translate load-time integrity warnings into problems.
 
-    Stale formulas and coerced cells are warnings; content a save would
+    Stale formulas, coerced cells and unrecognized values are warnings;
+    content a save would
     delete (an extra sheet, a cell past the last column) is an error.
     """
     return [

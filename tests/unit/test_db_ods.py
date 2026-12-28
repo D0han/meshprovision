@@ -2455,7 +2455,7 @@ def test_legacy_nodes_sheet_without_device_id_loads_and_the_next_save_adds_it(
     ods_write.write_database(path, nodes=[updated.to_row()], keys=db.rows("Keys"), backup=False)
     reread = ods.OdsDatabase(path)
     reread.load()
-    assert ods_read.read_raw(path).sheets["Nodes"].header[-1] == "lora_ota"
+    assert ods_read.read_raw(path).sheets["Nodes"].header[-1] == "watch"
     assert NodeRecord.from_row(reread.rows("Nodes")[0]).device_id == "ab" * 16
 
 
@@ -2527,7 +2527,7 @@ def test_a_discarding_save_of_a_legacy_sheet_drops_the_operator_column(
     reread = ods.OdsDatabase(path)
     reread.load()
     assert reread.warnings == ()
-    assert ods_read.read_raw(path).sheets["Nodes"].header[-1] == "lora_ota"
+    assert ods_read.read_raw(path).sheets["Nodes"].header[-1] == "watch"
     saved = NodeRecord.from_row(reread.rows("Nodes")[0])
     assert (saved.device_id, saved.notes) == ("", "kept")
 
@@ -2625,9 +2625,10 @@ def test_a_nodes_sheet_from_before_a_build_column_loads_and_gains_it(
     db.save()
 
     sheet = ods_read.read_raw(path).sheets["Nodes"]
-    assert sheet.header[-1] == "lora_ota"
+    assert sheet.header[-1] == "watch"
     # The cell itself: a load would recompute an empty one, but LibreOffice shows it.
-    assert sheet.rows[0][-1].text == "node"
+    index = schema.NODES_SHEET_SPEC.column_index("lora_ota")
+    assert sheet.rows[0][index].text == "node"
     reread = ods.OdsDatabase(path)
     reread.load()
     assert reread.warnings == ()
