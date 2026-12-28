@@ -56,6 +56,8 @@ def _refusal(tmp_path: Path, text: str) -> str:
 def test_no_file_is_no_fleets(tmp_path: Path) -> None:
     assert read_fleets(tmp_path / "template.yaml") is None
     assert read_fleets(tmp_path / "no-such-directory" / "template.yaml") is None
+    (tmp_path / "file").touch()
+    assert read_fleets(tmp_path / "file" / "template.yaml") is None
 
 
 def test_the_file_is_beside_the_template_path_as_given(tmp_path: Path) -> None:
@@ -226,6 +228,7 @@ def test_set_merges_mappings_and_replaces_lists(tmp_path: Path) -> None:
     assert merged.disabled_options == ("paxcounter",)
     assert merged.power.is_power_saving is True
     assert merged.is_unmessagable is True
+    assert merged.power.model_fields_set == {"is_power_saving"}
     untouched = {"device", "disabled_options", "power", "is_unmessagable"}
     assert merged.model_dump(exclude=untouched) == base.model_dump(exclude=untouched)
 
