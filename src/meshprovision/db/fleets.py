@@ -234,7 +234,7 @@ def plan_changes(
 
 
 def apply_changes(nodes: NodeRepository, changes: Iterable[NodeChange]) -> None:
-    """Store the rows that differ, in memory only.
+    """Store the rows that differ, in memory only, their timestamps unchanged.
 
     Args:
         nodes: The node repository.
@@ -242,4 +242,4 @@ def apply_changes(nodes: NodeRepository, changes: Iterable[NodeChange]) -> None:
     """
     for change in changes:
         if change.changed:
-            nodes.upsert(change.after)
+            nodes.upsert(change.after, touch=False)

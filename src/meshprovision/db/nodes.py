@@ -177,7 +177,9 @@ class NodeRepository:
         """
         return self.find(node_id) is not None
 
-    def upsert(self, record: NodeRecord, *, now: datetime | None = None) -> NodeRecord:
+    def upsert(
+        self, record: NodeRecord, *, now: datetime | None = None, touch: bool = True
+    ) -> NodeRecord:
         """Insert or update a node's row, in memory only.
 
         Sets ``last_updated_ts`` to ``now`` (default: the current time)
@@ -190,11 +192,15 @@ class NodeRepository:
             record: The node record to store.
             now: Timestamp to use for the touch. Defaults to the current
                 time.
+            touch: Whether to set the timestamps at all. ``False`` is for
+                a change that says nothing new about the node itself:
+                ``mesh health`` ignores what was heard before
+                ``last_updated_ts``.
 
         Returns:
             The stored record (after the touch).
         """
-        touched = record.touched(now=now)
+        touched = record.touched(now=now) if touch else record
         new_row = touched.to_row()
         rows = list(self._db.rows(schema.NODES_SHEET))
         updated_rows: list[Mapping[str, str]] = []

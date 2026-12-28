@@ -129,7 +129,45 @@ def test_list_shows_text_that_is_no_fleet_name_under_itself(
     assert "'paged' is not one of critical, normal, quiet" in result.stderr
 
 
+def test_the_table_escapes_what_a_terminal_would_act_on(
+    runner: CliRunner, env: dict[str, str], seed_db: Callable[..., Path]
+) -> None:
+    path = seed_db(nodes=[NodeRecord(node_id="deadbe01")])
+    edit_ods_cell(path, "Nodes", "fleet", 2, "hill\u202etops")
+
+    result = invoke(runner, ["fleet", "list"], {**env, "COLUMNS": WIDE_TERMINAL_COLUMNS})
+
+    assert result.exit_code == 0
+    assert "\u202e" not in result.stderr
+
+
 # --- add --------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("answer", [None, "n\n"], ids=["yes", "declined"])
+def test_add_warns_what_other_commands_do_with_the_node(
+    runner: CliRunner, env: dict[str, str], seed_db: Callable[..., Path], answer: str | None
+) -> None:
+    """Remove with the behaviour it names: peers in S4, exit codes in S6."""
+    seed_db(nodes=[])
+    argv = ["fleet", "add", "deadbe0f", "--fleet", "friends"]
+    argv = [*argv, "--yes"] if answer is None else ["--interactive", *argv]
+
+    result = invoke(runner, argv, env, input=answer)
+
+    text = " ".join(result.stderr.split())
+    assert "While it was never heard, mesh status and mesh health exit 7" in text
+    assert "favorites it on every device that already holds it" in text
+    if answer is not None:
+        assert text.index("exit 7") < text.index("Add !deadbe0f")
+        assert _records(env) == {}
+
+
+def test_add_help_names_the_same_side_effects(runner: CliRunner, env: dict[str, str]) -> None:
+    text = " ".join(invoke(runner, ["fleet", "add", "--help"], env).stdout.split())
+
+    assert "mesh status and mesh health exit 7" in text
+    assert "favorites it" in text
 
 
 def test_add_creates_an_observed_row_that_claims_nothing_it_does_not_know(
@@ -354,11 +392,8 @@ def test_set_changes_only_those_cells(runner: CliRunner, env: dict[str, str]) ->
     assert "Set fleet hilltops on !deadbe01." in result.stderr
     assert "Already so: !deadbe02." in result.stderr
     after = _records(env)
-    stamp = after["deadbe01"].last_updated_ts
-    assert stamp is not None and stamp > _WHEN
-    assert after["deadbe01"] == before["deadbe01"].with_updates(
-        fleet="hilltops", last_updated_ts=stamp
-    )
+    # last_updated_ts included: mesh health ignores what was heard before it.
+    assert after["deadbe01"] == before["deadbe01"].with_updates(fleet="hilltops")
     assert after["deadbe02"] == before["deadbe02"]
 
 
@@ -380,6 +415,19 @@ def test_set_options(
     assert result.exit_code == 0, result.stderr
     record = _records(env)["deadbe02"]
     assert (record.fleet, record.watch) == expected
+
+
+def test_set_leaves_empty_timestamps_empty(
+    runner: CliRunner, env: dict[str, str], seed_db: Callable[..., Path]
+) -> None:
+    """A row typed by hand has none; a new one would hide its drift just the same."""
+    seed_db(nodes=[NodeRecord(node_id="deadbe01")])
+
+    result = invoke(runner, ["fleet", "set", "deadbe01", "--fleet", "town", "--yes"], env)
+
+    assert result.exit_code == 0, result.stderr
+    record = _records(env)["deadbe01"]
+    assert (record.fleet, record.first_added_ts, record.last_updated_ts) == ("town", None, None)
 
 
 def test_set_with_nothing_to_change_asks_and_writes_nothing(

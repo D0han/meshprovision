@@ -61,6 +61,17 @@ _NAME_MAX_BYTES: Final[dict[str, int]] = {
 }
 
 
+# Remove the favorite once peers skip unmanaged fleets (step S4), and the exit
+# codes once `watch` decides them (step S6); the same in fleet_add's docstring.
+_ADD_SIDE_EFFECTS: Final[str] = (
+    "{node} will count as one of your nodes. While it was never heard, mesh status and mesh "
+    "health exit 7; so does mesh status when it is offline, and mesh health when it is "
+    "critical. And mesh peers, also as the last step of mesh provision, favorites it on every "
+    "device that already holds it; such a favorite stays on the device."
+)
+"""What an added row does in other commands, whatever its fleet and watch value."""
+
+
 def _fleet_callback(ctx: click.Context, param: click.Parameter, value: str | None) -> str | None:
     """Parse ``--fleet``, failing as a usage error on text that is no fleet name."""
     del ctx
@@ -219,9 +230,15 @@ def fleet_add(
     """Add a node you cannot connect to, such as a friend's.
 
     Creates an observed row, so mesh provision leaves the node alone
-    unless run with --enroll. From then on it is an active node like any
-    other, and mesh status, mesh health and mesh network report it too.
-    For a node you can connect to, use mesh adopt, which reads its facts.
+    unless run with --enroll. For a node you can connect to, use mesh
+    adopt, which reads its facts.
+
+    From then on it counts as one of your nodes, whatever its fleet. While
+    it was never heard, mesh status and mesh health exit 7; so does mesh
+    status when it is offline, and mesh health when it is critical. And
+    mesh peers, also as the last step of mesh provision, favorites it on
+    every device that already holds it; such a favorite stays on the
+    device.
 
     Args:
         ctx: The shared CLI context, injected by :data:`~meshprovision.
@@ -243,6 +260,7 @@ def fleet_add(
     ctx = ctx.with_assume_yes(yes)
     with ctx.open_database(for_write=True, discard_extra_content=discard_extra_content) as db:
         refuse_existing_node(db.nodes, node_id, fleet=fleet_name)
+        ctx.warn(_ADD_SIDE_EFFECTS.format(node=node_id.display))
         question = f"Add {node_id.display} to fleet {fleet_name}, as an observed node?"
         if not ctx.confirm(question, default=False):
             raise click.Abort()
@@ -306,8 +324,8 @@ def fleet_set(
 ) -> None:
     """Set the fleet, the watch value, or both, of nodes in the database.
 
-    Nothing else on their rows changes but the time of the last update. If
-    one NODE is not in the database, or is archived, none is changed.
+    Nothing else on their rows changes. If one NODE is not in the
+    database, or is archived, none is changed.
 
     Args:
         ctx: The shared CLI context, injected by :data:`~meshprovision.

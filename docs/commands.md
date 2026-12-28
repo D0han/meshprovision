@@ -2330,15 +2330,18 @@ and watch level.
   `observed`, so `mesh provision` leaves the node alone unless run with
   `--enroll`; role, region and everything else you did not give stay empty,
   not guessed. It is an active node from then on: `mesh status`, `mesh
-  health` and `mesh network` report it, an offline one makes `mesh status`
-  exit `7`, its names count as taken when `mesh provision` picks one, and
-  `mesh peers` (also as the last step of `mesh provision`) handles it like
-  every other row, so a device that already knows the node favorites it. A
-  node that has a row, archived or not, is refused with exit code `4`. For a
-  node you can connect to, use [`mesh adopt`](#mesh-adopt).
+  health` and `mesh network` report it, one that was never heard makes
+  `mesh status` and `mesh health` exit `7`, as does an offline one for
+  `mesh status` and a critical one for `mesh health`; its names count as
+  taken when `mesh provision` picks one, and `mesh peers` (also as the last
+  step of `mesh provision`) handles it like every other row, so a device
+  that already holds the node favorites it, and that favorite stays on the
+  device. `add` warns about the exit codes and the favorite before it asks.
+  A node that has a row, archived or not, is refused with exit code `4`.
+  For a node you can connect to, use [`mesh adopt`](#mesh-adopt).
 - `set` changes the fleet, the watch value or both on every `NODE` named,
-  and nothing else on the row but its `last_updated_ts`. It checks them all
-  first: one that is not in the database (exit code `3`) or archived (exit
+  and nothing else on the row; `last_updated_ts` stays as it was. It checks
+  them all first: one that is not in the database (exit code `3`) or archived (exit
   code `5`) leaves every one unchanged. A node that already has the values
   is named (`Already so: ...`); when all do, nothing is asked or written.
 
