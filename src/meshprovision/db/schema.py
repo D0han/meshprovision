@@ -53,6 +53,7 @@ from typing import Final
 
 from meshprovision import chipsets, enums
 from meshprovision.errors import SchemaError
+from meshprovision.lora_ota import lora_ota_support
 from meshprovision.nodeid import NodeId
 
 __all__ = [
@@ -418,6 +419,21 @@ def _recompute_main_chipset(row: Mapping[str, str]) -> str:
     return chipsets.main_chipset(hw_model)
 
 
+def _recompute_lora_ota(row: Mapping[str, str]) -> str:
+    """Recompute ``Nodes.lora_ota`` from ``build_env``.
+
+    Code-only, like :func:`_recompute_main_chipset`.
+
+    Args:
+        row: The ``Nodes`` sheet row's already-validated values.
+
+    Returns:
+        The :class:`~meshprovision.lora_ota.LoraOta` value, or ``""`` when
+        ``build_env`` is empty.
+    """
+    return lora_ota_support(row.get("build_env", "")) or ""
+
+
 # ---------------------------------------------------------------------------
 # Sheet specs.
 # ---------------------------------------------------------------------------
@@ -665,6 +681,50 @@ NODES_SHEET_SPEC: Final[SheetSpec] = SheetSpec(
             ),
             kind=ColumnKind.DEVICE_ID,
             width="2.6in",
+            legacy_optional=True,
+            appended_after_extra_content=True,
+        ),
+        ColumnSpec(
+            name="build_env",
+            description=(
+                "Name of the firmware build (its PlatformIO environment, for example "
+                "'rak4631'), as mesh provision and mesh adopt last read it from the "
+                "device (MyNodeInfo.pio_env). Type it in for a node you cannot connect to."
+            ),
+            kind=ColumnKind.TEXT,
+            width="2.2in",
+            legacy_optional=True,
+            appended_after_extra_content=True,
+        ),
+        ColumnSpec(
+            name="bootloader_version",
+            description=(
+                "Bootloader version as X.Y.Z, as mesh provision and mesh adopt last read "
+                "it from the device (DeviceMetadata.bootloader_version), or empty when "
+                "the device reported none."
+            ),
+            kind=ColumnKind.TEXT,
+            width="1.3in",
+            legacy_optional=True,
+            appended_after_extra_content=True,
+        ),
+        ColumnSpec(
+            name="lora_ota",
+            description=(
+                "What the build can do with firmware updates over LoRa (LoRaOTA): node, "
+                "hub or none, derived by code from build_env "
+                "(meshprovision.lora_ota.lora_ota_support), empty when build_env is. "
+                "Never typed in."
+            ),
+            # TEXT, not ENUM: an ENUM cell is refused before it is recomputed, so a
+            # typed one, or a value a later mesh adds, would stop the whole load.
+            kind=ColumnKind.TEXT,
+            width="0.9in",
+            formula=FormulaSpec(
+                template=None,
+                sources=("build_env",),
+                recompute=_recompute_lora_ota,
+            ),
             legacy_optional=True,
             appended_after_extra_content=True,
         ),

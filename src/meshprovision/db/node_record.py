@@ -9,9 +9,10 @@ caller needing only the row shape -- notably
 does not pull in the repository and its ODS/file-system I/O.
 
 **Formula columns are never trusted from a row.** ``main_chipset``,
-``private_key_ref``, ``public_key_ref``, and ``channel_psk_ref`` are all
-derived from other columns; :mod:`meshprovision.db.ods` has already
-recomputed and warned about them by the time a row reaches
+``private_key_ref``, ``public_key_ref``, ``channel_psk_ref`` and
+``lora_ota`` are all derived from other columns;
+:mod:`meshprovision.db.ods` has already recomputed and warned about them
+by the time a row reaches
 :meth:`NodeRecord.from_row`, and :meth:`NodeRecord.to_row` recomputes them
 again on the way out, so a :class:`NodeRecord` never carries a stale
 derived value forward.
@@ -40,6 +41,7 @@ from meshprovision.db import schema
 from meshprovision.db.schema import BLE_PIN_LENGTH, FirmwareType, KeyType, ManagementMode
 from meshprovision.device_id import normalize_device_id
 from meshprovision.enums import hw_model_table, region_table, role_table
+from meshprovision.lora_ota import LoraOta, lora_ota_support
 from meshprovision.nodeid import NodeId
 
 __all__ = [
@@ -140,6 +142,10 @@ class NodeRecord(BaseModel):
         device_id: The node's hardware id (``MyNodeInfo.device_id``) as
             lowercase hex, ``""`` when never reported (see
             :mod:`meshprovision.device_id`). Kept across a renumber.
+        build_env: Name of the firmware build (``MyNodeInfo.pio_env``),
+            ``""`` when never reported.
+        bootloader_version: Bootloader version as ``X.Y.Z``, ``""`` when
+            never reported.
     """
 
     model_config = ConfigDict(
@@ -167,6 +173,8 @@ class NodeRecord(BaseModel):
     unregistered_admin_keys: tuple[SecretStr, ...] = ()
     archived_at: datetime | None = None
     device_id: str = ""
+    build_env: str = ""
+    bootloader_version: str = ""
 
     @field_validator("node_id")
     @classmethod
@@ -351,6 +359,16 @@ class NodeRecord(BaseModel):
         return schema.ref_for(self.node_id, KeyType.CHANNEL_PSK)
 
     @property
+    def lora_ota(self) -> LoraOta | None:
+        """What this node's firmware build can do with LoRaOTA.
+
+        Returns:
+            ``lora_ota_support(self.build_env)``: ``None`` when the build
+            is unknown.
+        """
+        return lora_ota_support(self.build_env)
+
+    @property
     def is_archived(self) -> bool:
         """Whether this node has been archived (soft-deleted) via ``mesh db forget``.
 
@@ -384,12 +402,12 @@ class NodeRecord(BaseModel):
         """Render this record as a ``Nodes`` sheet row.
 
         Every derived column (``main_chipset``, ``private_key_ref``,
-        ``public_key_ref``, ``channel_psk_ref``) is recomputed fresh here,
+        ``public_key_ref``, ``channel_psk_ref``, ``lora_ota``) is recomputed fresh here,
         never read from ``self`` -- this is what guarantees a stale value
         set via :meth:`with_updates` can never reach disk.
 
         Returns:
-            The full ``{column_name: text}`` row, covering exactly the 24
+            The full ``{column_name: text}`` row, covering exactly the
             :data:`~meshprovision.db.schema.NODES_SHEET_SPEC` columns.
         """
         return {
@@ -425,6 +443,9 @@ class NodeRecord(BaseModel):
                 "" if self.archived_at is None else schema.utc_timestamp(self.archived_at)
             ),
             "device_id": self.device_id,
+            "build_env": self.build_env,
+            "bootloader_version": self.bootloader_version,
+            "lora_ota": self.lora_ota or "",
         }
 
     @classmethod
@@ -493,6 +514,8 @@ class NodeRecord(BaseModel):
             ),
             archived_at=schema.parse_timestamp(archived_raw) if archived_raw else None,
             device_id=row.get("device_id", ""),
+            build_env=row.get("build_env", ""),
+            bootloader_version=row.get("bootloader_version", ""),
         )
 
     def with_updates(self, **changes: object) -> NodeRecord:

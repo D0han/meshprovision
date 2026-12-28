@@ -140,6 +140,7 @@ def build_records() -> tuple[tuple[NodeRecord, ...], tuple[KeyRecord, ...]]:
             region="EU_868",
             ble_pin=SecretStr("014725"),
             management=ManagementMode.TEMPLATE,
+            build_env="heltec-v3",
         ),
         NodeRecord(
             node_id="deadbe02",
@@ -165,6 +166,7 @@ def build_records() -> tuple[tuple[NodeRecord, ...], tuple[KeyRecord, ...]]:
             long_name="Meshtastic MT03",
             hw_model="RAK4631",
             firmware_type=FirmwareType.OTHER,
+            firmware_version="2.8.4.2601010000",
             first_added_ts=EXAMPLE_TIMESTAMP,
             last_updated_ts=EXAMPLE_TIMESTAMP,
             authorized_admin_keys=(),
@@ -172,6 +174,8 @@ def build_records() -> tuple[tuple[NodeRecord, ...], tuple[KeyRecord, ...]]:
             role="ROUTER",
             region="EU_868",
             management=ManagementMode.TEMPLATE,
+            build_env="rak4631-tiny-router",
+            bootloader_version="0.9.2",
         ),
     )
 

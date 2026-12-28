@@ -2414,8 +2414,14 @@ def test_the_nodes_sheet_blank_gap_rule_is_unchanged(tmp_path: Path, keypair) ->
         ods.load_database(path)
 
 
-def _drop_trailing_nodes_cells(path: Path) -> None:
-    """Remove the last cell from every ``Nodes`` row: a file from before ``device_id``."""
+def _nodes_columns_from(name: str) -> int:
+    """How many ``Nodes`` columns there are from ``name`` to the last one."""
+    return len(schema.NODES_SHEET_SPEC.columns) - schema.NODES_SHEET_SPEC.column_index(name)
+
+
+def _drop_trailing_nodes_cells(path: Path, *, first: str = "device_id") -> None:
+    """Remove ``first`` and every later column: a ``Nodes`` sheet from before ``first``."""
+    count = _nodes_columns_from(first)
     doc = opendocument.load(str(path))
     table_elem = next(
         t
@@ -2423,9 +2429,8 @@ def _drop_trailing_nodes_cells(path: Path) -> None:
         if t.getAttribute("name") == "Nodes"
     )
     for row in table_elem.getElementsByType(odf_table.TableRow):
-        cells = row.getElementsByType(odf_table.TableCell)
-        if cells:
-            row.removeChild(cells[-1])
+        for cell in row.getElementsByType(odf_table.TableCell)[-count:]:
+            row.removeChild(cell)
     with path.open("wb") as fh:
         doc.write(fh)
 
@@ -2450,18 +2455,20 @@ def test_legacy_nodes_sheet_without_device_id_loads_and_the_next_save_adds_it(
     ods_write.write_database(path, nodes=[updated.to_row()], keys=db.rows("Keys"), backup=False)
     reread = ods.OdsDatabase(path)
     reread.load()
-    assert ods_read.read_raw(path).sheets["Nodes"].header[-1] == "device_id"
+    assert ods_read.read_raw(path).sheets["Nodes"].header[-1] == "lora_ota"
     assert NodeRecord.from_row(reread.rows("Nodes")[0]).device_id == "ab" * 16
 
 
-def _legacy_db_with_operator_column(tmp_path: Path, keypair, *, title: str, value: str) -> Path:
-    """A pre-device_id database whose operator added a column in device_id's slot."""
+def _legacy_db_with_operator_column(
+    tmp_path: Path, keypair, *, title: str, value: str, slot: str = "device_id"
+) -> Path:
+    """A database from before column ``slot``, whose operator added one in its place."""
     node, pub, priv = _sample_records(keypair)
     path = tmp_path / "db.ods"
     ods_write.write_database(
         path, nodes=[node.to_row()], keys=[pub.to_row(), priv.to_row()], backup=False
     )
-    _drop_trailing_nodes_cells(path)
+    _drop_trailing_nodes_cells(path, first=slot)
     doc = opendocument.load(str(path))
     table_elem = next(
         t
@@ -2520,7 +2527,7 @@ def test_a_discarding_save_of_a_legacy_sheet_drops_the_operator_column(
     reread = ods.OdsDatabase(path)
     reread.load()
     assert reread.warnings == ()
-    assert ods_read.read_raw(path).sheets["Nodes"].header[-1] == "device_id"
+    assert ods_read.read_raw(path).sheets["Nodes"].header[-1] == "lora_ota"
     saved = NodeRecord.from_row(reread.rows("Nodes")[0])
     assert (saved.device_id, saved.notes) == ("", "kept")
 
@@ -2570,3 +2577,100 @@ def test_an_all_zero_device_id_cell_reads_as_unknown(tmp_path: Path, keypair) ->
     db.load()
 
     assert NodeRecord.from_row(db.rows("Nodes")[0]).device_id == ""
+
+
+# ---------------------------------------------------------------------------
+# Nodes.build_env, bootloader_version, lora_ota
+# ---------------------------------------------------------------------------
+
+_BUILD_COLUMNS = ("build_env", "bootloader_version", "lora_ota")
+
+
+def _build_cells(row) -> tuple[str, ...]:
+    return tuple(row[name] for name in _BUILD_COLUMNS)
+
+
+def test_the_build_columns_follow_device_id_in_their_shipped_order() -> None:
+    """The order can never change: a header is matched by position."""
+    names = schema.NODES_SHEET_SPEC.column_names()
+
+    assert names[names.index("device_id") + 1 :][:3] == _BUILD_COLUMNS
+    for name in _BUILD_COLUMNS:
+        spec = schema.NODES_SHEET_SPEC.column(name)
+        assert spec.legacy_optional and spec.appended_after_extra_content
+        assert not spec.secret and not spec.required
+
+
+@pytest.mark.parametrize("first", _BUILD_COLUMNS)
+def test_a_nodes_sheet_from_before_a_build_column_loads_and_gains_it(
+    tmp_path: Path, keypair, first: str
+) -> None:
+    node, pub, priv = _sample_records(keypair)
+    path = tmp_path / "db.ods"
+    record = node.with_updates(device_id="be" * 16)
+    ods_write.write_database(
+        path, nodes=[record.to_row()], keys=[pub.to_row(), priv.to_row()], backup=False
+    )
+    _drop_trailing_nodes_cells(path, first=first)
+    db = ods.OdsDatabase(path)
+    db.load()
+    assert db.warnings == ()
+    (row,) = db.rows("Nodes")
+    assert _build_cells(row) == ("", "", "")
+
+    updated = NodeRecord.from_row(row).with_updates(
+        build_env="rak4631-tiny-router", bootloader_version="0.9.2"
+    )
+    db.replace("Nodes", [updated.to_row()])
+    db.save()
+
+    assert ods_read.read_raw(path).sheets["Nodes"].header[-1] == "lora_ota"
+    reread = ods.OdsDatabase(path)
+    reread.load()
+    assert reread.warnings == ()
+    (saved,) = reread.rows("Nodes")
+    assert _build_cells(saved) == ("rak4631-tiny-router", "0.9.2", "node")
+    assert saved["device_id"] == "be" * 16
+
+
+@pytest.mark.parametrize(("title", "row_number"), [("", 2), ("shelf", 1)])
+def test_an_operator_column_in_build_env_s_slot_stays_extra_content(
+    tmp_path: Path, keypair, title: str, row_number: int
+) -> None:
+    path = _legacy_db_with_operator_column(
+        tmp_path, keypair, title=title, value="rak4631", slot="build_env"
+    )
+
+    db = ods.OdsDatabase(path)
+    db.load()
+
+    (row,) = db.rows("Nodes")
+    assert _build_cells(row) == ("", "", "")
+    letter = schema.NODES_SHEET_SPEC.letter("build_env")
+    assert [(w.kind, w.cell) for w in db.warnings] == [
+        (ods.IntegrityWarningKind.EXTRA_CONTENT, f"Nodes.{letter}{row_number}")
+    ]
+    with pytest.raises(DbIntegrityError):
+        db.refuse_if_save_would_delete_content()
+
+
+@pytest.mark.parametrize(
+    ("build_env", "typed", "expected"),
+    [("rak4631", "node", "none"), ("", "hub", ""), ("rak4631", "later-mesh-value", "none")],
+)
+def test_a_typed_lora_ota_cell_is_replaced_with_a_warning_never_a_load_failure(
+    tmp_path: Path, keypair, build_env: str, typed: str, expected: str
+) -> None:
+    node, pub, priv = _sample_records(keypair)
+    path = tmp_path / "db.ods"
+    row = {**node.with_updates(build_env=build_env).to_row(), "lora_ota": typed}
+    ods_write.write_database(path, nodes=[row], keys=[pub.to_row(), priv.to_row()], backup=False)
+    edit_ods_cell(path, "Nodes", "lora_ota", 2, typed)
+
+    db = ods.OdsDatabase(path)
+    db.load()
+
+    assert db.rows("Nodes")[0]["lora_ota"] == expected
+    assert [(w.column, w.cached, w.recomputed) for w in db.warnings] == [
+        ("lora_ota", typed, expected)
+    ]
