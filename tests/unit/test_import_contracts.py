@@ -155,6 +155,7 @@ FORBIDDEN_IMPORTS: Final[tuple[tuple[str, tuple[str, ...]], ...]] = (
     ("provisioning/plan_device.py", _PURE_PLAN_FORBIDDEN),
     ("device_id.py", ("meshprovision",)),
     ("firmware.py", ("meshprovision",)),
+    ("fleet.py", ("meshprovision",)),
     ("lora_ota.py", ("meshprovision",)),
     ("lora_radio.py", ("meshprovision",)),
     ("provisioning/discovery.py", ("meshtastic", "meshprovision.provisioning.connection")),
