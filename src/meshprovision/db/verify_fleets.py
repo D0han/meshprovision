@@ -38,8 +38,8 @@ def check_fleets(nodes: NodeRepository, fleets: Fleets | None) -> list[DbProblem
 
     Args:
         nodes: The already-open node repository.
-        fleets: The fleets, or ``None`` when there is no file: then a
-            fleet is only a name, and nothing is wrong with any.
+        fleets: The fleets, or ``None`` when there is no file: then
+            nothing is checked here.
 
     Returns:
         One problem per fleet the file does not define, then one per node

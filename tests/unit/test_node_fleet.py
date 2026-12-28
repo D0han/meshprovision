@@ -59,7 +59,9 @@ def test_a_fleet_asked_for_without_a_file_is_an_error(tmp_path: Path) -> None:
 
     with pytest.raises(TemplateValidationError):
         alone.choose(None, requested="town")
-    assert alone.choose(NodeRecord(node_id="deadbe01", fleet="town"), requested=None).name is None
+    with pytest.raises(TemplateValidationError):
+        alone.choose(NodeRecord(node_id="deadbe01", fleet="town"), requested=None)
+    assert alone.choose(NodeRecord(node_id="deadbe01"), requested=None).name is None
 
 
 def test_the_option_takes_a_node_out_of_an_observed_fleet(templates: NodeTemplates) -> None:

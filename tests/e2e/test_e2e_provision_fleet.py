@@ -77,23 +77,38 @@ def _untouched(device: FakeMeshInterface) -> bool:
 # --- no fleet ---------------------------------------------------------------------
 
 
-@pytest.mark.parametrize("fleet", ["", "hilltops", "friends"])
-def test_without_a_file_a_fleet_is_only_a_name(
+@pytest.mark.parametrize("command", [["provision"], ["admin", "bootstrap"]])
+@pytest.mark.parametrize("extra", [[], ["--enroll"], ["--dry-run"]], ids=["", "enroll", "dry-run"])
+@pytest.mark.parametrize("management", list(ManagementMode))
+@pytest.mark.parametrize("has_file", [True, False], ids=["not-defined", "no-file"])
+def test_a_row_whose_fleet_is_defined_nowhere_is_refused(
     runner: CliRunner,
     env: dict[str, str],
     bus: DeviceBus,
     seed_db: Callable[..., Path],
-    fleet: str,
+    command: list[str],
+    extra: list[str],
+    management: ManagementMode,
+    has_file: bool,
 ) -> None:
-    seed_db(nodes=[_managed(short_name="AB", long_name="Alpha", ble_pin="123456")])
-    bus.use(FakeMeshInterface(_NODE))
-    plain = invoke(runner, [*_PROVISION, "--dry-run", "--json"], env)
+    fleets_file = Path(env["MESHPROVISION_TEMPLATE_PATH"]).with_name("fleets.yaml")
+    if has_file:
+        fleets_file.write_text(_FLEETS, encoding="utf-8")
+    path = seed_db(nodes=[NodeRecord(node_id=_NODE, fleet="freinds", management=management)])
+    device = bus.use(FakeMeshInterface(_NODE))
+    before = db_fingerprint(path)
 
-    seed_db(nodes=[_managed(short_name="AB", long_name="Alpha", ble_pin="123456", fleet=fleet)])
-    named = invoke(runner, [*_PROVISION, "--dry-run", "--json"], env)
+    result = invoke(runner, [*command, *_PROVISION[1:], *extra], env)
 
-    assert named.exit_code == 0
-    assert (named.stdout, named.stderr) == (plain.stdout, plain.stderr)
+    assert result.exit_code == ExitCode.CONFIG
+    text = "".join(result.stderr.split())
+    assert "!deadbe01isinfleet'freinds'" in text
+    assert str(fleets_file) in text
+    assert "`meshfleetsetdeadbe01--no-fleet`" in text
+    # Without a file --fleet is refused as well, so it is no way out there.
+    assert ("--fleetNAME" in text) is has_file
+    assert _untouched(device)
+    assert db_fingerprint(path) == before
 
 
 def test_a_file_changes_nothing_for_a_node_in_no_fleet(
@@ -464,6 +479,8 @@ def test_a_given_long_name_leaves_the_short_one_to_the_pattern(
         ["--long-name", "x" * 25],
         ["--short-name", "  "],
         ["--long-name", "a\nb"],
+        ["--long-name", "\u200b\u2028\u200b"],
+        ["--short-name", "\u3164"],
         ["--fleet", "Hill Tops"],
         ["--fleet", ""],
     ],
@@ -487,7 +504,7 @@ def test_a_wrong_option_value_is_a_usage_error(
     ("text", "argv", "code", "message"),
     [
         (_FLEETS, ["--fleet", "nowhere"], ExitCode.CONFIG, "'nowhere' is not in"),
-        (None, ["--fleet", "hilltops"], ExitCode.CONFIG, "There is no fleets.yaml"),
+        (None, ["--fleet", "hilltops"], ExitCode.CONFIG, "so fleet 'hilltops' has no settings"),
         (_FLEETS, ["--fleet", "friends"], ExitCode.PROVISIONING, "manage: false"),
         ("fleets: [", [], ExitCode.CONFIG, "fleets.yaml"),
         ("fleets: {a: {set: {lora: {region: X}}}}", [], ExitCode.CONFIG, "fleet a"),
@@ -544,17 +561,36 @@ def test_nothing_is_written_to_a_node_of_an_unmanaged_fleet(
 
 
 @pytest.mark.usefixtures("fleets_file")
-def test_a_row_in_an_undefined_fleet_is_refused(
+def test_the_option_overrides_a_row_in_an_undefined_fleet(
     runner: CliRunner, env: dict[str, str], bus: DeviceBus, seed_db: Callable[..., Path]
 ) -> None:
-    seed_db(nodes=[_managed(short_name="AB", long_name="Alpha", fleet="nowhere")])
+    seed_db(nodes=[_managed(short_name="AB", long_name="Alpha", fleet="freinds")])
+    bus.use(FakeMeshInterface(_NODE))
+
+    assert invoke(runner, [*_PROVISION, "--fleet", "town"], env).exit_code == 0
+    assert _row(env).fleet == "town"
+
+
+@pytest.mark.parametrize("fleet", ["town", ""])
+@pytest.mark.usefixtures("fleets_file")
+def test_an_observed_row_still_needs_enroll_in_a_fleet(
+    runner: CliRunner,
+    env: dict[str, str],
+    bus: DeviceBus,
+    seed_db: Callable[..., Path],
+    fleet: str,
+) -> None:
+    seed_db(nodes=[NodeRecord(node_id=_NODE, fleet=fleet)])
     device = bus.use(FakeMeshInterface(_NODE))
+    argv = [*_PROVISION, "--fleet", "town"]
 
-    result = invoke(runner, _PROVISION, env)
+    refused = invoke(runner, argv, env)
 
-    assert result.exit_code == ExitCode.CONFIG
-    assert "'nowhere' is not in" in result.stderr
+    assert refused.exit_code == ExitCode.PROVISIONING
+    assert "--enroll" in refused.stderr
     assert _untouched(device)
+    assert invoke(runner, [*argv, "--enroll"], env).exit_code == 0
+    assert _row(env).management is ManagementMode.TEMPLATE
 
 
 @pytest.mark.usefixtures("fleets_file")
@@ -642,16 +678,70 @@ def test_the_line_on_nodes_left_out_names_no_archived_node_nor_the_device_itself
     assert "Not sent" not in result.stderr
 
 
-def test_without_a_file_every_node_is_a_peer(
-    runner: CliRunner, env: dict[str, str], bus: DeviceBus, friend_and_own: tuple[int, int]
+@pytest.mark.parametrize(
+    ("text", "skipped", "sent"),
+    [
+        (None, ("deadbe02", "deadbe0f"), ("deadbe03",)),
+        ("fleets: {town: }", ("deadbe0f",), ("deadbe02", "deadbe03")),
+    ],
+    ids=["no-file", "not-defined"],
+)
+def test_peers_warns_of_and_skips_nodes_whose_fleet_is_defined_nowhere(
+    runner: CliRunner,
+    env: dict[str, str],
+    bus: DeviceBus,
+    seed_db: Callable[..., Path],
+    text: str | None,
+    skipped: tuple[str, ...],
+    sent: tuple[str, ...],
 ) -> None:
+    fleets_file = Path(env["MESHPROVISION_TEMPLATE_PATH"]).with_name("fleets.yaml")
+    if text is not None:
+        fleets_file.write_text(text, encoding="utf-8")
+    others = {"deadbe02": "town", "deadbe03": "", "deadbe0f": "friends"}
+    seed_db(
+        nodes=[_managed(short_name="AB")]
+        + [NodeRecord(node_id=node, fleet=fleet) for node, fleet in others.items()],
+        keys=[
+            KeyRecord.from_material(
+                node,
+                KeyType.ADMIN_PUBLIC,
+                hashlib.sha256(node.encode()).digest(),
+                origin=KeyOrigin.CAPTURED,
+            )
+            for node in others
+        ],
+    )
     device = bus.use(FakeMeshInterface(_NODE))
 
     result = invoke(runner, ["peers", "--port", "/dev/ttyFAKE0", "--apply"], env)
 
     assert result.exit_code == 0
-    assert set(device.known_nodes) == set(friend_and_own)
-    assert "Not sent" not in result.stderr
+    assert set(device.known_nodes) == {int(NodeId.parse(node)) for node in sent}
+    warning = "".join(result.stderr.split())
+    assert f"{fleets_file}:{','.join('!' + node for node in skipped)}" in warning
+
+
+@pytest.mark.parametrize("extra", [[], ["--prune-archived"]])
+@pytest.mark.usefixtures("fleets_file")
+def test_peers_writes_nothing_to_a_device_of_an_unmanaged_fleet(
+    runner: CliRunner,
+    env: dict[str, str],
+    bus: DeviceBus,
+    friend_and_own: tuple[int, int],
+    extra: list[str],
+) -> None:
+    friend, _own = friend_and_own
+    device = bus.use(FakeMeshInterface(NodeId.from_int(friend).hex))
+    argv = ["peers", "--port", "/dev/ttyFAKE0", *extra]
+
+    report = invoke(runner, argv, env)
+    refused = invoke(runner, [*argv, "--apply"], env)
+
+    assert report.exit_code == 0
+    assert refused.exit_code == ExitCode.PROVISIONING
+    assert "Fleet 'friends' has manage: false in" in " ".join(refused.stderr.split())
+    assert _untouched(device)
 
 
 def test_peers_refuses_a_broken_fleets_file_before_connecting(

@@ -5,9 +5,11 @@ The pure half of ``mesh provision --fleet``. Everything the operator wrote
 :meth:`NodeTemplates.load` before a device is connected; which of it applies
 is only known with the node's id, and :meth:`NodeTemplates.choose` says so.
 
-Without a ``fleets.yaml``, or for a node in no fleet, the choice is the
-template object itself and the names are allocated as ever: a fleet changes
-nothing for a node that has none. The admin-key settings are the same in
+For a node in no fleet the choice is the template object itself and the names
+are allocated as ever: a fleet changes nothing for a node that has none. A
+row's fleet that is defined nowhere, also because there is no
+``fleets.yaml``, is refused: the plain template could be the wrong one, or
+the node a friend's. The admin-key settings are the same in
 every fleet (:mod:`meshprovision.config.fleets` refuses them in ``set``).
 """
 
@@ -16,7 +18,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING
 
-from meshprovision.config.fleets import NameSource, read_fleets
+from meshprovision.config.fleets import NameSource, fleets_path, read_fleets
 from meshprovision.errors import PlanConflictError, TemplateValidationError
 from meshprovision.provisioning.pipeline import allocate_names
 
@@ -58,11 +60,13 @@ class NodeTemplates:
 
     Attributes:
         template: The template itself, for a node in no fleet.
+        path: Where the fleets file is, or would be.
         fleets: The fleets file, or ``None`` when there is none.
         by_fleet: The template of each fleet the file defines.
     """
 
     template: TemplateConfig
+    path: Path
     fleets: Fleets | None = None
     by_fleet: Mapping[str, TemplateConfig] = field(default_factory=dict)
 
@@ -81,11 +85,13 @@ class NodeTemplates:
             TemplateValidationError: If the file, or the template of any
                 fleet in it, is not valid.
         """
+        path = fleets_path(template_path)
         fleets = read_fleets(template_path)
         if fleets is None:
-            return cls(template)
+            return cls(template, path)
         return cls(
             template,
+            path,
             fleets,
             {name: fleets.template_for(name, template) for name in fleets.rules},
         )
@@ -105,7 +111,7 @@ class NodeTemplates:
         """
         if self.fleets is None:
             raise TemplateValidationError(
-                f"There is no fleets.yaml beside the template, so fleet {name!r} has no settings.",
+                f"There is no {self.path}, so fleet {name!r} has no settings.",
                 field="fleet",
                 hint="Create the file (`mesh template validate` checks it), or leave out --fleet.",
             )
@@ -128,24 +134,43 @@ class NodeTemplates:
             )
         return rules
 
+    def _require_defined(self, record: NodeRecord) -> None:
+        """Refuse a row whose fleet no fleets file defines, naming the ways out."""
+        if self.fleets is not None and record.fleet in self.fleets.rules:
+            return
+        node = f"Node {record.node.display} is in fleet {record.fleet!r}"
+        no_fleet = f"take the node out of it with `mesh fleet set {record.node.hex} --no-fleet`"
+        if self.fleets is None:
+            raise TemplateValidationError(
+                f"{node}, but there is no {self.path} to say what that is.",
+                field="fleet",
+                hint=f"Restore the file (or check --template-path), or {no_fleet}.",
+            )
+        raise TemplateValidationError(
+            f"{node}, which {self.path} does not define.",
+            field="fleet",
+            hint=f"Add it there, name another fleet with --fleet NAME, or {no_fleet}.",
+        )
+
     def choose(self, record: NodeRecord | None, *, requested: str | None) -> FleetChoice:
-        """Pick what applies to one node: ``--fleet``, else its row's fleet, else none.
+        """Pick what applies to one node: ``--fleet``, else its row's fleet, else the template.
 
         Args:
             record: The node's row, or ``None`` when it has none.
             requested: The fleet from ``--fleet``, or ``None``.
 
         Returns:
-            The choice. A row's fleet counts only when there is a fleets
-            file; without one it is just a name.
+            The choice.
 
         Raises:
-            TemplateValidationError: If the fleet is not defined.
+            TemplateValidationError: If the fleet is not defined, or there
+                is no fleets file.
             PlanConflictError: If its nodes are only observed.
         """
         name = requested
-        if name is None and self.fleets is not None and record is not None:
-            name = record.fleet or None
+        if name is None and record is not None and record.fleet:
+            name = record.fleet
+            self._require_defined(record)
         if name is None:
             return FleetChoice(None, self.template)
         rules = self.require_managed(name)

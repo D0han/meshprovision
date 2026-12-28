@@ -568,16 +568,20 @@ With a [`fleets.yaml`](configuration.md#fleets-fleetsyaml) beside the
 template, a node gets the template with its fleet's settings over it. The
 fleet is the one `--fleet` names, else the one in the node's `fleet` cell;
 the run prints it (`Fleet: hilltops`), and the `--json` plan then has a
-`fleet` key. A node in no fleet gets the template alone, and without the
-file a `fleet` cell is only a name: both plan exactly what they would
-without fleets. The admin keys and the `security` section are the same in
+`fleet` key. A node with an empty `fleet` cell gets the template alone,
+with or without the file, exactly as if there were no fleets. The admin keys and the `security` section are the same in
 every fleet.
 
 - The template and every fleet are validated before anything is connected.
   A `--fleet` that the file does not define, or that is given without a
-  file, is refused then (exit code `2`). A row's fleet is known only once
-  the device is read; one the file does not define is refused before
-  anything is written (exit code `2`).
+  file, is refused then (exit code `2`).
+- A node whose `fleet` cell names a fleet that the file does not define, or
+  that has no file to define it, is refused (exit code `2`), also with
+  `--enroll`: the plain template could be the wrong one. The node is known
+  only once the device is read, so this comes after connecting, but before
+  anything is written. Restore the file (or check `--template-path`), empty
+  the cell with `mesh fleet set NODE --no-fleet`, or, where there is a
+  file, name one of its fleets with `--fleet`.
 - `--fleet` is recorded on the row only together with the rest of a
   successful run, also when the device needs no change. `--dry-run` stores
   nothing. A run that fails names the options to give the next one again.
@@ -2295,6 +2299,11 @@ evicts the rest; a favorite is never evicted, which matters most for
 routers and base stations that must always reach, and hold the keys of, the
 whole fleet.
 
+A node whose fleet the file does not define, or that has no file to define
+it, is not sent either; a warning names it. On a device that is itself in a
+`manage: false` fleet, `--apply` is refused before anything is written (exit
+code 5); the report without it still works.
+
 Without `--apply` it only prints what is missing. With `--apply` it writes
 and then reconnects and re-reads the device, so a write the firmware
 silently dropped is reported (exit code 5), like `mesh provision`. If it
@@ -2387,8 +2396,8 @@ node the same so far, whatever its fleet and watch level.
   health` and `mesh network` report it, one that was never heard makes
   `mesh status` and `mesh health` exit `7`, as does an offline one for
   `mesh status` and a critical one for `mesh health`; its names count as
-  taken when `mesh provision` picks one. Unless `fleets.yaml` says `manage:
-  false` for its fleet, `mesh peers` (also as the last step of `mesh
+  taken when `mesh provision` picks one. If `fleets.yaml` defines its fleet,
+  without `manage: false`, `mesh peers` (also as the last step of `mesh
   provision`) handles it like every other row, so a device that already
   holds the node favorites it, and that favorite stays on the device. `add`
   warns about the exit codes, and about the favorite where it applies,

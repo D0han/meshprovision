@@ -1,7 +1,7 @@
 """``mesh peers`` -- make the connected device know and favorite the rest of the fleet.
 
 Every active node in the database (except the connected device itself, and
-those of a fleet that is only observed, ``manage: false``) is
+those of a fleet that is only observed or not defined) is
 sent to the device as a contact, with the public key the database records,
 and marked favorite so the device never evicts it. That matters most for
 routers and base stations, which must keep reaching, and holding the keys
@@ -118,8 +118,9 @@ def peers(
     the database's active nodes, and reports which contacts and favorites
     are missing. A node the device already holds under a different public
     key, or whose recorded key fails the weak-key audit, is reported and
-    left alone. A node of a fleet with manage: false in fleets.yaml is not
-    sent.
+    left alone. A node of a fleet with manage: false in fleets.yaml, or of
+    one not defined there, is not sent, and nothing is written to a device
+    that is itself of a fleet with manage: false.
 
     Args:
         ctx: The shared CLI context, injected by :data:`~meshprovision.
@@ -139,6 +140,8 @@ def peers(
     Raises:
         TemplateValidationError: If there is a fleets file that is not
             valid (exit code 2).
+        PlanConflictError: With ``--apply``, if the device is of a
+            ``manage: false`` fleet (exit code 5).
         SystemExit: With a non-zero code when a write failed or was not
             confirmed by the read-back.
     """

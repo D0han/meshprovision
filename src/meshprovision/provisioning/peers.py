@@ -240,15 +240,15 @@ def build_contacts(
     nodes: Iterable[NodeRecord],
     public_keys: Mapping[str, bytes],
     *,
-    unmanaged: Collection[str] = (),
+    left_out: Collection[str] = (),
 ) -> tuple[PeerContact, ...]:
     """Turn the database's active nodes into contacts.
 
     Args:
         nodes: Every ``Nodes`` row; archived ones are dropped.
         public_keys: ``{node_id_hex: key bytes}`` from :func:`public_key_map`.
-        unmanaged: The fleets whose nodes are only observed (a friend's):
-            their nodes are dropped too, so no device is told to keep them.
+        left_out: The fleets whose nodes are dropped too, so no device is
+            told to keep them: a friend's, say.
 
     Returns:
         One contact per remaining node, ordered by node id.
@@ -263,7 +263,7 @@ def build_contacts(
             public_key=public_keys.get(node.node_id),
         )
         for node in nodes
-        if not node.is_archived and node.fleet not in unmanaged
+        if not node.is_archived and node.fleet not in left_out
     ]
     return tuple(sorted(contacts, key=lambda contact: int(contact.node_id)))
 

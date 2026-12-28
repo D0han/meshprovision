@@ -18,9 +18,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `--rename` leaves its names alone. A node of a `manage: false` fleet is
   refused (exit code 5), also with `--enroll`, and `mesh peers` and the
   `sync_peers` step no longer send it to other devices; a favorite they
-  already have stays. An unknown fleet is refused with exit code 2. `mesh
-  admin bootstrap` follows the row's fleet too. Without the file, or for a
-  node in no fleet, the plan is unchanged.
+  already have stays. An unknown fleet is refused with exit code 2: also a
+  row's, when `fleets.yaml` is missing or does not define it, and `mesh
+  peers` then warns of the node and does not send it. `mesh peers --apply`
+  is refused on a device of a `manage: false` fleet (exit code 5). `mesh
+  admin bootstrap` follows the row's fleet too. For a node in no fleet the
+  plan is unchanged.
 - `fleets.yaml`, an optional file beside the template that says what each
   fleet is (see `docs/configuration.md`, Fleets): whether mesh manages its
   nodes, whether their names come from the patterns or from you, their

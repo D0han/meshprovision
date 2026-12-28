@@ -71,21 +71,21 @@ _ADD_FAVORITE: Final[str] = (
     "that already holds it; such a favorite stays on the device. To prevent that, give fleet "
     "{fleet} manage: false in fleets.yaml first."
 )
-"""What an added row does to devices, unless its fleet is only observed."""
+"""What an added row does to devices, when its fleet is one whose nodes are sent as peers."""
 
 
-def _is_observed_only(ctx: CliContext, name: str) -> bool:
-    """Whether the fleets file says ``manage: false`` for a fleet.
+def _is_sent_as_peer(ctx: CliContext, name: str) -> bool:
+    """Whether mesh peers sends the nodes of a fleet: a defined one, not ``manage: false``.
 
     A file that does not load is no reason to refuse a new row: it is
-    warned of, and counts as not saying so.
+    warned of, and the fleet counts as one that is sent.
     """
     try:
         fleets = read_fleets(ctx.settings.template_path)
     except TemplateValidationError as exc:
         ctx.warn(f"Not using the fleets file: {exc.user_message}")
-        return False
-    return fleets is not None and name in fleets.unmanaged
+        return True
+    return fleets is not None and name in fleets.rules and name not in fleets.unmanaged
 
 
 def _new_node_callback(ctx: click.Context, param: click.Parameter, value: str) -> NodeId:
@@ -269,9 +269,9 @@ def fleet_add(
     From then on it counts as one of your nodes, whatever its fleet. While
     it was never heard, mesh status and mesh health exit 7; so does mesh
     status when it is offline, and mesh health when it is critical.
-    Unless fleets.yaml says manage: false for its fleet, mesh peers, also
-    as the last step of mesh provision, favorites it on every device that
-    already holds it; such a favorite stays on the device.
+    If fleets.yaml defines its fleet, without manage: false, mesh peers,
+    also as the last step of mesh provision, favorites it on every device
+    that already holds it; such a favorite stays on the device.
 
     Args:
         ctx: The shared CLI context, injected by :data:`~meshprovision.
@@ -294,7 +294,7 @@ def fleet_add(
     with ctx.open_database(for_write=True, discard_extra_content=discard_extra_content) as db:
         refuse_existing_node(db.nodes, node_id, fleet=fleet_name)
         ctx.warn(_ADD_EXIT_CODES.format(node=node_id.display))
-        if not _is_observed_only(ctx, fleet_name):
+        if _is_sent_as_peer(ctx, fleet_name):
             ctx.warn(_ADD_FAVORITE.format(node=node_id.display, fleet=fleet_name))
         question = f"Add {node_id.display} to fleet {fleet_name}, as an observed node?"
         if not ctx.confirm(question, default=False):

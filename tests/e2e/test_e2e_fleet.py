@@ -166,6 +166,9 @@ def test_add_warns_what_other_commands_do_with_the_node(
 ) -> None:
     """Remove the exit codes with the behaviour they name, in S6."""
     seed_db(nodes=[])
+    Path(env["MESHPROVISION_TEMPLATE_PATH"]).with_name("fleets.yaml").write_text(
+        "fleets: {friends: }", encoding="utf-8"
+    )
     argv = ["fleet", "add", "deadbe0f", "--fleet", "friends"]
     argv = [*argv, "--yes"] if answer is None else ["--interactive", *argv]
 
@@ -185,12 +188,12 @@ def test_add_warns_what_other_commands_do_with_the_node(
     [
         ("fleets: {friends: {manage: false}}", False),
         ("fleets: {friends: }", True),
-        ("fleets: {others: {manage: false}}", True),
+        ("fleets: {others: }", False),
         ("fleets: [", True),
     ],
     ids=["observed-only", "managed", "not-defined", "broken-file"],
 )
-def test_add_warns_of_the_favorite_unless_the_fleet_is_only_observed(
+def test_add_warns_of_the_favorite_only_of_a_managed_fleet(
     runner: CliRunner,
     env: dict[str, str],
     seed_db: Callable[..., Path],
@@ -357,6 +360,9 @@ def test_a_short_name_of_exactly_four_bytes_is_accepted(
 def test_provision_leaves_an_added_node_alone_until_enrolled_and_keeps_its_fleet(
     runner: CliRunner, env: dict[str, str], seed_db: Callable[..., Path], bus: DeviceBus
 ) -> None:
+    Path(env["MESHPROVISION_TEMPLATE_PATH"]).with_name("fleets.yaml").write_text(
+        "fleets: {friends: , hilltops: }", encoding="utf-8"
+    )
     seed_db(nodes=[])
     argv = ["fleet", "add", "deadbe01", "--fleet", "hilltops", "--watch", "critical", "--yes"]
     assert invoke(runner, argv, env).exit_code == 0

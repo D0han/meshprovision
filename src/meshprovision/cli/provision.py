@@ -94,7 +94,7 @@ from meshprovision.nodeid import NodeId
 from meshprovision.provisioning import apply, connection, detect, repair
 from meshprovision.provisioning import plan as plan_mod
 from meshprovision.provisioning.fromradio_capture import collect_notifications
-from meshprovision.provisioning.node_fleet import NodeTemplates, choose_names
+from meshprovision.provisioning.node_fleet import choose_names
 from meshprovision.provisioning.pipeline import (
     alias_would_rotate_admin_key,
     audit_live_admin_keys,
@@ -124,6 +124,7 @@ if TYPE_CHECKING:
     from meshprovision.db.pending_keys import PendingKeypair
     from meshprovision.provisioning.device_notices import DeviceNotification
     from meshprovision.provisioning.fromradio_capture import NotificationLog
+    from meshprovision.provisioning.node_fleet import NodeTemplates
 
 __all__ = [
     "ProvisionOptions",
@@ -355,8 +356,8 @@ def _gather_plan_inputs(
     db: DbSession,
     template: TemplateConfig,
     opts: ProvisionOptions,
+    fleets: NodeTemplates,
     mesh: MeshPreflight | None = None,
-    fleets: NodeTemplates | None = None,
 ) -> _GatheredPlanInputs:
     """Read the device and the database, and assemble the plan's inputs.
 
@@ -373,7 +374,7 @@ def _gather_plan_inputs(
         opts: The operator's provisioning flags.
         mesh: The pre-flight mesh key data (see
             :mod:`meshprovision.cli.mesh_keycheck`), ``None`` when skipped.
-        fleets: Every fleet's version of ``template``, ``None`` for none.
+        fleets: Every fleet's version of ``template``.
 
     Returns:
         The plan inputs, the detection, any drift, and the path of this
@@ -402,8 +403,8 @@ def _gather_plan_inputs(
             :func:`~meshprovision.cli.provision_keys.refuse_other_node_ref`),
             the node is in a ``manage: false`` fleet, or its fleet's nodes
             are named by hand and it has no name.
-        TemplateValidationError: If the row names a fleet the fleets file
-            does not define.
+        TemplateValidationError: If the row names a fleet that no fleets
+            file defines.
     """
     iface = session.interface
     live = detect.read_live_config(iface)
@@ -425,7 +426,7 @@ def _gather_plan_inputs(
 
     # Before the enrollment check, whose hint would be wrong for a fleet
     # that --enroll does not open.
-    choice = pick_fleet(ctx, fleets or NodeTemplates(template), record, requested=opts.fleet)
+    choice = pick_fleet(ctx, fleets, record, requested=opts.fleet)
 
     if record is not None and record.management is ManagementMode.OBSERVED and not opts.enroll:
         raise NodeNotEnrolledError(
@@ -650,9 +651,9 @@ def run_provision(
     opts: ProvisionOptions,
     *,
     transport: connection.Transport,
+    fleets: NodeTemplates,
     notifications: NotificationLog | None = None,
     mesh: MeshPreflight | None = None,
-    fleets: NodeTemplates | None = None,
 ) -> ProvisionResult:
     """Run the full provisioning pipeline against an already-open device session.
 
@@ -682,7 +683,7 @@ def run_provision(
             lock (see :func:`~meshprovision.cli.mesh_keycheck.preflight_key_data`).
         fleets: Every fleet's version of ``template`` (see
             :func:`~meshprovision.cli.provision_fleet.load_node_templates`),
-            from which the node's is picked; ``None`` for none.
+            from which the node's is picked.
 
     Returns:
         The full :class:`ProvisionResult`.
@@ -711,11 +712,11 @@ def run_provision(
             serial API over a serial ``transport``; or if the node's fleet
             is not managed, or needs a name that was not given. Raised
             before anything is written, ``--dry-run`` included.
-        TemplateValidationError: If the node's row names a fleet the
-            fleets file does not define.
+        TemplateValidationError: If the node's row names a fleet that no
+            fleets file defines.
         click.Abort: If the operator declines the confirmation prompt.
     """
-    gathered = _gather_plan_inputs(ctx, session, db, template, opts, mesh, fleets)
+    gathered = _gather_plan_inputs(ctx, session, db, template, opts, fleets, mesh)
     inputs, detection, drifts, pending_path, pending_owner, bootstrap_note, _ = gathered
     live = inputs.live
     db_public_key = inputs.db_public_key

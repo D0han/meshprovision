@@ -3,8 +3,8 @@
 A fleet's name in the ``Nodes`` sheet (see :mod:`meshprovision.fleet`) only
 groups nodes. This file says what a fleet is: whether ``mesh`` manages its
 nodes at all, who names them, how closely they are watched, and which
-template settings differ for them. The file is optional. Without it there
-is one template for every node, whatever fleet its row names.
+template settings differ for them. The file is optional while no row names a
+fleet: there is then one template for every node.
 
 A fleet's ``set`` is laid over the template and the result validated as a
 whole :class:`~meshprovision.config.template.TemplateConfig`, so every

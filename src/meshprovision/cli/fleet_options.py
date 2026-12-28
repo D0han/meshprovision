@@ -18,6 +18,21 @@ _NAME_MAX_BYTES: Final[dict[str, int]] = {
 }
 
 
+_INVISIBLE_CATEGORIES: Final[frozenset[str]] = frozenset({"Cf", "Mn", "Me", "Zs", "Zl", "Zp"})
+"""Unicode categories that draw nothing of their own: formatting (U+200B), marks and spaces."""
+
+_BLANK_LETTERS: Final[frozenset[str]] = frozenset("\u115f\u1160\u2800\u3164\uffa0")
+"""Characters that count as letters or symbols but are drawn blank."""
+
+
+def _is_invisible(name: str) -> bool:
+    """Whether no character of a name can be seen."""
+    return all(
+        char in _BLANK_LETTERS or unicodedata.category(char) in _INVISIBLE_CATEGORIES
+        for char in name
+    )
+
+
 def fleet_callback(ctx: click.Context, param: click.Parameter, value: str | None) -> str | None:
     """Parse ``--fleet``, failing as a usage error on text that is no fleet name."""
     del ctx
@@ -41,6 +56,8 @@ def name_callback(ctx: click.Context, param: click.Parameter, value: str) -> str
         raise click.BadParameter(f"it is {size} bytes, over the limit of {limit}.", param=param)
     if any(unicodedata.category(char) in ("Cc", "Cs") for char in name):
         raise click.BadParameter("it holds a control character.", param=param)
+    if name and _is_invisible(name):
+        raise click.BadParameter("it has no visible character.", param=param)
     return name
 
 

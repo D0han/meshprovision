@@ -15,7 +15,13 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
-from meshprovision.errors import ConnectionBackendError, ExitCode, MeshprovisionError
+from meshprovision.config.fleets import fleets_path
+from meshprovision.errors import (
+    ConnectionBackendError,
+    ExitCode,
+    MeshprovisionError,
+    PlanConflictError,
+)
 from meshprovision.nodeid import NodeId
 from meshprovision.provisioning import connection, detect, peers
 from meshprovision.provisioning.device_write import DEVICE_EXCEPTIONS
@@ -95,7 +101,7 @@ def _plan(
     *,
     known_bad: frozenset[bytes],
     prune_archived: bool,
-    unmanaged: frozenset[str],
+    left_out: frozenset[str],
 ) -> tuple[NodeId, peers.PeersPlan, dict[NodeId, str]]:
     """Plan the sync against the session's current interface.
 
@@ -104,7 +110,7 @@ def _plan(
         session: The open device session.
         known_bad: The known-bad-keys blocklist for the weak-key audit.
         prune_archived: Whether to plan unfavoriting archived nodes.
-        unmanaged: The fleets whose nodes are not sent.
+        left_out: The fleets whose nodes are not sent.
 
     Returns:
         The device's own id, the plan, and the warning for each
@@ -117,7 +123,7 @@ def _plan(
     live = peers.read_live_peers(iface)
     contacts = peers.screen_held_keys(
         peers.screen_contacts(
-            peers.build_contacts(nodes, public_keys, unmanaged=unmanaged),
+            peers.build_contacts(nodes, public_keys, left_out=left_out),
             public_keys,
             known_bad=known_bad,
         ),
@@ -153,7 +159,7 @@ def _remaining_after(
     *,
     known_bad: frozenset[bytes],
     prune_archived: bool,
-    unmanaged: frozenset[str],
+    left_out: frozenset[str],
 ) -> _ReadBack:
     """Re-read the device after the writes and list what did not stick.
 
@@ -162,7 +168,7 @@ def _remaining_after(
         session: The open device session.
         known_bad: The blocklist the first plan was screened with.
         prune_archived: Whether the first plan unfavorited archived nodes.
-        unmanaged: The fleets whose nodes were not sent.
+        left_out: The fleets whose nodes were not sent.
 
     Returns:
         The read-back, with the id of the device that answered; empty when
@@ -173,7 +179,7 @@ def _remaining_after(
         return _ReadBack()
     session.refresh()
     got, replan, _ = _plan(
-        db, session, known_bad=known_bad, prune_archived=prune_archived, unmanaged=unmanaged
+        db, session, known_bad=known_bad, prune_archived=prune_archived, left_out=left_out
     )
     return _ReadBack(
         node_id=got,
@@ -192,6 +198,29 @@ def _planned_nodes(plan: peers.PeersPlan) -> tuple[NodeId, ...]:
         The nodes to add or favorite, then the archived nodes to unfavorite.
     """
     return (*(action.contact.node_id for action in plan.actions), *plan.unfavorite)
+
+
+def _refuse_observed_device(db: DbSession, own: NodeId, fleets: Fleets | None) -> None:
+    """Refuse to write to a device that is itself only observed.
+
+    Args:
+        db: The open database session.
+        own: The connected device's id.
+        fleets: The fleets file, or ``None`` when there is none.
+
+    Raises:
+        PlanConflictError: If its row is in a ``manage: false`` fleet.
+    """
+    record = db.nodes.find(own)
+    if fleets is None or record is None or record.fleet not in fleets.unmanaged:
+        return
+    raise PlanConflictError(
+        f"Fleet {record.fleet!r} has manage: false in {fleets.path}, so nothing is written to "
+        f"its node {own.display}, the connected device.",
+        field="fleet",
+        hint="Run it without --apply to only see the report, or move the node with "
+        "`mesh fleet set`.",
+    )
 
 
 def run_peers(
@@ -213,27 +242,41 @@ def run_peers(
         prune_archived: Whether to also unfavorite nodes archived in the
             database that the device still has favorited.
         fleets: The fleets file, or ``None`` when there is none. The nodes
-            of its ``manage: false`` fleets are not sent; what the device
-            already holds of them, a favorite included, stays.
+            of its ``manage: false`` fleets, and of a fleet it does not
+            define, are not sent; what the device already holds of them,
+            a favorite included, stays.
 
     Returns:
         The report. Every problem that needs attention is also printed
         through ``ctx``. When the device cannot be reconnected to after
         the writes, every planned node is reported unconfirmed (the count
         of changes sent leaves out the writes that failed).
+
+    Raises:
+        PlanConflictError: With ``apply``, if the device itself is in a
+            ``manage: false`` fleet. Raised before anything is written.
     """
     known_bad = ctx.known_bad_keys()
-    unmanaged = frozenset() if fleets is None else fleets.unmanaged
+    observed = frozenset() if fleets is None else fleets.unmanaged
+    defined = frozenset() if fleets is None else frozenset(fleets.rules)
+    in_fleets = [record for record in db.nodes.all() if record.fleet and not record.is_archived]
+    left_out = observed | {record.fleet for record in in_fleets if record.fleet not in defined}
     own, plan, weak_reasons = _plan(
-        db, session, known_bad=known_bad, prune_archived=prune_archived, unmanaged=unmanaged
+        db, session, known_bad=known_bad, prune_archived=prune_archived, left_out=left_out
     )
-    left_out = [
-        record.node.display
-        for record in db.nodes.all()
-        if record.fleet in unmanaged and not record.is_archived and record.node != own
-    ]
-    if left_out:
-        ctx.info(f"Not sent, of a fleet with manage: false: {', '.join(left_out)}")
+    if apply:
+        _refuse_observed_device(db, own, fleets)
+    others = [record for record in in_fleets if record.node != own]
+    not_sent = [record.node.display for record in others if record.fleet in observed]
+    if not_sent:
+        ctx.info(f"Not sent, of a fleet with manage: false: {', '.join(not_sent)}")
+    undefined = [record.node.display for record in others if record.fleet not in defined]
+    if undefined:
+        ctx.warn(
+            f"Not sent, of a fleet not defined in {fleets_path(ctx.settings.template_path)}: "
+            f"{', '.join(undefined)}. Define the fleet there, or change the node's with "
+            "`mesh fleet set`."
+        )
     for node_id in plan.weak_key:
         ctx.warn(f"{node_id.display}: {weak_reasons[node_id]}")
     for node_id in plan.key_mismatch:
@@ -273,7 +316,7 @@ def run_peers(
         ctx.error(f"{node_id.display}: {message}")
     try:
         read_back = _remaining_after(
-            db, session, known_bad=known_bad, prune_archived=prune_archived, unmanaged=unmanaged
+            db, session, known_bad=known_bad, prune_archived=prune_archived, left_out=left_out
         )
     except ConnectionBackendError as exc:
         unconfirmed = _planned_nodes(plan)
