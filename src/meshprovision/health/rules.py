@@ -180,7 +180,7 @@ ROUTER_MIN_GATEWAYS: Final[int] = 3
 """A router heard by fewer gateways than this (besides itself) may be poorly placed."""
 
 RAISED_FOR_CRITICAL: Final[frozenset[str]] = frozenset(
-    {"silent", "silent_hours", "battery_low", "reboots", "single_gateway"}
+    {"silent", "silent_hours", "never_heard", "battery_low", "reboots", "single_gateway"}
 )
 """The findings that are critical, not a warning, for a node watched as critical."""
 
@@ -459,7 +459,11 @@ def _single_gateway(metrics: NodeMetrics) -> Finding | None:
 
 def _raised(finding: Finding, watch: Watch) -> Finding:
     """Make a finding of a critical node critical, when it is of one of the raised rules."""
-    if watch is Watch.CRITICAL and finding.code in RAISED_FOR_CRITICAL:
+    if (
+        watch is Watch.CRITICAL
+        and finding.code in RAISED_FOR_CRITICAL
+        and finding.severity is Verdict.WARN
+    ):
         return replace(finding, severity=Verdict.CRIT)
     return finding
 

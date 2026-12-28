@@ -170,12 +170,12 @@ _RAISED = {
     "single_gateway": _metrics(
         receptions=MIN_RECEPTIONS, gateways=((_B.hex, MIN_RECEPTIONS),), gateway_count=1
     ),
+    "never_heard": _metrics(last_heard=None, covered_hours=10),
 }
 _KEPT = {
     "battery_draining": _metrics(battery=_battery(80, -15.0)),
     "channel_busy": _metrics(channel_utilization=30.0),
     "airtime_high": _metrics(air_util_tx=6.0),
-    "never_heard": _metrics(last_heard=None, covered_hours=10),
 }
 
 
@@ -313,3 +313,12 @@ def test_assessing_nodes_uses_each_ones_level_and_the_fleets_quiet_ones() -> Non
 
     assert importance_with(set()) == (_B,)
     assert importance_with({_B}) == ()
+
+
+def test_a_critical_node_never_heard_in_too_few_hours_stays_unknown() -> None:
+    metrics = _metrics(last_heard=None, covered_hours=1)
+
+    verdict, findings = assess(metrics, NodeContext(watch=Watch.CRITICAL))
+
+    assert [(f.code, f.severity) for f in findings] == [("never_heard", Verdict.UNKNOWN)]
+    assert verdict is Verdict.UNKNOWN

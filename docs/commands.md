@@ -1435,10 +1435,11 @@ never `--expected-interval`). These are heuristics, not firmware limits:
 | mean transmit air utilization | over 5% | over 10% | 10% is the common duty-cycle limit |
 | longest run of silent covered hours | 5 `E` or more, at least 6 | | outages hidden by a fresh last-seen (as long as the offline rule, so a few lost packets of a slow node do not count) |
 
-For a node watched as [`critical`](#watch-levels) five of these rules have no
-warning, only `crit`, at the thresholds under Warn: not heard, battery (not its
-trend), one gateway only, boots, and the longest run of silent hours. The rule for
-a node never heard at all is unchanged.
+For a node watched as [`critical`](#watch-levels) six of these rules have no
+warning, only `crit`, at the thresholds under Warn: not heard, never heard in
+the covered hours (when that is a warning: fewer covered hours stay `unknown`),
+battery (not its trend), one gateway only, boots, and the longest run of silent
+hours.
 
 **Importance** (`high` from 5 points, `medium` from 2, else `low`) counts what
 our other nodes (the active database nodes and any `NODE` asked for) would lose
