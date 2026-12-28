@@ -9,6 +9,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- `mesh dm ask NODE ver|help --gateway NODE --transmit`: send the command over
+  the gateway's radio and wait for the reply (see `docs/commands.md`, Sending a
+  command). **This puts real packets on a shared radio channel.** After the
+  offline rules, it connects to the gateway, normally with `--host`, and refuses
+  when that is another node, when its key or the one it holds for NODE is not
+  the recorded one, or when its own region or preset is outside the model. The
+  airtime is charged to a journal before sending and never taken back; if that
+  cannot be written, nothing is sent. The command is sent once, encrypted to
+  NODE's recorded key, and never repeated by mesh. Only texts under that key count
+  as the reply, which is stored for `mesh dm show`. Exit code 0 when a reply
+  came, else 5. `ota` and `directs` can only be planned so far. Not yet tried on a
+  real gateway.
 - `mesh dm listen --gateway NODE [--for 10m]`: connect to a node of yours,
   normally with `--host`, and store the replies other nodes send to it (see
   `docs/commands.md`, Listening for replies). Only private, PKI-encrypted texts
@@ -27,8 +39,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   a node not recorded as running the fork or without a recorded public key,
   `ota` for a build without LoRaOTA, a command under 60 s after the last one to
   that node, and more than 36 s of relay airtime for all commands of an hour. Exits 5 when refused; `--json`
-  prints it as a document. It sends nothing: `--transmit` exits 2, as not
-  available in this version.
+  prints it as a document. It sends nothing.
 - `mesh dm import`, `show` and `fixture`: keep the replies a node on the
   nightly fork gives to the admin commands `!ver`, `!ota`, `!directs` and
   `!help`, pasted from the phone app (see `docs/commands.md`, `mesh dm`). mesh

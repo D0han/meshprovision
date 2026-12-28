@@ -78,11 +78,14 @@ documented here rather than buried.
    X25519 small-order points** — no public CVE-2025-52464 key list
    exists. See [What `known_bad_keys.txt` does and does NOT
    cover](security.md#what-dataknown_bad_keystxt-does-and-does-not-cover).
-10. **Remote admin is offline groundwork only.** `meshprovision.remote`
-    plans a read-only diff of a node over the mesh (`mesh remote diff
-    --dry-run`) or one admin command to a node of the nightly fork (`mesh dm
-    ask --dry-run`), and sends nothing; there is no live remote read and no
-    remote write. Its docstrings cite the maintainer's research documents
+10. **Remote admin is offline groundwork, with one narrow exception.**
+    `meshprovision.remote` plans a read-only diff of a node over the mesh
+    (`mesh remote diff --dry-run`) or one admin command to a node of the
+    nightly fork (`mesh dm ask --dry-run`), and sends nothing; there is no
+    live remote read of a configuration and no remote write. The exception is
+    `mesh dm ask --transmit`: it sends one `!ver` or `!help`, which change
+    nothing, as an encrypted private message. All of it is in
+    `cli/dm_transmit.py`, the only module that sends one. Its docstrings cite the maintainer's research documents
     on remote admin (OPINION-REMOTE-ADMIN, COMPARE, T1 to T7, PRESETS-PL,
     SIM-REVIEW, REFINED, PLAN-REVIEW-59 and simulator runs such as "A1 run
     s01_3"), which are not part of this repository; the Meshtastic

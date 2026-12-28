@@ -10,7 +10,9 @@ import click
 import pytest
 
 import meshprovision
+from meshprovision.cli.dm_transmit import not_sent_json
 from meshprovision.cli.main import cli
+from meshprovision.dm.ask import CLOCK_TOLERANCE_SECONDS, QUIET_SECONDS, Outcome
 from meshprovision.dm.listen import IgnoreReason
 from meshprovision.dm.parse import DmCommand
 from meshprovision.lora_regions import REGION_BANDS
@@ -35,6 +37,7 @@ from meshprovision.remote.plan import (
 )
 from meshprovision.remote.plan_types import (
     Destination,
+    DmLiveRefusalCode,
     DryRunInputs,
     Gateway,
     NoteCode,
@@ -211,7 +214,7 @@ def test_the_remote_section_states_each_value(phrase: str) -> None:
 
 
 def _ask_section() -> str:
-    return _between(_DOCS, "### Planning a command", "## `mesh template`")
+    return _between(_DOCS, "### Planning a command", "### Sending a command")
 
 
 def test_the_dm_listen_options_and_reasons_are_documented() -> None:
@@ -227,13 +230,50 @@ def test_the_dm_listen_options_and_reasons_are_documented() -> None:
     assert [reason.value for reason in IgnoreReason if reason.value not in text] == []
 
 
+_DM_INPUTS = DmInputs(
+    destination=Destination("!deadbe01", True, template_managed=True),
+    gateway=Gateway("!deadbe0a", True),
+    region="EU_868",
+    preset="LONG_FAST",
+    hop_limit=3,
+    override_duty_cycle=False,
+    command=DmCommand.VER,
+    build_env="",
+    journal=(),
+    now=0.0,
+)
+
+
 def test_every_dm_ask_option_has_a_row() -> None:
     ask = cli.commands["dm"].commands["ask"]  # type: ignore[attr-defined]
+    transport = {
+        name
+        for param in cli.commands["dm"].commands["listen"].params  # type: ignore[attr-defined]
+        for name in param.opts
+    } - {"--gateway"}
     rows = re.findall(r"^\| `(--[\w-]+)`", _ask_section(), flags=re.MULTILINE)
 
     assert sorted(rows) == sorted(
-        name for param in ask.params if isinstance(param, click.Option) for name in param.opts
+        name
+        for param in ask.params
+        if isinstance(param, click.Option)
+        for name in param.opts
+        if name not in transport
     )
+
+
+def test_what_transmit_adds_is_documented() -> None:
+    section = _between(_DOCS, "### Sending a command", "## `mesh template`")
+    refusals, document = section.split("**JSON.**")
+    text = " ".join(section.split())
+    plan = plan_dm(_DM_INPUTS)
+    added = set(not_sent_json(plan)) - set(dm_plan_to_json(plan))
+
+    assert re.findall(r"^\| `(\w+)` \|", refusals, flags=re.MULTILINE) == list(DmLiveRefusalCode)
+    assert set(re.findall(r"^\| `(\w+)` \|", document, flags=re.MULTILINE)) == added | {"sent"}
+    assert [outcome.value for outcome in Outcome if f"`{outcome}`" not in document] == []
+    assert f"quiet for {QUIET_SECONDS:.0f} s" in text
+    assert f"up to {CLOCK_TOLERANCE_SECONDS} s before" in text
 
 
 def test_every_dm_ask_code_has_a_row_in_report_order() -> None:
@@ -263,20 +303,7 @@ def test_the_answer_sizes_charged_are_documented() -> None:
 
 
 def test_the_dm_ask_json_keys_are_documented() -> None:
-    plan = plan_dm(
-        DmInputs(
-            destination=Destination("!deadbe01", True, template_managed=True),
-            gateway=Gateway("!deadbe0a", True),
-            region="EU_868",
-            preset="LONG_FAST",
-            hop_limit=3,
-            override_duty_cycle=False,
-            command=DmCommand.VER,
-            build_env="",
-            journal=(),
-            now=0.0,
-        )
-    )
+    plan = plan_dm(_DM_INPUTS)
     document: dict[str, object] = dm_plan_to_json(plan)
     keys = set(document)
     for name in ("firmware", "gateway", "estimate"):

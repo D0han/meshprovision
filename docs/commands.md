@@ -15,13 +15,14 @@ the `mesh remote diff --dry-run` and `mesh dm ask --dry-run` reports,
 `mesh db backup --list` listing. Logging, prompts, warnings and errors go
 to STDERR, and so does the human-readable result of `mesh init`, `mesh db list`, `mesh fleet list`,
 `mesh fleet firmware`, `mesh ota inspect`, `mesh dm show`, `mesh dm fixture`, `mesh dm listen`,
+`mesh dm ask --transmit` once it has sent the command,
 `mesh admin list`, `mesh db verify`
 and `mesh template validate` (with `--json`, their document goes to
 STDOUT). So `mesh status --json | jq .` never needs filtering. A STDERR
 that closes mid-run (`mesh provision --yes 2>&1 | head`) never stops a
 write in progress: its remaining messages are dropped and the run, device
 writes and database save included, finishes. Two things still fail: a
-command whose result is printed on STDERR (the eleven above, `mesh adopt
+command whose result is printed on STDERR (the twelve above, `mesh adopt
 --dry-run` and `mesh peers` without `--apply`) exits `1` when it could not
 print it, and a confirmation, prompt or choice refuses with exit code `5`,
 as `--non-interactive` does, since nobody can see it. A STDOUT that cannot
@@ -41,7 +42,7 @@ comes after the document: `7` from `mesh status` and `mesh health`, `3`
 (no data for any selected region; STDERR says so), `6` and `7` from
 `mesh network`, `4` and `6` from `mesh db verify`, `6` from `mesh ota
 inspect`, `5` from a `mesh remote
-diff --dry-run` or `mesh dm ask --dry-run` refusal and from `mesh peers` when a change failed or did
+diff --dry-run` or `mesh dm ask` refusal, from `mesh dm ask --transmit` without a reply and from `mesh peers` when a change failed or did
 not survive the read-back, `2` from `mesh admin list` for a template admin
 missing from `Keys`.
 
@@ -2593,6 +2594,7 @@ recorded key signed it) and `nodes` (the active nodes that list the key, each `n
 
 ```bash
 mesh dm ask deadbe01 ver --gateway deadbe0a --dry-run   # an estimate; sends nothing
+mesh dm ask deadbe01 ver --gateway deadbe0a --host 192.0.2.10 --transmit  # sends it
 mesh dm import deadbe01 ver reply.txt
 mesh dm import deadbe01 directs -                    # paste, then Ctrl-D
 mesh dm import deadbe01 ver reply.txt --record       # also update the node's row
@@ -2603,16 +2605,19 @@ mesh dm listen --gateway deadbe0a --host 192.0.2.10  # receive replies; sends no
 
 A node running the nightly fork answers admin commands sent to it as a private
 message: `!ver`, `!ota`, `!directs`, `!help`. These commands keep such answers
-and read them, and estimate what asking would cost. **mesh sends no message**,
-and all but `listen` are offline.
-You ask in the phone app, from an account whose key is one of the node's admin
-keys, and paste what comes back.
+and read them, estimate what asking would cost, and can ask. **Only `ask
+--transmit` sends anything**, one `ver` or `help` at a time; only it and
+`listen` connect to a node.
+You can also ask in the phone app, from an account whose key is one of the
+node's admin keys, and paste what comes back.
 
 **`listen --gateway NODE`** connects to a node of yours and stores the replies
 it receives; see [Listening for replies](#listening-for-replies).
 
 **`ask NODE COMMAND --gateway NODE --dry-run`** plans one command and prints a
-report; see [Planning a command](#planning-a-command).
+report; see [Planning a command](#planning-a-command). With `--transmit` instead
+it sends the command and waits for the reply; see [Sending a
+command](#sending-a-command).
 
 **`import NODE COMMAND FILE`** stores a reply. `NODE` is the node that sent it
 (mesh cannot check that: the text does not say; it need not be in the
@@ -2680,13 +2685,13 @@ the newest 50 of a node and 1000 in all. They stay under the id you gave;
 
 | Exit code | When |
 |---|---|
-| `0` | Stored, shown or written, whether or not the format is known; `ask`: allowed; `listen`: ran to its end, also without a reply |
+| `0` | Stored, shown or written, whether or not the format is known; `ask --dry-run`: allowed; `ask --transmit`: a reply came; `listen`: ran to its end, also without a reply |
 | `1` | The result could not be written to STDERR or STDOUT |
-| `2` | `FILE` cannot be read, or is empty or too long; no reply has that `ID`; `--out` exists or cannot be created; the cache directory is not safe to use; a usage error, such as `--record` for another command than `ver`; `ask` with `--transmit` or without `--dry-run`, before anything is read, or with a template that is not valid |
-| `3` | The reply could not be stored (`listen` stops then); with `--record`, the node is not in the database |
+| `2` | `FILE` cannot be read, or is empty or too long; no reply has that `ID`; `--out` exists or cannot be created; the cache directory is not safe to use; a usage error, such as `--record` for another command than `ver`; `ask` without exactly one of `--dry-run` and `--transmit`, or with `--transmit` for `ota` or `directs`, before anything is read, or with a template that is not valid |
+| `3` | The reply could not be stored (`listen` stops then; `ask` prints the reply first); with `--record`, the node is not in the database |
 | `4` | `--record`, `fixture`, `ask` or `listen`: the database is missing, locked or cannot be read or written |
-| `5` | `--record`: the node is archived, or nobody can answer the question; `ask`: a rule refuses the command (the report is printed first); `listen`: the gateway cannot be reached, is another node than `--gateway`, or the connection was down for a minute (what was received is stored) |
-| `130` | You declined to record; the reply is stored. `listen`: stopped by Ctrl-C, SIGTERM or SIGHUP; what was received is stored |
+| `5` | `--record`: the node is archived, or nobody can answer the question; `ask`: a rule refuses the command (the report is printed first), the gateway cannot be reached, the connection failed while the command was sent, or no reply came; `listen`: the gateway cannot be reached, is another node than `--gateway`, or the connection was down for a minute (what was received is stored) |
+| `130` | You declined to record; the reply is stored. `listen` and `ask --transmit`: stopped by Ctrl-C, SIGTERM or SIGHUP; what was received is stored |
 
 ### Listening for replies
 
@@ -2761,18 +2766,22 @@ mesh dm ask deadbe01 directs --gateway deadbe0a --dry-run --json
 ```
 
 `mesh dm ask` works out whether a command to NODE would be allowed, and what it
-would cost the relays on the way. **This version sends nothing**: `--transmit`
-is there but always refused, and without `--dry-run` the command stops too, both
-with exit code `2` before anything is read. It reads the template (the plain
-one, not the fleet's), the database, NODE's local health history and the airtime
-journal, opens no connection, and writes nothing to the cache directory.
+would cost the relays on the way. With **`--dry-run`** it stops there: it reads
+the template (the plain one, not the fleet's), the database, NODE's local health
+history and the airtime journal, opens no connection, sends nothing, and writes
+nothing to the cache directory. With **`--transmit`** it applies the same rules
+and then [sends the command](#sending-a-command). Exactly one of the two is
+needed; otherwise it stops with exit code `2` before anything is read.
 
 | Option | Meaning |
 |---|---|
-| `--gateway` NODE | Required. The database node whose radio would send the command. Checks that the asked node's recorded admin keys include its key. Nothing connects to it. |
-| `--dry-run` | Required. Estimate only; nothing is sent. |
-| `--transmit` | Send the command. Not available in this version. |
+| `--gateway` NODE | Required. The database node whose radio sends the command. Checks that the asked node's recorded admin keys include its key. With `--transmit`, mesh connects to it, and refuses another one. |
+| `--dry-run` | Estimate only; nothing is opened and nothing is sent. |
+| `--transmit` | Send the command over the radio, once, and wait for the reply. Only `ver` and `help` so far; `ota` and `directs` stop with exit code `2`. |
 | `--json` | Emit JSON instead of text. |
+
+The transport options, used with `--transmit` only, are those of
+[`mesh provision`](#mesh-provision), normally `--host` to a meshtasticd.
 
 **The cost.** The model, its limits and the reasons are those of
 [`mesh remote`](#mesh-remote): an estimate, not a measurement. A command is one
@@ -2795,9 +2804,9 @@ the cost of the largest answer assumed, the last column in packets of 255 B. On 
 
 **One budget.** All commands of a rolling hour, to any node and through any
 gateway, share one budget of 36 s for each relay, because they share the relays.
-What was sent is to be kept in the airtime journal, `dm/airtime.json` in the
-cache directory. As this version sends nothing, it never writes the journal:
-without one, nothing counts as spent. A command you send from the phone app is
+What `--transmit` sent is kept in the airtime journal, `dm/airtime.json` in the
+cache directory; without one, nothing counts as spent, so deleting it also
+forgets what was spent. A command you send from the phone app is
 not counted. A journal that is there but cannot be read refuses the command,
 as what was spent is then unknown. An entry dated in the future (the clock was
 set back) counts until an hour after its date, and the refusal says so. In both
@@ -2839,7 +2848,8 @@ cases you can delete the file once an hour has passed since the last command.
 | `largest_replies_over_share` | It fits, but would not with the largest answer assumed. |
 | `worst_case_over_share` | It fits, but would not at contention window 8 on every link. |
 
-**JSON.** `--json` prints `dry_run` (always `true`), `sent` (always `false`),
+**JSON.** `--json` prints `dry_run` (`false` with `--transmit`, which adds [more
+keys](#sending-a-command)), `sent` (`false` in a dry run),
 `node`, `command`, `verdict` (`allowed` or `refused`; `allowed` means only that
 the offline rules pass), `refusals` and `notes` (lists of `{code, message}`),
 `firmware` (`recorded`, `build_env`), `gateway` (`node`, `authorization`,
@@ -2851,6 +2861,88 @@ or preset is outside the model, else `region`, `preset`, `slot_ms`,
 `ledger` and `ledger_worst_case` (with the keys `mesh remote` lists) and
 `spent_seconds`, what the journal charges one relay for the last hour, `null`
 when it cannot be read.
+
+### Sending a command
+
+```bash
+mesh dm ask deadbe01 ver --gateway deadbe0a --host 192.0.2.10 --transmit
+mesh dm ask deadbe01 help --gateway deadbe0a --host 192.0.2.10 --transmit --json
+```
+
+**This puts real packets on a radio channel you share with others.** The command
+goes out from the gateway's radio, relays repeat it, and so does the reply. Try
+`--dry-run` first, and use it on your own nodes.
+
+What happens, in this order:
+
+1. Every refusal of [Planning a command](#planning-a-command) applies first.
+   When one does, nothing is opened.
+2. mesh connects to the gateway and compares it with the database. A mismatch
+   only refuses the command: mesh changes no database row, contact or key. The
+   plan is made again with the gateway's own region, preset and hop limit in
+   place of the template's.
+3. The estimated relay cost is written to the airtime journal. It is never taken
+   back, also when no reply comes or you stop the run. When it cannot be
+   written, nothing is sent.
+4. The gateway gets one text message, exactly `!ver` or `!help`, to be encrypted
+   to NODE's recorded key, with the gateway's own hop limit. **mesh never sends it
+   a second time.** The gateway's firmware repeats a message nobody acknowledged
+   by itself, which the estimate includes.
+5. mesh waits for the reply: at most the longest deadline of the estimate, and
+   once a part has come, until NODE has been quiet for 8 s. Then it stores the
+   reply, for `mesh dm show`, and prints it.
+
+These refusals come after connecting, in addition to the ones above. Exit code
+`5`, nothing sent and nothing charged:
+
+| Code | When |
+|---|---|
+| `wrong_gateway` | The connected node is not `--gateway`. |
+| `gateway_key_mismatch` | The gateway's public key is not the recorded one, or it reports none. |
+| `target_unknown_to_gateway` | NODE is not in the gateway's node list. |
+| `target_key_mismatch` | The gateway holds another public key for NODE than the recorded one, or none. |
+| `gateway_queue_full` | The gateway has no room for another packet to send. |
+| `journal_not_written` | The airtime journal cannot be written or locked. |
+
+**What counts as the reply:** text messages from NODE to the gateway,
+PKI-encrypted, whose key is the recorded one, that came after the command. The
+receive time is by the gateway's clock and may be up to 2 s before the
+command's; if that clock is further behind, a real reply is ignored. Texts from
+NODE that do not count are reported with their number and the reason. A person at
+NODE who writes to the gateway meanwhile is taken for the reply too. The text is
+kept as it came and printed with control characters escaped; the formats belong
+to the fork, may change with any build, and one mesh does not know is no error.
+
+**JSON.** The keys of a dry run, with `dry_run` `false`, and:
+
+| Key | Value |
+|---|---|
+| `sent` | Whether the command was handed to the gateway. |
+| `outcome` | `reply`; `no_reply`; `nak`: no reply, and the mesh reported an error; `not_sent`: refused. |
+| `nak` | The name of that error, such as `PKI_FAILED` or `MAX_RETRANSMIT` (no acknowledgement), else `null`. It can be set with a reply too. Only the gateway's own errors, except `MAX_RETRANSMIT`, end the wait early. |
+| `reply_id` | The id of the stored reply, or `null`. |
+| `parts` | The raw text of each message. |
+| `parsed` | As in `mesh dm show`, or `null` without a reply. |
+
+Exit code `0` when a reply came, whether or not mesh knows its format; `5` when
+the command was refused or no reply came. When the connection fails while the
+command is being sent, or on Ctrl-C, there is no document; STDERR says whether
+the command was sent or may have been. If the reply cannot be stored, it is
+printed all the same, with exit code `3`.
+
+**Before you use it:**
+
+- A node serves one TCP client at a time, so connecting may disconnect the phone
+  app or a monitor from the gateway, and that one's reconnecting may take the
+  reply. See [Listening for replies](#listening-for-replies), also for messages
+  that waited for the phone app.
+- "No reply" does not mean that NODE did nothing: the command, or only its
+  answer, may have been lost. The recorded admin keys may also be out of date;
+  a node ignores a sender it does not know as an admin.
+- Tested only against a stand-in for the gateway. That the gateway's firmware
+  refuses to send, and does not fall back to the channel's encryption, when it
+  cannot encrypt to the recorded key was read in the source of firmware 2.8.4,
+  not tried; the fork may differ.
 
 ## `mesh template`
 
@@ -3125,7 +3217,7 @@ exits 130 as well, with nothing changed in the database.
 
 Exit code 130 (`INTERRUPTED`) also covers SIGTERM (`kill`) and SIGHUP (a
 dropped SSH session) while `mesh provision`, `mesh admin bootstrap`,
-`mesh peers` or `mesh dm listen` has a device connected: they act like Ctrl-C, so an
+`mesh peers`, `mesh dm listen` or `mesh dm ask --transmit` has a device connected: they act like Ctrl-C, so an
 open settings transaction is still committed, a pending keypair is still
 reported and the connection is closed, and the command prints
 `Interrupted by SIGTERM.` (or `SIGHUP`). A second signal ends the process at
@@ -3136,7 +3228,7 @@ short. Under `nohup`, SIGHUP stays ignored.
 Exit code 2 (`CONFIG`) also covers command-line usage errors, which
 click reports with a `Usage:` line: an unknown option, a missing
 argument, or a node id that does not parse (`mesh status --node`,
-`mesh adopt --node-id`, `mesh db forget`, `mesh db renumber`, `mesh fleet add`, `mesh fleet set`, `mesh dm`). It also covers `mesh remote diff` and `mesh dm ask` without `--dry-run`, and `mesh dm ask --transmit`, which stop before reading anything.
+`mesh adopt --node-id`, `mesh db forget`, `mesh db renumber`, `mesh fleet add`, `mesh fleet set`, `mesh dm`). It also covers `mesh remote diff` without `--dry-run`, and `mesh dm ask` without exactly one of `--dry-run` and `--transmit`, which stop before reading anything.
 
 Exit code 6 (`CRYPTO`) is also what `mesh ota inspect` ends with unless a key
 in the `Keys` sheet signed the package and an active node lists it as an admin
