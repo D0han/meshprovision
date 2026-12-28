@@ -47,7 +47,7 @@ dependencies = [
   "python-dotenv>=0.21",
   "platformdirs>=2.6.2",
   # Imported directly by this package, not just pulled in by meshtastic:
-  # yaml (config/template.py, provisioning/backup_parse.py), google.protobuf
+  # yaml (config/strict_yaml.py, provisioning/backup_parse.py), google.protobuf
   # (provisioning/backup_parse.py, device_write.py, detect.py) and serial.tools
   # (provisioning/discovery.py). PyYAML's and pyserial's bounds match
   # meshtastic's own so pip has one interval to satisfy. protobuf's is
@@ -79,7 +79,7 @@ dev = [
   "mypy>=2.3,<2.4",
   # PyYAML and protobuf (declared above, in [project.dependencies]) ship no
   # `py.typed` marker, so `mypy --strict` needs a stub package for each or it
-  # fails `import-untyped` on `config/template.py`, `provisioning/backup_parse.py`,
+  # fails `import-untyped` on `config/strict_yaml.py`, `provisioning/backup_parse.py`,
   # `provisioning/device_write.py`, and `provisioning/detect.py`. pyserial needs no
   # stub: `[[tool.mypy.overrides]]` below already sets
   # ignore_missing_imports for `serial.*`.

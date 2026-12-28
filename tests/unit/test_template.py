@@ -9,10 +9,9 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-import yaml
 from pydantic import BaseModel
 
-from meshprovision.config import template as template_module
+from meshprovision.config.strict_yaml import load_yaml
 from meshprovision.config.template import (
     TEMPLATE_VERSION,
     DefaultChannelSection,
@@ -960,9 +959,7 @@ def test_the_unique_key_loader_lets_merge_keys_through(
     lora: str, expected: dict[str, object]
 ) -> None:
     """rs67 T8: `<<` is not a repeated key, even twice in one mapping."""
-    loaded = yaml.load(f"lora:\n{lora}", Loader=template_module._UniqueKeySafeLoader)  # noqa: S506
-
-    assert loaded["lora"] == expected
+    assert load_yaml(f"lora:\n{lora}", source="<test>") == {"lora": expected}
 
 
 @pytest.mark.parametrize(
@@ -983,7 +980,7 @@ def test_load_template_text_refuses_an_alias(text: str) -> None:
     with pytest.raises(TemplateValidationError) as exc_info:
         load_template_text(text, source="<test>")
 
-    assert "aliases (*name) are not allowed in a template" in str(exc_info.value)
+    assert "aliases (*name) are not allowed" in str(exc_info.value)
 
 
 @pytest.mark.parametrize("depth", [400, 600, 5000])
