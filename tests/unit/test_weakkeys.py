@@ -374,6 +374,8 @@ def test_audit_node_hostile_firmware_string_reason_is_terminal_safe_at_the_sinks
 def test_parse_firmware_version_and_is_vulnerable() -> None:
     assert parse_firmware_version("2.6.12.9861e82") == (2, 6, 12)
     assert parse_firmware_version("garbage") is None
+    assert parse_firmware_version("2." + "9" * 5000 + ".1") is None
+    assert parse_firmware_version("2.8.4.2612262108") == (2, 8, 4)
     assert is_vulnerable_firmware((2, 5, 0)) is True
     assert is_vulnerable_firmware((2, 6, 11)) is False
     assert is_vulnerable_firmware(None) is False

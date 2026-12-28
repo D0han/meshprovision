@@ -30,7 +30,10 @@ __all__ = [
     "parse_firmware_version",
 ]
 
-_FIRMWARE_VERSION_RE: Final[re.Pattern[str]] = re.compile(r"^\s*v?(\d+)\.(\d+)\.(\d+)")
+_FIRMWARE_VERSION_RE: Final[re.Pattern[str]] = re.compile(
+    r"^\s*v?([0-9]{1,6})\.([0-9]{1,6})\.([0-9]{1,6})"
+)
+"""``X.Y.Z``; at most six digits a part, so a hand-typed huge number is no version."""
 
 _FORK_BUILD_RE: Final[re.Pattern[str]] = re.compile(r"\s*v?[0-9]+\.[0-9]+\.[0-9]+\.([0-9]{10})\s*")
 """``X.Y.Z.`` and the commit time as ``yyMMddHHmm``; upstream ends in a 7-digit hex hash."""
