@@ -8,7 +8,7 @@ from typing import Any
 
 import pytest
 
-from meshprovision.dm.airtime import JOURNAL_FILENAME, read_journal
+from meshprovision.dm.airtime import JOURNAL_FILENAME, read_journal, write_journal
 from meshprovision.remote.dm_plan import AirtimeCharge
 
 pytestmark = pytest.mark.unit
@@ -88,3 +88,24 @@ def test_a_journal_that_cannot_be_looked_at_is_unknown(tmp_path: Path) -> None:
     (tmp_path / "dm").write_text("not a directory", encoding="utf-8")
 
     assert read_journal(tmp_path) is None
+
+
+def test_what_is_written_is_read_back_and_owner_only(tmp_path: Path) -> None:
+    charges = (
+        AirtimeCharge(1_800_000_000.5, "!deadbe01", 2.5),
+        AirtimeCharge(1_800_000_100.0, "!deadbe02", 0.25),
+    )
+
+    assert write_journal(tmp_path, charges)
+
+    path = tmp_path / JOURNAL_FILENAME
+    assert read_journal(tmp_path) == charges
+    assert path.stat().st_mode & 0o777 == 0o600
+    assert path.parent.stat().st_mode & 0o777 == 0o700
+    assert [entry.name for entry in path.parent.iterdir()] == [path.name]
+
+
+def test_a_journal_that_cannot_be_written_says_so(tmp_path: Path) -> None:
+    (tmp_path / "dm").write_text("not a directory", encoding="utf-8")
+
+    assert not write_journal(tmp_path, ())

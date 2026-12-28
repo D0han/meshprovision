@@ -1,4 +1,4 @@
-"""``mesh dm`` names no transport and no send API, and ``ask`` stops before it reads.
+"""Only ``cli/dm_transmit.py`` sends; the rest of ``mesh dm`` names no way to a radio.
 
 ``import --record`` writes the database, so unlike ``mesh remote`` the module may name the
 database's write API; what it must not name is any way to a radio or the network.
@@ -14,6 +14,7 @@ from typing import Final
 
 import pytest
 
+from tests.library_sends import mesh_senders
 from tests.unit.test_remote_write_free import (
     _FORBIDDEN_IDENTIFIERS,
     _identifiers,
@@ -26,6 +27,8 @@ pytestmark = pytest.mark.unit
 
 _PACKAGE: Final[Path] = Path(__file__).resolve().parents[2] / "src" / "meshprovision"
 CLI_DM: Final[Path] = _PACKAGE / "cli" / "dm.py"
+CLI_ASK: Final[Path] = _PACKAGE / "cli" / "dm_ask.py"
+CLI_TRANSMIT: Final[Path] = _PACKAGE / "cli" / "dm_transmit.py"
 
 _TRANSPORT: Final[frozenset[str]] = _FORBIDDEN_IDENTIFIERS | {
     "transport_options",
@@ -47,24 +50,18 @@ _ALLOWED_IMPORTS: Final[tuple[str, ...]] = (
     "os",
     "pathlib",
     "sys",
-    "time",
     "typing",
     "click",
     "meshprovision.cli.common",
     "meshprovision.cli.db_discard",
     "meshprovision.cli.help_format",
-    "meshprovision.cli.remote_facts",
     "meshprovision.cli.streams",
     "meshprovision.db.fleets",
-    "meshprovision.dm.airtime",
     "meshprovision.dm.anonymise",
     "meshprovision.dm.parse",
     "meshprovision.dm.store",
     "meshprovision.errors",
-    "meshprovision.health.store",
     "meshprovision.nodeid",
-    "meshprovision.remote.dm_plan",
-    "meshprovision.remote.dm_render",
     "meshprovision.termsafe",
 )
 """An allow-list, so a transport, ``socket`` or ``importlib`` fails by being absent."""
@@ -83,38 +80,52 @@ def test_the_dm_commands_import_only_what_they_use_today() -> None:
     assert offending == []
 
 
-def test_the_journal_module_names_no_way_to_write_it() -> None:
-    """This version only reads the airtime journal."""
-    names = _identifiers(_tree(_PACKAGE / "dm" / "airtime.py"))
+def test_ask_itself_only_declares_the_transport_options() -> None:
+    """It hands them on; what connects and sends is ``transmit_command``."""
+    names = _identifiers(_tree(CLI_ASK))
 
-    assert names & {"write_json", "create_json", "open", "write_text", "mkdir", "unlink"} == set()
+    assert names & _TRANSPORT == {"transport_options"}
 
 
-def _ask() -> ast.FunctionDef:
+def test_one_call_in_the_whole_package_sends_a_text() -> None:
+    calls = [
+        path.relative_to(_PACKAGE).as_posix()
+        for path in _PACKAGE.rglob("*.py")
+        for node in ast.walk(_tree(path))
+        if isinstance(node, ast.Attribute) and node.attr in {"sendData", "sendText"}
+    ]
+    assert calls == ["cli/dm_transmit.py"]
+
+
+def test_the_sending_module_names_no_other_way_to_send() -> None:
+    names = _identifiers(_tree(CLI_TRANSMIT))
+    never = {"localNode"} | {"ToRadio", "_sendToRadio", "_sendToRadioImpl", "sendHeartbeat"}
+
+    assert names & mesh_senders() == {"sendData"}
+    assert names & never == {"localNode"}  # its settings are read
+
+
+def _function(path: Path, name: str) -> ast.FunctionDef:
     return next(
         node
-        for node in ast.walk(_tree(CLI_DM))
-        if isinstance(node, ast.FunctionDef) and node.name == "dm_ask"
+        for node in ast.walk(_tree(path))
+        if isinstance(node, ast.FunctionDef) and node.name == name
     )
 
 
-def test_ask_refuses_before_anything_is_read() -> None:
-    transmit, dry_run = _ask().body[1:3]  # body[0] is the docstring
+def test_ask_checks_its_mode_before_anything_is_read() -> None:
+    """``body[0]`` is the docstring."""
+    asked, guard = _function(CLI_ASK, "dm_ask").body[1:3]
 
-    for guard in (transmit, dry_run):
-        assert isinstance(guard, ast.If)
-        assert len(guard.body) == 1
-        assert isinstance(guard.body[0], ast.Raise)
-    assert isinstance(transmit, ast.If)
-    assert ast.unparse(transmit.test) == "transmit"
-    assert isinstance(dry_run, ast.If)
-    assert ast.unparse(dry_run.test) == "not dry_run"
+    assert ast.unparse(asked) == "asked = DmCommand(command)"
+    assert ast.unparse(guard) == "_require_mode(asked, dry_run=dry_run, transmit=transmit)"
 
 
 def test_ask_opens_the_database_read_only() -> None:
     calls = [
         node
-        for node in ast.walk(_ask())
+        for path in (CLI_ASK, CLI_TRANSMIT)
+        for node in ast.walk(_tree(path))
         if isinstance(node, ast.Call)
         and isinstance(node.func, ast.Attribute)
         and node.func.attr == "open_database"

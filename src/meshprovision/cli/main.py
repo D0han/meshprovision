@@ -40,6 +40,7 @@ from meshprovision.cli.common import (
 )
 from meshprovision.cli.db_cmd import db
 from meshprovision.cli.dm import dm
+from meshprovision.cli.dm_ask import dm_ask
 from meshprovision.cli.dm_listen import dm_listen
 from meshprovision.cli.fleet import fleet
 from meshprovision.cli.health import health
@@ -266,6 +267,7 @@ def cli(
     ctx.obj = cli_ctx
 
 
+dm.add_command(dm_ask)
 dm.add_command(dm_listen)
 
 for command in (

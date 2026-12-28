@@ -8,29 +8,33 @@ the node, because they share the relays::
         "charges": [{"time": 1798460639.1, "node_id": "deadbe01", "relay_seconds": 2.552}],
     }
 
-This version sends nothing, so it only reads the journal. A journal that is there but cannot
-be read is not an empty one: :func:`read_journal` returns ``None``, and the plan refuses.
+``mesh dm ask --transmit`` writes the charge before it sends, and never takes one back. A
+journal that is there but cannot be read is not an empty one: :func:`read_journal` returns
+``None``, and the plan refuses.
 The rules on it are pure, in :mod:`meshprovision.remote.dm_plan`.
 """
 
 from __future__ import annotations
 
 import math
+from collections.abc import Sequence
 from pathlib import Path
 from typing import Final
 
-from meshprovision.datasources.json_store import read_json
+from meshprovision.datasources.json_store import read_json, write_json
 from meshprovision.errors import NodeIdError
 from meshprovision.nodeid import NodeId
 from meshprovision.remote.dm_plan import AirtimeCharge
 
-__all__ = ["JOURNAL_FILENAME", "read_journal"]
+__all__ = ["JOURNAL_FILENAME", "read_journal", "write_journal"]
 
 JOURNAL_FILENAME: Final[str] = "dm/airtime.json"
 """The journal, in the cache directory."""
 
 JOURNAL_VERSION: Final[int] = 1
 """On-disk schema version. A journal of any other version is not read."""
+
+_WHAT: Final[str] = "airtime journal"
 
 _MAX_BYTES: Final[int] = 256 * 1024
 """The largest file read; an hour of commands takes a few kilobytes."""
@@ -53,7 +57,7 @@ def read_journal(cache_dir: Path) -> tuple[AirtimeCharge, ...] | None:
         return ()
     except OSError:
         return None
-    document = read_json(path, max_bytes=_MAX_BYTES, what="airtime journal")
+    document = read_json(path, max_bytes=_MAX_BYTES, what=_WHAT)
     if not isinstance(document, dict) or document.get("version") != JOURNAL_VERSION:
         return None
     entries = document.get("charges")
@@ -62,6 +66,30 @@ def read_journal(cache_dir: Path) -> tuple[AirtimeCharge, ...] | None:
     charges = [_charge(entry) for entry in entries]
     known = tuple(charge for charge in charges if charge is not None)
     return known if len(known) == len(charges) else None
+
+
+def write_journal(cache_dir: Path, charges: Sequence[AirtimeCharge]) -> bool:
+    """Replace the journal, atomically and owner-only. The caller holds its lock.
+
+    Args:
+        cache_dir: The cache directory, once it passed the trust check.
+        charges: Every charge to keep.
+
+    Returns:
+        Whether it was written; when not, nothing may be sent.
+    """
+    document = {
+        "version": JOURNAL_VERSION,
+        "charges": [
+            {
+                "time": charge.time,
+                "node_id": charge.node.removeprefix("!"),
+                "relay_seconds": charge.relay_seconds,
+            }
+            for charge in charges
+        ],
+    }
+    return write_json(cache_dir / JOURNAL_FILENAME, document, what=_WHAT)
 
 
 def _charge(entry: object) -> AirtimeCharge | None:

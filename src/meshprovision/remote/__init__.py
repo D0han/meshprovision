@@ -10,8 +10,9 @@ forever (:mod:`~meshprovision.remote.refused`), a section diff that tells "not r
 (:mod:`~meshprovision.remote.render`), and the same for one admin command sent as a private
 message (:mod:`~meshprovision.remote.dm_plan`, :mod:`~meshprovision.remote.dm_render`).
 Nothing in this package sends a packet, opens a device, reads a file or the clock, or writes
-anything, and only ``mesh remote diff --dry-run`` and ``mesh dm ask --dry-run`` use it, to
-print an offline estimate;
+anything. Only ``mesh remote diff --dry-run`` and ``mesh dm ask`` use it, for an offline
+estimate; ``mesh dm ask --transmit`` sends one command it allows, from
+:mod:`meshprovision.cli.dm_transmit`, outside this package.
 ``tests/unit/test_remote_write_free.py`` holds it to that.
 
 Values marked *policy* are choices, not measurements; *measured* ones come from simulator

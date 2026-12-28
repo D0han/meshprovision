@@ -112,12 +112,12 @@ def _journal(env: dict[str, str], text: str) -> Path:
 @pytest.mark.parametrize(
     ("flags", "text"),
     [
-        ((), "--dry-run"),
-        (("--transmit",), "not available in this version"),
-        (("--transmit", "--dry-run"), "not available in this version"),
+        ((), "needs --dry-run or --transmit"),
+        (("--transmit", "--dry-run"), "not both"),
+        (("--transmit", "--dry-run", "--host", "192.0.2.1"), "not both"),
     ],
 )
-def test_without_dry_run_or_with_transmit_it_stops_before_reading_anything(
+def test_without_exactly_one_mode_it_stops_before_reading_anything(
     ask: Callable[..., Result],
     env: dict[str, str],
     tmp_path: Path,
@@ -275,3 +275,13 @@ def test_the_asked_nodes_own_load_is_read_from_the_health_history(
     assert _codes(_document(result)["refusals"]) == ["destination_busy"]
     assert _document(result)["destination_air_util_tx"]["percent"] == 6.0
     assert db_fingerprint(store.path_for(node)) == before
+
+
+def test_a_dry_run_ignores_how_to_reach_the_gateway(
+    ask: Callable[..., Result], database: Path
+) -> None:
+    plain = ask("deadbe01", "ver", "--gateway", "deadbe0a", "--dry-run")
+    given = ask("deadbe01", "ver", "--gateway", "deadbe0a", "--dry-run", "--host", "192.0.2.1")
+
+    assert given.exit_code == 0
+    assert given.stdout == plain.stdout

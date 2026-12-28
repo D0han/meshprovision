@@ -72,7 +72,7 @@ def _gateway(**overrides: Any) -> Gateway:
     return Gateway(**fields)
 
 
-def _plan(**overrides: Any) -> DmPlan:
+def _inputs(**overrides: Any) -> DmInputs:
     fields: dict[str, Any] = {
         "destination": _dest(),
         "gateway": _gateway(),
@@ -86,7 +86,11 @@ def _plan(**overrides: Any) -> DmPlan:
         "now": NOW,
         **overrides,
     }
-    return plan_dm(DmInputs(**fields))
+    return DmInputs(**fields)
+
+
+def _plan(**overrides: Any) -> DmPlan:
+    return plan_dm(_inputs(**overrides))
 
 
 def _refusals(plan: DmPlan) -> list[str]:

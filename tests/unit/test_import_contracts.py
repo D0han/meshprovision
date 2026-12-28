@@ -47,6 +47,7 @@ CLI_COMMAND_MODULES: Final[frozenset[str]] = frozenset(
         "db_list",
         "db_renumber",
         "dm",
+        "dm_ask",
         "dm_listen",
         "fleet",
         "fleet_firmware",
@@ -72,6 +73,7 @@ CLI_HELPER_MODULES: Final[frozenset[str]] = frozenset(
         "common",
         "db_discard",
         "db_renumber_list",
+        "dm_transmit",
         "fleet_options",
         "fleet_views",
         "help_format",
@@ -293,6 +295,10 @@ STDLIB_PLUS: Final[tuple[tuple[str, tuple[str, ...]], ...]] = (
     ("config/env_trust.py", ("meshprovision.errors",)),
     ("dm/parse.py", ("meshprovision.firmware",)),
     ("dm/listen.py", ("meshprovision.nodeid",)),
+    (
+        "dm/ask.py",
+        ("meshprovision.dm.listen", "meshprovision.nodeid", "meshprovision.remote.plan_types"),
+    ),
     ("dm/anonymise.py", ("meshprovision.dm.parse", "meshprovision.nodeid")),
     ("remote/budget.py", ("meshprovision.lora_regions",)),
     (

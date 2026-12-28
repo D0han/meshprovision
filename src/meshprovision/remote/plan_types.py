@@ -8,7 +8,7 @@ data: no rule lives here.
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from enum import StrEnum
 
 from meshprovision.remote.budget import SettleRule
@@ -17,6 +17,7 @@ from meshprovision.remote.ledger import Ledger
 __all__ = [
     "AirUtilReading",
     "Destination",
+    "DmLiveRefusalCode",
     "DmNoteCode",
     "DmRefusalCode",
     "DryRunInputs",
@@ -123,6 +124,17 @@ class DmRefusalCode(StrEnum):
     TOO_SOON = "too_soon"
 
 
+class DmLiveRefusalCode(StrEnum):
+    """Why an admin command is not sent once connected; declaration order is report order."""
+
+    WRONG_GATEWAY = "wrong_gateway"
+    GATEWAY_KEY_MISMATCH = "gateway_key_mismatch"
+    TARGET_UNKNOWN_TO_GATEWAY = "target_unknown_to_gateway"
+    TARGET_KEY_MISMATCH = "target_key_mismatch"
+    GATEWAY_QUEUE_FULL = "gateway_queue_full"
+    JOURNAL_NOT_WRITTEN = "journal_not_written"
+
+
 class DmNoteCode(StrEnum):
     """What a plan of an admin command tells, besides the codes of :class:`NoteCode`."""
 
@@ -139,7 +151,7 @@ class Finding:
         message: The sentence shown to the user.
     """
 
-    code: RefusalCode | NoteCode | DmRefusalCode | DmNoteCode
+    code: RefusalCode | NoteCode | DmRefusalCode | DmLiveRefusalCode | DmNoteCode
     message: str
 
 
@@ -213,6 +225,8 @@ class MeshFacts:
         preset: The template's modem preset, or ``None`` when it runs none.
         hop_limit: The template's hop limit.
         override_duty_cycle: The template sets ``lora.override_duty_cycle``.
+        settings_of: Whose region, preset, hop limit and override these are, for the
+            messages: the template's, or those read from the connected gateway.
     """
 
     destination: Destination
@@ -221,6 +235,7 @@ class MeshFacts:
     preset: str | None
     hop_limit: int
     override_duty_cycle: bool
+    settings_of: str = field(default="the template", kw_only=True)
 
 
 @dataclass(frozen=True, slots=True)

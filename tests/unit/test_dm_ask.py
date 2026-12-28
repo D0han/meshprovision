@@ -1,0 +1,122 @@
+"""``dm/ask.py``: which packets are the reply, and when the wait is over."""
+
+from __future__ import annotations
+
+import pytest
+
+from meshprovision.dm.ask import (
+    CLOCK_TOLERANCE_SECONDS,
+    MAX_RETRANSMIT,
+    QUIET_SECONDS,
+    Answer,
+    LiveGateway,
+    Outcome,
+    Peer,
+    Rejected,
+    live_findings,
+)
+from meshprovision.dm.listen import GROUP_SIZE, ReceivedPacket
+from meshprovision.nodeid import NodeId
+
+pytestmark = pytest.mark.unit
+
+_KEY = bytes(range(32))
+_GATEWAY = Peer(NodeId.from_hex("deadbe0a"), bytes(range(1, 33)))
+_TARGET = Peer(NodeId.from_hex("deadbe01"), _KEY)
+_SENT_AT = 1_800_000_000.9
+
+
+def _answer() -> Answer:
+    return Answer(gateway=_GATEWAY.node, target=_TARGET, sent_at=_SENT_AT, deadline=100.0)
+
+
+def _packet(text: str = "x", *, rx_time: int = 1_800_000_001) -> ReceivedPacket:
+    return ReceivedPacket(
+        sender=0xDEADBE01,
+        to=0xDEADBE0A,
+        rx_time=rx_time,
+        pki_encrypted=True,
+        text=text,
+        public_key=_KEY,
+    )
+
+
+def test_the_wait_ends_at_the_deadline_without_a_reply() -> None:
+    answer = _answer()
+
+    assert answer.remaining(now=0.0) == 100.0
+    assert answer.remaining(now=99.0) == 1.0
+    assert answer.remaining(now=100.0) == 0.0
+    assert answer.outcome is Outcome.NO_REPLY
+
+
+def test_a_reply_is_complete_after_8_quiet_seconds() -> None:
+    assert QUIET_SECONDS == 8.0
+    answer = _answer()
+    answer.add(_packet("one"), now=10.0)
+    assert answer.remaining(now=11.0) == 7.0
+    answer.add(_packet("two"), now=16.0)
+    assert answer.remaining(now=18.0) == 6.0
+    assert answer.remaining(now=24.0) == 0.0
+    assert answer.parts == ["one", "two"]
+    assert answer.outcome is Outcome.REPLY
+
+
+def test_the_deadline_also_ends_a_reply_still_coming() -> None:
+    answer = _answer()
+    answer.add(_packet(), now=97.0)
+
+    assert answer.remaining(now=98.0) == 2.0
+
+
+def test_a_node_that_never_stops_is_cut_off() -> None:
+    answer = _answer()
+    answer.add(_packet("x" * GROUP_SIZE), now=1.0)
+
+    assert answer.remaining(now=1.0) == 0.0
+
+
+@pytest.mark.parametrize(("early", "taken"), [(0, True), (1, True), (2, True), (3, False)])
+def test_a_gateway_clock_up_to_two_seconds_behind_loses_no_reply(early: int, taken: bool) -> None:
+    assert CLOCK_TOLERANCE_SECONDS == 2
+    answer = _answer()
+    answer.add(_packet(rx_time=1_800_000_000 - early), now=1.0)
+
+    assert bool(answer.parts) is taken
+    assert answer.rejected[Rejected.TOO_OLD] == (0 if taken else 1)
+
+
+@pytest.mark.parametrize(
+    ("sender", "error", "over"),
+    [
+        (0xDEADBE0A, "PKI_FAILED", True),
+        (0xDEADBE0A, MAX_RETRANSMIT, False),
+        (0xDEADBE01, "NO_CHANNEL", False),
+        (0xDEADBE99, "PKI_UNKNOWN_PUBKEY", False),
+    ],
+)
+def test_only_an_error_of_the_gateway_itself_ends_the_wait(
+    sender: int, error: str, over: bool
+) -> None:
+    answer = _answer()
+    answer.add_routing(sender, error)
+
+    assert (answer.remaining(now=0.0) == 0.0) is over
+    assert (answer.outcome, answer.nak) == (Outcome.NAK, error)
+
+
+def test_only_the_asked_node_can_acknowledge() -> None:
+    answer = _answer()
+    answer.add_routing(0xDEADBE0A, "NONE")  # the gateway heard a relay repeat it
+    assert not answer.acknowledged
+    answer.add_routing(0xDEADBE01, "NONE")
+    answer.add_routing(0xDEADBE0A, "NONE")
+    assert answer.acknowledged
+    assert answer.outcome is Outcome.NO_REPLY
+
+
+def test_a_matching_gateway_has_no_findings_and_no_key_is_in_a_repr() -> None:
+    live = LiveGateway(0xDEADBE0A, _GATEWAY.key, True, _KEY, queue_full=False)
+
+    assert live_findings(live, gateway=_GATEWAY, target=_TARGET) == ()
+    assert "\\x" not in repr((live, _GATEWAY, _packet()))

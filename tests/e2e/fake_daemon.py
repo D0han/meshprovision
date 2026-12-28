@@ -57,6 +57,8 @@ class FakeDaemon:
     Attributes:
         node_num: The number of the node it runs.
         packets: Builds what it delivers once a client has its configuration.
+        settings: Builds what it reports of itself and other nodes in the handshake.
+        answers: Builds what it delivers for each mesh packet the client hands over.
         afterwards: Called next, on the daemon's thread, with the connection.
         connections: How many connections it accepts; the next one is refused.
         received: Every message from the client, in order.
@@ -64,6 +66,8 @@ class FakeDaemon:
 
     node_num: int = 0xDEADBE0A
     packets: Callable[[], Sequence[mesh_pb2.MeshPacket]] = tuple
+    settings: Callable[[], Sequence[mesh_pb2.FromRadio]] = tuple
+    answers: Callable[[mesh_pb2.MeshPacket], Sequence[mesh_pb2.FromRadio]] | None = None
     afterwards: Callable[[socket.socket], object] | None = None
     connections: int = 1
     received: list[mesh_pb2.ToRadio] = field(default_factory=list)
@@ -101,18 +105,26 @@ class FakeDaemon:
                 self.received.append(message)
                 if message.HasField("want_config_id"):
                     self._configure(conn, message.want_config_id)
+                if message.HasField("packet") and self.answers is not None:
+                    _deliver(conn, self.answers(message.packet))
 
     def _configure(self, conn: socket.socket, nonce: int) -> None:
         own = mesh_pb2.NodeInfo(num=self.node_num)
         own.user.id = f"!{self.node_num:08x}"
-        for frame in (
+        frames = (
             mesh_pb2.FromRadio(my_info=mesh_pb2.MyNodeInfo(my_node_num=self.node_num)),
             mesh_pb2.FromRadio(node_info=own),
             mesh_pb2.FromRadio(channel=channel_pb2.Channel(role=channel_pb2.Channel.Role.PRIMARY)),
+            *self.settings(),
             mesh_pb2.FromRadio(config_complete_id=nonce),
             *(mesh_pb2.FromRadio(packet=packet) for packet in self.packets()),
-        ):
-            data = frame.SerializeToString()
-            conn.sendall(_START + len(data).to_bytes(2, "big") + data)
+        )
+        _deliver(conn, frames)
         if self.afterwards is not None:
             self.afterwards(conn)
+
+
+def _deliver(conn: socket.socket, frames: Sequence[mesh_pb2.FromRadio]) -> None:
+    for frame in frames:
+        data = frame.SerializeToString()
+        conn.sendall(_START + len(data).to_bytes(2, "big") + data)

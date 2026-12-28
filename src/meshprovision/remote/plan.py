@@ -310,16 +310,16 @@ def _model_findings(inputs: MeshFacts) -> tuple[Finding, ...]:
         findings.append(
             Finding(
                 RefusalCode.REGION_NOT_MODELLED,
-                f"the template's region is {inputs.region}; the timing model and these rules "
-                f"cover {MODELLED_REGION} only.",
+                f"{inputs.settings_of}'s region is {inputs.region}; the timing model and these "
+                f"rules cover {MODELLED_REGION} only.",
             )
         )
     if inputs.preset is None:
         findings.append(
             Finding(
                 RefusalCode.PRESET_NOT_MODELLED,
-                "the template runs no modem preset (use_preset must be true and modem_preset "
-                "set); the timing model covers the seven EU_868 presets only.",
+                f"{inputs.settings_of} runs no modem preset (use_preset must be true and "
+                "modem_preset set); the timing model covers the seven EU_868 presets only.",
             )
         )
     elif inputs.preset not in PRESET_RADIO:
@@ -335,7 +335,7 @@ def _model_findings(inputs: MeshFacts) -> tuple[Finding, ...]:
         findings.append(
             Finding(
                 RefusalCode.OVERRIDE_DUTY_CYCLE,
-                f"the template sets lora.override_duty_cycle: true, which {reason}.",
+                f"{inputs.settings_of} sets lora.override_duty_cycle: true, which {reason}.",
             )
         )
     if inputs.preset in SLOW_PRESETS:
@@ -613,9 +613,9 @@ def _path_note(
     return Finding(
         NoteCode.PATH_UNKNOWN,
         f"the path to {inputs.destination.label} is unknown offline: {shown} "
-        f"are shown for 1 to {max_links} links (the template's hop limit {hop_limit} allows "
-        f"{hop_limit + 1}{capped}). On a first contact every rebroadcasting node that hears a "
-        "request with hops left sends it again, not only the nodes on the path; what one "
+        f"are shown for 1 to {max_links} links ({inputs.settings_of}'s hop limit {hop_limit} "
+        f"allows {hop_limit + 1}{capped}). On a first contact every rebroadcasting node that hears "
+        "a request with hops left sends it again, not only the nodes on the path; what one "
         "relay pays does not depend on the path, how many pay is unknown.",
     )
 

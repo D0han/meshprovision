@@ -1,7 +1,7 @@
 """``mesh dm listen`` -- receive replies through a gateway, and send nothing.
 
-The only ``mesh dm`` command that connects to a device, so it is apart from
-:mod:`meshprovision.cli.dm`, which promises to name no transport.
+It connects to a device, so it is apart from :mod:`meshprovision.cli.dm`,
+which promises to name no transport.
 
 **It sends no mesh packet.** The meshtastic library puts one on the mesh only
 through ``MeshInterface._sendPacket``. Neither this module nor what the
@@ -61,7 +61,7 @@ if TYPE_CHECKING:
 
     from meshprovision.cli.common import CliContext
 
-__all__ = ["dm_listen"]
+__all__ = ["dm_listen", "received_packet"]
 
 _logger = logging.getLogger(__name__)
 
@@ -198,7 +198,7 @@ class _Listener:
         message = self._packets.take(timeout=timeout)
         if message is None:
             return False
-        packet = _received(message)
+        packet = received_packet(message)
         reason = ignore_reason(packet, gateway=self._gateway, known=self._known, since=self._since)
         if reason is None and packet.text is not None:
             self._collector.add(self._known[packet.sender], packet.text, now=time.monotonic())
@@ -228,8 +228,12 @@ class _Listener:
         )
 
 
-def _received(message: mesh_pb2.MeshPacket) -> ReceivedPacket:
-    """Reduce a packet to what decides about it, its text included only if it is one."""
+def received_packet(message: mesh_pb2.MeshPacket) -> ReceivedPacket:
+    """Reduce a packet to what decides about it, its text included only if it is one.
+
+    Args:
+        message: The packet as the gateway handed it over.
+    """
     from meshtastic.protobuf import portnums_pb2
 
     text = None
@@ -246,6 +250,7 @@ def _received(message: mesh_pb2.MeshPacket) -> ReceivedPacket:
         rx_time=message.rx_time,
         pki_encrypted=message.pki_encrypted,
         text=text,
+        public_key=message.public_key,
     )
 
 

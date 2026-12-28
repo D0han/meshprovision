@@ -24,8 +24,7 @@ from meshprovision.termsafe import terminal_safe
 __all__ = ["dm_plan_to_json", "render_dm_text"]
 
 _ALLOWED_LINE: Final[str] = (
-    "Verdict: allowed offline (every rule this version can check passes; this version "
-    "cannot send the command)"
+    "Verdict: allowed offline (every rule that can be checked without the gateway passes)"
 )
 
 
@@ -63,13 +62,14 @@ def _estimate_lines(estimate: DmEstimate) -> list[str]:
     return lines
 
 
-def render_dm_text(plan: DmPlan) -> str:
+def render_dm_text(plan: DmPlan, *, heading: str | None = None) -> str:
     """Return the report as text, without a trailing newline.
 
     Each line is escaped: a line break in a value typed into the database must not add one.
 
     Args:
         plan: The plan to report.
+        heading: The first line, instead of the one of a dry run.
 
     Returns:
         The lines joined with newlines.
@@ -78,7 +78,8 @@ def render_dm_text(plan: DmPlan) -> str:
     packets = len(reply.reply_bytes)
     at_most = f", {reply.max_packets} assumed at most" if reply.max_packets > packets else ""
     lines = [
-        f"Dry run of {plan.text} to {plan.destination}: nothing was sent and no radio was "
+        heading
+        or f"Dry run of {plan.text} to {plan.destination}: nothing was sent and no radio was "
         "contacted.",
         ESTIMATE_LINE,
         "",

@@ -64,6 +64,8 @@ class ReceivedPacket:
         pki_encrypted: Whether it came encrypted to the gateway's own key.
         text: Its text; ``None`` when it is no text message or the gateway
             could not decrypt it.
+        public_key: The key it was encrypted with, as the gateway says; empty
+            when it says none. Only ``mesh dm ask`` looks at it.
     """
 
     sender: int
@@ -71,6 +73,7 @@ class ReceivedPacket:
     rx_time: int
     pki_encrypted: bool
     text: str | None
+    public_key: bytes = field(default=b"", repr=False)
 
 
 def ignore_reason(
