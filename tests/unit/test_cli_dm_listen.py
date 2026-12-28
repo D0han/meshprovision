@@ -21,6 +21,7 @@ if TYPE_CHECKING:
 pytestmark = pytest.mark.unit
 
 _NODE = NodeId.from_hex("deadbe01")
+_OTHER = NodeId.from_hex("deadbe02")
 
 
 def _listener(store: ReplyStore, packets: PacketLog, lines: list[str]) -> dm_listen._Listener:
@@ -30,7 +31,7 @@ def _listener(store: ReplyStore, packets: PacketLog, lines: list[str]) -> dm_lis
         packets=packets,
         store=store,
         gateway=NodeId.from_hex("deadbe0a"),
-        known={int(_NODE): _NODE},
+        known={int(_NODE): _NODE, int(_OTHER): _OTHER},
         since=time.time(),
     )
 
@@ -44,6 +45,34 @@ def test_what_is_received_but_not_looked_at_yet_is_kept_at_the_end(tmp_path: Pat
 
     assert [reply.parts for reply in store.of_node(_NODE).replies] == [("one", "two")]
     assert lines[-1] == "Stored 1 reply(s). Ignored no packet."
+
+
+def test_a_long_backlog_at_the_end_is_cut_into_replies_the_store_takes(tmp_path: Path) -> None:
+    store, packets, lines = ReplyStore(tmp_path / "replies"), PacketLog(), []
+    for _ in range(80):
+        packets.add(text_packet("x" * 230))
+    packets.add(text_packet("other", sender=int(_OTHER)))
+
+    _listener(store, packets, lines).finish()
+
+    replies = store.of_node(_NODE).replies
+    assert len(replies) > 1
+    assert sum(len(reply.parts) for reply in replies) == 80
+    assert [reply.parts for reply in store.of_node(_OTHER).replies] == [("other",)]
+
+
+def test_the_end_does_not_wait_for_a_sender_that_never_stops(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(dm_listen, "MAX_PACKETS", 3)
+    store, packets, lines = ReplyStore(tmp_path / "replies"), PacketLog(), []
+    for _ in range(5):
+        packets.add(text_packet("text"))
+
+    _listener(store, packets, lines).finish()
+
+    assert [len(reply.parts) for reply in store.of_node(_NODE).replies] == [3]
+    assert "2 packet(s) came faster" in lines[-1]
 
 
 def test_only_an_unbroken_outage_counts_as_a_lost_connection(

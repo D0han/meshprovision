@@ -2724,8 +2724,12 @@ Messages of one node are stored as one reply until it has been quiet for 20 s,
 or listening ends. mesh does not know what was asked, so the reply's `command`
 is `null` (`show` prints `(unsolicited)`), and a format counts as known only
 when every line of the reply fits it. Two replies within 20 s become one, which
-is then not read; ask one thing at a time. A person's message is stored too, as
-a reply of unknown format. Each stored reply gets a line on STDERR with the
+is then not read; ask one thing at a time. The other way round, the pages of one
+long reply that come more than 20 s apart over a slow or long path are stored
+as several replies; nothing is lost. A person's message is stored too: `listen` stores
+any private text from a database node, as a reply of unknown format if it is
+none. The store keeps the newest 50 of a node, so a person who writes a lot
+there pushes out its older replies, those stored with `import` included. Each stored reply gets a line on STDERR with the
 node, the parser that knew it, the time and its id, and the run ends with a
 summary. The database is only read.
 
@@ -2742,7 +2746,9 @@ summary. The database is only read.
   previous one. So connecting may cut off another program (the phone app over
   the network, a monitor), and that one's reconnecting may cut off mesh. The
   library then reconnects by itself, and the two may take turns; replies can be
-  lost meanwhile. Do not run both.
+  lost meanwhile. Do not run both. The summary warns when the connection was
+  made again, and how often, also when the run ends with exit code `0`: "no
+  reply" then does not mean that none came.
 - Not tried on a real gateway yet: how a meshtasticd really behaves with
   several clients, whether it delivers waiting texts on connect, and whether a
   text reaches a client while another one is connected.

@@ -130,6 +130,7 @@ def test_replies_are_stored_and_the_client_sends_only_link_messages(
     )
     assert "!deadbe02: format not known, 1 message(s)" in result.stderr
     assert "Stored 2 reply(s). Ignored no packet." in result.stderr
+    assert "made again" not in result.stderr
 
     shown = invoke(runner, ["dm", "show", "deadbe01"], env)
     as_json = invoke(runner, ["dm", "show", "deadbe01", "--json"], env)
@@ -231,12 +232,29 @@ def test_control_characters_and_bytes_that_are_no_utf8_are_kept_but_not_printed(
 
 @pytest.mark.parametrize("signum", [signal.SIGINT, signal.SIGTERM])
 def test_an_interrupt_keeps_what_was_received(
-    listen: Callable[..., Result], env: dict[str, str], signum: signal.Signals
+    listen: Callable[..., Result],
+    env: dict[str, str],
+    monkeypatch: pytest.MonkeyPatch,
+    signum: signal.Signals,
 ) -> None:
-    def _kill(_: socket.socket) -> None:
-        threading.Event().wait(0.5)
-        os.kill(os.getpid(), signum)
+    listening = threading.Event()
+    run = dm_listen._Listener.run
 
+    def _run(*args: Any) -> None:
+        listening.set()
+        try:
+            run(*args)
+        finally:
+            listening.clear()
+
+    def _kill(_: socket.socket) -> None:
+        # Only while the command listens: at any other time it would end pytest.
+        if listening.wait(5):
+            threading.Event().wait(0.3)
+            if listening.is_set():
+                os.kill(os.getpid(), signum)
+
+    monkeypatch.setattr(dm_listen._Listener, "run", _run)
     daemon = FakeDaemon(packets=lambda: [text_packet("half a reply")], afterwards=_kill)
     result = listen(daemon, "--for", "30s")
 
@@ -294,6 +312,7 @@ def test_a_connection_the_library_restores_is_listened_to_again(
 
     assert result.exit_code == ExitCode.OK, result.stderr
     assert [d["parts"] for d in _stored(env)] == [["text", "text"]]
+    assert "was made again 1 time(s)" in result.stderr
 
 
 def test_a_reply_that_cannot_be_stored_fails_the_run(
@@ -343,11 +362,53 @@ def test_a_cache_directory_others_can_write_is_refused_before_connecting(
     assert daemon.received == []
 
 
-def test_the_longest_duration_is_accepted(listen: Callable[..., Result]) -> None:
-    """Another node answers, so the run ends at once."""
-    result = listen(FakeDaemon(node_num=_FRIEND), "--for", "60m")
+@pytest.mark.parametrize(
+    ("options", "seconds"),
+    [(("--timeout", "300"), 600), (("--for", "60m"), 3600), (("--for", "90s"), 90)],
+    ids=["default", "longest", "seconds"],
+)
+def test_how_long_it_listens(
+    listen: Callable[..., Result],
+    monkeypatch: pytest.MonkeyPatch,
+    options: tuple[str, ...],
+    seconds: int,
+) -> None:
+    ran: list[float] = []
+    monkeypatch.setattr(dm_listen._Listener, "run", lambda *args: ran.append(args[-1]))
 
-    assert result.exit_code == ExitCode.PROVISIONING
+    result = listen(FakeDaemon(), *options)
+
+    assert result.exit_code == ExitCode.OK, result.stderr
+    assert ran == [seconds]
+
+
+def test_a_link_that_keeps_dropping_is_reported_although_the_run_ends_well(
+    listen: Callable[..., Result],
+) -> None:
+    """As when another program and mesh take the gateway's one connection in turns."""
+    daemon = FakeDaemon(afterwards=_drop, connections=100)
+
+    result = listen(daemon, "--for", "2s")
+
+    assert result.exit_code == ExitCode.OK, result.stderr
+    found = re.search(r"connection to the gateway was made again (\d+) time", result.stderr)
+    assert found is not None, result.stderr
+    assert int(found[1]) >= 2
+    assert "another program" in result.stderr
+    assert "replies may be missing" in result.stderr
+
+
+def test_a_packet_without_a_sender_is_counted_and_its_text_never_printed(
+    listen: Callable[..., Result],
+) -> None:
+    """The library would print it whole, on STDOUT."""
+    result = listen(
+        FakeDaemon(packets=lambda: [text_packet("hush", sender=0)]), "--for", "1s", before=("-vv",)
+    )
+
+    assert result.exit_code == ExitCode.OK, result.stderr
+    assert "hush" not in result.stdout + result.stderr
+    assert "1 not from a database node" in result.stderr
 
 
 def test_packets_that_did_not_fit_are_said_to_be_missing(

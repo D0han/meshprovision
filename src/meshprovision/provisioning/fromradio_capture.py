@@ -21,7 +21,9 @@ the capture raises. The region map lands on the interface as
 :func:`~meshprovision.provisioning.detect.read_live_config`; each
 notification goes to every open :func:`collect_notifications` log. The
 same goes for the received mesh packets, which the library also publishes
-late: ``mesh dm listen`` takes them from :func:`collect_packets`.
+late: ``mesh dm listen`` takes them from :func:`collect_packets`. A packet
+without a sender is kept from the library, which would do nothing with it
+but ``print`` it whole, its text included, on STDOUT.
 ``tests/unit/test_device_facts.py`` pins the wrapped method's name
 and signature in the pinned library.
 """
@@ -145,6 +147,7 @@ class PacketLog:
         """Start an empty log."""
         self._queue: queue.Queue[mesh_pb2.MeshPacket] = queue.Queue(maxsize=MAX_PACKETS)
         self._dropped = 0
+        self._handshakes = 0
 
     def add(self, packet: mesh_pb2.MeshPacket) -> None:
         """Add one packet, or only count it while the log is full.
@@ -172,9 +175,27 @@ class PacketLog:
             return None
 
     @property
+    def waiting(self) -> int:
+        """How many packets are there to take."""
+        return self._queue.qsize()
+
+    @property
     def dropped(self) -> int:
         """How many packets arrived while the log was full, and were not kept."""
         return self._dropped
+
+    def add_handshake(self) -> None:
+        """Count one config handshake."""
+        self._handshakes += 1
+
+    @property
+    def handshakes(self) -> int:
+        """How many config handshakes a device began to answer.
+
+        The library makes a lost TCP connection again by itself and tells
+        nobody, so more of them after connecting is the only trace of that.
+        """
+        return self._handshakes
 
 
 @contextmanager
@@ -209,14 +230,15 @@ def install() -> None:
             return
 
         def _handle_from_radio(self: Any, fromRadioBytes: Any) -> Any:  # noqa: N803 - library's name
-            _capture_safely(self, fromRadioBytes)
+            if _capture_safely(self, fromRadioBytes):
+                return None
             return original(self, fromRadioBytes)
 
         setattr(_handle_from_radio, _WRAPPED_MARKER, True)
         MeshInterface._handleFromRadio = _handle_from_radio
 
 
-def _capture_safely(iface: Any, frame: Any) -> None:
+def _capture_safely(iface: Any, frame: Any) -> bool:
     """Run :func:`_capture`, never letting it stop the library's own handling of the frame.
 
     Anything it raises (a bug in the normalization, a protobuf surprise) is
@@ -226,15 +248,19 @@ def _capture_safely(iface: Any, frame: Any) -> None:
     Args:
         iface: The interface that received the frame.
         frame: The frame's bytes.
+
+    Returns:
+        Whether to keep the frame from the library (see :func:`_capture`).
     """
     try:
-        _capture(iface, frame)
+        return _capture(iface, frame)
     except Exception:
         _logger.warning("FromRadio capture failed on one frame; the library still handles it.")
         _logger.debug("FromRadio capture failure", exc_info=True)
+        return False
 
 
-def _capture(iface: Any, frame: Any) -> None:
+def _capture(iface: Any, frame: Any) -> bool:
     """Keep the region map, notifications and packets out of one raw ``FromRadio`` frame.
 
     Never raises for a frame it cannot read: the library parses the same
@@ -243,6 +269,9 @@ def _capture(iface: Any, frame: Any) -> None:
     Args:
         iface: The interface that received the frame.
         frame: The frame's bytes.
+
+    Returns:
+        Whether to keep the frame from the library: a packet without a sender.
     """
     from google.protobuf.message import DecodeError
     from meshtastic.protobuf import mesh_pb2
@@ -254,7 +283,7 @@ def _capture(iface: Any, frame: Any) -> None:
         message.ParseFromString(bytes(frame))
     except (DecodeError, TypeError, ValueError) as exc:
         _logger.debug("FromRadio capture skipped an unreadable frame: %s", type(exc).__name__)
-        return
+        return False
     variant = message.WhichOneof("payload_variant")
     if variant == "region_presets":
         preset_map = mesh_pb2.LoRaRegionPresetMap()
@@ -272,3 +301,10 @@ def _capture(iface: Any, frame: Any) -> None:
             packet_logs = tuple(_open_packet_logs)
         for packet_log in packet_logs:
             packet_log.add(message.packet)
+        return not getattr(message.packet, "from")
+    elif variant == "my_info":
+        with _lock:
+            packet_logs = tuple(_open_packet_logs)
+        for packet_log in packet_logs:
+            packet_log.add_handshake()
+    return False

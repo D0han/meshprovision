@@ -35,6 +35,37 @@ def test_packets_are_taken_in_order_and_only_while_the_log_is_open() -> None:
     assert log.dropped == 0
 
 
+def test_a_handshake_is_counted_and_a_packet_without_a_sender_kept_from_the_library(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    iface = MeshInterface(noProto=True)
+    my_info = mesh_pb2.FromRadio(my_info=mesh_pb2.MyNodeInfo(my_node_num=1))
+
+    with collect_packets() as log:
+        iface._handleFromRadio(my_info.SerializeToString())
+        iface._handleFromRadio(mesh_pb2.FromRadio(packet=_packet(9)).SerializeToString())
+
+    taken = log.take(timeout=0)
+    assert taken is not None
+    assert taken.id == 9
+    assert log.handshakes == 1
+    assert iface.myInfo is not None
+    assert capsys.readouterr().out == ""
+
+
+def test_a_packet_with_a_sender_still_reaches_the_library(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Every other command that connects waits for answers that way."""
+    handled: list[int] = []
+    monkeypatch.setattr(
+        MeshInterface, "_handlePacketFromRadio", lambda _self, packet: handled.append(packet.id)
+    )
+
+    with collect_packets():
+        _receive(MeshInterface(noProto=True), 4)
+
+    assert handled == [4]
+
+
 def test_a_full_log_counts_what_it_does_not_keep(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(fromradio_capture, "MAX_PACKETS", 2)
     log = PacketLog()

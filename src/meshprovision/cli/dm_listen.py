@@ -47,7 +47,11 @@ from meshprovision.dm.store import REPLIES_DIRNAME, ReplyStore
 from meshprovision.errors import ConnectionFailedError, DetectionError
 from meshprovision.nodeid import NodeId
 from meshprovision.provisioning.connection import Transport
-from meshprovision.provisioning.fromradio_capture import PacketLog, collect_packets
+from meshprovision.provisioning.fromradio_capture import (
+    MAX_PACKETS,
+    PacketLog,
+    collect_packets,
+)
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
@@ -123,6 +127,7 @@ class _Listener:
         self._collector = ReplyCollector()
         self._ignored: Counter[IgnoreReason] = Counter()
         self._stored = 0
+        self._handshakes: int | None = None
 
     def run(self, iface: MeshInterface, seconds: float) -> None:
         """Receive until the time is up.
@@ -135,6 +140,7 @@ class _Listener:
             ConnectionFailedError: If the link stays down.
             CacheError: If a reply cannot be stored.
         """
+        self._handshakes = self._packets.handshakes
         up = time.monotonic()
         end = up + seconds
         while (now := time.monotonic()) < end:
@@ -146,17 +152,25 @@ class _Listener:
                     hint="Its service may have stopped, or another program connected to it.",
                 )
             self._take(timeout=min(_POLL_SECONDS, end - now))
-            for node in self._collector.due(now=time.monotonic()):
-                self._save(node)
+            self._save_due()
 
     def finish(self) -> None:
         """Store what is still open and print the summary.
 
+        Looks at no more than :data:`~meshprovision.provisioning.
+        fromradio_capture.MAX_PACKETS` waiting packets, so a sender that never
+        stops cannot hold up the end.
+
         Raises:
             CacheError: If a reply cannot be stored.
         """
-        while self._take(timeout=0):
-            pass
+        missed = 0
+        for _ in range(MAX_PACKETS):
+            if not self._take(timeout=0):
+                break
+            self._save_due()
+        else:
+            missed = self._packets.waiting
         for node in self._collector.waiting():
             self._save(node)
         total = self._ignored.total()
@@ -165,9 +179,17 @@ class _Listener:
         )
         ignored = f"Ignored {total} packet(s): {counts}." if total else "Ignored no packet."
         self._ctx.info(f"Stored {self._stored} reply(s). {ignored}")
-        if self._packets.dropped:
+        again = 0 if self._handshakes is None else self._packets.handshakes - self._handshakes
+        if again:
             self._ctx.warn(
-                f"{self._packets.dropped} packet(s) came faster than they could be read and "
+                f"The connection to the gateway was made again {again} time(s): another program "
+                "may be connected to it, or it restarted. Replies may have gone to that program, "
+                "so replies may be missing here."
+            )
+        missed += self._packets.dropped
+        if missed:
+            self._ctx.warn(
+                f"{missed} packet(s) came faster than they could be read and "
                 "were not looked at; a reply may be among them."
             )
 
@@ -187,6 +209,11 @@ class _Listener:
                 age = f" ({int(self._since) - packet.rx_time}s before, by the gateway's clock)"
             _logger.info("ignored a packet from !%08x: %s%s", packet.sender, reason, age)
         return True
+
+    def _save_due(self) -> None:
+        """Store every reply that is complete."""
+        for node in self._collector.due(now=time.monotonic()):
+            self._save(node)
 
     def _save(self, node: NodeId) -> None:
         """Store a node's reply, then forget it: an interrupt in between loses none."""
