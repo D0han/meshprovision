@@ -2,7 +2,7 @@
 
 Part of the meshprovision docs — see the [README](../README.md).
 
-The toolkit installs **one** console script, `mesh`, with eleven
+The toolkit installs **one** console script, `mesh`, with twelve
 subcommands/subcommand groups. **Global options go before the
 subcommand** — for example `mesh --no-cache status --json`, not
 `mesh status --no-cache`. Every command and subcommand supports
@@ -12,13 +12,14 @@ subcommand** — for example `mesh --no-cache status --json`, not
 documents, the `mesh status`, `mesh health` and `mesh network` reports,
 the `mesh remote diff --dry-run` report, `--dry-run` change lines and the
 `mesh db backup --list` listing. Logging, prompts, warnings and errors go
-to STDERR, and so does the human-readable result of `mesh init`, `mesh db list`, `mesh admin list`, `mesh db verify`
+to STDERR, and so does the human-readable result of `mesh init`, `mesh db list`, `mesh fleet list`,
+`mesh admin list`, `mesh db verify`
 and `mesh template validate` (with `--json`, their document goes to
 STDOUT). So `mesh status --json | jq .` never needs filtering. A STDERR
 that closes mid-run (`mesh provision --yes 2>&1 | head`) never stops a
 write in progress: its remaining messages are dropped and the run, device
 writes and database save included, finishes. Two things still fail: a
-command whose result is printed on STDERR (the five above, `mesh adopt
+command whose result is printed on STDERR (the six above, `mesh adopt
 --dry-run` and `mesh peers` without `--apply`) exits `1` when it could not
 print it, and a confirmation, prompt or choice refuses with exit code `5`,
 as `--non-interactive` does, since nobody can see it. A STDOUT that cannot
@@ -473,8 +474,8 @@ committed with ours. Whenever a `security` section that sets
 may now be locked to its admin keys.
 
 **Concurrent-write guarantee:** writers (`mesh provision`, `mesh adopt`,
-`mesh admin bootstrap`/`import`, `mesh db forget`/`renumber`/`restore` and
-`mesh init`) hold an exclusive lock on `<db>.lock` for the whole
+`mesh admin bootstrap`/`import`, `mesh db forget`/`renumber`/`restore`,
+`mesh fleet add`/`set` and `mesh init`) hold an exclusive lock on `<db>.lock` for the whole
 load-modify-save cycle, including the device conversation and any
 confirmation prompt. `mesh db backup` takes no lock — it copies the raw
 file, reading the inode it opened through to completion even if a
@@ -2056,7 +2057,7 @@ them with care:
 | `backup` | `source`, `backup`, `created_at`, `size_bytes` |
 | `backup --list` | `backups` (each `path`, `created_at`, `size_bytes`); `known_good` (the same and `provenance`) when there is one; `legacy_backup_notice` when backups sit in an old location |
 | `restore` | `target`, `restored_from`, `pre_restore_backup` |
-| `list` | `nodes` (each `node_id`, `short_name`, `long_name`, `hw_model`, `firmware_type`, `firmware_version`, `management`, `region`, `role`, `authorized_admin_keys`, `notes`, `archived_at`, `build_env`, `bootloader_version`, `lora_ota`; text that is not recorded is `""`) |
+| `list` | `nodes` (each `node_id`, `short_name`, `long_name`, `hw_model`, `firmware_type`, `firmware_version`, `management`, `region`, `role`, `authorized_admin_keys`, `notes`, `archived_at`, `build_env`, `bootloader_version`, `lora_ota`, `fleet`, `watch`; text that is not recorded is `""`) |
 | `forget` | `node_id`, `archived_at` (when it was archived, also for a node that already was), `discarded_extra_content` |
 | `renumber` | see below |
 | `renumber` (no `OLD`) | `candidates` (each `old`, `new`, `short_name`, `confirmed`, `last_heard`, `regions`, `command` (as the text names it, with the global file options given), `refused`), `key_data` (`checked`, `error`, `regions`: each `region`, `fetched_at`, `stale`) |
@@ -2218,7 +2219,7 @@ or chart, or a value a merge hid. Read-only commands load such a file and
 warn; `mesh db verify` reports it as an `extra_content` error. Every
 command that writes the database (`mesh provision`, `mesh admin
 bootstrap`, `mesh admin import`, `mesh adopt`, `mesh db forget`, `mesh db
-renumber`) refuses it with exit code `4` when it opens the file, before
+renumber`, `mesh fleet add`, `mesh fleet set`) refuses it with exit code `4` when it opens the file, before
 it changes anything or talks to a device, unless run with
 `--discard-extra-content`. With that flag, the command first copies the
 file as it is into its backup directory (the same place and naming as
@@ -2288,6 +2289,66 @@ Takes the same connection flags as `mesh provision` (`--port`,
 `--ble-scan-timeout`) and `--json`. Run it once per device; to do it as the
 last step of every provisioning run, leave `sync_peers: true` (the default) in
 the template ([configuration](configuration.md)).
+
+## `mesh fleet`
+
+```bash
+mesh fleet list
+mesh fleet list --json
+mesh fleet add deadbe0f --fleet friends --short-name EX1 --long-name "Example friend 1"
+mesh fleet set deadbe01 deadbe02 --fleet hilltops
+mesh fleet set deadbe01 --watch critical
+mesh fleet set deadbe02 --no-fleet
+```
+
+A fleet is a name that groups nodes: the ones on hilltops, the ones you
+carry, a friend's. It is the `fleet` cell of a node's row, and exists as
+soon as one row names it. A node is in one fleet or none. The `watch` cell
+says how closely that one node is watched. Both are cells you may also edit
+in LibreOffice (see [the Nodes sheet](database.md#nodes-sheet)). The
+commands use only the database: no device, no network.
+
+This version only records the two values: `mesh provision`, `mesh status`,
+`mesh health` and `mesh peers` treat every node the same whatever its fleet
+and watch level.
+
+| Option | Meaning |
+|---|---|
+| `--fleet NAME` (`add`, `set`) | The fleet: letters a-z, digits and dashes, at most 32 characters, not starting with a dash; capitals are read as lower case. Required for `add` |
+| `--no-fleet` (`set`) | Take the nodes out of their fleet; not together with `--fleet` |
+| `--watch` (`add`, `set`) | `critical`, `normal` or `quiet`. An empty cell means the fleet's default; to empty it again, clear the cell in LibreOffice |
+| `--short-name`, `--long-name` (`add`) | The node's names, at most 4 and 24 bytes (UTF-8) |
+| `-y`/`--yes` (`add`, `set`) | Assume yes to the confirmation |
+| `--discard-extra-content` (`add`, `set`) | Save even though the database holds content mesh does not keep (see [Content mesh does not keep](#content-mesh-does-not-keep)) |
+| `--json` | Emit JSON instead of human text |
+
+- `list` counts each fleet's active and archived nodes, and its active
+  nodes that carry a watch value of their own; the nodes in no fleet come
+  last, as `(none)`. A `fleet` cell that is not a fleet name is listed as it
+  is, after a warning.
+- `add` creates a row for a node you cannot connect to. The row is
+  `observed`, so `mesh provision` leaves the node alone unless run with
+  `--enroll`; role, region and everything else you did not give stay empty,
+  not guessed. It is an active node from then on: `mesh status`, `mesh
+  health` and `mesh network` report it, an offline one makes `mesh status`
+  exit `7`, its names count as taken when `mesh provision` picks one, and
+  `mesh peers` (also as the last step of `mesh provision`) handles it like
+  every other row, so a device that already knows the node favorites it. A
+  node that has a row, archived or not, is refused with exit code `4`. For a
+  node you can connect to, use [`mesh adopt`](#mesh-adopt).
+- `set` changes the fleet, the watch value or both on every `NODE` named,
+  and nothing else on the row but its `last_updated_ts`. It checks them all
+  first: one that is not in the database (exit code `3`) or archived (exit
+  code `5`) leaves every one unchanged. A node that already has the values
+  is named (`Already so: ...`); when all do, nothing is asked or written.
+
+With `--json`, each prints one document:
+
+| Subcommand | Keys |
+|---|---|
+| `list` | `fleets` (each `fleet`, `active`, `archived`, `watch_set`: the count of `critical`, `normal` and `quiet`), `no_fleet` (the same without `fleet`) |
+| `add` | `node_id`, `short_name`, `long_name`, `management`, `fleet`, `watch`, `discarded_extra_content` |
+| `set` | `nodes` (each `node_id`, `fleet`, `watch`, `changed`), `discarded_extra_content` |
 
 ## `mesh template`
 
@@ -2546,7 +2607,7 @@ document, in ASCII. A UTF-8 STDOUT is unaffected.
 (From `meshprovision.errors.ExitCode`.)
 
 Answering no when `mesh provision`, `mesh adopt`, `mesh db forget`, `mesh
-db renumber` or `mesh db restore` asks to confirm prints `Aborted.` and
+db renumber`, `mesh db restore`, `mesh fleet add` or `mesh fleet set` asks to confirm prints `Aborted.` and
 exits 130 as well, with nothing changed.
 
 Exit code 130 (`INTERRUPTED`) also covers SIGTERM (`kill`) and SIGHUP (a
@@ -2562,7 +2623,7 @@ short. Under `nohup`, SIGHUP stays ignored.
 Exit code 2 (`CONFIG`) also covers command-line usage errors, which
 click reports with a `Usage:` line: an unknown option, a missing
 argument, or a node id that does not parse (`mesh status --node`,
-`mesh adopt --node-id`, `mesh db forget`, `mesh db renumber`). It also covers `mesh remote diff` without `--dry-run`, which stops before reading anything.
+`mesh adopt --node-id`, `mesh db forget`, `mesh db renumber`, `mesh fleet add`, `mesh fleet set`). It also covers `mesh remote diff` without `--dry-run`, which stops before reading anything.
 
 Exit code 4 (`DB`) also covers "another mesh command is running": a
 write command that could not acquire the database's write lock within
@@ -2573,7 +2634,7 @@ itself — both share exit code 4, since the message text is the intended
 disambiguation channel between them, not the exit code.
 
 Exit code 3 (`DATASOURCE`) also covers a node id that is not in the
-database for `mesh db forget` and `mesh db renumber` (`NodeNotFoundError`),
+database for `mesh db forget`, `mesh db renumber` and `mesh fleet set` (`NodeNotFoundError`),
 not exit code 4: the database was read fine, the node is not in it.
 
 Exit code 5 (`PROVISIONING`) also covers `NonInteractiveError`: a run

@@ -632,7 +632,7 @@ def db_list(ctx: CliContext, *, json_output: bool) -> None:
     Its ten columns need a wide terminal: piped, or below about 150
     columns, long cells are cut short (node ids never are). Set COLUMNS,
     as in COLUMNS=200 mesh db list, or use --json, which also gives each
-    node's notes and firmware build.
+    node's notes, firmware build and fleet.
 
     Args:
         ctx: The shared CLI context, injected by :data:`~meshprovision.
@@ -666,6 +666,8 @@ def db_list(ctx: CliContext, *, json_output: bool) -> None:
                         "build_env": record.build_env,
                         "bootloader_version": record.bootloader_version,
                         "lora_ota": record.lora_ota or "",
+                        "fleet": record.fleet,
+                        "watch": record.watch,
                     }
                     for record in records
                 ]

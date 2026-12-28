@@ -473,7 +473,15 @@ def test_locked_error_hint_blames_any_mesh_write_command_not_only_provision(
         pass
     hint = excinfo.value.hint or ""
     assert f"Another mesh write command (pid {os.getpid()}) holds the write lock" in hint
-    for holder in ("provision", "adopt", "admin bootstrap", "db forget", "renumber", "restore"):
+    for holder in (
+        "provision",
+        "adopt",
+        "admin bootstrap",
+        "db forget",
+        "renumber",
+        "restore",
+        "fleet add or set",
+    ):
         assert holder in hint
 
 

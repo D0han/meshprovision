@@ -9,6 +9,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Fleets: a name that groups nodes, and a watch level per node, in new
+  `fleet` and `watch` columns of the `Nodes` sheet (see `docs/commands.md`,
+  `mesh fleet`). `mesh fleet list` counts each fleet's nodes, `mesh fleet
+  add` creates an observed row for a node you cannot connect to (a
+  friend's, say), and `mesh fleet set` changes the two values on any number
+  of nodes; `mesh db list --json` has both. They are only recorded so far:
+  no other command treats a node differently because of them. A cell that
+  holds anything else is kept and reported (`unrecognized_value` in `mesh db
+  verify`), and never stops the database from loading. An older database
+  loads with the columns empty and the next save adds them; an older mesh
+  reads a database that has them, but refuses to write it unless run with
+  `--discard-extra-content`, which drops them.
 - Firmware build facts (see `docs/commands.md`, Device facts). `mesh
   provision` and `mesh adopt` record the build name the device reports
   (`MyNodeInfo.pio_env`) and its bootloader version in new `build_env` and

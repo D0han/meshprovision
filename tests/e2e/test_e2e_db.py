@@ -666,6 +666,8 @@ def test_db_list_json_reports_every_node(
             "build_env": "seeed_solar-tiny-router",
             "bootloader_version": "2.6.3",
             "lora_ota": "node",
+            "fleet": "",
+            "watch": "",
         }
     ]
 

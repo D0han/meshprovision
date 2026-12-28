@@ -797,9 +797,9 @@ class CliContext:
     def require_report_written(self) -> None:
         """Fail a command whose human-readable result went to a closed STDERR.
 
-        ``mesh db list``, ``mesh admin list``, ``mesh db verify``, ``mesh
-        template validate`` and ``mesh init`` print their result there, not
-        on STDOUT; dropping it like a progress line would exit 0 having
+        ``mesh db list``, ``mesh fleet list``, ``mesh admin list``, ``mesh
+        db verify``, ``mesh template validate`` and ``mesh init`` print their
+        result there, not on STDOUT; dropping it like a progress line would exit 0 having
         reported nothing.
 
         Raises:

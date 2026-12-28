@@ -1,0 +1,373 @@
+"""``mesh fleet`` group -- ``list``, ``add``, ``set``.
+
+A fleet is a name in the ``Nodes`` sheet's ``fleet`` cell that groups
+nodes: the ones on hilltops, the ones carried around, a friend's. The
+``watch`` cell beside it says how closely one node is watched. These
+commands read and write only those cells of the database (``add``: a new
+row); they connect to no device and no data source. The rules for the two
+values live in :mod:`meshprovision.fleet`, the work on the rows in
+:mod:`meshprovision.db.fleets`.
+"""
+
+from __future__ import annotations
+
+import unicodedata
+from typing import TYPE_CHECKING, Final
+
+import click
+from rich import box
+from rich.table import Table
+
+from meshprovision.cli.common import (
+    CONTEXT_SETTINGS,
+    echo_json,
+    handle_cli_errors,
+    node_id_callback,
+    node_ids_callback,
+    pass_cli,
+)
+from meshprovision.cli.db_discard import discard_extra_content_option, discarded_json
+from meshprovision.cli.help_format import MeshGroup
+from meshprovision.db.fleets import (
+    FleetSummary,
+    add_observed_node,
+    apply_changes,
+    plan_changes,
+    refuse_existing_node,
+    summarize_fleets,
+)
+from meshprovision.fleet import Watch, canonical_fleet, fleet_problem
+from meshprovision.name_pattern import LONG_NAME_MAX_BYTES, SHORT_NAME_MAX_BYTES
+from meshprovision.nodeid import is_always_reserved_id
+from meshprovision.termsafe import terminal_safe
+
+if TYPE_CHECKING:
+    from collections.abc import Iterable
+
+    from meshprovision.cli.common import CliContext
+    from meshprovision.db.nodes import NodeRecord
+    from meshprovision.nodeid import NodeId
+
+__all__ = [
+    "fleet",
+    "fleet_add",
+    "fleet_list",
+    "fleet_set",
+]
+
+_NAME_MAX_BYTES: Final[dict[str, int]] = {
+    "short_name": SHORT_NAME_MAX_BYTES,
+    "long_name": LONG_NAME_MAX_BYTES,
+}
+
+
+def _fleet_callback(ctx: click.Context, param: click.Parameter, value: str | None) -> str | None:
+    """Parse ``--fleet``, failing as a usage error on text that is no fleet name."""
+    del ctx
+    if value is None:
+        return None
+    problem = fleet_problem(value)
+    if problem is None and not value.strip():
+        problem = "a fleet name is needed"
+    if problem is not None:
+        raise click.BadParameter(problem, param=param)
+    return canonical_fleet(value)
+
+
+def _name_callback(ctx: click.Context, param: click.Parameter, value: str) -> str:
+    """Parse a node name, failing as a usage error on one the firmware would cut."""
+    del ctx
+    name = value.strip()
+    limit = _NAME_MAX_BYTES[param.name or ""]
+    size = len(name.encode("utf-8", "surrogatepass"))
+    if size > limit:
+        raise click.BadParameter(f"it is {size} bytes, over the limit of {limit}.", param=param)
+    if any(unicodedata.category(char) in ("Cc", "Cs") for char in name):
+        raise click.BadParameter("it holds a control character.", param=param)
+    return name
+
+
+def _new_node_callback(ctx: click.Context, param: click.Parameter, value: str) -> NodeId:
+    """Parse the id of a node to add, refusing one no node can have."""
+    node = node_id_callback(ctx, param, value)
+    assert node is not None  # noqa: S101 -- a required argument
+    if is_always_reserved_id(node):
+        raise click.BadParameter(f"{node.display} is an id no node can have.", param=param)
+    return node
+
+
+_watch_option = click.option(
+    "--watch",
+    type=click.Choice([level.value for level in Watch], case_sensitive=False),
+    default=None,
+    help="How closely to watch the node. Recorded only: no report uses it yet.",
+)
+_yes_option = click.option(
+    "-y", "--yes", is_flag=True, default=False, help="Assume yes to the confirmation."
+)
+_json_option = click.option(
+    "--json", "json_output", is_flag=True, default=False, help="Emit JSON instead of human text."
+)
+
+
+@click.group(name="fleet", cls=MeshGroup, context_settings=CONTEXT_SETTINGS)
+def fleet() -> None:
+    """Group the database's nodes into fleets, and say which matter most."""
+
+
+def _summary_json(summary: FleetSummary) -> dict[str, object]:
+    """Render one fleet's counts, without its name."""
+    return {
+        "active": summary.active,
+        "archived": summary.archived,
+        "watch_set": {level.value: count for level, count in summary.watch_set.items()},
+    }
+
+
+@fleet.command(name="list")
+@click.option(
+    "--json", "json_output", is_flag=True, default=False, help="Emit JSON instead of a table."
+)
+@pass_cli
+@handle_cli_errors
+def fleet_list(ctx: CliContext, *, json_output: bool) -> None:
+    """List the fleets the database names, with how many nodes each has.
+
+    A fleet exists as soon as a node's row names it. The Watch column
+    counts the active nodes that carry a watch value themselves.
+
+    Args:
+        ctx: The shared CLI context, injected by :data:`~meshprovision.
+            cli.common.pass_cli`.
+        json_output: Whether to emit JSON, from ``--json``.
+    """
+    with ctx.open_database() as db:
+        no_fleet, *fleets = summarize_fleets(db.nodes.all())
+
+    if json_output:
+        echo_json(
+            {
+                "fleets": [{"fleet": entry.fleet, **_summary_json(entry)} for entry in fleets],
+                "no_fleet": _summary_json(no_fleet),
+            }
+        )
+        return
+
+    has_loose_nodes = bool(no_fleet.active or no_fleet.archived)
+    if not fleets and not has_loose_nodes:
+        ctx.info("No nodes found.")
+        ctx.require_report_written()
+        return
+
+    table = Table(box=box.SIMPLE_HEAVY, header_style="bold")
+    table.add_column("Fleet")
+    table.add_column("Active", justify="right")
+    table.add_column("Archived", justify="right")
+    table.add_column("Watch")
+    for entry in (*fleets, *((no_fleet,) if has_loose_nodes else ())):
+        counts = [f"{count} {level}" for level, count in entry.watch_set.items() if count]
+        table.add_row(
+            terminal_safe(entry.fleet) or "(none)",
+            str(entry.active),
+            str(entry.archived),
+            ", ".join(counts) or "-",
+        )
+    ctx.err.print(table, markup=False, highlight=False)
+    ctx.require_report_written()
+
+
+@fleet.command(name="add")
+@click.argument("node_id", metavar="NODE", callback=_new_node_callback)
+@click.option(
+    "--fleet",
+    "fleet_name",
+    metavar="NAME",
+    required=True,
+    callback=_fleet_callback,
+    help="The fleet the node belongs to.",
+)
+@click.option(
+    "--short-name",
+    default="",
+    callback=_name_callback,
+    help=f"The node's short name, at most {SHORT_NAME_MAX_BYTES} bytes.",
+)
+@click.option(
+    "--long-name",
+    default="",
+    callback=_name_callback,
+    help=f"The node's long name, at most {LONG_NAME_MAX_BYTES} bytes.",
+)
+@_watch_option
+@_yes_option
+@discard_extra_content_option
+@_json_option
+@pass_cli
+@handle_cli_errors
+def fleet_add(
+    ctx: CliContext,
+    *,
+    node_id: NodeId,
+    fleet_name: str,
+    short_name: str,
+    long_name: str,
+    watch: str | None,
+    yes: bool,
+    discard_extra_content: bool,
+    json_output: bool,
+) -> None:
+    """Add a node you cannot connect to, such as a friend's.
+
+    Creates an observed row, so mesh provision leaves the node alone
+    unless run with --enroll. From then on it is an active node like any
+    other, and mesh status, mesh health and mesh network report it too.
+    For a node you can connect to, use mesh adopt, which reads its facts.
+
+    Args:
+        ctx: The shared CLI context, injected by :data:`~meshprovision.
+            cli.common.pass_cli`.
+        node_id: The node to add.
+        fleet_name: Its fleet, from ``--fleet``.
+        short_name: Its short name, from ``--short-name``.
+        long_name: Its long name, from ``--long-name``.
+        watch: Its watch value, from ``--watch``.
+        yes: Whether to assume yes to the confirmation, from ``-y``/``--yes``.
+        discard_extra_content: Whether to save over content mesh does not
+            keep, from ``--discard-extra-content``.
+        json_output: Whether to emit JSON, from ``--json``.
+
+    Raises:
+        DuplicateNodeError: If the node already has a row (exit code 4).
+        click.Abort: If the operator declines the confirmation prompt.
+    """
+    ctx = ctx.with_assume_yes(yes)
+    with ctx.open_database(for_write=True, discard_extra_content=discard_extra_content) as db:
+        refuse_existing_node(db.nodes, node_id, fleet=fleet_name)
+        question = f"Add {node_id.display} to fleet {fleet_name}, as an observed node?"
+        if not ctx.confirm(question, default=False):
+            raise click.Abort()
+        record = add_observed_node(
+            db.nodes,
+            node_id,
+            fleet=fleet_name,
+            watch=watch or "",
+            short_name=short_name,
+            long_name=long_name,
+        )
+        db.db.save()
+
+    ctx.success(f"Added {node_id.display} to fleet {fleet_name}.")
+    if json_output:
+        echo_json(
+            {
+                "node_id": record.node_id,
+                "short_name": record.short_name,
+                "long_name": record.long_name,
+                "management": record.management.value,
+                "fleet": record.fleet,
+                "watch": record.watch,
+                "discarded_extra_content": discarded_json(db.discarded),
+            }
+        )
+
+
+def _named(records: Iterable[NodeRecord]) -> str:
+    """List some nodes by id, for a message."""
+    return ", ".join(record.node.display for record in records)
+
+
+@fleet.command(name="set")
+@click.argument("node_ids", metavar="NODE...", nargs=-1, required=True, callback=node_ids_callback)
+@click.option(
+    "--fleet",
+    "fleet_name",
+    metavar="NAME",
+    default=None,
+    callback=_fleet_callback,
+    help="Move the nodes to this fleet.",
+)
+@click.option("--no-fleet", is_flag=True, default=False, help="Take the nodes out of their fleet.")
+@_watch_option
+@_yes_option
+@discard_extra_content_option
+@_json_option
+@pass_cli
+@handle_cli_errors
+def fleet_set(
+    ctx: CliContext,
+    *,
+    node_ids: tuple[NodeId, ...],
+    fleet_name: str | None,
+    no_fleet: bool,
+    watch: str | None,
+    yes: bool,
+    discard_extra_content: bool,
+    json_output: bool,
+) -> None:
+    """Set the fleet, the watch value, or both, of nodes in the database.
+
+    Nothing else on their rows changes but the time of the last update. If
+    one NODE is not in the database, or is archived, none is changed.
+
+    Args:
+        ctx: The shared CLI context, injected by :data:`~meshprovision.
+            cli.common.pass_cli`.
+        node_ids: The nodes to change.
+        fleet_name: Their new fleet, from ``--fleet``.
+        no_fleet: Whether to empty their fleet, from ``--no-fleet``.
+        watch: Their new watch value, from ``--watch``.
+        yes: Whether to assume yes to the confirmation, from ``-y``/``--yes``.
+        discard_extra_content: Whether to save over content mesh does not
+            keep, from ``--discard-extra-content``.
+        json_output: Whether to emit JSON, from ``--json``.
+
+    Raises:
+        click.UsageError: If no change is asked for, or ``--fleet`` and
+            ``--no-fleet`` both are.
+        NodeNotFoundError: If a node has no row (exit code 3).
+        NodeArchivedError: If a node is archived (exit code 5).
+        click.Abort: If the operator declines the confirmation prompt.
+    """
+    if fleet_name is not None and no_fleet:
+        raise click.UsageError("Pass either --fleet or --no-fleet, not both.")
+    if fleet_name is None and not no_fleet and watch is None:
+        raise click.UsageError("Nothing to set: pass --fleet, --no-fleet or --watch.")
+    new_fleet = "" if no_fleet else fleet_name
+    what = ", ".join(
+        [
+            *(["no fleet"] if no_fleet else []),
+            *([f"fleet {fleet_name}"] if fleet_name is not None else []),
+            *([f"watch {watch}"] if watch is not None else []),
+        ]
+    )
+    ctx = ctx.with_assume_yes(yes)
+    with ctx.open_database(for_write=True, discard_extra_content=discard_extra_content) as db:
+        changes = plan_changes(db.nodes, node_ids, fleet=new_fleet, watch=watch)
+        changed = [change.after for change in changes if change.changed]
+        if changed:
+            if not ctx.confirm(f"Set {what} on {_named(changed)}?", default=False):
+                raise click.Abort()
+            apply_changes(db.nodes, changes)
+            db.db.save()
+
+    unchanged = [change.after for change in changes if not change.changed]
+    if changed:
+        ctx.success(f"Set {what} on {_named(changed)}.")
+    if unchanged:
+        ending = "." if changed else "; nothing to do."
+        ctx.info(f"Already so: {_named(unchanged)}{ending}")
+    if json_output:
+        echo_json(
+            {
+                "nodes": [
+                    {
+                        "node_id": change.after.node_id,
+                        "fleet": change.after.fleet,
+                        "watch": change.after.watch,
+                        "changed": change.changed,
+                    }
+                    for change in changes
+                ],
+                "discarded_extra_content": discarded_json(db.discarded),
+            }
+        )
