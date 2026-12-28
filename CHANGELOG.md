@@ -9,6 +9,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- `mesh dm import`, `show` and `fixture`: keep the replies a node on the
+  nightly fork gives to the admin commands `!ver`, `!ota`, `!directs` and
+  `!help`, pasted from the phone app (see `docs/commands.md`, `mesh dm`). mesh
+  reads the four formats captured so far and always keeps the raw text; a line
+  or a reply it does not know is shown as such, not guessed at and no error.
+  `import --record` writes the firmware version, build and bootloader version
+  of a recognised `ver` reply to the node's row, after asking. `fixture`
+  writes a copy with node ids and known names replaced, to read before
+  sharing. Offline: mesh sends and receives no message.
 - `mesh ota inspect FILE`: check a signed LoRaOTA seed package (the
   `...-ota-seed.zip` of the nightly fork's site) before spending airtime on
   it (see `docs/commands.md`, `mesh ota`). It verifies the package's checksums

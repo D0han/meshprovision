@@ -124,7 +124,7 @@ covered in [Installation](docs/installation.md).
 
 ## Command cheat sheet
 
-One console script, `mesh`, with thirteen subcommands/subcommand groups.
+One console script, `mesh`, with fourteen subcommands/subcommand groups.
 **Global options go before the subcommand** — `mesh --no-cache status
 --json`, not `mesh status --no-cache`. Every command supports `-h`/`--help`.
 
@@ -142,6 +142,7 @@ One console script, `mesh`, with thirteen subcommands/subcommand groups.
 | `mesh db` | Database integrity/backup: `verify`, `backup`, `restore`, `list`, `forget`, `renumber` (alone: list the nodes firmware 2.8 gave a new id; `renumber OLD`: move one). |
 | `mesh fleet` | Group nodes into fleets: `list`, `add` (a node you cannot connect to, such as a friend's), `set` (fleet and watch level), `firmware` (what each node runs, and which are behind the newest nightly fork version in the database or the one you give). Database only. |
 | `mesh ota` | `inspect`: check a signed LoRaOTA seed package, and which of your admin keys signed it. Offline; flashes nothing. |
+| `mesh dm` | Replies of a node on the nightly fork to admin commands you sent it from the phone app: `import` (store one, `--record` its version and build), `show`, `fixture` (a copy without ids and known names). Offline; sends nothing. |
 | `mesh template` | `validate` the template file and the fleets beside it — no database or device needed. |
 
 The five commands you'll actually type most often:

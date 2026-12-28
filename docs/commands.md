@@ -2,7 +2,7 @@
 
 Part of the meshprovision docs — see the [README](../README.md).
 
-The toolkit installs **one** console script, `mesh`, with thirteen
+The toolkit installs **one** console script, `mesh`, with fourteen
 subcommands/subcommand groups. **Global options go before the
 subcommand** — for example `mesh --no-cache status --json`, not
 `mesh status --no-cache`. Every command and subcommand supports
@@ -13,13 +13,14 @@ documents, the `mesh status`, `mesh health` and `mesh network` reports,
 the `mesh remote diff --dry-run` report, `--dry-run` change lines and the
 `mesh db backup --list` listing. Logging, prompts, warnings and errors go
 to STDERR, and so does the human-readable result of `mesh init`, `mesh db list`, `mesh fleet list`,
-`mesh fleet firmware`, `mesh ota inspect`, `mesh admin list`, `mesh db verify`
+`mesh fleet firmware`, `mesh ota inspect`, `mesh dm show`, `mesh dm fixture`,
+`mesh admin list`, `mesh db verify`
 and `mesh template validate` (with `--json`, their document goes to
 STDOUT). So `mesh status --json | jq .` never needs filtering. A STDERR
 that closes mid-run (`mesh provision --yes 2>&1 | head`) never stops a
 write in progress: its remaining messages are dropped and the run, device
 writes and database save included, finishes. Two things still fail: a
-command whose result is printed on STDERR (the eight above, `mesh adopt
+command whose result is printed on STDERR (the ten above, `mesh adopt
 --dry-run` and `mesh peers` without `--apply`) exits `1` when it could not
 print it, and a confirmation, prompt or choice refuses with exit code `5`,
 as `--non-interactive` does, since nobody can see it. A STDOUT that cannot
@@ -2587,6 +2588,91 @@ is followed; anything but a regular file is refused.
 `0` also needs `nodes` not to be empty), `signer_refs`, `signer_fingerprint` (`null` when no
 recorded key signed it) and `nodes` (the active nodes that list the key, each `node_id`, `short_name`).
 
+## `mesh dm`
+
+```bash
+mesh dm import deadbe01 ver reply.txt
+mesh dm import deadbe01 directs -                    # paste, then Ctrl-D
+mesh dm import deadbe01 ver reply.txt --record       # also update the node's row
+mesh dm show deadbe01
+mesh dm fixture deadbe01-20261228T200000Z --out ver.json
+```
+
+A node running the nightly fork answers admin commands sent to it as a private
+message: `!ver`, `!ota`, `!directs`, `!help`. These commands keep such answers
+and read them. They are offline: **mesh sends nothing and receives nothing**.
+You ask in the phone app, from an account whose key is one of the node's admin
+keys, and paste what comes back.
+
+**`import NODE COMMAND FILE`** stores a reply. `NODE` is the node that sent it
+(mesh cannot check that: the text does not say; it need not be in the
+database), `COMMAND` is `ver`, `help`, `ota` or `directs`, with or without its
+`!`, and `FILE` holds the text, or is `-` for STDIN. Put the messages of one
+reply in one file, in any order, and leave out what the app adds, such as
+names and times. At most 16 KiB. With `--json` it prints `id`, `node_id`,
+`command`, `parsed`, `recorded` (the facts `--record` found, else `null`),
+`changed` (the columns it changed) and `discarded_extra_content`.
+
+**What mesh reads out of it.** The formats are documented nowhere and may
+change with any build, so mesh knows only those that were really captured, each
+under an id:
+
+| Parser | Fields |
+|---|---|
+| `ver/1` | `firmware_version`, `commit`, `build_env`, `bootloader_version`, `bootloader_address`, `softdevice_fwid`, `softdevice_version`, `uptime_minutes`, `reset_reason` (as the node words it) and the `ota_` fields below |
+| `ota/1` | `ota_state` (only `installed` is known), `ota_version`, `ota_done` and `ota_total` (the two numbers of `277/277`), `seed_duty_percent` |
+| `directs/1` | `neighbors` (each `node_id`, `short_name`, `snr`, `age` as written, such as `12h`), `neighbor_count` (as the node states it), `pages`, `pages_received`, and `complete`: every page is there, with as many neighbours as stated |
+| `help/1` | `commands`, without their arguments |
+
+All were seen on version `2.8.4.2612262108`. A field the reply does not have is
+missing. A line of any other form is listed under `unparsed`, never guessed at,
+and a reply of an unknown format has `parser` `null` and all its lines there.
+That is a normal result with exit code `0`; the text is stored all the same.
+Two replies to the same command in one file are not read either, as mesh cannot
+tell which one holds.
+
+**`--record`** also writes `firmware_version`, `build_env` and
+`bootloader_version` to the node's row, for a `ver` reply that `ver/1` read. It
+shows what changes and asks first (`-y` skips the question; needed when the
+text comes from STDIN). A fact the reply does not state leaves its cell as it
+is, and no other cell changes, `last_updated_ts` included. The reply is stored
+before the database is opened, so it is kept also when recording fails. If the
+format is not known, nothing is recorded, STDERR says so and `recorded` is
+`null`; the exit code is `0`. mesh cannot tell how old a pasted reply is: an old
+one puts old facts in the row.
+
+**`show NODE`** prints the stored replies of a node, the oldest first: the id,
+the text as it came (control characters escaped) and what mesh reads out of it
+now, so a newer mesh may read more out of an old reply. `--json` prints
+`node_id`, `replies` (each `id`, `command`, `stored_at`, `parts`: the raw text,
+and `parsed`: `parser`, `fields`, `unparsed`) and `unusable`, the number of
+damaged files left out.
+
+**`fixture ID --out FILE`** writes a copy to share, for example with a bug
+report: a JSON file with `command`, `parser` and `parts`. Node ids become
+`deadbe01` (the node that replied), `deadbe02` and so on, the same one
+everywhere, also where the decimal number or the last four digits stand. Names
+in the database, archived nodes included, and the names in a neighbour list
+become `N01`, `N02` and so on. **Read the result before you share it**: a name
+the database does not have, a place or a message stays. So does a name of only
+digits outside a neighbour list. `FILE` is created owner-only; an existing one
+is never replaced.
+
+The replies are in `dm/replies/` in the [cache
+directory](configuration.md#environment-variables), one owner-only file each:
+the newest 50 of a node and 1000 in all. They stay under the id you gave;
+`mesh db renumber` does not move them, and `mesh dm show OLD` still shows them.
+
+| Exit code | When |
+|---|---|
+| `0` | Stored, shown or written, whether or not the format is known |
+| `1` | The result could not be written to STDERR or STDOUT |
+| `2` | `FILE` cannot be read, or is empty or too long; no reply has that `ID`; `--out` exists or cannot be created; the cache directory is not safe to use; a usage error, such as `--record` for another command than `ver` |
+| `3` | The reply could not be stored; with `--record`, the node is not in the database |
+| `4` | `--record` or `fixture`: the database is missing, locked or cannot be read or written |
+| `5` | `--record`: the node is archived, or nobody can answer the question |
+| `130` | You declined to record; the reply is stored |
+
 ## `mesh template`
 
 ```bash
@@ -2855,8 +2941,8 @@ document, in ASCII. A UTF-8 STDOUT is unaffected.
 (From `meshprovision.errors.ExitCode`.)
 
 Answering no when `mesh provision`, `mesh adopt`, `mesh db forget`, `mesh
-db renumber`, `mesh db restore`, `mesh fleet add` or `mesh fleet set` asks to confirm prints `Aborted.` and
-exits 130 as well, with nothing changed.
+db renumber`, `mesh db restore`, `mesh fleet add`, `mesh fleet set` or `mesh dm import --record` asks to confirm prints `Aborted.` and
+exits 130 as well, with nothing changed in the database.
 
 Exit code 130 (`INTERRUPTED`) also covers SIGTERM (`kill`) and SIGHUP (a
 dropped SSH session) while `mesh provision`, `mesh admin bootstrap` or
@@ -2871,7 +2957,7 @@ short. Under `nohup`, SIGHUP stays ignored.
 Exit code 2 (`CONFIG`) also covers command-line usage errors, which
 click reports with a `Usage:` line: an unknown option, a missing
 argument, or a node id that does not parse (`mesh status --node`,
-`mesh adopt --node-id`, `mesh db forget`, `mesh db renumber`, `mesh fleet add`, `mesh fleet set`). It also covers `mesh remote diff` without `--dry-run`, which stops before reading anything.
+`mesh adopt --node-id`, `mesh db forget`, `mesh db renumber`, `mesh fleet add`, `mesh fleet set`, `mesh dm`). It also covers `mesh remote diff` without `--dry-run`, which stops before reading anything.
 
 Exit code 6 (`CRYPTO`) is also what `mesh ota inspect` ends with unless a key
 in the `Keys` sheet signed the package and an active node lists it as an admin
@@ -2886,7 +2972,7 @@ itself — both share exit code 4, since the message text is the intended
 disambiguation channel between them, not the exit code.
 
 Exit code 3 (`DATASOURCE`) also covers a node id that is not in the
-database for `mesh db forget`, `mesh db renumber` and `mesh fleet set` (`NodeNotFoundError`),
+database for `mesh db forget`, `mesh db renumber`, `mesh fleet set` and `mesh dm import --record` (`NodeNotFoundError`),
 not exit code 4: the database was read fine, the node is not in it.
 
 Exit code 5 (`PROVISIONING`) also covers `NonInteractiveError`: a run
