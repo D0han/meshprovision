@@ -13,13 +13,13 @@ documents, the `mesh status`, `mesh health` and `mesh network` reports,
 the `mesh remote diff --dry-run` report, `--dry-run` change lines and the
 `mesh db backup --list` listing. Logging, prompts, warnings and errors go
 to STDERR, and so does the human-readable result of `mesh init`, `mesh db list`, `mesh fleet list`,
-`mesh admin list`, `mesh db verify`
+`mesh fleet firmware`, `mesh admin list`, `mesh db verify`
 and `mesh template validate` (with `--json`, their document goes to
 STDOUT). So `mesh status --json | jq .` never needs filtering. A STDERR
 that closes mid-run (`mesh provision --yes 2>&1 | head`) never stops a
 write in progress: its remaining messages are dropped and the run, device
 writes and database save included, finishes. Two things still fail: a
-command whose result is printed on STDERR (the six above, `mesh adopt
+command whose result is printed on STDERR (the seven above, `mesh adopt
 --dry-run` and `mesh peers` without `--apply`) exits `1` when it could not
 print it, and a confirmation, prompt or choice refuses with exit code `5`,
 as `--non-interactive` does, since nobody can see it. A STDOUT that cannot
@@ -2396,6 +2396,8 @@ mesh fleet set deadbe01 deadbe02 --fleet hilltops
 mesh fleet set deadbe01 --watch critical
 mesh fleet set deadbe02 --no-fleet
 mesh fleet set deadbe01 --no-watch      # its fleet's default again
+mesh fleet firmware
+mesh fleet firmware --fleet hilltops --latest 2.8.4.2612262108
 ```
 
 A fleet is a name that groups nodes: the ones on hilltops, the ones you
@@ -2404,8 +2406,8 @@ soon as one row names it or a `fleets.yaml` (below) defines it. A node is in
 one fleet or none. The `watch` cell
 says how closely that one node is watched. Both are cells you may also edit
 in LibreOffice (see [the Nodes sheet](database.md#nodes-sheet)). The
-commands use only the database, and `list` also the `fleets.yaml`: no
-device, no network.
+commands use only the database, and `list` and `firmware` also the
+`fleets.yaml`: no device, no network.
 
 What a fleet is (whether mesh manages its nodes, who names them, their
 default watch level, which template settings differ) goes in an optional
@@ -2419,6 +2421,8 @@ node's fleet, judge the node by that fleet's settings and take `--fleet` (see
 | Option | Meaning |
 |---|---|
 | `--fleet NAME` (`add`, `set`) | The fleet: letters a-z, digits and dashes, at most 32 characters, not starting with a dash; capitals are read as lower case. Required for `add` |
+| `--fleet NAME` (`firmware`) | Report on the active nodes of this fleet only (repeatable). An unknown name is refused with exit code `2`, naming the known fleets |
+| `--latest VERSION` (`firmware`) | The fork version to compare with, such as `2.8.4.2612262108`; anything else, an upstream version too, is refused with exit code `2`. Default: the newest one in the database. See [Firmware report](#firmware-report) |
 | `--no-fleet` (`set`) | Take the nodes out of their fleet; not together with `--fleet` |
 | `--watch` (`add`, `set`) | `critical`, `normal` or `quiet`. See [Watch levels](#watch-levels); an empty cell means the fleet's default |
 | `--no-watch` (`set`) | Empty the nodes' `watch` cell; not together with `--watch` |
@@ -2434,6 +2438,8 @@ node's fleet, judge the node by that fleet's settings and take `--fleet` (see
   that have no node, says for each whether it is managed, where its names
   come from and its default watch level, and names the fleets the file does
   not define. A `fleets.yaml` that is not valid fails it with exit code `2`.
+- `firmware` shows what each active node runs and which ones are behind: see
+  [Firmware report](#firmware-report).
 - `add` creates a row for a node you cannot connect to. The row is
   `observed`, so `mesh provision` leaves the node alone unless run with
   `--enroll`; role, region and everything else you did not give stay empty,
@@ -2463,6 +2469,40 @@ With `--json`, each prints one document:
 | `list` | `fleets_path` (`null` without a `fleets.yaml`), `fleets` (each `fleet`, `managed`, `names` (`pattern`, `manual`, or `null` when not managed), `watch` (the fleet's default), `active`, `archived`, `watch_set`: the count of `critical`, `normal` and `quiet`), `no_fleet` (only the last three). `managed`, `names` and `watch` are all `null` for a fleet the file does not define |
 | `add` | `node_id`, `short_name`, `long_name`, `management`, `fleet`, `watch`, `discarded_extra_content` |
 | `set` | `nodes` (each `node_id`, `fleet`, `watch`, `changed`), `discarded_extra_content` |
+| `firmware` | `latest_version`, `latest_source` (`option` or `database`; both `null` when no fork version is known), `nodes` (each `node_id`, `short_name`, `long_name`, `fleet`, `build_env`, `firmware_version`, `origin` (`fork`, `upstream` or `unknown`), `bootloader_version`, `lora_ota` (`node`, `hub`, `none` or `unknown`), `behind` (`true`, `false`, or `null` for no verdict); other text that is not recorded is `""`) |
+
+### Firmware report
+
+`mesh fleet firmware` lists the build, version, bootloader and LoRaOTA
+support (see **Firmware build** under [Device facts](#device-facts)) of every
+active node, and which nodes are behind. It reads the database only: a
+version is the one `mesh provision` or `mesh adopt` last read from the
+device, or that you typed in, so a node flashed since then shows its old one.
+
+- A version of the nightly fork is `X.Y.Z` and ten digits, the UTC date and
+  time (`yyMMddHHmm`) of the commit it was built from: `2.8.4.2612262108`.
+  A node is behind when that number is lower than the latest version's.
+- An upstream version ends in a commit hash (`2.8.4.9634bd4`), which does not
+  tell its age. It is shown as `upstream` and never compared with a fork one.
+- Any other text, an empty cell and a bare `2.8.4` (which may be either one,
+  cut short) are `unknown`, and not compared either.
+
+The latest version is `--latest`, else the newest fork version of any active
+node in the database, also one that `--fleet` leaves out. That one is only
+the newest *you* have: when every node runs the same old build, none is
+behind. A node that runs a newer version than `--latest` is not behind, and is
+named in a warning, as the version given is then probably mistyped or out of
+date.
+
+mesh never contacts the fork's site. To find the latest version, open
+<https://nightly.format.ovh/> (a third-party, unofficial site, which may
+change) and find your board: the name of a file you download, and the address
+of its link, hold the whole version (`firmware-BUILD-2.8.4.2612262108.uf2`).
+The top of the page gives only `2.8.4` and the time of the latest commit, and
+that commit may not be built yet for your board, or its build may have failed.
+
+The exit code is `0` whatever the report says; `1` when it could not be
+written.
 
 ### Watch levels
 

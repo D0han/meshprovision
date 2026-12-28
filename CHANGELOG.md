@@ -9,6 +9,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- `mesh fleet firmware`: each active node's build, firmware version (the
+  nightly fork's or upstream), bootloader and LoRaOTA support, and whether it
+  is behind (see `docs/commands.md`, Firmware report). Only fork versions are
+  compared, by the date and time they end in, with `--latest VERSION` or else
+  the newest one in the database. `--fleet NAME` (repeatable) limits the
+  report; `--json` prints it as a document. Database only: it contacts no
+  node and no website, and exits 0 also when nodes are behind.
 - Watch levels take effect (see `docs/commands.md`, Watch levels). A node's
   level is its `watch` cell, else its fleet's `watch` in `fleets.yaml`, else
   `normal`. `critical`: `mesh status` also exits 7 while the node is only
