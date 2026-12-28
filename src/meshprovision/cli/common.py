@@ -798,8 +798,8 @@ class CliContext:
         """Fail a command whose human-readable result went to a closed STDERR.
 
         ``mesh db list``, ``mesh fleet list``, ``mesh fleet firmware``, ``mesh
-        admin list``, ``mesh db verify``, ``mesh template validate`` and ``mesh
-        init`` print their result there, not on STDOUT; dropping it like a
+        ota inspect``, ``mesh admin list``, ``mesh db verify``, ``mesh template
+        validate`` and ``mesh init`` print their result there, not on STDOUT; dropping it like a
         progress line would exit 0 having reported nothing.
 
         Raises:

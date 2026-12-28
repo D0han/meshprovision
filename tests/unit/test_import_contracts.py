@@ -52,6 +52,7 @@ CLI_COMMAND_MODULES: Final[frozenset[str]] = frozenset(
         "init_cmd",
         "main",
         "network",
+        "ota",
         "peers",
         "provision",
         "remote",
@@ -147,6 +148,20 @@ provisioning or database-write module, by its own imports (what ``cli.common`` o
 template loader load transitively is not covered; the e2e tests check at run time that no
 device connection and no socket is opened)."""
 
+_OTA_CLI_FORBIDDEN: Final[tuple[str, ...]] = (
+    "meshtastic",
+    "serial",
+    "bleak",
+    "socket",
+    "httpx",
+    "subprocess",
+    "meshprovision.provisioning",
+    "meshprovision.cache",
+    "meshprovision.datasources",
+    "meshprovision.cli.transport",
+)
+"""``mesh ota`` reads a file and the database: it contacts no node and no website."""
+
 FORBIDDEN_IMPORTS: Final[tuple[tuple[str, tuple[str, ...]], ...]] = (
     ("errors.py", ("meshprovision",)),
     ("provisioning/plan.py", _PURE_PLAN_FORBIDDEN),
@@ -165,6 +180,11 @@ FORBIDDEN_IMPORTS: Final[tuple[tuple[str, tuple[str, ...]], ...]] = (
     ("fleet_firmware.py", ("meshprovision.cli", "meshprovision.config")),
     ("lora_ota.py", ("meshprovision",)),
     ("lora_radio.py", ("meshprovision",)),
+    (
+        "ota_package.py",
+        ("meshtastic", "httpx", "meshprovision.cli", "meshprovision.db", "meshprovision.config"),
+    ),
+    ("cli/ota.py", _OTA_CLI_FORBIDDEN),
     ("provisioning/discovery.py", ("meshtastic", "meshprovision.provisioning.connection")),
     ("config/settings.py", ("meshprovision.config.template",)),
     ("config/fleets.py", ("meshprovision.db", "meshprovision.provisioning", "meshprovision.cli")),
@@ -253,6 +273,10 @@ STDLIB_ONLY: Final[tuple[str, ...]] = (
 STDLIB_PLUS: Final[tuple[tuple[str, tuple[str, ...]], ...]] = (
     ("name_pattern.py", ("meshprovision.errors",)),
     ("crypto/redact.py", ("meshprovision.termsafe",)),
+    (
+        "crypto/xeddsa.py",
+        ("cryptography", "meshprovision.crypto.keys", "meshprovision.crypto.weakkeys"),
+    ),
     ("config/env_trust.py", ("meshprovision.errors",)),
     ("remote/budget.py", ("meshprovision.lora_regions",)),
     (

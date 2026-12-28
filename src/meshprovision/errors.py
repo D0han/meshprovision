@@ -73,6 +73,7 @@ __all__ = [
     "NodeNotFoundError",
     "NodeRenumberedError",
     "NonInteractiveError",
+    "OtaPackageError",
     "PlanConflictError",
     "ProvisioningError",
     "RateLimitCoolingDownError",
@@ -312,6 +313,14 @@ class BackupParseError(ConfigError):
         """
         super().__init__(message, hint=hint)
         self.source = source
+
+
+class OtaPackageError(ConfigError):
+    """A file given to ``mesh ota inspect`` is not a usable LoRaOTA seed package.
+
+    Covers an unreadable path, a file that is no such package, and a
+    package whose checksums do not match its content.
+    """
 
 
 class NamePatternError(TemplateValidationError):
