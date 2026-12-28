@@ -431,7 +431,8 @@ def _recompute_lora_ota(row: Mapping[str, str]) -> str:
         The :class:`~meshprovision.lora_ota.LoraOta` value, or ``""`` when
         ``build_env`` is empty.
     """
-    return lora_ota_support(row.get("build_env", "")) or ""
+    support = lora_ota_support(row.get("build_env", ""))
+    return "" if support is None else support.value
 
 
 # ---------------------------------------------------------------------------

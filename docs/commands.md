@@ -499,8 +499,9 @@ before the plan), and `plan`: `node_id`, `state`, `is_new`, `name_change`
 `sections`, `key_plan`, `lockdown` (`enable`, `reason`, `gates`),
 `warnings`, `ble_pin_set`, `device_id` (the hardware id, `null` when
 unknown), `build_env`, `bootloader_version` and `lora_ota` (the firmware
-build, each `null` when the device did not report it) and `region_table_differences` (one entry per region the
-device's own table lists differently, `[]` when none; see
+build, each `null` when the device did not report it) and
+`region_table_differences` (one entry per region the device's own table
+lists differently, `[]` when none; see
 [Device facts](#device-facts)). Each of `sections` has `section`, `kind`,
 `reboots_device` (whether that section's own write reboots the device
 outside a settings transaction: `security` always, `lora` on firmware

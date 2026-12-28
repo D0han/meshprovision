@@ -2677,3 +2677,4 @@ def test_a_typed_lora_ota_cell_is_replaced_with_a_warning_never_a_load_failure(
     assert [(w.column, w.cached, w.recomputed) for w in db.warnings] == [
         ("lora_ota", typed, expected)
     ]
+    assert f"recomputed value {expected!r};" in db.warnings[0].message()
