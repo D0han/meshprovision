@@ -25,7 +25,7 @@ _SINCE = datetime(2026, 10, 20, 6, 48, 30, tzinfo=UTC).timestamp()
 _ROWS = [{"Time": "2026-10-20T08:50:00", "Gateway": "bbad0594", "Data": "AAAA"}]
 _NODES = [
     {"NodeId": "c464e761", "ShortName": "FCM6", "Role": 2, "LastSeen": "2026-10-20T08:50:00"},
-    {"NodeId": "250643bc", "ShortName": "D0h3", "Role": 1},
+    {"NodeId": "5a5a5a01", "ShortName": "Nod3", "Role": 1},
     {"ShortName": "no id"},
     "not an object",
 ]
@@ -149,7 +149,7 @@ def test_nodes_are_parsed_and_records_without_an_id_left_out(tmp_path: Path) -> 
 
     assert [(n.node_id, n.short_name, n.role, n.region_queried) for n in nodes] == [
         (NodeId.from_hex("c464e761"), "FCM6", "ROUTER", "Zachód"),
-        (NodeId.from_hex("250643bc"), "D0h3", "CLIENT_MUTE", "Zachód"),
+        (NodeId.from_hex("5a5a5a01"), "Nod3", "CLIENT_MUTE", "Zachód"),
     ]
     assert nodes[0].last_seen == datetime(2026, 10, 20, 6, 50, tzinfo=UTC)
 
