@@ -53,7 +53,7 @@ from meshprovision.status.report import SourceFailure, StatusReport
 
 pytestmark = pytest.mark.unit
 
-_A = NodeId.from_hex("ab446357")
+_A = NodeId.from_hex("ab1a2b57")
 _B = NodeId.from_hex("979ed146")
 _NOW = datetime(2026, 10, 20, 20, 0, tzinfo=UTC)
 _H = int(_NOW.timestamp()) - HOUR_SECONDS
@@ -221,7 +221,7 @@ def test_a_last_seen_in_the_future_does_not_hide_a_silent_node() -> None:
 
 
 def _settings(tmp_path: Path, db: Path) -> Settings:
-    return Settings(db_path=db, cache_dir=tmp_path / "cache", contact="d0hanzibi+t@gmail.com")
+    return Settings(db_path=db, cache_dir=tmp_path / "cache", contact="me+t@gmail.com")
 
 
 def test_without_fetching_the_whole_fleet_counts_and_nothing_is_asked(
@@ -245,9 +245,7 @@ def test_without_fetching_the_whole_fleet_counts_and_nothing_is_asked(
     HistoryStore(settings.cache_dir / HISTORY_DIRNAME).update(
         _B, lambda _old: NodeHistory(node=_B, hours=(sole,))
     )
-    client = CachedHTTPClient(
-        cache_dir=settings.cache_dir, user_agent="mp/1 (+d0hanzibi+t@gmail.com)"
-    )
+    client = CachedHTTPClient(cache_dir=settings.cache_dir, user_agent="mp/1 (+me+t@gmail.com)")
     with respx.mock:
         respx.get("https://example.invalid/").mock(return_value=httpx.Response(200, json=[]))
         client.get("https://example.invalid/")
@@ -567,9 +565,7 @@ def test_run_health_without_fetching_carries_a_key_summary(tmp_path: Path, empty
         backup=False,
     )
     settings = _settings(tmp_path, empty_ods)
-    client = CachedHTTPClient(
-        cache_dir=settings.cache_dir, user_agent="mp/1 (+d0hanzibi+t@gmail.com)"
-    )
+    client = CachedHTTPClient(cache_dir=settings.cache_dir, user_agent="mp/1 (+me+t@gmail.com)")
 
     report = run_health(settings, HealthOptions(fetch=False, node_ids=(_A,)), client=client)
 
@@ -596,9 +592,7 @@ def test_the_key_summary_covers_every_active_node_at_the_current_time(
         backup=False,
     )
     settings = _settings(tmp_path, empty_ods)
-    client = CachedHTTPClient(
-        cache_dir=settings.cache_dir, user_agent="mp/1 (+d0hanzibi+t@gmail.com)"
-    )
+    client = CachedHTTPClient(cache_dir=settings.cache_dir, user_agent="mp/1 (+me+t@gmail.com)")
     calls: list[dict[str, object]] = []
 
     def spy(_settings: Settings, **kwargs: object) -> tuple[None, tuple[str, ...]]:

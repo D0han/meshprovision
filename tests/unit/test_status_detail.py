@@ -32,7 +32,7 @@ from tests.unit.test_health_refresh import _Packets
 
 pytestmark = pytest.mark.unit
 
-_A = NodeId.from_hex("ab446357")
+_A = NodeId.from_hex("ab1a2b57")
 _B = NodeId.from_hex("979ed146")
 _NOW = datetime(2026, 10, 20, 20, 0, tzinfo=UTC)
 
@@ -61,7 +61,7 @@ def test_brief_keeps_the_essential_columns_in_order() -> None:
         "Seen By\n1d/7d/30d",
         "Uptime",
     ]
-    assert _cells(table, 0) == ["!ab446357", "A", "unknown", "never", "-", "-", "-"]
+    assert _cells(table, 0) == ["!ab1a2b57", "A", "unknown", "never", "-", "-", "-"]
     assert set(_headers(table)) == render.BRIEF_COLUMNS
 
 
@@ -162,7 +162,7 @@ def test_status_columns_show_the_verdict_and_the_metrics() -> None:
     assert str(extra.caption).splitlines() == [
         "health over 7 d; history refreshed for 1 node(s), 2 request(s); 1 node(s) without "
         "lorastats data",
-        "!ab446357: slow down",
+        "!ab1a2b57: slow down",
     ]
 
 
@@ -196,9 +196,7 @@ def test_assess_status_refreshes_the_reported_nodes_without_gateway_checks(
     store = HistoryStore(tmp_path / "cache" / HISTORY_DIRNAME, clock=clock)
     packets = _Packets()
     refresher = HealthRefresher(store, packets, clock=clock)  # type: ignore[arg-type]
-    client = CachedHTTPClient(
-        cache_dir=tmp_path / "cache", user_agent="mp/1 (+d0hanzibi+t@gmail.com)"
-    )
+    client = CachedHTTPClient(cache_dir=tmp_path / "cache", user_agent="mp/1 (+me+t@gmail.com)")
     boot = _NOW - timedelta(hours=5)
     report = _report(
         MergedNode(node_id=_A, lorastats_region="PL", last_boot=boot), MergedNode(node_id=_B)

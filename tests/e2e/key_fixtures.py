@@ -44,7 +44,7 @@ def seed_region(env: dict[str, str], region: str = "PL", *, fetched_ago: float =
 
 def _seen(node: NodeId, digest: str, first: float, last: float, *, derived: bool) -> KeySeen:
     hours = tuple(range(floor_hour(first), floor_hour(last) + 1, HOUR_SECONDS))
-    return KeySeen(node.hex, digest, first, last, hours, short_name="D0h4", derived=derived)
+    return KeySeen(node.hex, digest, first, last, hours, short_name="Nod4", derived=derived)
 
 
 def seed_move(

@@ -47,9 +47,9 @@ class _Feed:
         if self.fail is not None:
             raise self.fail
         if self.keys:
-            port, payload = node_info(0xAB446357, bytes(range(1, 33)))
-            return [row(packet(0xAB446357, 7, port=port, payload=payload))]
-        return [row(packet(0xAB446357, 1))]
+            port, payload = node_info(0xAB1A2B57, bytes(range(1, 33)))
+            return [row(packet(0xAB1A2B57, 7, port=port, payload=payload))]
+        return [row(packet(0xAB1A2B57, 1))]
 
     def nodes(self, region: str) -> tuple[NodeObservation, ...]:
         self.calls.append(("nodes", region, None))

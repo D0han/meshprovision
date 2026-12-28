@@ -404,7 +404,7 @@ def parse_nodeinfo(text: str) -> NodeInfo | None:
     """Parse a node-info payload.
 
     Args:
-        text: The payload, for example ``"D0h5, D0h5 | FW+ https://x, ClientMute"``.
+        text: The payload, for example ``"Nod5, Nod5 | FW+ https://x, ClientMute"``.
 
     Returns:
         The names (the first part is the short name, the last the role,

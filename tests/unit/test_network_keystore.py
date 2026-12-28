@@ -20,7 +20,7 @@ pytestmark = pytest.mark.unit
 
 _DIGEST = "sha256:" + "ab" * 8
 _ENTRY = KeySeen(
-    "ab446357",
+    "ab1a2b57",
     _DIGEST,
     NOW - 7200,
     NOW - 60,
@@ -52,7 +52,7 @@ def test_sightings_are_written_as_digests_and_read_back(tmp_path: Path) -> None:
         "region": "PL",
         "keys": [
             [
-                "ab446357",
+                "ab1a2b57",
                 _DIGEST,
                 NOW - 7200,
                 NOW - 60,
@@ -71,7 +71,7 @@ def test_sightings_are_written_as_digests_and_read_back(tmp_path: Path) -> None:
 def test_an_update_merges_and_is_idempotent(tmp_path: Path) -> None:
     store = _store(tmp_path)
     store.update("PL", [_ENTRY])
-    later = KeySeen("ab446357", _DIGEST, NOW - 30, NOW - 10, (1792533600,), "New")
+    later = KeySeen("ab1a2b57", _DIGEST, NOW - 30, NOW - 10, (1792533600,), "New")
     other = KeySeen("11111111", _DIGEST, NOW, NOW, (1792533600,))
 
     store.update("PL", [later, other])
@@ -149,7 +149,7 @@ _GOOD = ["11111111", _DIGEST, NOW, NOW, [1792530000], None, None, None, False, N
 @pytest.mark.parametrize(
     ("index", "value"),
     [
-        pytest.param(0, "AB446357", id="uppercase-id"),
+        pytest.param(0, "AB1A2B57", id="uppercase-id"),
         pytest.param(1, "sha256:abcd", id="short-digest"),
         pytest.param(2, NOW + 1, id="first-after-last"),
         pytest.param(3, "now", id="last-not-a-number"),
@@ -215,12 +215,12 @@ def test_a_long_or_escape_laden_name_is_cut_never_dropped(tmp_path: Path) -> Non
 
 def test_a_sighting_with_a_hostile_name_survives_the_round_trip(tmp_path: Path) -> None:
     key = bytes(range(1, 33))
-    port, payload = node_info(0xAB446357, key, short_name="\x1b" * 17)
-    parsed = parse_raw([row(packet(0xAB446357, 7, port=port, payload=payload))], now=NOW)
+    port, payload = node_info(0xAB1A2B57, key, short_name="\x1b" * 17)
+    parsed = parse_raw([row(packet(0xAB1A2B57, 7, port=port, payload=payload))], now=NOW)
     store = _store(tmp_path)
 
     store.update("PL", observe(parsed.keys, frozenset()))
 
     (loaded,) = store.load("PL")
-    assert loaded.node == "ab446357"
+    assert loaded.node == "ab1a2b57"
     assert loaded.short_name == ("\\x1b" * 17)[:64]

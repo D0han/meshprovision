@@ -60,7 +60,7 @@ def test_a_status_table_text_cell_keeps_a_colon_code_on_the_default_console(
 ) -> None:
     monkeypatch.setenv("COLUMNS", "250")
     report: StatusReport = _report(
-        MergedNode(node_id=NodeId.from_hex("ab446357"), short_name=":ab:", long_name="x:cd:y")
+        MergedNode(node_id=NodeId.from_hex("ab1a2b57"), short_name=":ab:", long_name="x:cd:y")
     )
 
     render.render_console(report)

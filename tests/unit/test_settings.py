@@ -28,32 +28,30 @@ pytestmark = pytest.mark.unit
 
 def test_load_settings_from_env_file_alone(tmp_path: Path) -> None:
     env_file = tmp_path / ".env"
-    env_file.write_text(
-        "MESHPROVISION_CONTACT=d0hanzibi+me@gmail.com\nMESHPROVISION_LOG_LEVEL=DEBUG\n"
-    )
+    env_file.write_text("MESHPROVISION_CONTACT=me+me@gmail.com\nMESHPROVISION_LOG_LEVEL=DEBUG\n")
     settings = load_settings(env_file=env_file, environ={}, search_dotenv=False)
-    assert settings.contact == "d0hanzibi+me@gmail.com"
+    assert settings.contact == "me+me@gmail.com"
     assert settings.log_level == "DEBUG"
 
 
 def test_environ_overrides_env_file(tmp_path: Path) -> None:
     env_file = tmp_path / ".env"
-    env_file.write_text("MESHPROVISION_CONTACT=d0hanzibi+fromfile@gmail.com\n")
+    env_file.write_text("MESHPROVISION_CONTACT=me+fromfile@gmail.com\n")
     settings = load_settings(
-        env_file=env_file, environ={"MESHPROVISION_CONTACT": "d0hanzibi+fromenv@gmail.com"}
+        env_file=env_file, environ={"MESHPROVISION_CONTACT": "me+fromenv@gmail.com"}
     )
-    assert settings.contact == "d0hanzibi+fromenv@gmail.com"
+    assert settings.contact == "me+fromenv@gmail.com"
 
 
 def test_overrides_beat_both(tmp_path: Path) -> None:
     env_file = tmp_path / ".env"
-    env_file.write_text("MESHPROVISION_CONTACT=d0hanzibi+fromfile@gmail.com\n")
+    env_file.write_text("MESHPROVISION_CONTACT=me+fromfile@gmail.com\n")
     settings = load_settings(
         env_file=env_file,
-        environ={"MESHPROVISION_CONTACT": "d0hanzibi+fromenv@gmail.com"},
-        overrides={"contact": "d0hanzibi+fromoverride@gmail.com"},
+        environ={"MESHPROVISION_CONTACT": "me+fromenv@gmail.com"},
+        overrides={"contact": "me+fromoverride@gmail.com"},
     )
-    assert settings.contact == "d0hanzibi+fromoverride@gmail.com"
+    assert settings.contact == "me+fromoverride@gmail.com"
 
 
 def test_an_override_of_none_keeps_the_environments_value() -> None:
@@ -71,14 +69,14 @@ def test_spaces_around_an_environment_value_are_dropped() -> None:
         environ={
             "MESHPROVISION_DB_PATH": "fleet.ods ",
             "MESHPROVISION_TEMPLATE_PATH": " fleet.yaml",
-            "MESHPROVISION_CONTACT": " d0hanzibi+me@gmail.com ",
+            "MESHPROVISION_CONTACT": " me+me@gmail.com ",
         },
         search_dotenv=False,
     )
 
     assert settings.db_path == Path("fleet.ods")
     assert settings.template_path == Path("fleet.yaml")
-    assert settings.contact == "d0hanzibi+me@gmail.com"
+    assert settings.contact == "me+me@gmail.com"
 
 
 def test_a_log_level_given_directly_is_stripped_and_upper_cased() -> None:
@@ -93,7 +91,7 @@ def test_blank_value_treated_as_unset(tmp_path: Path) -> None:
 def test_os_environ_never_mutated(tmp_path: Path) -> None:
     snapshot = dict(os.environ)
     env_file = tmp_path / ".env"
-    env_file.write_text("MESHPROVISION_CONTACT=d0hanzibi+me@gmail.com\n")
+    env_file.write_text("MESHPROVISION_CONTACT=me+me@gmail.com\n")
     load_settings(env_file=env_file, environ={}, search_dotenv=False)
     assert os.environ == snapshot
 
@@ -123,9 +121,7 @@ def test_unrecognized_env_var_from_dotenv_logs_a_warning(
 
 def test_recognized_env_vars_never_log_a_warning(caplog: pytest.LogCaptureFixture) -> None:
     with caplog.at_level("WARNING", logger="meshprovision.config.settings"):
-        load_settings(
-            environ={"MESHPROVISION_CONTACT": "d0hanzibi+me@gmail.com"}, search_dotenv=False
-        )
+        load_settings(environ={"MESHPROVISION_CONTACT": "me+me@gmail.com"}, search_dotenv=False)
     assert caplog.records == []
 
 
@@ -304,7 +300,7 @@ def test_contact_problem_takes_the_domain_after_the_last_at_sign() -> None:
 @pytest.mark.parametrize(
     "contact",
     [
-        "d0hanzibi+meshprovision-dev@gmail.com",
+        "me+meshprovision-dev@gmail.com",
         "Jan <jan@mesh-example.pl>",
         "ops@examples.org",
         "ops@example.org.pl",
@@ -313,7 +309,7 @@ def test_contact_problem_takes_the_domain_after_the_last_at_sign() -> None:
         "https://me@mesh-example.pl/x",
         "HTTPS://lorastats.pl/contact",
         "kontakt@xn--dz-fja.pl",
-        "d0hanzibi+ops@gmail.com (Jan Kowalski)",
+        "me+ops@gmail.com (Jan Kowalski)",
         "Jan <jan@mesh-example.pl> (ops)",
         "ops@[8.8.8.8]",
         "ops@[IPv6:2606:4700:4700::1111]",
@@ -376,7 +372,7 @@ def test_a_contact_from_dotenv_under_a_non_utf8_directory_still_loads(tmp_path: 
 
 def test_a_contact_from_the_environment_overrides_dotenv_and_says_so(tmp_path: Path) -> None:
     env_file = tmp_path / ".env"
-    env_file.write_text("MESHPROVISION_CONTACT=d0hanzibi+me@gmail.com\n", encoding="utf-8")
+    env_file.write_text("MESHPROVISION_CONTACT=me+me@gmail.com\n", encoding="utf-8")
     settings = load_settings(
         env_file=env_file,
         environ={"MESHPROVISION_CONTACT": "you@example.com"},
@@ -393,7 +389,7 @@ def test_a_contact_from_the_environment_overrides_dotenv_and_says_so(tmp_path: P
 def test_a_contact_override_forgets_where_the_old_one_came_from() -> None:
     settings = load_settings(
         environ={"MESHPROVISION_CONTACT": "you@example.com"},
-        overrides={"contact": "d0hanzibi+me@gmail.com"},
+        overrides={"contact": "me+me@gmail.com"},
         search_dotenv=False,
     )
 
@@ -407,9 +403,9 @@ def test_a_client_that_sends_nothing_neither_needs_nor_checks_the_contact() -> N
 
 
 def test_user_agent_format() -> None:
-    settings = Settings(contact="d0hanzibi+me@gmail.com")
+    settings = Settings(contact="me+me@gmail.com")
     agent = settings.user_agent(version="9.9.9")
-    assert agent == "meshprovision/9.9.9 (+d0hanzibi+me@gmail.com)"
+    assert agent == "meshprovision/9.9.9 (+me+me@gmail.com)"
 
 
 def test_user_agent_requires_contact_by_default() -> None:
@@ -430,13 +426,13 @@ def test_user_agent_omits_contact_when_not_required_and_unset() -> None:
 
 
 def test_user_agent_still_includes_contact_when_set_and_not_required() -> None:
-    settings = Settings(contact="d0hanzibi+me@gmail.com")
+    settings = Settings(contact="me+me@gmail.com")
     agent = settings.user_agent(version="9.9.9", require_contact=False)
-    assert agent == "meshprovision/9.9.9 (+d0hanzibi+me@gmail.com)"
+    assert agent == "meshprovision/9.9.9 (+me+me@gmail.com)"
 
 
 def test_with_overrides_returns_new_revalidated_instance() -> None:
-    settings = Settings(contact="d0hanzibi+me@gmail.com")
+    settings = Settings(contact="me+me@gmail.com")
     updated = settings.with_overrides(log_level="debug")
     assert updated is not settings
     assert updated.log_level == "DEBUG"

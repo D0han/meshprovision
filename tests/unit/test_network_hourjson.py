@@ -13,7 +13,7 @@ from meshprovision.network.hourjson import hour_from_json, hour_to_json, read_ep
 pytestmark = pytest.mark.unit
 
 _HOUR = 1_792_533_600
-_O, _GW = "ab446357", "bbad0594"
+_O, _GW = "ab1a2b57", "bbad0594"
 _FULL = RegionHour(
     _HOUR,
     Traffic(
@@ -73,7 +73,7 @@ def test_read_maps_are_immutable() -> None:
         pytest.param("h", -3600, id="negative-hour"),
         pytest.param("h", True, id="hour-bool"),
         pytest.param("h", None, id="no-hour"),
-        pytest.param("pk", {"AB446357": 1}, id="uppercase-id"),
+        pytest.param("pk", {"AB1A2B57": 1}, id="uppercase-id"),
         pytest.param("pk", {_O: True}, id="count-bool"),
         pytest.param("pk", {_O: -1}, id="negative-count"),
         pytest.param("pk", [], id="packets-not-an-object"),

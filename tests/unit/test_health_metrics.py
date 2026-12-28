@@ -29,7 +29,7 @@ from meshprovision.nodeid import NodeId
 
 pytestmark = pytest.mark.unit
 
-_NODE = NodeId.from_hex("ab446357")
+_NODE = NodeId.from_hex("ab1a2b57")
 _RELAY = NodeId.from_hex("12345661")
 _H = 1_760_994_000
 _NOW = float(_H + 1800)

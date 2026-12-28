@@ -28,7 +28,7 @@ if TYPE_CHECKING:
 
 pytestmark = pytest.mark.e2e
 
-_OLD: Final = NodeId.from_hex("cfa44f18")
+_OLD: Final = NodeId.from_hex("cf1a2b18")
 
 
 def _seed(seed_db: Callable[..., Path], keypair: KeyPair) -> NodeId:

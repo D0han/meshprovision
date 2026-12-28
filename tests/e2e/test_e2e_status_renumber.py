@@ -34,7 +34,7 @@ if TYPE_CHECKING:
 
 pytestmark = pytest.mark.e2e
 
-_OLD: Final = NodeId.from_hex("cfa44f18")
+_OLD: Final = NodeId.from_hex("cf1a2b18")
 _OTHER: Final = NodeId.from_hex("cafe0003")
 
 
@@ -42,7 +42,7 @@ def _seed(seed_db: Callable[..., Path], keypair: KeyPair, *extra: NodeRecord) ->
     pub, priv = KeyRecord.for_keypair(_OLD.hex, keypair, origin=KeyOrigin.GENERATED)
     return seed_db(
         nodes=[
-            NodeRecord(node_id=_OLD.hex, short_name="D0h4", management=ManagementMode.TEMPLATE),
+            NodeRecord(node_id=_OLD.hex, short_name="Nod4", management=ManagementMode.TEMPLATE),
             NodeRecord(node_id=_OTHER.hex, short_name="CF03", management=ManagementMode.TEMPLATE),
             *extra,
         ],
@@ -62,7 +62,7 @@ def _heard() -> dict[str, dict[str, object]]:
     recent = int(time.time()) - 60
     return {
         node.hex: {"shortName": name, "seenBy": {"gw1": recent}}
-        for node, name in ((_OLD, "D0h4"), (_OTHER, "CF03"))
+        for node, name in ((_OLD, "Nod4"), (_OTHER, "CF03"))
     }
 
 
@@ -84,7 +84,7 @@ def test_the_table_names_the_node_its_new_id_and_the_command(
     assert result.exit_code == 0, result.stderr
     text = " ".join(result.stdout.split())
     assert (
-        f"!{_OLD.hex} D0h4: now {new.display} on firmware 2.8; run `mesh db renumber {_OLD.hex}`"
+        f"!{_OLD.hex} Nod4: now {new.display} on firmware 2.8; run `mesh db renumber {_OLD.hex}`"
     ) in text
     assert "CF03: now" not in text
     assert db_fingerprint(db_path) == before
@@ -127,7 +127,7 @@ def test_the_json_adds_the_hints_and_keeps_every_other_key(
     assert plain["renumber"] == []
     assert list(document) == list(plain)
     (hint,) = document["renumber"]
-    assert (hint["old"], hint["new"], hint["short_name"]) == (_OLD.hex, new.hex, "D0h4")
+    assert (hint["old"], hint["new"], hint["short_name"]) == (_OLD.hex, new.hex, "Nod4")
     assert hint["command"] == f"mesh db renumber {_OLD.hex}"
     assert hint["confirmed"] is True
 
@@ -185,11 +185,11 @@ def test_mesh_health_names_the_move_below_its_keys_line(
     lines = result.stdout.splitlines()
     keys_at = next(i for i, line in enumerate(lines) if "Keys:" in line)
     assert any(
-        f"!{_OLD.hex} D0h4: now {new.display} on firmware 2.8" in line
+        f"!{_OLD.hex} Nod4: now {new.display} on firmware 2.8" in line
         for line in lines[keys_at + 1 :]
     )
     (hint,) = document["keys"]["renumber"]
-    assert (hint["old"], hint["new"], hint["short_name"]) == (_OLD.hex, new.hex, "D0h4")
+    assert (hint["old"], hint["new"], hint["short_name"]) == (_OLD.hex, new.hex, "Nod4")
 
 
 def test_mesh_health_without_a_move_has_an_empty_hint_list(
@@ -226,7 +226,7 @@ def test_a_move_the_guards_refuse_says_why_in_status_instead_of_the_command(
 
     assert result.exit_code == 0, result.stderr
     text = " ".join(result.stdout.split())
-    assert f"!{_OLD.hex} D0h4: heard as {new.display} on firmware 2.8, " in text
+    assert f"!{_OLD.hex} Nod4: heard as {new.display} on firmware 2.8, " in text
     assert _REFUSED.format(new=new.display) in text
     assert "run `mesh db renumber" not in text
     (hint,) = document["renumber"]
@@ -338,7 +338,7 @@ def test_after_a_forced_renumber_nothing_names_the_way_back(
     """rs89 L2: OLD's sightings with the recorded key are from before the move."""
     old, new = key_derived_id(keypair.public), _OLD
     seed_db(
-        nodes=[NodeRecord(node_id=old.hex, short_name="D0h4", management=ManagementMode.TEMPLATE)],
+        nodes=[NodeRecord(node_id=old.hex, short_name="Nod4", management=ManagementMode.TEMPLATE)],
         keys=list(KeyRecord.for_keypair(old.hex, keypair, origin=KeyOrigin.GENERATED)),
     )
     seed_move(env, old=new, new=old, public_key=keypair.public, old_heard=False)
@@ -370,7 +370,7 @@ def test_network_keys_names_the_way_back_only_when_the_old_id_is_heard_again(
         nodes=[
             NodeRecord(
                 node_id=new.hex,
-                short_name="D0h4",
+                short_name="Nod4",
                 management=ManagementMode.TEMPLATE,
                 notes=renumber_note(old, until=until, derived=False),
             )

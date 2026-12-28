@@ -39,7 +39,7 @@ from meshprovision.nodeid import NodeId
 
 pytestmark = pytest.mark.unit
 
-_NODE = NodeId.from_hex("ab446357")
+_NODE = NodeId.from_hex("ab1a2b57")
 _OTHER = NodeId.from_hex("979ed146")
 _NOW = datetime(2026, 10, 20, 20, 30, tzinfo=UTC).timestamp()
 
@@ -343,7 +343,7 @@ def test_a_503_storm_costs_one_node_its_retries_and_nothing_more(tmp_path: Path)
     )
     slept: list[float] = []
     client = CachedHTTPClient(
-        cache_dir=tmp_path / "cache", user_agent="mp/1 (+d0hanzibi+t@gmail.com)", sleep=slept.append
+        cache_dir=tmp_path / "cache", user_agent="mp/1 (+me+t@gmail.com)", sleep=slept.append
     )
     store = HistoryStore(tmp_path / "cache" / HISTORY_DIRNAME)
     refresher = HealthRefresher(store, LorastatsPackets(client))
@@ -643,7 +643,7 @@ def test_a_cool_down_stored_by_another_process_stops_the_refresh_without_a_reque
         json.dumps({"version": 1, "hosts": {"lorastats.pl": _NOW + 3600}})
     )
     client = CachedHTTPClient(
-        cache_dir=cache_dir, user_agent="mp/1 (+d0hanzibi+t@gmail.com)", clock=lambda: _NOW
+        cache_dir=cache_dir, user_agent="mp/1 (+me+t@gmail.com)", clock=lambda: _NOW
     )
     refresher = HealthRefresher(
         HistoryStore(cache_dir / HISTORY_DIRNAME, clock=lambda: _NOW),

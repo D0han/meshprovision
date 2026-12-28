@@ -28,8 +28,8 @@ from meshprovision.network.render_keycheck import (
 
 pytestmark = pytest.mark.unit
 
-_OLD: Final = "cfa44f18"
-_NEW: Final = "08513d05"
+_OLD: Final = "cf1a2b18"
+_NEW: Final = "081a2b05"
 _DIGEST: Final = "sha256:" + "a" * 16
 _OTHER: Final = "sha256:" + "b" * 16
 _T0: Final = 1_800_000_000.0
@@ -178,8 +178,8 @@ def test_the_hint_names_the_node_its_new_id_and_the_command() -> None:
     move = KeyMove(_OLD, _NEW, True, _AFTER.last, ("PL",))
 
     assert move_command(move) == f"mesh db renumber {_OLD}"
-    assert move_hint(move, "D0h4") == (
-        f"!{_OLD} D0h4: now !{_NEW} on firmware 2.8; run `mesh db renumber {_OLD}`"
+    assert move_hint(move, "Nod4") == (
+        f"!{_OLD} Nod4: now !{_NEW} on firmware 2.8; run `mesh db renumber {_OLD}`"
     )
     assert move_hint(move, None).startswith(f"!{_OLD}: now !{_NEW}")
 
@@ -187,9 +187,9 @@ def test_the_hint_names_the_node_its_new_id_and_the_command() -> None:
 def test_an_unconfirmed_hint_says_a_clone_looks_the_same() -> None:
     move = KeyMove(_OLD, _NEW, False, _AFTER.last, ("PL",))
 
-    hint = move_hint(move, "D0h4")
+    hint = move_hint(move, "Nod4")
 
-    assert hint.startswith(f"!{_OLD} D0h4: may now be !{_NEW} on firmware 2.8")
+    assert hint.startswith(f"!{_OLD} Nod4: may now be !{_NEW} on firmware 2.8")
     assert f"its old id was not heard in the week before !{_NEW} was" in hint
     assert "a clone looks like too" in hint
     assert hint.endswith(f"run `mesh db renumber {_OLD}`")
@@ -211,19 +211,19 @@ def test_the_json_of_a_move() -> None:
 
 
 def test_a_refused_move_says_why_instead_of_the_command() -> None:
-    move = KeyMove(_OLD, _NEW, True, _AFTER.last, ("PL",), refused="Node !08513d05 is \x1b[2Jx.")
+    move = KeyMove(_OLD, _NEW, True, _AFTER.last, ("PL",), refused="Node !081a2b05 is \x1b[2Jx.")
 
-    hint = move_hint(move, "D0h4")
+    hint = move_hint(move, "Nod4")
 
     assert hint == (
-        f"!{_OLD} D0h4: heard as !{_NEW} on firmware 2.8, but a renumber is refused: "
-        "Node !08513d05 is \\x1b[2Jx."
+        f"!{_OLD} Nod4: heard as !{_NEW} on firmware 2.8, but a renumber is refused: "
+        "Node !081a2b05 is \\x1b[2Jx."
     )
     assert "mesh db renumber" not in hint
     assert move_hint(move, None, "last heard x, PL").startswith(
         f"!{_OLD}: heard as !{_NEW} on firmware 2.8 (last heard x, PL), but"
     )
-    assert move_json(move, None)["refused"] == "Node !08513d05 is \x1b[2Jx."
+    assert move_json(move, None)["refused"] == "Node !081a2b05 is \x1b[2Jx."
 
 
 def test_a_migration_in_one_region_outweighs_an_unheard_hint_in_another() -> None:
@@ -475,8 +475,8 @@ def test_the_command_repeats_the_global_options_given() -> None:
     command = f"mesh --db-path 'my nodes.ods' db renumber {_OLD}"
 
     assert move_command(move, options) == command
-    assert move_json(move, "D0h4", options=options)["command"] == command
-    assert f"run `{command}`" in move_hint(move, "D0h4", options=options)
+    assert move_json(move, "Nod4", options=options)["command"] == command
+    assert f"run `{command}`" in move_hint(move, "Nod4", options=options)
     assert move_lines([move], {}, options=options) == (move_hint(move, None, options=options),)
 
 

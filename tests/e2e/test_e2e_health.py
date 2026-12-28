@@ -33,7 +33,7 @@ if TYPE_CHECKING:
 
 pytestmark = pytest.mark.e2e
 
-_A = "ab446357"
+_A = "ab1a2b57"
 _B = "979ed146"
 _GATEWAYS = ("32aca541", "db58ae50", "4000722a")
 
@@ -41,7 +41,7 @@ _GATEWAYS = ("32aca541", "db58ae50", "4000722a")
 def _seed(seed_db: Callable[..., Path]) -> None:
     seed_db(
         nodes=[
-            NodeRecord(node_id=_A, short_name="D0h5", long_name="Alpha D0h5", role="CLIENT_MUTE"),
+            NodeRecord(node_id=_A, short_name="Nod5", long_name="Alpha Nod5", role="CLIENT_MUTE"),
             NodeRecord(node_id=_B, short_name="Bravo", long_name="Bravo node", role="ROUTER"),
         ]
     )
@@ -129,7 +129,7 @@ class _Lorastats:
 
 
 def _nodes(now: float, *, known: Sequence[str] = (_A, _B)) -> dict[str, dict[str, object]]:
-    names = {_A: "D0h5", _B: "Bravo"}
+    names = {_A: "Nod5", _B: "Bravo"}
     return {
         hex_id: {"shortName": names[hex_id], "seenBy": {"gw1": int(now) - 60}} for hex_id in known
     }
@@ -181,7 +181,7 @@ def test_the_table_judges_every_active_node_with_two_requests_each(
     result, lorastats = _run(runner, env, mock_sources, [], rows)
 
     assert result.exit_code == 0, result.output
-    assert "D0h5" in result.stdout
+    assert "Nod5" in result.stdout
     assert "OK" in result.stdout
     assert "2 node(s): 2 ok, 0 warn, 0 crit, 0 unknown; window 7 d" in result.stdout
     assert len(lorastats.reports) == len(lorastats.parsed) == 2
@@ -417,7 +417,7 @@ def test_an_archived_node_is_left_out_unless_asked_for(
 ) -> None:
     seed_db(
         nodes=[
-            NodeRecord(node_id=_A, short_name="D0h5", long_name="Alpha D0h5"),
+            NodeRecord(node_id=_A, short_name="Nod5", long_name="Alpha Nod5"),
             NodeRecord(
                 node_id=_B,
                 short_name="Bravo",
@@ -442,7 +442,7 @@ def test_a_node_not_in_the_database_can_be_asked_for_and_counts_as_ours(
     mock_sources: Callable[..., respx.MockRouter],
     rows: dict[str, Any],
 ) -> None:
-    seed_db(nodes=[NodeRecord(node_id=_A, short_name="D0h5", long_name="Alpha D0h5")])
+    seed_db(nodes=[NodeRecord(node_id=_A, short_name="Nod5", long_name="Alpha Nod5")])
 
     result, lorastats = _run(runner, env, mock_sources, ["--json", _B, _B], rows)
 
@@ -731,7 +731,7 @@ def test_a_database_without_active_nodes_asks_nothing(
     archived: bool,
 ) -> None:
     """It asked loranet, and a source nothing needed being down made it exit 7."""
-    gone = NodeRecord(node_id=_A, short_name="D0h5", archived_at=datetime(2026, 1, 1, tzinfo=UTC))
+    gone = NodeRecord(node_id=_A, short_name="Nod5", archived_at=datetime(2026, 1, 1, tzinfo=UTC))
     seed_db(nodes=[gone] if archived else [])
 
     with respx.mock(assert_all_mocked=True) as router:
@@ -756,7 +756,7 @@ def test_a_database_without_active_nodes_asks_nothing(
 def test_an_unknown_node_without_a_role_names_the_default_interval(
     runner: CliRunner, env: dict[str, str], seed_db: Callable[..., Path]
 ) -> None:
-    seed_db(nodes=[NodeRecord(node_id=_A, short_name="D0h5", long_name="Alpha D0h5")])
+    seed_db(nodes=[NodeRecord(node_id=_A, short_name="Nod5", long_name="Alpha Nod5")])
 
     result = invoke(runner, ["health", "--no-fetch", _B], env)
 

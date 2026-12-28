@@ -36,7 +36,7 @@ from meshprovision.nodeid import NodeId
 
 pytestmark = pytest.mark.unit
 
-_NODE = NodeId.from_hex("ab446357")
+_NODE = NodeId.from_hex("ab1a2b57")
 _H = 1_760_994_000
 _NOW = float(_H + 600)
 
@@ -65,7 +65,7 @@ def _rich() -> NodeHistory:
         telemetry=(TelemetryPoint(_NOW - 60, 90, 4.1, 5.93, 0.03), TelemetryPoint(_NOW - 30)),
         local_stats=(LocalStatsPoint(_NOW - 60, 167305, 1129, 252),),
         positions=(PositionPoint(_NOW - 60, 52.379648, -16.950886),),
-        nodeinfo=NodeInfoSeen(_NOW - 60, "D0h5", "D0h5 | FW+", "CLIENT_MUTE"),
+        nodeinfo=NodeInfoSeen(_NOW - 60, "Nod5", "Nod5 | FW+", "CLIENT_MUTE"),
         neighbors=MappingProxyType({"979ed146": _NOW - 60}),
         boots=(_NOW - 9000,),
         gateway_checks=(GatewayCheck(_NOW - 60, 3600.0, 34, 24),),
@@ -618,7 +618,7 @@ def test_the_bounds_are_128_files_32_spare_and_256_mib() -> None:
     assert store_module.HISTORY_MAX_TOTAL_BYTES == 256 * 1024 * 1024
 
 
-_NEW = NodeId.from_hex("08513d05")
+_NEW = NodeId.from_hex("081a2b05")
 
 
 def _write_history(store: HistoryStore, node: NodeId, history: NodeHistory) -> None:

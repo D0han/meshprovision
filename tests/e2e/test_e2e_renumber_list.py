@@ -42,14 +42,14 @@ if TYPE_CHECKING:
 
 pytestmark = pytest.mark.e2e
 
-_OLD: Final = NodeId.from_hex("cfa44f18")
+_OLD: Final = NodeId.from_hex("cf1a2b18")
 
 
 def _seed(seed_db: Callable[..., Path], keypair: KeyPair, *extra: NodeRecord) -> Path:
     pub, priv = KeyRecord.for_keypair(_OLD.hex, keypair, origin=KeyOrigin.GENERATED)
     return seed_db(
         nodes=[
-            NodeRecord(node_id=_OLD.hex, short_name="D0h4", management=ManagementMode.TEMPLATE),
+            NodeRecord(node_id=_OLD.hex, short_name="Nod4", management=ManagementMode.TEMPLATE),
             *extra,
         ],
         keys=[pub, priv],
@@ -74,7 +74,7 @@ def test_a_node_heard_on_its_key_derived_id_is_listed_with_the_command(
     assert result.exit_code == 0, result.stderr
     text = _text(result.stderr)
     assert (
-        f"!{_OLD.hex} D0h4: now {new.display} on firmware 2.8; run `mesh db renumber {_OLD.hex}`"
+        f"!{_OLD.hex} Nod4: now {new.display} on firmware 2.8; run `mesh db renumber {_OLD.hex}`"
     ) in text
     assert f"`mesh db renumber {_OLD.hex}` ({new.display} last heard " in text
     assert ", PL)" in text
@@ -99,7 +99,7 @@ def test_the_json_lists_each_candidate_and_the_key_data(
     (candidate,) = document["candidates"]
     assert candidate["old"] == _OLD.hex
     assert candidate["new"] == new.hex
-    assert candidate["short_name"] == "D0h4"
+    assert candidate["short_name"] == "Nod4"
     assert candidate["confirmed"] is True
     assert candidate["regions"] == ["PL"]
     assert candidate["command"] == f"mesh db renumber {_OLD.hex}"
@@ -253,7 +253,7 @@ def test_a_node_whose_old_id_was_never_heard_is_listed_as_unconfirmed(
     text = _text(invoke(runner, ["db", "renumber"], env).stderr)
 
     assert json.loads(result.stdout)["candidates"][0]["confirmed"] is False
-    assert f"!{_OLD.hex} D0h4: may now be {new.display}" in text
+    assert f"!{_OLD.hex} Nod4: may now be {new.display}" in text
     assert "a clone looks like too" in text
     assert f"`mesh db renumber {_OLD.hex}` ({new.display} last heard " in text
 
@@ -271,7 +271,7 @@ def test_a_node_whose_old_id_went_quiet_weeks_before_is_listed_as_unconfirmed(
     keys = invoke(runner, ["network", "keys", "--region", "PL", "--no-fetch"], env)
 
     assert json.loads(listed.stdout)["candidates"][0]["confirmed"] is False
-    assert f"!{_OLD.hex} D0h4: may now be {new.display}" in text
+    assert f"!{_OLD.hex} Nod4: may now be {new.display}" in text
     assert keys.exit_code == 6, keys.stderr
     assert "first heard over a week after" in _text(keys.stdout + keys.stderr)
     assert f"`mesh db renumber {_OLD.hex}`" in _text(keys.stdout + keys.stderr)

@@ -22,7 +22,7 @@ from meshprovision.nodeid import NodeId
 
 pytestmark = pytest.mark.unit
 
-_NODE = NodeId.from_hex("ab446357")
+_NODE = NodeId.from_hex("ab1a2b57")
 _NOW = datetime(2026, 10, 20, 21, 0, tzinfo=UTC).timestamp()
 _T0 = datetime(2026, 10, 20, 20, 52, 10, tzinfo=UTC).timestamp()
 """``2026-10-20T22:52:10`` in Warsaw (CEST, UTC+2)."""
@@ -32,7 +32,7 @@ def _report(**overrides: object) -> dict[str, object]:
     row: dict[str, object] = {
         "Time": "2026-10-20T22:52:10",
         "Gateway": "bbad0594",
-        "FromNode": "ab446357",
+        "FromNode": "ab1a2b57",
         "ToNode": None,
         "PacketId": "d883d91d",
         "SNR": 11.5,
@@ -48,7 +48,7 @@ def _report(**overrides: object) -> dict[str, object]:
 def _parsed(**overrides: object) -> dict[str, object]:
     row: dict[str, object] = {
         "Time": "2026-10-20T22:52:10+02:00",
-        "FromNode": "ab446357",
+        "FromNode": "ab1a2b57",
         "ToNode": None,
         "PacketId": "d883d91d",
         "HopStart": 7,
@@ -287,10 +287,10 @@ def test_an_unusable_position_payload_is_none(text: str) -> None:
 
 
 def test_a_nodeinfo_payload_keeps_commas_in_the_long_name_and_maps_the_role() -> None:
-    info = parse_nodeinfo("D0h5, D0h5 | FW+, https://loranet.pl/firmware, ClientMute")
+    info = parse_nodeinfo("Nod5, Nod5 | FW+, https://loranet.pl/firmware, ClientMute")
 
     assert info == NodeInfo(
-        short_name="D0h5", long_name="D0h5 | FW+, https://loranet.pl/firmware", role="CLIENT_MUTE"
+        short_name="Nod5", long_name="Nod5 | FW+, https://loranet.pl/firmware", role="CLIENT_MUTE"
     )
 
 

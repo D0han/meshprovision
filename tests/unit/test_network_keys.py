@@ -61,8 +61,8 @@ def _advert(node: int, key: bytes, time: float, short: str = "AB") -> Advertised
 def test_observe_groups_a_fetch_by_node_and_key_and_audits_each_key() -> None:
     weak = SMALL_ORDER_POINTS[1]
     adverts = [
-        _advert(0xAB446357, _KEY, NOW - 7200, "old"),
-        _advert(0xAB446357, _KEY, NOW - 60, "new"),
+        _advert(0xAB1A2B57, _KEY, NOW - 7200, "old"),
+        _advert(0xAB1A2B57, _KEY, NOW - 60, "new"),
         _advert(0x11111111, weak, NOW - 60),
     ]
 
@@ -82,7 +82,7 @@ def test_observe_groups_a_fetch_by_node_and_key_and_audits_each_key() -> None:
     )
     mine = seen[1]
     assert (mine.node, mine.first, mine.last, mine.short_name, mine.audit) == (
-        "ab446357",
+        "ab1a2b57",
         NOW - 7200,
         NOW - 60,
         "new",
@@ -93,7 +93,7 @@ def test_observe_groups_a_fetch_by_node_and_key_and_audits_each_key() -> None:
 
 
 def test_observe_passes_the_blocklist_to_the_audit() -> None:
-    (seen,) = observe([_advert(0xAB446357, _KEY, NOW)], known_bad=frozenset({_KEY}))
+    (seen,) = observe([_advert(0xAB1A2B57, _KEY, NOW)], known_bad=frozenset({_KEY}))
 
     assert seen.audit == KeyAudit(Severity.CRITICAL, ("blocklist",))
 
@@ -109,19 +109,19 @@ def test_an_id_derived_from_its_key_is_recognised() -> None:
 
 
 def test_merge_keeps_the_span_every_hour_and_the_latest_names() -> None:
-    old = KeySeen("ab446357", _DIGEST, 100.0, 3600.0, (0,), "Old", None, None, False, None)
+    old = KeySeen("ab1a2b57", _DIGEST, 100.0, 3600.0, (0,), "Old", None, None, False, None)
     audit = KeyAudit(Severity.WARNING, ("monotonic",))
-    new = KeySeen("ab446357", _DIGEST, 7300.0, 7400.0, (7200,), "New", "X", "ROUTER", False, audit)
+    new = KeySeen("ab1a2b57", _DIGEST, 7300.0, 7400.0, (7200,), "New", "X", "ROUTER", False, audit)
 
     assert merge_seen(old, new) == KeySeen(
-        "ab446357", _DIGEST, 100.0, 7400.0, (0, 7200), "New", "X", "ROUTER", False, audit
+        "ab1a2b57", _DIGEST, 100.0, 7400.0, (0, 7200), "New", "X", "ROUTER", False, audit
     )
     assert merge_seen(new, old) == merge_seen(old, new)
 
 
 def test_merge_keeps_only_the_newest_168_hours() -> None:
-    old = _seen("ab446357", _DIGEST, *(i * HOUR_SECONDS for i in range(100)))
-    new = _seen("ab446357", _DIGEST, *(i * HOUR_SECONDS for i in range(100, 200)))
+    old = _seen("ab1a2b57", _DIGEST, *(i * HOUR_SECONDS for i in range(100)))
+    new = _seen("ab1a2b57", _DIGEST, *(i * HOUR_SECONDS for i in range(100, 200)))
 
     assert merge_seen(old, new).hours == tuple(i * HOUR_SECONDS for i in range(32, 200))
 

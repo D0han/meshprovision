@@ -56,7 +56,7 @@ pytestmark = pytest.mark.unit
 _MAX_FEED_CALLS = 100
 """Far more requests than any test makes; past it a retry loop never ends."""
 
-_O = "ab446357"
+_O = "ab1a2b57"
 _NODE = NodeObservation(
     node_id=NodeId.from_hex("c464e761"),
     source="lorastats",
@@ -68,7 +68,7 @@ _NODE = NodeObservation(
 class _Feed:
     """A stand-in for ``LorastatsRegionFeed`` that records every request."""
 
-    rows: list[Any] = field(default_factory=lambda: [row(packet(0xAB446357, 1))])
+    rows: list[Any] = field(default_factory=lambda: [row(packet(0xAB1A2B57, 1))])
     fail_for: dict[tuple[str, str], Exception] = field(default_factory=dict)
     calls: list[tuple[str, str, float | None]] = field(default_factory=list)
 
@@ -129,8 +129,8 @@ def test_a_first_refresh_asks_for_everything_and_stores_it(tmp_path: Path) -> No
 
 def test_key_data_that_cannot_be_written_leaves_the_fetch_unrecorded(tmp_path: Path) -> None:
     refresher, feed, store, now = _setup(tmp_path, node_lists=False)
-    port, payload = node_info(0xAB446357, bytes(range(1, 33)))
-    feed.rows = [row(packet(0xAB446357, 7, port=port, payload=payload))]
+    port, payload = node_info(0xAB1A2B57, bytes(range(1, 33)))
+    feed.rows = [row(packet(0xAB1A2B57, 7, port=port, payload=payload))]
     # A directory in place of keys.json stands in for a full disk.
     (tmp_path / "network" / region_dirname("PL") / KEYS_FILENAME).mkdir(parents=True)
 
@@ -168,8 +168,8 @@ def test_after_the_interval_it_asks_from_an_hour_before_the_previous_fetchs_hour
     refresher.refresh(["Zachód"])
     feed.calls.clear()
     now[0] = NOW + NETWORK_REFRESH_INTERVAL_SECONDS
-    margin = [row(packet(0xAB446357, n), time=floor_hour(NOW) - 30) for n in (3, 4)]
-    feed.rows = [*margin, row(packet(0xAB446357, 2), time=NOW + 60)]
+    margin = [row(packet(0xAB1A2B57, n), time=floor_hour(NOW) - 30) for n in (3, 4)]
+    feed.rows = [*margin, row(packet(0xAB1A2B57, 2), time=NOW + 60)]
 
     refresher.refresh(["Zachód"])
 
@@ -181,7 +181,7 @@ def test_after_the_interval_it_asks_from_an_hour_before_the_previous_fetchs_hour
 
 def test_a_refresh_replaces_the_hours_it_asked_for(tmp_path: Path) -> None:
     refresher, feed, store, now = _setup(tmp_path)
-    feed.rows = [row(packet(0xAB446357, n), time=NOW + 10) for n in (1, 2)]
+    feed.rows = [row(packet(0xAB1A2B57, n), time=NOW + 10) for n in (1, 2)]
     refresher.refresh(["Zachód"])
     now[0] = NOW + NETWORK_REFRESH_INTERVAL_SECONDS
 
@@ -319,7 +319,7 @@ def test_a_503_storm_costs_one_request_and_its_retries(tmp_path: Path) -> None:
     )
     slept: list[float] = []
     client = CachedHTTPClient(
-        cache_dir=tmp_path / "cache", user_agent="mp/1 (+d0hanzibi+t@gmail.com)", sleep=slept.append
+        cache_dir=tmp_path / "cache", user_agent="mp/1 (+me+t@gmail.com)", sleep=slept.append
     )
     refresher = RegionRefresher(
         RegionStore(tmp_path / "network"),

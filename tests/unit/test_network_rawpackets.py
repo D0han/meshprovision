@@ -30,7 +30,7 @@ from tests.unit.network_fixtures import (
 
 pytestmark = pytest.mark.unit
 
-_ORIGIN = 0xAB446357
+_ORIGIN = 0xAB1A2B57
 _GATEWAY = NodeId.from_hex("bbad0594")
 _KEY = bytes(range(1, 33))
 
@@ -254,7 +254,7 @@ def test_a_key_that_is_not_32_bytes_is_skipped(length: int, bad: int) -> None:
 
 @pytest.mark.parametrize(
     ("user_id", "kept"),
-    [("!ab446357", True), ("!AB446357", True), ("", True), ("!12345678", False)],
+    [("!ab1a2b57", True), ("!ab1a2b57", True), ("", True), ("!12345678", False)],
 )
 def test_a_node_info_must_name_its_sender(user_id: str, kept: bool) -> None:
     parsed = parse_raw([_key_packet(user_id=user_id)], now=NOW)

@@ -249,13 +249,13 @@ def test_the_fleet_summary_json() -> None:
 
 
 def test_the_fleet_summary_json_names_each_move_with_its_short_name() -> None:
-    move = KeyMove("cfa44f18", "08513d05", True, _NOW, ("PL",))
+    move = KeyMove("cf1a2b18", "081a2b05", True, _NOW, ("PL",))
     summary = dataclasses.replace(_summary(), moves=(move,))
 
-    named = fleet_summary_json(summary, (), {"cfa44f18": "D0h4"})["renumber"]
+    named = fleet_summary_json(summary, (), {"cf1a2b18": "Nod4"})["renumber"]
     unnamed = fleet_summary_json(summary, ())["renumber"]
 
-    assert named == [move_json(move, "D0h4")]
+    assert named == [move_json(move, "Nod4")]
     assert unnamed == [move_json(move, None)]
 
 

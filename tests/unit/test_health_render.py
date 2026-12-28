@@ -39,7 +39,7 @@ from meshprovision.status.report import SourceFailure, StatusReport
 
 pytestmark = pytest.mark.unit
 
-_A = NodeId.from_hex("ab446357")
+_A = NodeId.from_hex("ab1a2b57")
 _B = NodeId.from_hex("00000561")
 _NOW = datetime(2026, 10, 20, 20, 0, tzinfo=UTC)
 _T = _NOW.timestamp()
@@ -62,7 +62,7 @@ def _health(
     drift: tuple[PassiveDrift, ...] = (),
 ) -> NodeHealth:
     return NodeHealth(
-        node=node or MergedNode(node_id=_A, short_name="D0h5", long_name="Alpha"),
+        node=node or MergedNode(node_id=_A, short_name="Nod5", long_name="Alpha"),
         metrics=metrics or _metrics(),
         verdict=verdict,
         findings=findings,
@@ -116,8 +116,8 @@ def test_a_table_row_shows_each_metric() -> None:
     row = _row(_report(_health(metrics=_FULL)))
 
     assert row == [
-        "!ab446357",
-        "D0h5",
+        "!ab1a2b57",
+        "Nod5",
         "OK",
         "low",
         "-",
@@ -139,7 +139,7 @@ def test_an_empty_row_shows_dashes() -> None:
     row = _row(_report(_health(node=node, verdict=Verdict.UNKNOWN)))
 
     assert row == [
-        "!ab446357",
+        "!ab1a2b57",
         "-",
         "UNKNOWN",
         "low",
@@ -414,7 +414,7 @@ def test_the_detailed_report_has_every_section() -> None:
     text = _detail(health)
 
     for expected in (
-        "!ab446357  D0h5  Alpha  role CLIENT",
+        "!ab1a2b57  Nod5  Alpha  role CLIENT",
         "Verdict: WARN\n  - warn: a finding",
         "Importance: high (score 6)\n  - MQTT gateway\n  - only gateway for 1 of our nodes",
         "Window: last 7 d; 10 of 168 hours covered, 2 silent (longest 1 in a row); history "
@@ -491,7 +491,7 @@ def test_render_console_prints_the_table_or_the_detail() -> None:
     render.render_console(_report(_health()), console=console, detail=True)
 
     output = buffer.getvalue()
-    table_part, detail_part = output.split("!ab446357  D0h5")
+    table_part, detail_part = output.split("!ab1a2b57  Nod5")
     assert "Importance" in table_part
     assert "Verdict: OK" in detail_part
 
@@ -557,7 +557,7 @@ def test_the_gateways_cell_and_detail_leave_out_the_node_uplinking_itself() -> N
     metrics = _metrics(
         covered_hours=10,
         receptions=40,
-        gateways=(("ab446357", 30), ("32aca541", 6), ("db58ae50", 4)),
+        gateways=(("ab1a2b57", 30), ("32aca541", 6), ("db58ae50", 4)),
         gateway_count=3,
         uplinks_itself=True,
     )
@@ -566,7 +566,7 @@ def test_the_gateways_cell_and_detail_leave_out_the_node_uplinking_itself() -> N
     document = render.node_health_to_json_dict(health)["metrics"]
 
     assert _row(_report(health))[7] == "2"
-    assert "Gateways (2 besides itself): ab446357 30, 32aca541 6, db58ae50 4; it uplinks" in (
+    assert "Gateways (2 besides itself): ab1a2b57 30, 32aca541 6, db58ae50 4; it uplinks" in (
         _detail(health)
     )
     assert isinstance(document, dict)
@@ -902,7 +902,7 @@ def test_a_narrow_table_keeps_node_verdict_and_importance_whole(width: int) -> N
 
     text = buffer.getvalue()
     assert all(len(line) <= width for line in text.splitlines())
-    kept = ("!ab446357", "UNKNOWN", "Verdict", "Reasons")
+    kept = ("!ab1a2b57", "UNKNOWN", "Verdict", "Reasons")
     for whole in (*kept, "medium", "Importance") if width >= 60 else kept:
         assert whole in text
     assert "…" not in text.split("━")[0]
@@ -943,7 +943,7 @@ def test_a_hidden_column_takes_its_cells_with_it() -> None:
 def test_a_learned_cadence_without_a_role_is_not_called_the_role_default() -> None:
     node = MergedNode(
         node_id=_A,
-        short_name="D0h5",
+        short_name="Nod5",
         long_name="Alpha",
         cadence=Cadence(timedelta(hours=3), CadenceSource.HISTORY),
     )

@@ -55,7 +55,7 @@ from meshprovision.status import render
 
 pytestmark = pytest.mark.unit
 
-_NODE = NodeId.from_hex("ab446357")
+_NODE = NodeId.from_hex("ab1a2b57")
 _OTHER = NodeId.from_hex("979ed146")
 _THIRD = NodeId.from_hex("00000561")
 _NOW = 1_760_994_000.0

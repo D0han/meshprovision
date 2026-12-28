@@ -42,7 +42,7 @@ from meshprovision.status.cadence import learned_interval
 
 pytestmark = pytest.mark.unit
 
-_NODE = NodeId.from_hex("ab446357")
+_NODE = NodeId.from_hex("ab1a2b57")
 _OWN_BYTE = 0x57
 _H = 1_760_994_000
 """An hour start (2026-10-20 21:00 UTC)."""
@@ -386,7 +386,7 @@ def test_series_come_from_decoded_payloads() -> None:
         _pkt(_H + 4, packet="4", port=3, payload="52.379648° N, 16.950886° E"),
         _pkt(_H + 5, packet="5", port=3, payload="nowhere"),
         _pkt(_H + 6, packet="6", port=4, payload="Old, Old name, Client"),
-        _pkt(_H + 7, packet="7", port=4, payload="D0h5, D0h5 long, ClientMute"),
+        _pkt(_H + 7, packet="7", port=4, payload="Nod5, Nod5 long, ClientMute"),
         _pkt(_H + 8, packet="8", port=4, payload="broken"),
         _pkt(_H + 9, packet="9", port=71, payload="979ed146"),
         _pkt(_H + 10, packet="a", port=71, payload="979ed146"),
@@ -399,7 +399,7 @@ def test_series_come_from_decoded_payloads() -> None:
     assert history.telemetry == (TelemetryPoint(_H + 1, 90, None, 5.93, 0.03),)
     assert history.local_stats == (LocalStatsPoint(_H + 2, 167305, 1129, 252),)
     assert history.positions == (PositionPoint(_H + 4, 52.379648, 16.950886),)
-    assert history.nodeinfo == NodeInfoSeen(_H + 7, "D0h5", "D0h5 long", "CLIENT_MUTE")
+    assert history.nodeinfo == NodeInfoSeen(_H + 7, "Nod5", "Nod5 long", "CLIENT_MUTE")
     assert dict(history.neighbors) == {"979ed146": _H + 10}
 
 

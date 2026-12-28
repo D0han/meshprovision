@@ -24,8 +24,8 @@ from tests.unit.network_fixtures import NOW, T0, neighbor_info, packet, row, tra
 
 pytestmark = pytest.mark.unit
 
-_ORIGIN = 0xAB446357
-_O = "ab446357"
+_ORIGIN = 0xAB1A2B57
+_O = "ab1a2b57"
 _GW_A, _GW_B = "bbad0594", "0192b5f8"
 _HOUR = floor_hour(T0)
 _SINCE = floor_hour(NOW) - 3 * HOUR_SECONDS

@@ -33,7 +33,7 @@ if TYPE_CHECKING:
 
 pytestmark = pytest.mark.e2e
 
-_OLD: Final = NodeId.from_hex("cfa44f18")
+_OLD: Final = NodeId.from_hex("cf1a2b18")
 
 
 def _store(env: dict[str, str]) -> HistoryStore:
@@ -53,7 +53,7 @@ def _history(node: NodeId) -> NodeHistory:
 def _seed(seed_db: Callable[..., Path], env: dict[str, str], keypair: KeyPair) -> NodeId:
     pub, priv = KeyRecord.for_keypair(_OLD.hex, keypair, origin=KeyOrigin.GENERATED)
     seed_db(
-        nodes=[NodeRecord(node_id=_OLD.hex, short_name="D0h4", management=ManagementMode.TEMPLATE)],
+        nodes=[NodeRecord(node_id=_OLD.hex, short_name="Nod4", management=ManagementMode.TEMPLATE)],
         keys=[pub, priv],
     )
     _store(env).update(_OLD, lambda _stored: _history(_OLD))

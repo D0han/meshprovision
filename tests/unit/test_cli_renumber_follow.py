@@ -25,8 +25,8 @@ if TYPE_CHECKING:
 
 pytestmark = pytest.mark.unit
 
-_OLD = NodeId.from_hex("cfa44f18")
-_NEW = NodeId.from_hex("08513d05")
+_OLD = NodeId.from_hex("cf1a2b18")
+_NEW = NodeId.from_hex("081a2b05")
 
 
 @dataclass

@@ -1418,13 +1418,13 @@ def test_a_renumber_hint_escapes_a_short_name_from_the_database() -> None:
     """rs87 T3: the hint names the node by its short name, which the console must escape."""
     from meshprovision.network.keycheck import KeyMove
 
-    old = NodeId.from_hex("cfa44f18")
+    old = NodeId.from_hex("cf1a2b18")
     node = MergedNode(node_id=old, availability=Availability.ONLINE, short_name="D\x1b]0;x\x07")
     report = StatusReport(
         generated_at=NOW,
         nodes=(node,),
         thresholds=Thresholds(),
-        renumber=(KeyMove(old.hex, "08513d05", True, NOW.timestamp(), ("PL",)),),
+        renumber=(KeyMove(old.hex, "081a2b05", True, NOW.timestamp(), ("PL",)),),
     )
     buf = io.StringIO()
 
@@ -1433,4 +1433,4 @@ def test_a_renumber_hint_escapes_a_short_name_from_the_database() -> None:
     output = buf.getvalue()
     assert "\x1b" not in output
     assert "\x07" not in output
-    assert "now !08513d05 on firmware 2.8" in output
+    assert "now !081a2b05 on firmware 2.8" in output

@@ -59,7 +59,7 @@ documented here rather than buried.
 6. **`is_managed` defaults to `false`, with a safety gate** — see
    [The admin-key model](security.md#the-admin-key-model).
 7. **The example naming pattern is the generic `MT{n}{n}` (1296
-   names)**, not the specification's `D0h{n}`, which the 4-byte
+   names)**, not the specification's `PREFIX{n}`, which the 4-byte
    `short_name` cap would have limited to 36 nodes. "MT" is short for
    Meshtastic — a deliberately non-personal prefix. Fully configurable;
    the validator is what keeps a custom pattern honest.

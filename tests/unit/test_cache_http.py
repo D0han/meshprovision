@@ -61,7 +61,7 @@ def _make_client(
 ) -> CachedHTTPClient:
     return CachedHTTPClient(
         cache_dir=tmp_path / "cache",
-        user_agent="meshprovision/test (+d0hanzibi+t@gmail.com)",
+        user_agent="meshprovision/test (+me+t@gmail.com)",
         ttl=ttl,
         clock=lambda: now[0],
         sleep=sleep,
@@ -205,7 +205,7 @@ def test_display_url_without_params_is_unchanged() -> None:
 def test_display_url_appends_params_in_input_order() -> None:
     from meshprovision.cache.http import _display_url
 
-    assert _display_url(URL, {"node": "ab446357"}) == f"{URL}?node=ab446357"
+    assert _display_url(URL, {"node": "ab1a2b57"}) == f"{URL}?node=ab1a2b57"
     assert (
         _display_url(URL, [("b", "2"), ("a", "1")]) == f"{URL}?b=2&a=1"
     )  # order preserved, unlike cache_key's sort
@@ -223,10 +223,10 @@ def test_fetch_log_line_includes_the_query_string(tmp_path: Path, caplog) -> Non
     client = _make_client(tmp_path, now=[0.0])
 
     with caplog.at_level("INFO", logger="meshprovision.cache.http"):
-        client.get(URL, params={"node": "ab446357"})
+        client.get(URL, params={"node": "ab1a2b57"})
 
     messages = [r.getMessage() for r in caplog.records]
-    assert any("node=ab446357" in message for message in messages)
+    assert any("node=ab1a2b57" in message for message in messages)
 
 
 @respx.mock
@@ -1279,7 +1279,7 @@ def test_internal_client_verifies_tls_certificates(tmp_path: Path) -> None:
     what ``verify`` was passed.
     """
     with CachedHTTPClient(
-        cache_dir=tmp_path / "cache", user_agent="meshprovision/test (+d0hanzibi+t@gmail.com)"
+        cache_dir=tmp_path / "cache", user_agent="meshprovision/test (+me+t@gmail.com)"
     ) as client:
         context = client._client._transport._pool._ssl_context
 
@@ -1296,7 +1296,7 @@ def test_caller_user_agent_header_is_ignored(tmp_path: Path) -> None:
 
     client.get(URL, headers={"User-Agent": "evil/1.0", "X-Custom": "yes"})
     request = route.calls[0].request
-    assert request.headers["user-agent"] == "meshprovision/test (+d0hanzibi+t@gmail.com)"
+    assert request.headers["user-agent"] == "meshprovision/test (+me+t@gmail.com)"
     assert request.headers["x-custom"] == "yes"
 
 
@@ -1309,7 +1309,7 @@ def test_caller_user_agent_is_ignored_in_any_spelling(tmp_path: Path) -> None:
     client.get(URL, headers={"user-agent": "evil/1.0"})
 
     request = route.calls[0].request
-    assert request.headers.get_list("user-agent") == ["meshprovision/test (+d0hanzibi+t@gmail.com)"]
+    assert request.headers.get_list("user-agent") == ["meshprovision/test (+me+t@gmail.com)"]
 
 
 @respx.mock
@@ -1830,7 +1830,7 @@ def test_a_cool_down_that_cannot_be_stored_still_applies_to_its_client(tmp_path:
     (tmp_path / "blocker").write_text("a file, not a directory")
     client = CachedHTTPClient(
         cache_dir=tmp_path / "blocker" / "cache",
-        user_agent="meshprovision/test (+d0hanzibi+t@gmail.com)",
+        user_agent="meshprovision/test (+me+t@gmail.com)",
         clock=lambda: 1000.0,
     )
     with pytest.raises(RateLimitError):

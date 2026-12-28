@@ -1223,11 +1223,11 @@ node(s)`), a `quiet` one never.
 stored shows a reported node's recorded public key advertised on the id
 firmware 2.8 derives from it (the evidence
 [`mesh db renumber`](#mesh-db) without arguments lists), a line below the
-table says so, for example ``!cfa44f18 D0h4: now !08513d05 on firmware
-2.8; run `mesh db renumber cfa44f18` `` (`may now be` when the old id was
+table says so, for example ``!cf1a2b18 Nod4: now !081a2b05 on firmware
+2.8; run `mesh db renumber cf1a2b18` `` (`may now be` when the old id was
 not heard in the week before, which a clone looks like too). A move
 `mesh db renumber OLD` would refuse says why instead of naming the
-command, as the list does: `!cfa44f18 D0h4: heard as !08513d05 on firmware
+command, as the list does: `!cf1a2b18 Nod4: heard as !081a2b05 on firmware
 2.8, but a renumber is refused: ...`. At most three are named, those sure
 to have moved first, then how many more (`, some possibly clones` when one
 of the rest is a `may now be`). Only the stored data is read, never fetched for this; the exit
@@ -1291,7 +1291,7 @@ history file per node in the cache directory.
 
 ```bash
 mesh health                     # every active node, one row each
-mesh health ab446357            # one node in detail (several can be given)
+mesh health ab1a2b57            # one node in detail (several can be given)
 mesh health --fleet hilltops    # one fleet's active nodes, one row each
 mesh health --days 30 --json
 mesh health --no-fetch          # history and database only, no request at all

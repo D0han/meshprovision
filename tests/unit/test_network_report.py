@@ -45,7 +45,7 @@ def test_the_fleet_is_every_active_node_with_its_key_digest(empty_ods: Path) -> 
     ods_write.write_database(
         empty_ods,
         nodes=[
-            NodeRecord(node_id="ab446357", short_name="A", long_name="Alpha").to_row(),
+            NodeRecord(node_id="ab1a2b57", short_name="A", long_name="Alpha").to_row(),
             NodeRecord(node_id="979ed146", short_name="B", long_name="Bravo").to_row(),
             NodeRecord(
                 node_id="11111111",
@@ -56,8 +56,8 @@ def test_the_fleet_is_every_active_node_with_its_key_digest(empty_ods: Path) -> 
         ],
         keys=[
             KeyRecord(
-                key_ref=ref_for("ab446357", KeyType.ADMIN_PUBLIC),
-                owner_node_id="ab446357",
+                key_ref=ref_for("ab1a2b57", KeyType.ADMIN_PUBLIC),
+                owner_node_id="ab1a2b57",
                 key_type=KeyType.ADMIN_PUBLIC,
                 key_value=base64.b64encode(_KEY).decode(),
             ).to_row()
@@ -68,7 +68,7 @@ def test_the_fleet_is_every_active_node_with_its_key_digest(empty_ods: Path) -> 
     fleet = load_fleet(empty_ods)
 
     assert fleet == (
-        FleetNode("ab446357", "A", FleetKey("ab446357", fingerprint(_KEY, chars=16))),
+        FleetNode("ab1a2b57", "A", FleetKey("ab1a2b57", fingerprint(_KEY, chars=16))),
         FleetNode("979ed146", "B", FleetKey("979ed146")),
     )
 

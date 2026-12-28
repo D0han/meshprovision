@@ -279,8 +279,8 @@ def move_hint(
             :func:`move_command`).
 
     Returns:
-        For example ``!cfa44f18 D0h4: now !08513d05 on firmware 2.8; run
-        `mesh db renumber cfa44f18```; for an unconfirmed move, ``may now
+        For example ``!cf1a2b18 Nod4: now !081a2b05 on firmware 2.8; run
+        `mesh db renumber cf1a2b18```; for an unconfirmed move, ``may now
         be`` and a reminder that a clone looks the same; for a move
         ``mesh db renumber`` would refuse, why instead of the command.
     """

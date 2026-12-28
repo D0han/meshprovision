@@ -84,7 +84,7 @@ EXAMPLE_TEMPLATE: Final[Path] = (
 )
 """Path to the shipped, read-only example provisioning template."""
 
-TEST_CONTACT: Final[str] = "d0hanzibi+meshprovision-dev@gmail.com"
+TEST_CONTACT: Final[str] = "me+meshprovision-dev@gmail.com"
 """The project's development contact address, as ``MESHPROVISION_CONTACT``.
 
 Not a reserved example address: mesh refuses those (lorastats.pl bans IP

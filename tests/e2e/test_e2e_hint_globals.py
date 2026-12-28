@@ -83,7 +83,7 @@ def test_init_next_steps_name_its_db_path(runner: CliRunner, tmp_path: Path) -> 
 
     result = invoke(
         runner,
-        ["--db-path", str(database), "init", "--yes", "--contact", "d0hanzibi+ops@gmail.com"],
+        ["--db-path", str(database), "init", "--yes", "--contact", "me+ops@gmail.com"],
         env,
     )
 

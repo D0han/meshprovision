@@ -599,7 +599,7 @@ def test_a_placeholder_contact_exits_two_before_any_request(
 def test_a_non_ascii_contact_exits_two_instead_of_failing_in_the_header(
     runner: CliRunner, env: dict[str, str], mock_sources: Callable[..., respx.MockRouter]
 ) -> None:
-    env = {**env, "MESHPROVISION_CONTACT": "Paweł Nowak <d0hanzibi+pn@gmail.com>"}
+    env = {**env, "MESHPROVISION_CONTACT": "Paweł Nowak <me+pn@gmail.com>"}
 
     with mock_sources(nodes={}) as router:
         result = invoke(runner, ["status", "--json"], env)

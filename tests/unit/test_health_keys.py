@@ -43,7 +43,7 @@ _KEY = hashlib.sha256(b"our key").digest()
 
 
 def _settings(tmp_path: Path, db: Path) -> Settings:
-    return Settings(db_path=db, cache_dir=tmp_path / "cache", contact="d0hanzibi+t@gmail.com")
+    return Settings(db_path=db, cache_dir=tmp_path / "cache", contact="me+t@gmail.com")
 
 
 def _seed(tmp_path: Path, db: Path, *, elsewhere: bool, fetched_ago: float = 3600.0) -> Settings:
@@ -76,9 +76,7 @@ def _seed(tmp_path: Path, db: Path, *, elsewhere: bool, fetched_ago: float = 360
 
 def _client(settings: Settings) -> CachedHTTPClient:
     assert settings.cache_dir is not None
-    return CachedHTTPClient(
-        cache_dir=settings.cache_dir, user_agent="mp/1 (+d0hanzibi+t@gmail.com)"
-    )
+    return CachedHTTPClient(cache_dir=settings.cache_dir, user_agent="mp/1 (+me+t@gmail.com)")
 
 
 def test_our_key_on_another_id_is_counted_critical(tmp_path: Path, empty_ods: Path) -> None:
@@ -463,7 +461,7 @@ def test_stored_key_moves_leaves_a_missing_cache_directory_missing(empty_ods: Pa
     root = empty_ods.parent / "no-cache-yet"
 
     stored = stored_key_moves(
-        Settings(db_path=empty_ods, cache_dir=root, contact="d0hanzibi+t@gmail.com"),
+        Settings(db_path=empty_ods, cache_dir=root, contact="me+t@gmail.com"),
         now=time.time(),
     )
 
@@ -475,8 +473,8 @@ def test_the_fleet_key_summary_without_fetching_leaves_a_missing_cache_directory
     tmp_path: Path, empty_ods: Path
 ) -> None:
     root = tmp_path / "no-cache-yet"
-    settings = Settings(db_path=empty_ods, cache_dir=root, contact="d0hanzibi+t@gmail.com")
-    client = CachedHTTPClient(cache_dir=root, user_agent="mp/1 (+d0hanzibi+t@gmail.com)")
+    settings = Settings(db_path=empty_ods, cache_dir=root, contact="me+t@gmail.com")
+    client = CachedHTTPClient(cache_dir=root, user_agent="mp/1 (+me+t@gmail.com)")
 
     summary, _ = fleet_key_summary(settings, active=(), fetch=False, client=client, now=time.time())
 

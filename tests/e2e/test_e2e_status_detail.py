@@ -135,7 +135,7 @@ def test_the_default_table_shows_trend_arrows_from_the_history(
         result = invoke(runner, ["status", "--no-history-refresh"], env)
 
     assert result.exit_code == 0, result.output
-    (alpha,) = [line for line in result.stdout.splitlines() if "D0h5" in line]
+    (alpha,) = [line for line in result.stdout.splitlines() if "Nod5" in line]
     (bravo,) = [line for line in result.stdout.splitlines() if "Bravo" in line]
     assert "60%\N{DOWNWARDS ARROW}" in alpha
     assert "60%" in bravo
@@ -298,7 +298,7 @@ def test_a_failing_history_refresh_does_not_fail_the_table(
         result = invoke(runner, ["status"], env)
 
     assert result.exit_code == 0, result.output
-    assert "D0h5" in result.stdout
+    assert "Nod5" in result.stdout
 
 
 _R = "0000abcd"
@@ -336,8 +336,8 @@ def test_the_table_judges_by_the_interval_its_own_refresh_learned(
 
     assert result.exit_code == 0, result.output
     assert len(lorastats.reports) == 2
-    assert "1h" in _every_and_status(result.stdout, "D0h5")
-    assert "3h" not in _every_and_status(result.stdout, "D0h5")
+    assert "1h" in _every_and_status(result.stdout, "Nod5")
+    assert "3h" not in _every_and_status(result.stdout, "Nod5")
 
 
 def test_a_refreshed_history_sets_the_status_and_exit_code_of_the_same_run(
