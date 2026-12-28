@@ -60,7 +60,7 @@ class ReceivedPacket:
         sender: The number of the node it is from.
         to: The number of the node it is to.
         rx_time: When the gateway received it, in epoch seconds by the
-            gateway's clock; ``None`` or ``0`` when it did not know the time.
+            gateway's clock; ``0`` when it did not know the time.
         pki_encrypted: Whether it came encrypted to the gateway's own key.
         text: Its text; ``None`` when it is no text message or the gateway
             could not decrypt it.
@@ -68,7 +68,7 @@ class ReceivedPacket:
 
     sender: int
     to: int
-    rx_time: int | None
+    rx_time: int
     pki_encrypted: bool
     text: str | None
 

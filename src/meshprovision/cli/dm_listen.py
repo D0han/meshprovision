@@ -183,7 +183,7 @@ class _Listener:
         elif reason is not None:
             self._ignored[reason] += 1
             age = ""
-            if reason is IgnoreReason.TOO_OLD and packet.rx_time is not None:
+            if reason is IgnoreReason.TOO_OLD:
                 age = f" ({int(self._since) - packet.rx_time}s before, by the gateway's clock)"
             _logger.info("ignored a packet from !%08x: %s%s", packet.sender, reason, age)
         return True
@@ -216,7 +216,7 @@ def _received(message: mesh_pb2.MeshPacket) -> ReceivedPacket:
     return ReceivedPacket(
         sender=fields.get("from", 0),  # "from" is a keyword, so it is no attribute
         to=message.to,
-        rx_time=message.rx_time if message.HasField("rx_time") else None,
+        rx_time=message.rx_time,
         pki_encrypted=message.pki_encrypted,
         text=text,
     )

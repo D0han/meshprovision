@@ -46,7 +46,6 @@ def test_a_private_text_from_a_database_node_to_the_gateway_is_a_reply() -> None
         ({"to": int(_NODE)}, IgnoreReason.NOT_TO_GATEWAY),
         ({"sender": int(_OTHER)}, IgnoreReason.NOT_IN_DATABASE),
         ({"rx_time": 1_799_999_999}, IgnoreReason.TOO_OLD),
-        ({"rx_time": None}, IgnoreReason.NO_TIME),
         ({"rx_time": 0}, IgnoreReason.NO_TIME),
         # The first reason that applies is the one counted.
         ({"text": None, "pki_encrypted": False, "rx_time": 1}, IgnoreReason.NOT_TEXT),

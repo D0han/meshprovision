@@ -1,0 +1,64 @@
+"""``cli/dm_listen.py``'s receive loop, without a connection."""
+
+from __future__ import annotations
+
+import threading
+import time
+from types import SimpleNamespace
+from typing import TYPE_CHECKING
+
+import pytest
+
+from meshprovision.cli import dm_listen
+from meshprovision.dm.store import ReplyStore
+from meshprovision.nodeid import NodeId
+from meshprovision.provisioning.fromradio_capture import PacketLog
+from tests.e2e.fake_daemon import text_packet
+
+if TYPE_CHECKING:
+    from pathlib import Path
+
+pytestmark = pytest.mark.unit
+
+_NODE = NodeId.from_hex("deadbe01")
+
+
+def _listener(store: ReplyStore, packets: PacketLog, lines: list[str]) -> dm_listen._Listener:
+    ctx = SimpleNamespace(info=lines.append, success=lines.append, warn=lines.append)
+    return dm_listen._Listener(
+        ctx,  # type: ignore[arg-type]
+        packets=packets,
+        store=store,
+        gateway=NodeId.from_hex("deadbe0a"),
+        known={int(_NODE): _NODE},
+        since=time.time(),
+    )
+
+
+def test_what_is_received_but_not_looked_at_yet_is_kept_at_the_end(tmp_path: Path) -> None:
+    store, packets, lines = ReplyStore(tmp_path / "replies"), PacketLog(), []
+    for text in ("one", "two"):
+        packets.add(text_packet(text))
+
+    _listener(store, packets, lines).finish()
+
+    assert [reply.parts for reply in store.of_node(_NODE).replies] == [("one", "two")]
+    assert lines[-1] == "Stored 1 reply(s). Ignored no packet."
+
+
+def test_only_an_unbroken_outage_counts_as_a_lost_connection(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Up for longer than the limit, then down for less: the run goes on to its end."""
+    monkeypatch.setattr(dm_listen, "LOST_AFTER_SECONDS", 0.8)
+    monkeypatch.setattr(dm_listen, "_POLL_SECONDS", 0.05)
+    connected = threading.Event()
+    connected.set()
+    timer = threading.Timer(1.0, connected.clear)
+    timer.start()
+
+    listener = _listener(ReplyStore(tmp_path / "replies"), PacketLog(), [])
+    listener.run(SimpleNamespace(isConnected=connected), 1.3)  # type: ignore[arg-type]
+
+    timer.join()
+    assert not connected.is_set()

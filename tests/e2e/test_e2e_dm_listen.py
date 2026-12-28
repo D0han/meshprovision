@@ -313,7 +313,7 @@ def test_a_reply_that_cannot_be_stored_fails_the_run(
 def test_a_duration_that_is_none_or_too_long_is_refused_before_connecting(
     listen: Callable[..., Result], value: str
 ) -> None:
-    daemon = FakeDaemon()
+    daemon = FakeDaemon(node_num=_FRIEND)  # if it did connect, it would not listen for long
 
     result = listen(daemon, f"--for={value}")
 
