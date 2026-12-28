@@ -427,6 +427,8 @@ makes it exit `6`.
 | `.env`, `.env.*` | IGNORED | Your real environment, including your contact address |
 | `src/meshprovision/examples/template.example.yaml` | tracked, ships in every install | Example template, generic `MT{n}{n}` naming. `mesh init`'s source for `config/template.yaml`. |
 | `config/template.yaml` | IGNORED | Your operational template |
+| `src/meshprovision/examples/fleets.example.yaml` | tracked, ships in every install | Example fleets with invented names |
+| `config/fleets.yaml` | IGNORED | Your fleets, if you have any. Beside a template elsewhere (`--template-path`) it is **not** necessarily covered by this repo's `.gitignore` |
 | `data/nodes_db.example.ods` | tracked | Fake nodes, ASCII placeholder "keys" |
 | `data/nodes_db.ods` | IGNORED | Your real database — contains live private keys and BLE PINs |
 | `data/backups/` | IGNORED (except `.gitkeep`) | Timestamped database backups, plus the single `nodes_db.known-good.ods` safety copy and its `nodes_db.known-good.json` provenance sidecar (same directory, same `0700`/`0600` treatment, same ignore rule — see [Recovering from a bad hand-edit](database.md#recovering-from-a-bad-hand-edit)). This is the default location for the default `data/nodes_db.ods` path only — a non-default `--db-path`/`MESHPROVISION_DB_PATH` gets its own `backups/` directory next to *that* file, which is **not** necessarily covered by this repo's `.gitignore`. For a symlinked database path, both the directory and the file names follow the file the link points to |

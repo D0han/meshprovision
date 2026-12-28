@@ -440,6 +440,60 @@ including `security`, is still applied and the node is recorded; the
 warning repeats on every run until the primary channel is enabled or
 `default_channel` is removed from the template.
 
+### Fleets (`fleets.yaml`)
+
+Optional: one template serves every node until you want some nodes to
+differ. A file named `fleets.yaml` in the template's directory
+(`config/fleets.yaml` beside `config/template.yaml`; for a template that is
+a link, beside the link) then says what each fleet is. A node belongs to the
+fleet its `fleet` cell names ([`mesh fleet`](commands.md#mesh-fleet)). `mesh
+init` does not create the file; start from the bundled
+`src/meshprovision/examples/fleets.example.yaml`:
+
+```yaml
+version: 1
+fleets:
+  hilltops:                 # stationary, each named after its place
+    names: manual
+    watch: critical
+    set:
+      device: {role: ROUTER_LATE}
+      is_unmessagable: true
+  mobile:
+    set:
+      short_name_pattern: "EX{n}{n}"
+      long_name_pattern: "Example Mobile {n}{n}"
+  friends:                  # other people's nodes, only observed
+    manage: false
+    watch: quiet
+```
+
+| Key | Default | Meaning |
+|---|---|---|
+| `manage` | `true` | `false`: nodes mesh only observes. `names` and `set` are errors there |
+| `names` | `pattern` | `pattern`: names come from the name patterns. `manual`: you name each node yourself |
+| `watch` | `normal` | `critical`, `normal` or `quiet`, for the fleet's nodes whose own `watch` cell is empty |
+| `set` | nothing | Template settings that differ for this fleet |
+
+`set` is laid over the template: a section (`lora:`) is merged key by key,
+a list (`disabled_options`) replaces the template's list. The result must be
+a valid template, so every check on this page applies to it. `admin_nodes`,
+`security` and `version` are refused in `set`, because they are the same
+for every node: a non-empty admin list is the whole set of keys a node
+keeps, so an entry forgotten in a second list would revoke a live admin.
+
+Fleet names follow the rule of the `fleet` cell (letters a-z, digits and
+dashes, at most 32 characters, capitals read as lower case); put one that
+YAML reads as something else (`2026`, `on`) in quotes. As in the template, a
+key given twice, an alias, an unknown key, an empty file and a newer
+`version` are refused. `mesh template validate` checks the file and every
+fleet in it.
+
+In this version the file is only checked and shown (`mesh template
+validate`, `mesh db verify`, `mesh fleet list`). `mesh provision` does not
+read it yet: it writes the plain template to every node, also to one in a
+`manage: false` fleet.
+
 ### Every section field
 
 Each section block takes the fields below and nothing else (an unknown

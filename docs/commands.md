@@ -2088,6 +2088,12 @@ them with care:
   `extra_content`: a save would delete it, so every command that writes
   the database refuses it unless run with `--discard-extra-content` (see
   [Content mesh does not keep](#content-mesh-does-not-keep)).
+  With a [`fleets.yaml`](configuration.md#fleets-fleetsyaml) beside the
+  template it also warns, for active nodes, of a fleet the file does not
+  define (`unknown_fleet`, one per fleet) and of a node whose `management`
+  is `template` in a fleet with `manage: false`
+  (`managed_in_unmanaged_fleet`); a file that does not load is itself a
+  warning (`fleets_unavailable`).
 - `backup` writes only into the backup directory and never rewrites the
   database itself.
 - `restore` replaces the live database with another file, so unlike
@@ -2308,9 +2314,13 @@ says how closely that one node is watched. Both are cells you may also edit
 in LibreOffice (see [the Nodes sheet](database.md#nodes-sheet)). The
 commands use only the database: no device, no network.
 
-This version only records the two values: `mesh provision`, `mesh status`,
-`mesh health` and `mesh peers` treat every node the same whatever its fleet
-and watch level.
+What a fleet is (whether mesh manages its nodes, who names them, their
+default watch level, which template settings differ) goes in an optional
+[`fleets.yaml`](configuration.md#fleets-fleetsyaml) beside the template.
+
+This version only records the two values and checks the file: `mesh
+provision`, `mesh status`, `mesh health` and `mesh peers` treat every node
+the same whatever its fleet and watch level.
 
 | Option | Meaning |
 |---|---|
@@ -2325,7 +2335,10 @@ and watch level.
 - `list` counts each fleet's active and archived nodes, and its active
   nodes that carry a watch value of their own; the nodes in no fleet come
   last, as `(none)`. A `fleet` cell that is not a fleet name is listed as it
-  is, after a warning.
+  is, after a warning. With a `fleets.yaml` it also lists the file's fleets
+  that have no node, says for each whether it is managed, where its names
+  come from and its default watch level, and names the fleets the file does
+  not define. A `fleets.yaml` that is not valid fails it with exit code `2`.
 - `add` creates a row for a node you cannot connect to. The row is
   `observed`, so `mesh provision` leaves the node alone unless run with
   `--enroll`; role, region and everything else you did not give stay empty,
@@ -2349,7 +2362,7 @@ With `--json`, each prints one document:
 
 | Subcommand | Keys |
 |---|---|
-| `list` | `fleets` (each `fleet`, `active`, `archived`, `watch_set`: the count of `critical`, `normal` and `quiet`), `no_fleet` (the same without `fleet`) |
+| `list` | `fleets_path` (`null` without a `fleets.yaml`), `fleets` (each `fleet`, `managed`, `names` (`pattern`, `manual`, or `null` when not managed), `watch` (the fleet's default), `active`, `archived`, `watch_set`: the count of `critical`, `normal` and `quiet`), `no_fleet` (only the last three). `managed`, `names` and `watch` are all `null` for a fleet the file does not define |
 | `add` | `node_id`, `short_name`, `long_name`, `management`, `fleet`, `watch`, `discarded_extra_content` |
 | `set` | `nodes` (each `node_id`, `fleet`, `watch`, `changed`), `discarded_extra_content` |
 
@@ -2373,6 +2386,11 @@ command's own real, non-degraded result. Uses whichever template path
 `--template-path`/`MESHPROVISION_TEMPLATE_PATH`/`.env` resolves to —
 there is no separate override specific to this command.
 
+A [`fleets.yaml`](configuration.md#fleets-fleetsyaml) in the template's
+directory is validated too: the file itself, then the template with each
+fleet's settings over it. The first error ends the command, naming the file
+and the fleet.
+
 `--json` prints `template_path`, `admin_nodes` (the refs, in order),
 `short_name_pattern`, `long_name_pattern` and `warnings`, a list of
 `{code, message, field}` objects for the template's non-fatal warnings
@@ -2384,7 +2402,11 @@ switch), `capacity_below_floor` (a name pattern yields fewer names than
 renders within 4 bytes of the firmware's limit), `role_never_announces`
 (`CLIENT_HIDDEN`, which sends no periodic node info), `preset_deprecated`
 (`LONG_SLOW`) and `duty_cycle_overridden` (`lora.override_duty_cycle` in
-a region with a duty-cycle limit). A template that fails validation prints no
+a region with a duty-cycle limit). `fleets_path` is the fleets file, `null`
+when there is none, and `fleets` a list with, for each fleet, `fleet`,
+`managed`, `names`, `watch`, `short_name_pattern`, `long_name_pattern` (both
+`null` unless `names` is `pattern`) and `warnings`: only those the template
+alone does not give. A template or fleet that fails validation prints no
 document; the error goes to STDERR with a non-zero exit code (2 for most
 template errors, more than three `admin_nodes` and a newer `version`
 included).

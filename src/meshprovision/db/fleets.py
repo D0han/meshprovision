@@ -87,17 +87,21 @@ class NodeChange:
         return self.before != self.after
 
 
-def summarize_fleets(records: Iterable[NodeRecord]) -> tuple[FleetSummary, ...]:
+def summarize_fleets(
+    records: Iterable[NodeRecord], *, defined: Iterable[str] = ()
+) -> tuple[FleetSummary, ...]:
     """Count the rows of every fleet.
 
     Args:
         records: Every ``Nodes`` row.
+        defined: The fleets ``fleets.yaml`` defines, counted also when no
+            row names them.
 
     Returns:
         One summary per fleet, by name, after the one for the rows without
         a fleet, which is always there.
     """
-    groups: dict[str, list[NodeRecord]] = {"": []}
+    groups: dict[str, list[NodeRecord]] = {name: [] for name in ("", *defined)}
     for record in records:
         groups.setdefault(record.fleet, []).append(record)
     return tuple(_summarize(fleet, groups[fleet]) for fleet in sorted(groups))

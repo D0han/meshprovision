@@ -63,10 +63,22 @@ def test_list_json_counts_each_fleet(runner: CliRunner, env: dict[str, str]) -> 
     assert result.exit_code == 0, result.stderr
     assert json.loads(result.stdout) == {
         "fleets": [
-            {"fleet": "friends", "active": 1, "archived": 0, "watch_set": _watch_set(quiet=1)},
-            {"fleet": "hilltops", "active": 2, "archived": 1, "watch_set": _watch_set(critical=1)},
-            {"fleet": "retired", "active": 0, "archived": 1, "watch_set": _watch_set()},
+            {
+                "fleet": fleet,
+                "managed": None,
+                "names": None,
+                "watch": None,
+                "active": active,
+                "archived": archived,
+                "watch_set": watch_set,
+            }
+            for fleet, active, archived, watch_set in (
+                ("friends", 1, 0, _watch_set(quiet=1)),
+                ("hilltops", 2, 1, _watch_set(critical=1)),
+                ("retired", 0, 1, _watch_set()),
+            )
         ],
+        "fleets_path": None,
         "no_fleet": {"active": 1, "archived": 1, "watch_set": _watch_set(normal=1)},
     }
 
@@ -104,6 +116,7 @@ def test_list_of_an_empty_database(
     assert "No nodes found." in result.stderr
     assert json.loads(as_json.stdout) == {
         "fleets": [],
+        "fleets_path": None,
         "no_fleet": {"active": 0, "archived": 0, "watch_set": _watch_set()},
     }
 
@@ -121,6 +134,9 @@ def test_list_shows_text_that_is_no_fleet_name_under_itself(
     [entry] = json.loads(result.stdout)["fleets"]
     assert entry == {
         "fleet": "Hill Tops",
+        "managed": None,
+        "names": None,
+        "watch": None,
         "active": 1,
         "archived": 0,
         "watch_set": _watch_set(),

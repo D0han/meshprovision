@@ -72,6 +72,9 @@ class DbProblemKind(StrEnum):
     UNIMPORTED_ADMIN_KEY = "unimported_admin_key"
     NON_CANONICAL_NODE_OWNER = "non_canonical_node_owner"
     DUPLICATE_DEVICE_ID = "duplicate_device_id"
+    FLEETS_UNAVAILABLE = "fleets_unavailable"
+    UNKNOWN_FLEET = "unknown_fleet"
+    MANAGED_IN_UNMANAGED_FLEET = "managed_in_unmanaged_fleet"
 
 
 class ProblemSeverity(StrEnum):
@@ -218,6 +221,7 @@ def verify_database(
     template: TemplateConfig | None,
     known_bad: frozenset[bytes],
     template_error: str | None = None,
+    fleet_problems: Sequence[DbProblem] = (),
 ) -> VerifyReport:
     """Run every cross-reference and weak-key check over an already-loaded database.
 
@@ -291,6 +295,8 @@ def verify_database(
             text (which the caller has typically already printed to
             stderr on its own) to avoid a duplicated wall of text in
             ``mesh db verify``'s plain-text output.
+        fleet_problems: What :func:`~meshprovision.db.verify_fleets.
+            check_fleets` found, reported last.
 
     Returns:
         The full :class:`VerifyReport`.
@@ -308,6 +314,7 @@ def verify_database(
         *_check_duplicate_observed_refs(nodes),
         *_check_unregistered_duplicate_keys(nodes, keys),
         *_check_duplicate_device_ids(nodes),
+        *fleet_problems,
     ]
 
     return VerifyReport(

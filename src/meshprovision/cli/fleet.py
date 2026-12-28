@@ -6,7 +6,8 @@ nodes: the ones on hilltops, the ones carried around, a friend's. The
 commands read and write only those cells of the database (``add``: a new
 row); they connect to no device and no data source. The rules for the two
 values live in :mod:`meshprovision.fleet`, the work on the rows in
-:mod:`meshprovision.db.fleets`.
+:mod:`meshprovision.db.fleets`. ``list`` also shows what ``fleets.yaml``
+(:mod:`meshprovision.config.fleets`) says about each fleet.
 """
 
 from __future__ import annotations
@@ -28,6 +29,7 @@ from meshprovision.cli.common import (
 )
 from meshprovision.cli.db_discard import discard_extra_content_option, discarded_json
 from meshprovision.cli.help_format import MeshGroup
+from meshprovision.config.fleets import read_fleets
 from meshprovision.db.fleets import (
     FleetSummary,
     add_observed_node,
@@ -45,6 +47,7 @@ if TYPE_CHECKING:
     from collections.abc import Iterable
 
     from meshprovision.cli.common import CliContext
+    from meshprovision.config.fleets import Fleets
     from meshprovision.db.nodes import NodeRecord
     from meshprovision.nodeid import NodeId
 
@@ -126,6 +129,26 @@ def fleet() -> None:
     """Group the database's nodes into fleets, and say which matter most."""
 
 
+_UNDEFINED: Final[dict[str, object]] = {"managed": None, "names": None, "watch": None}
+"""What the file says about a fleet it does not define, or when there is none."""
+
+
+def _rules(fleets: Fleets | None, name: str) -> dict[str, object]:
+    """Describe what the fleets file says about one fleet."""
+    rules = None if fleets is None else fleets.rules.get(name)
+    return _UNDEFINED if rules is None else rules.summary()
+
+
+def _rules_cells(rules: dict[str, object]) -> list[str]:
+    """Render :func:`_rules` as the table's Managed, Names and Default watch cells."""
+    managed = rules["managed"]
+    return [
+        "-" if managed is None else "yes" if managed else "no",
+        str(rules["names"] or "-"),
+        str(rules["watch"] or "-"),
+    ]
+
+
 def _summary_json(summary: FleetSummary) -> dict[str, object]:
     """Render one fleet's counts, without its name."""
     return {
@@ -142,23 +165,39 @@ def _summary_json(summary: FleetSummary) -> dict[str, object]:
 @pass_cli
 @handle_cli_errors
 def fleet_list(ctx: CliContext, *, json_output: bool) -> None:
-    """List the fleets the database names, with how many nodes each has.
+    """List the fleets, with how many nodes each has.
 
-    A fleet exists as soon as a node's row names it. The Watch column
-    counts the active nodes that carry a watch value themselves.
+    A fleet exists as soon as a node's row names it, or a fleets.yaml
+    beside the template defines it; with such a file, the list also says
+    what it sets for each. The Watch column counts the active nodes that
+    carry a watch value themselves.
 
     Args:
         ctx: The shared CLI context, injected by :data:`~meshprovision.
             cli.common.pass_cli`.
         json_output: Whether to emit JSON, from ``--json``.
+
+    Raises:
+        TemplateValidationError: If there is a fleets file that is not
+            valid (exit code 2).
     """
+    defined = read_fleets(ctx.settings.template_path)
+    names = () if defined is None else tuple(defined.rules)
     with ctx.open_database() as db:
-        no_fleet, *fleets = summarize_fleets(db.nodes.all())
+        no_fleet, *fleets = summarize_fleets(db.nodes.all(), defined=names)
 
     if json_output:
         echo_json(
             {
-                "fleets": [{"fleet": entry.fleet, **_summary_json(entry)} for entry in fleets],
+                "fleets_path": None if defined is None else str(defined.path),
+                "fleets": [
+                    {
+                        "fleet": entry.fleet,
+                        **_rules(defined, entry.fleet),
+                        **_summary_json(entry),
+                    }
+                    for entry in fleets
+                ],
                 "no_fleet": _summary_json(no_fleet),
             }
         )
@@ -172,6 +211,9 @@ def fleet_list(ctx: CliContext, *, json_output: bool) -> None:
 
     table = Table(box=box.SIMPLE_HEAVY, header_style="bold")
     table.add_column("Fleet")
+    if defined is not None:
+        for heading in ("Managed", "Names", "Default watch"):
+            table.add_column(heading)
     table.add_column("Active", justify="right")
     table.add_column("Archived", justify="right")
     table.add_column("Watch")
@@ -179,11 +221,15 @@ def fleet_list(ctx: CliContext, *, json_output: bool) -> None:
         counts = [f"{count} {level}" for level, count in entry.watch_set.items() if count]
         table.add_row(
             terminal_safe(entry.fleet) or "(none)",
+            *([] if defined is None else _rules_cells(_rules(defined, entry.fleet))),
             str(entry.active),
             str(entry.archived),
             ", ".join(counts) or "-",
         )
     ctx.err.print(table, markup=False, highlight=False)
+    unknown = [entry.fleet for entry in fleets if entry.fleet not in names]
+    if defined is not None and unknown:
+        ctx.info(f"Not in {defined.path}: {', '.join(unknown)}")
     ctx.require_report_written()
 
 

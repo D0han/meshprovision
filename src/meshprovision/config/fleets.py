@@ -115,10 +115,23 @@ class FleetRules(TemplateModel):
         useless = [key for field, key in given.items() if field in self.model_fields_set]
         if not self.manage and useless:
             raise ValueError(
-                f"manage: false leaves no use for {', '.join(useless)}: mesh never writes to "
-                "the nodes of such a fleet"
+                f"manage: false leaves no use for {', '.join(useless)}, since nothing is ever "
+                "written to the nodes of such a fleet"
             )
         return self
+
+    def summary(self) -> dict[str, object]:
+        """Describe the fleet for ``--json``.
+
+        Returns:
+            ``managed``, ``names`` (``None`` when it is not managed, as
+            none of its nodes is then named here) and ``watch``.
+        """
+        return {
+            "managed": self.manage,
+            "names": self.names.value if self.manage else None,
+            "watch": self.watch.value,
+        }
 
 
 class _FleetsFile(TemplateModel):

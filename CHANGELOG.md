@@ -9,6 +9,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- `fleets.yaml`, an optional file beside the template that says what each
+  fleet is (see `docs/configuration.md`, Fleets): whether mesh manages its
+  nodes, whether their names come from the patterns or from you, their
+  default watch level, and in `set` the template settings that differ.
+  `admin_nodes`, `security` and `version` cannot be set per fleet. `mesh
+  template validate` checks the file and the template of every fleet
+  (`--json`: `fleets_path`, `fleets`), `mesh db verify` warns of a fleet the
+  file does not define, of a template-managed node in a `manage: false`
+  fleet and of a file that does not load, and `mesh fleet list` shows what
+  the file says (`--json`: `fleets_path`, and `managed`, `names`, `watch`
+  per fleet). No other command uses it yet, `mesh provision` included.
+  Without the file, no check or table changes. An example ships as
+  `examples/fleets.example.yaml`.
 - Fleets: a name that groups nodes, and a watch level per node, in new
   `fleet` and `watch` columns of the `Nodes` sheet (see `docs/commands.md`,
   `mesh fleet`). `mesh fleet list` counts each fleet's nodes, `mesh fleet

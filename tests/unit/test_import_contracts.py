@@ -196,6 +196,7 @@ FORBIDDEN_IMPORTS: Final[tuple[tuple[str, tuple[str, ...]], ...]] = (
     ),
     ("db/fleets.py", ("meshprovision.cli",)),
     ("db/verify.py", ("meshprovision.cli",)),
+    ("db/verify_fleets.py", ("meshprovision.cli",)),
     ("health/drift.py", _PURE_HEALTH_FORBIDDEN),
     ("health/history.py", _PURE_HEALTH_FORBIDDEN),
     ("health/importance.py", _PURE_HEALTH_FORBIDDEN),

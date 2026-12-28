@@ -141,7 +141,7 @@ One console script, `mesh`, with twelve subcommands/subcommand groups.
 | `mesh admin` | Admin-key custody: `bootstrap`, `import`, `list`. |
 | `mesh db` | Database integrity/backup: `verify`, `backup`, `restore`, `list`, `forget`, `renumber` (alone: list the nodes firmware 2.8 gave a new id; `renumber OLD`: move one). |
 | `mesh fleet` | Group nodes into fleets: `list`, `add` (a node you cannot connect to, such as a friend's), `set` (fleet and watch level). Database only. |
-| `mesh template` | `validate` a template file — no database or device needed. |
+| `mesh template` | `validate` the template file and the fleets beside it — no database or device needed. |
 
 The five commands you'll actually type most often:
 
