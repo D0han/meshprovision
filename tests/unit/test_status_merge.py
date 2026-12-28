@@ -750,7 +750,7 @@ def test_status_report_has_offline_degraded() -> None:
         node_ids=[NID],
         now=NOW,
     )
-    assert report.has_offline is True
+    assert report.has_alarm is True
     assert report.exit_code() == 7
 
 
@@ -775,7 +775,7 @@ def test_a_database_node_no_source_has_seen_exits_seven() -> None:
         now=NOW,
     )
 
-    assert (report.unseen, report.has_offline) == (1, False)
+    assert (report.unseen, report.counts[Availability.OFFLINE]) == (1, 0)
     assert report.exit_code(fail_on_offline=True) == 7
     assert report.exit_code(fail_on_offline=False) == 0
     assert report.summary() == (

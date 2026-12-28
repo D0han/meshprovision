@@ -15,6 +15,7 @@ from meshprovision.db.nodes import NodeRecord
 from meshprovision.db.schema import ManagementMode
 from tests.conftest import WIDE_TERMINAL_COLUMNS
 from tests.e2e.conftest import db_fingerprint, invoke
+from tests.unit.conftest import edit_ods_cell
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -170,6 +171,19 @@ def test_no_row_with_a_fleet_shows_no_trace_of_one(
         assert "fleet" not in _nodes(mesh(*argv, "--json"))[0]
 
 
+@pytest.mark.parametrize("argv", _ALL)
+def test_the_column_escapes_what_a_terminal_would_act_on(
+    mesh: Callable[..., Result], seed_db: Callable[..., Path], fleets_file: Path, argv: list[str]
+) -> None:
+    path = seed_db(nodes=[_node("deadbe01", "")])
+    edit_ods_cell(path, "Nodes", "fleet", 2, "hill\u202etops")
+
+    text = _shown(mesh(*argv))
+
+    assert "Fleet" in text
+    assert "\u202e" not in text
+
+
 def test_the_detailed_health_names_the_fleet(
     mesh: Callable[..., Result], four_nodes: Path, fleets_file: Path
 ) -> None:
@@ -187,6 +201,16 @@ def test_fleet_can_be_repeated(
     nodes = _nodes(mesh(*argv, "--fleet", "friends", "--fleet", "TOWN", "--json"))
 
     assert [node["node_id"] for node in nodes] == ["deadbe01", "deadbe03"]
+
+
+@pytest.mark.parametrize("argv", _ALL)
+def test_a_repeated_fleet_is_named_once(
+    mesh: Callable[..., Result], four_nodes: Path, fleets_file: Path, argv: list[str]
+) -> None:
+    text = " ".join(_shown(mesh(*argv, "--fleet", "empty", "--fleet", "EMPTY")).split())
+
+    assert "in fleet empty" in text
+    assert "empty, empty" not in text
 
 
 @pytest.mark.parametrize("argv", _ALL)
@@ -303,6 +327,31 @@ def test_one_fleets_bad_settings_leave_the_others_alone(
     assert "fleet town" in result.stderr
 
 
+@pytest.mark.parametrize("argv", _COMMANDS)
+def test_bad_settings_of_a_fleet_no_reported_node_is_in_are_not_mentioned(
+    mesh: Callable[..., Result], four_nodes: Path, fleets_file: Path, argv: list[str]
+) -> None:
+    text = _FLEETS.replace("empty: {}", "empty: {set: {device: {role: NO_SUCH_ROLE}}}")
+    fleets_file.write_text(text, encoding="utf-8")
+
+    result = mesh(*argv, "--json")
+
+    assert len(_nodes(result)) == 4
+    assert "warning:" not in result.stderr
+
+
+@pytest.mark.parametrize("options", [[], ["--fleet", "town"]])
+def test_what_is_used_instead_is_not_glued_to_the_reason(
+    mesh: Callable[..., Result], four_nodes: Path, fleets_file: Path, options: list[str]
+) -> None:
+    fleets_file.write_text("version: 2\n", encoding="utf-8")
+
+    text = " ".join(mesh("health", "--no-fetch", *options, "--json").stderr.split())
+
+    assert text.count("the nodes in a fleet are judged with the template's own settings") == 1
+    assert text.index("the nodes in a fleet are judged") < text.index("Hint:")
+
+
 def test_an_undefined_fleet_does_not_hide_another_ones_bad_settings(
     mesh: Callable[..., Result], four_nodes: Path, fleets_file: Path
 ) -> None:
@@ -321,7 +370,10 @@ def test_only_a_report_that_judges_nodes_says_by_what(
     mesh: Callable[..., Result], four_nodes: Path
 ) -> None:
     assert "judged" in mesh("health", "--no-fetch", "--json").stderr
-    assert "judged" not in mesh("db", "list", "--json").stderr
+    listed = mesh("db", "list", "--json").stderr
+    assert "warning:" in listed
+    assert "judged" not in listed
+    assert "watched" not in listed
 
 
 # --- --watch ----------------------------------------------------------------------------

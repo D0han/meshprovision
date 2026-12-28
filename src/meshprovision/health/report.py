@@ -19,7 +19,7 @@ summary never changes the exit code.
 from __future__ import annotations
 
 import time
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Collection, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from types import MappingProxyType
@@ -28,6 +28,7 @@ from typing import TYPE_CHECKING, Final
 from meshprovision.datasources.lorastats_packets import LorastatsPackets
 from meshprovision.datasources.models import epoch_seconds
 from meshprovision.errors import ExitCode
+from meshprovision.fleet import Watch
 from meshprovision.health.drift import (
     ObservedHardware,
     PassiveDrift,
@@ -119,8 +120,8 @@ class HealthOptions:
             template-managed nodes.
         template_preset: The template's modem preset, for the
             template-managed nodes no source reports one for.
-        fleets: Which fleets to report on, and each one's own interval and
-            preset, as for ``mesh status``.
+        fleets: Which fleets to report on, and each one's own interval,
+            preset and ``watch`` level, as for ``mesh status``.
     """
 
     days: int = DEFAULT_DAYS
@@ -213,13 +214,15 @@ class HealthReport:
             7 when any node's verdict is critical, any source or refresh
             failed or, when the sources were asked, a database node's (not
             archived) verdict is unknown (no history heard it and no source
-            gives a last-seen time for it), else 0. Drift from the database
+            gives a last-seen time for it), else 0. A quiet node's verdict
+            does not count; its failed refresh does. Drift from the database
             (:attr:`NodeHealth.drift`) and key findings (:attr:`keys`) never
             change it.
         """
-        critical = any(node.verdict is Verdict.CRIT for node in self.nodes)
+        counted = [node for node in self.nodes if node.node.watch is not Watch.QUIET]
+        critical = any(node.verdict is Verdict.CRIT for node in counted)
         unseen = self.fetched and any(
-            node.verdict is Verdict.UNKNOWN and node.node.in_active_database for node in self.nodes
+            node.verdict is Verdict.UNKNOWN and node.node.in_active_database for node in counted
         )
         if critical or unseen or self.source_failures or self.refresh_failures:
             return int(ExitCode.STATUS_DEGRADED)
@@ -256,6 +259,7 @@ def _context(node: MergedNode, role: str | None) -> NodeContext:
         cadence_source=node.cadence.source.value,
         preset=node.modem_preset,
         online_local_nodes=node.online_local_nodes,
+        watch=node.watch,
     )
 
 
@@ -304,6 +308,7 @@ def assess_nodes(
     days: int,
     floor: Thresholds | None = None,
     region: Mapping[NodeId, RegionImportance] = MappingProxyType({}),
+    quiet: Collection[NodeId] = frozenset(),
 ) -> tuple[NodeHealth, ...]:
     """Judge each reported node's health from its history. Pure.
 
@@ -322,6 +327,8 @@ def assess_nodes(
             (``None``: the defaults).
         region: How much each node's region relied on it (see
             :func:`~meshprovision.health.importance.rank_importance`).
+        quiet: The nodes of ``fleet`` watched as quiet, which count in no
+            other node's importance.
 
     Returns:
         One :class:`NodeHealth` per reported node, in ``nodes`` order.
@@ -337,7 +344,7 @@ def assess_nodes(
         for node_id in everyone
     }
     roles = {node.node_id: _role(node, history_of(node.node_id)) for node in nodes}
-    importance = rank_importance(metrics, roles, region=region)
+    importance = rank_importance(metrics, roles, region=region, quiet=quiet)
     result = []
     for merged in nodes:
         node = _rejudged(merged, history_of(merged.node_id), now=now, floor=floors)
@@ -485,6 +492,7 @@ def assess_status(
         now=clock(),
         days=days,
         floor=report.thresholds,
+        quiet=frozenset(node.node_id for node in report.nodes if node.watch is Watch.QUIET),
     )
     return StatusHealth(
         days=days,
@@ -620,6 +628,11 @@ def run_health(
             now=now,
             days=options.days,
             region=_region_importances(settings, nodes, now=now),
+            quiet=frozenset(
+                node_id
+                for node_id in fleet
+                if options.fleets.watch_of(records.get(node_id)) is Watch.QUIET
+            ),
         ),
         status=status,
         refresh=outcome,

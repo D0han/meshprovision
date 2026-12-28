@@ -41,7 +41,7 @@ from __future__ import annotations
 import logging
 import time
 from collections.abc import Iterable, Mapping, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from types import MappingProxyType
@@ -72,6 +72,7 @@ from meshprovision.status.merge import (
     merge_all,
 )
 from meshprovision.status.timefmt import format_local
+from meshprovision.status.watch import is_alarming, stale_critical
 
 __all__ = [
     "CollectedObservations",
@@ -165,9 +166,9 @@ class StatusOptions:
             template was read.
         template_preset: The template's modem preset, shown for a
             template-managed node no source reports one for.
-        fleets: Which fleets to report on, and the interval and preset of
-            each one's own template, which replace the template's for its
-            nodes.
+        fleets: Which fleets to report on, the interval and preset of each
+            one's own template, which replace the template's for its
+            nodes, and its default ``watch`` level.
     """
 
     thresholds: Thresholds = field(default_factory=Thresholds)
@@ -275,14 +276,14 @@ class StatusReport:
         return MappingProxyType(counts)
 
     @property
-    def has_offline(self) -> bool:
-        """Whether any reported node is classified offline.
+    def has_alarm(self) -> bool:
+        """Whether any reported node's state counts in the exit code.
 
         Returns:
-            ``True`` if any node's availability is
-            :attr:`~meshprovision.status.merge.Availability.OFFLINE`.
+            ``True`` if :func:`~meshprovision.status.watch.is_alarming` says
+            so of one: by default an offline or :attr:`unseen` one.
         """
-        return any(node.availability is Availability.OFFLINE for node in self.nodes)
+        return any(is_alarming(node) for node in self.nodes)
 
     @property
     def unseen(self) -> int:
@@ -308,14 +309,15 @@ class StatusReport:
         not parse, or a source silently failing to coerce one field of
         an otherwise-parsed entry, always degrades the exit code, since
         a status report built from an incomplete or partially-dropped
-        source is not fully trustworthy either way. An offline node, or a
-        database node without a last-seen time (:attr:`unseen`), only
-        does so when ``fail_on_offline`` is true.
+        source is not fully trustworthy either way. A node's own state
+        (:attr:`has_alarm`: offline, a database node without a last-seen
+        time, or a stale critical one; never a quiet one's) only does so
+        when ``fail_on_offline`` is true.
 
         No magnitude threshold on :attr:`skipped_entries`/
         :attr:`field_coercions`: even a single skipped entry or
         miscoerced field marks the run degraded, deliberately matching
-        how :attr:`has_offline`/:attr:`failures` already work -- neither
+        how :attr:`has_alarm`/:attr:`failures` already work -- neither
         distinguishes "one offline node" from "the whole fleet is
         offline" either. This module's :func:`collect_observations` is
         always called with the operator's own (often small) fleet's ids,
@@ -327,8 +329,8 @@ class StatusReport:
         example).
 
         Args:
-            fail_on_offline: Whether an offline or unseen node should
-                count as degraded for this call.
+            fail_on_offline: Whether a node's state should count as
+                degraded for this call.
 
         Returns:
             :attr:`~meshprovision.errors.ExitCode.STATUS_DEGRADED` when
@@ -342,19 +344,17 @@ class StatusReport:
         """The degraded-run rule behind :meth:`exit_code`.
 
         Args:
-            fail_on_offline: Whether an offline or unseen node counts as
-                degraded.
+            fail_on_offline: Whether a node's state counts as degraded.
 
         Returns:
             ``True`` if any source failed, skipped an entry or failed to
-            coerce a field, or (when ``fail_on_offline``) a node is offline
-            or a database node is unseen.
+            coerce a field, or (when ``fail_on_offline``) :attr:`has_alarm`.
         """
         return (
             bool(self.failures)
             or bool(self.skipped_entries)
             or bool(self.field_coercions)
-            or (fail_on_offline and (self.has_offline or bool(self.unseen)))
+            or (fail_on_offline and self.has_alarm)
         )
 
     def summary(self) -> str:
@@ -366,7 +366,8 @@ class StatusReport:
             of loranet 14:28:03 CEST, lorastats 14:32:10 CEST; 1 source
             failure(s); 12 unparsable entrie(s) from loranet"``. The
             ``without a last-seen time`` clause (:attr:`unseen`) is omitted
-            when there is none, and the ``data as of`` clause entirely when
+            when there is none, like one for stale critical nodes (they
+            count in the exit code), and the ``data as of`` clause entirely when
             :attr:`data_as_of` is empty (every source failed before issuing
             a request, or none were queried).
         """
@@ -375,6 +376,8 @@ class StatusReport:
         text = f"{len(self.nodes)} node(s): {breakdown}"
         if self.unseen:
             text += f"; {self.unseen} database node(s) without a last-seen time"
+        if stale := stale_critical(self.nodes):
+            text += f"; {stale} stale critical node(s)"
         if self.data_as_of:
             # Each entry states its own zone (never a single trailing
             # abbreviation derived from generated_at): a cached entry's
@@ -616,8 +619,8 @@ def build_report(
             (``options.thresholds``), what decides each node's expected
             interval (``options.expected_interval``,
             ``options.template_interval``), the template's preset
-            (``options.template_preset``) and what replaces both for a
-            fleet (``options.fleets``); other fields of ``options`` are
+            (``options.template_preset``) and what a fleet gives its nodes
+            (``options.fleets``); other fields of ``options`` are
             not read here -- they shape what the caller already collected.
         learned: Each node's interval learned from its health history,
             when there is one.
@@ -639,7 +642,7 @@ def build_report(
     )
     return StatusReport(
         generated_at=now,
-        nodes=merged,
+        nodes=tuple(replace(node, watch=options.fleets.watch_of(node.record)) for node in merged),
         thresholds=options.thresholds,
         failures=tuple(failures),
     )

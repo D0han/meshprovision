@@ -514,8 +514,9 @@ def _watch_loop(
     "--fail-on-offline/--no-fail-on-offline",
     default=True,
     help=(
-        "Whether an offline node, or a database node no source gives a last-seen time for, "
-        "makes the exit code non-zero."
+        "Whether an offline node, a database node no source gives a last-seen time for, "
+        "or a stale node watched as critical makes the exit code non-zero (a node watched "
+        "as quiet never does)."
     ),
 )
 @pass_cli
@@ -543,8 +544,9 @@ def status(
     Queries loranet.pl and lorastats.pl (through the shared HTTP cache)
     and merges the results with each node's database record. Never writes
     to the database or to any device. Needs MESHPROVISION_CONTACT for
-    lorastats.pl; exits 7 when a node is offline or a source failed (see
-    --no-fail-on-offline). For an offline view of the database, use mesh
+    lorastats.pl; exits 7 when a node is offline, or stale and watched as
+    critical, or a source failed (see --no-fail-on-offline); a node watched
+    as quiet never counts (see mesh fleet). For an offline view of the database, use mesh
     db list. A node the stored mesh network key data hears on its firmware
     2.8 key-derived id gets a renumber hint below the table (stored data
     only, never fetched; the exit code does not change).

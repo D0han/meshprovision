@@ -201,6 +201,7 @@ FORBIDDEN_IMPORTS: Final[tuple[tuple[str, tuple[str, ...]], ...]] = (
             "meshprovision.cache",
         ),
     ),
+    ("status/watch.py", _PURE_HEALTH_FORBIDDEN),
     ("db/fleet_select.py", ("meshprovision.cli", "meshprovision.config")),
     ("db/fleets.py", ("meshprovision.cli",)),
     ("db/verify.py", ("meshprovision.cli",)),

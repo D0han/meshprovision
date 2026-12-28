@@ -3,7 +3,8 @@
 Pure. ``--fleet`` limits a report to some fleets' nodes, and a
 template-managed node is expected as often, and on the modem preset, as its
 own fleet's settings say. A node in no fleet, or in one whose settings are
-not known, takes the template's.
+not known, takes the template's. A fleet also gives the ``watch`` level of
+its nodes that carry none themselves.
 """
 
 from __future__ import annotations
@@ -16,6 +17,7 @@ from typing import TYPE_CHECKING, TypeAlias
 
 from meshprovision.db.fleet_select import select_fleets
 from meshprovision.db.schema import ManagementMode
+from meshprovision.fleet import Watch
 
 if TYPE_CHECKING:
     from meshprovision.db.node_record import NodeRecord
@@ -37,11 +39,13 @@ class FleetScope:
             even when no row names them.
         hints: What each fleet's own template says; a fleet left out has
             the template's.
+        watch: The default ``watch`` level of each defined fleet.
     """
 
     only: tuple[str, ...] = ()
     defined: frozenset[str] = frozenset()
     hints: Mapping[str, TemplateHints] = field(default_factory=dict)
+    watch: Mapping[str, Watch] = field(default_factory=dict)
 
     def reported(
         self, records: Mapping[NodeId, NodeRecord], asked: tuple[NodeId, ...]
@@ -82,6 +86,20 @@ class FleetScope:
         if record is None or record.management is not ManagementMode.TEMPLATE:
             return None, None
         return self.hints.get(record.fleet, default)
+
+    def watch_of(self, record: NodeRecord | None) -> Watch:
+        """Say how closely one node is watched.
+
+        Args:
+            record: The node's row, or ``None`` when it has none.
+
+        Returns:
+            Its own ``watch`` cell's level, else its fleet's default, else
+            ``normal``; a cell that holds no level counts as empty.
+        """
+        if record is None:
+            return Watch.NORMAL
+        return record.watch_level or self.watch.get(record.fleet, Watch.NORMAL)
 
     def accepted(self) -> FleetScope:
         """Keep the fleets of :attr:`only` known, for the later polls of ``--watch``.

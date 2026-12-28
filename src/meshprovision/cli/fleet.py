@@ -59,12 +59,17 @@ __all__ = [
     "fleet_set",
 ]
 
-# Remove once `watch` decides the exit codes (step S6); the same in fleet_add's docstring.
 _ADD_EXIT_CODES: Final[str] = (
     "{node} will count as one of your nodes. While it was never heard, mesh status and mesh "
-    "health exit 7; so does mesh status when it is offline, and mesh health when it is critical."
+    "health exit 7; so does mesh status when it is {states}, and mesh health when its verdict "
+    "is crit. To prevent that, watch it as quiet (--watch quiet, or watch: quiet for its fleet "
+    "in fleets.yaml)."
 )
-"""What an added row does to the reports, whatever its fleet and watch value."""
+"""What an added row does to the exit codes, unless it is watched as quiet."""
+
+_ADD_QUIET: Final[str] = (
+    "{node} is watched as quiet: it never changes the exit code of mesh status or mesh health."
+)
 
 _ADD_FAVORITE: Final[str] = (
     "mesh peers, also as the last step of mesh provision, will favorite {node} on every device "
@@ -74,18 +79,30 @@ _ADD_FAVORITE: Final[str] = (
 """What an added row does to devices, when its fleet is one whose nodes are sent as peers."""
 
 
-def _is_sent_as_peer(ctx: CliContext, name: str) -> bool:
-    """Whether mesh peers sends the nodes of a fleet: a defined one, not ``manage: false``.
+def _tell_side_effects(ctx: CliContext, node: NodeId, name: str, watch: Watch | None) -> None:
+    """Say what other commands will do with a node about to be added.
 
-    A file that does not load is no reason to refuse a new row: it is
-    warned of, and the fleet counts as one that is sent.
+    mesh peers sends the nodes of a defined fleet that is not ``manage:
+    false``. A file that does not load is no reason to refuse a new row: it
+    is warned of, and the fleet counts as one that is sent and that has no
+    watch level.
     """
+    rules, is_sent = None, True
     try:
         fleets = read_fleets(ctx.settings.template_path)
     except TemplateValidationError as exc:
         ctx.warn(f"Not using the fleets file: {exc.user_message}")
-        return True
-    return fleets is not None and name in fleets.rules and name not in fleets.unmanaged
+    else:
+        rules = None if fleets is None else fleets.rules.get(name)
+        is_sent = rules is not None and rules.manage
+    level = watch or (Watch.NORMAL if rules is None else rules.watch)
+    if level is Watch.QUIET:
+        ctx.info(_ADD_QUIET.format(node=node.display))
+    else:
+        states = "offline, or only stale," if level is Watch.CRITICAL else "offline"
+        ctx.warn(_ADD_EXIT_CODES.format(node=node.display, states=states))
+    if is_sent:
+        ctx.warn(_ADD_FAVORITE.format(node=node.display, fleet=name))
 
 
 def _new_node_callback(ctx: click.Context, param: click.Parameter, value: str) -> NodeId:
@@ -101,7 +118,11 @@ _watch_option = click.option(
     "--watch",
     type=click.Choice([level.value for level in Watch], case_sensitive=False),
     default=None,
-    help="How closely to watch the node. Recorded only: no report uses it yet.",
+    help=(
+        "How closely to watch the node, whatever its fleet's default: critical = a stale "
+        "node too makes mesh status exit 7, and most mesh health warnings are crit; "
+        "quiet = it never changes their exit code."
+    ),
 )
 _yes_option = click.option(
     "-y", "--yes", is_flag=True, default=False, help="Assume yes to the confirmation."
@@ -266,9 +287,11 @@ def fleet_add(
     unless run with --enroll. For a node you can connect to, use mesh
     adopt, which reads its facts.
 
-    From then on it counts as one of your nodes, whatever its fleet. While
-    it was never heard, mesh status and mesh health exit 7; so does mesh
-    status when it is offline, and mesh health when it is critical.
+    From then on it counts as one of your nodes. While it was never heard,
+    mesh status and mesh health exit 7; so does mesh status when it is
+    offline, and mesh health when its verdict is crit. With --watch quiet,
+    or in a fleet that fleets.yaml gives watch: quiet, it never changes
+    their exit code.
     If fleets.yaml defines its fleet, without manage: false, mesh peers,
     also as the last step of mesh provision, favorites it on every device
     that already holds it; such a favorite stays on the device.
@@ -293,9 +316,7 @@ def fleet_add(
     ctx = ctx.with_assume_yes(yes)
     with ctx.open_database(for_write=True, discard_extra_content=discard_extra_content) as db:
         refuse_existing_node(db.nodes, node_id, fleet=fleet_name)
-        ctx.warn(_ADD_EXIT_CODES.format(node=node_id.display))
-        if _is_sent_as_peer(ctx, fleet_name):
-            ctx.warn(_ADD_FAVORITE.format(node=node_id.display, fleet=fleet_name))
+        _tell_side_effects(ctx, node_id, fleet_name, None if watch is None else Watch(watch))
         question = f"Add {node_id.display} to fleet {fleet_name}, as an observed node?"
         if not ctx.confirm(question, default=False):
             raise click.Abort()
@@ -341,6 +362,12 @@ def _named(records: Iterable[NodeRecord]) -> str:
 )
 @click.option("--no-fleet", is_flag=True, default=False, help="Take the nodes out of their fleet.")
 @_watch_option
+@click.option(
+    "--no-watch",
+    is_flag=True,
+    default=False,
+    help="Empty the nodes' own watch level: their fleet's default applies again.",
+)
 @_yes_option
 @discard_extra_content_option
 @_json_option
@@ -353,6 +380,7 @@ def fleet_set(
     fleet_name: str | None,
     no_fleet: bool,
     watch: str | None,
+    no_watch: bool,
     yes: bool,
     discard_extra_content: bool,
     json_output: bool,
@@ -369,33 +397,38 @@ def fleet_set(
         fleet_name: Their new fleet, from ``--fleet``.
         no_fleet: Whether to empty their fleet, from ``--no-fleet``.
         watch: Their new watch value, from ``--watch``.
+        no_watch: Whether to empty their watch value, from ``--no-watch``.
         yes: Whether to assume yes to the confirmation, from ``-y``/``--yes``.
         discard_extra_content: Whether to save over content mesh does not
             keep, from ``--discard-extra-content``.
         json_output: Whether to emit JSON, from ``--json``.
 
     Raises:
-        click.UsageError: If no change is asked for, or ``--fleet`` and
-            ``--no-fleet`` both are.
+        click.UsageError: If no change is asked for, or both an option and
+            its ``--no-`` form are given.
         NodeNotFoundError: If a node has no row (exit code 3).
         NodeArchivedError: If a node is archived (exit code 5).
         click.Abort: If the operator declines the confirmation prompt.
     """
     if fleet_name is not None and no_fleet:
         raise click.UsageError("Pass either --fleet or --no-fleet, not both.")
-    if fleet_name is None and not no_fleet and watch is None:
-        raise click.UsageError("Nothing to set: pass --fleet, --no-fleet or --watch.")
+    if watch is not None and no_watch:
+        raise click.UsageError("Pass either --watch or --no-watch, not both.")
     new_fleet = "" if no_fleet else fleet_name
+    new_watch = "" if no_watch else watch
+    if new_fleet is None and new_watch is None:
+        raise click.UsageError("Nothing to set: pass --fleet, --no-fleet, --watch or --no-watch.")
     what = ", ".join(
         [
             *(["no fleet"] if no_fleet else []),
             *([f"fleet {fleet_name}"] if fleet_name is not None else []),
+            *(["no watch level"] if no_watch else []),
             *([f"watch {watch}"] if watch is not None else []),
         ]
     )
     ctx = ctx.with_assume_yes(yes)
     with ctx.open_database(for_write=True, discard_extra_content=discard_extra_content) as db:
-        changes = plan_changes(db.nodes, node_ids, fleet=new_fleet, watch=watch)
+        changes = plan_changes(db.nodes, node_ids, fleet=new_fleet, watch=new_watch)
         changed = [change.after for change in changes if change.changed]
         if changed:
             if not ctx.confirm(f"Set {what} on {_named(changed)}?", default=False):

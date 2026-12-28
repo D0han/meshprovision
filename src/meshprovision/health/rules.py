@@ -27,13 +27,14 @@ from __future__ import annotations
 
 import math
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import timedelta
 from enum import StrEnum
 from types import MappingProxyType
 from typing import Final
 
 from meshprovision.battery import EXTERNAL_POWER_BATTERY_LEVEL, is_external_power
+from meshprovision.fleet import Watch
 from meshprovision.health.importance import MIN_RECEPTIONS, ROUTER_ROLES, Importance
 from meshprovision.health.metrics import NodeMetrics
 from meshprovision.health.packets import FUTURE_SKEW_SECONDS
@@ -59,6 +60,7 @@ __all__ = [
     "LONG_PRESETS",
     "LONG_PRESET_MAX_NODES",
     "PRESET_AIRTIME_MS",
+    "RAISED_FOR_CRITICAL",
     "REBOOTS_WARN",
     "REBOOTS_WINDOW_DAYS",
     "RELAY_CONCENTRATION_SHARE",
@@ -177,6 +179,11 @@ failure for it."""
 ROUTER_MIN_GATEWAYS: Final[int] = 3
 """A router heard by fewer gateways than this (besides itself) may be poorly placed."""
 
+RAISED_FOR_CRITICAL: Final[frozenset[str]] = frozenset(
+    {"silent", "silent_hours", "battery_low", "reboots", "single_gateway"}
+)
+"""The findings that are critical, not a warning, for a node watched as critical."""
+
 _HOURS_PER_DAY: Final[int] = 24
 _SECONDS_PER_HOUR: Final[float] = 3600.0
 _SOURCE_TEXTS: Final[Mapping[str, str]] = {
@@ -251,6 +258,8 @@ class NodeContext:
         preset: Its modem preset, when known.
         online_local_nodes: How many nodes it counted online around it,
             when known.
+        watch: How closely it is watched: a critical node's
+            :data:`RAISED_FOR_CRITICAL` warnings are critical findings.
     """
 
     role: str | None = None
@@ -263,6 +272,7 @@ class NodeContext:
     cadence_source: str | None = None
     preset: str | None = None
     online_local_nodes: int | None = None
+    watch: Watch = Watch.NORMAL
 
 
 def _duration(seconds: float) -> str:
@@ -447,6 +457,13 @@ def _single_gateway(metrics: NodeMetrics) -> Finding | None:
     return Finding(Verdict.WARN, "single_gateway", text)
 
 
+def _raised(finding: Finding, watch: Watch) -> Finding:
+    """Make a finding of a critical node critical, when it is of one of the raised rules."""
+    if watch is Watch.CRITICAL and finding.code in RAISED_FOR_CRITICAL:
+        return replace(finding, severity=Verdict.CRIT)
+    return finding
+
+
 def assess(metrics: NodeMetrics, context: NodeContext) -> tuple[Verdict, tuple[Finding, ...]]:
     """Judge a node's health.
 
@@ -496,6 +513,7 @@ def assess(metrics: NodeMetrics, context: NodeContext) -> tuple[Verdict, tuple[F
                 f"{_expectation(context)}",
             )
         )
+    findings = [_raised(finding, context.watch) for finding in findings]
     order = {Verdict.CRIT: 0, Verdict.WARN: 1, Verdict.UNKNOWN: 2}
     findings.sort(key=lambda finding: order[finding.severity])
     severities = {finding.severity for finding in findings}

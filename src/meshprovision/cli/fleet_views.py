@@ -31,8 +31,11 @@ if TYPE_CHECKING:
 
 __all__ = ["FleetViews", "fleet_filter_option", "fleet_text", "load_fleet_views"]
 
-_FALLBACK: Final[str] = " Those nodes are judged with the template's own settings."
-"""What a report that judges nodes does without a fleet's settings."""
+_BY_TEMPLATE: Final[str] = "judged with the template's own settings"
+"""How a report judges nodes without their fleet's settings, when there is a template."""
+
+_AS_NORMAL: Final[str] = "watched as normal unless their own watch cell says otherwise"
+"""How it watches them without their fleet's level."""
 
 P = ParamSpec("P")
 R = TypeVar("R")
@@ -80,7 +83,8 @@ class FleetViews:
         found: Whether there is a file.
         problem: Why the file did not load, or ``None``.
         broken: Why a fleet's settings did not load, by fleet.
-        fallback: What the warnings say is used instead, ``""`` for nothing.
+        fallback: What the warnings say of the nodes of a fleet that is not
+            known, ``""`` for a report that does not judge them.
     """
 
     scope: FleetScope
@@ -105,10 +109,11 @@ class FleetViews:
         if self.problem is not None and self.scope.only:
             return ()  # load_fleet_views warned
         if self.problem is not None:
-            return (f"Not using the fleets file: {self.problem}{self.fallback}",)
+            return (self.file_warning(),)
         unknown = sorted(counts.keys() - self.scope.defined)
         broken = tuple(
-            f"Not using the settings of fleet {name}: {self.broken[name]}{self.fallback}"
+            f"Not using the settings of fleet {name} (its nodes are {_BY_TEMPLATE}): "
+            f"{self.broken[name]}"
             for name in sorted(counts.keys() & self.broken.keys())
         )
         if not unknown:
@@ -119,7 +124,20 @@ class FleetViews:
             if self.found
             else f"There is no {self.path} to say what fleet {listed} is."
         )
-        return (f"{lead}{self.fallback}", *broken)
+        ending = f" Those nodes are {self.fallback}." if self.fallback else ""
+        return (f"{lead}{ending}", *broken)
+
+    def file_warning(self) -> str:
+        """Say that the file does not load.
+
+        What is done instead comes before the reason, whose last line may be
+        a hint or point into the file.
+
+        Returns:
+            The warning.
+        """
+        instead = f" (the nodes in a fleet are {self.fallback})" if self.fallback else ""
+        return f"Not using the fleets file{instead}: {self.problem}"
 
 
 def _overlays(
@@ -142,14 +160,16 @@ def load_fleet_views(
     only: tuple[str, ...],
     template: TemplateConfig | None = None,
     nodes: tuple[NodeId, ...] = (),
+    judges: bool = True,
 ) -> FleetViews:
     """Read the fleets beside the template for a report.
 
     Args:
         ctx: The shared CLI context.
         only: The fleets from ``--fleet``.
-        template: The template, for a report that judges nodes by it.
+        template: The template, when one was read.
         nodes: The nodes the operator named.
+        judges: Whether the report judges the nodes it shows.
 
     Returns:
         The fleets; a file that does not load defines none.
@@ -169,20 +189,24 @@ def load_fleet_views(
         fleets = read_fleets(path)
     except MeshprovisionError as exc:
         problem = exc.user_message
-    fallback = "" if template is None else _FALLBACK
-    if only and problem is not None:
-        # Before the fleets are looked up: it may be why one of them is not known.
-        ctx.warn(f"Not using the fleets file: {problem}{fallback}")
+    fallback = _AS_NORMAL if template is None else f"{_BY_TEMPLATE}, and {_AS_NORMAL}"
     hints, broken = ({}, {}) if fleets is None or template is None else _overlays(fleets, template)
-    return FleetViews(
+    views = FleetViews(
         scope=FleetScope(
             only=only,
             defined=frozenset() if fleets is None else frozenset(fleets.rules),
             hints=hints,
+            watch={}
+            if fleets is None
+            else {name: rules.watch for name, rules in fleets.rules.items()},
         ),
         path=fleets_path(path),
         found=fleets is not None,
         problem=problem,
         broken=broken,
-        fallback=fallback,
+        fallback=fallback if judges else "",
     )
+    if only and problem is not None:
+        # Before the fleets are looked up: it may be why one of them is not known.
+        ctx.warn(views.file_warning())
+    return views

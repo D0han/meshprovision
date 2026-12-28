@@ -35,6 +35,7 @@ from meshprovision.status.cadence import Cadence, CadenceSource, interval_text
 from meshprovision.status.merge import Availability, MergedNode, Thresholds, humanize_age
 from meshprovision.status.report import StatusReport
 from meshprovision.status.trend import Change, NodeTrends, Trend
+from meshprovision.status.watch import any_watched
 from meshprovision.termsafe import json_dumps_safe, terminal_safe
 
 if TYPE_CHECKING:
@@ -807,7 +808,8 @@ def report_to_json_dict(report: StatusReport) -> dict[str, object]:
             }
 
         Each node also has ``fleet`` when some reported node is in one
-        (``None`` for a node in none).
+        (``None`` for a node in none), and ``watch``, its effective level,
+        when some reported node's is not ``normal``.
 
         ``renumber`` holds the renumber hints (see
         :func:`~meshprovision.network.render_keycheck.move_json`).
@@ -820,6 +822,7 @@ def report_to_json_dict(report: StatusReport) -> dict[str, object]:
     counts = report.counts
     names = _names(report)
     with_fleet = _any_fleet(report)
+    with_watch = any_watched(report.nodes)
     generated_at = report.generated_at.astimezone(UTC).isoformat(timespec="seconds")
     return {
         "generated_at": generated_at.replace("+00:00", "Z"),
@@ -845,7 +848,11 @@ def report_to_json_dict(report: StatusReport) -> dict[str, object]:
             for failure in report.failures
         ],
         "nodes": [
-            {**node.to_json_dict(), **({"fleet": node.fleet} if with_fleet else {})}
+            {
+                **node.to_json_dict(),
+                **({"fleet": node.fleet} if with_fleet else {}),
+                **({"watch": node.watch.value} if with_watch else {}),
+            }
             for node in report.nodes
         ],
         "renumber": [

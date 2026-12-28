@@ -164,7 +164,6 @@ def test_the_table_escapes_what_a_terminal_would_act_on(
 def test_add_warns_what_other_commands_do_with_the_node(
     runner: CliRunner, env: dict[str, str], seed_db: Callable[..., Path], answer: str | None
 ) -> None:
-    """Remove the exit codes with the behaviour they name, in S6."""
     seed_db(nodes=[])
     Path(env["MESHPROVISION_TEMPLATE_PATH"]).with_name("fleets.yaml").write_text(
         "fleets: {friends: }", encoding="utf-8"
@@ -218,6 +217,7 @@ def test_add_help_names_the_same_side_effects(runner: CliRunner, env: dict[str, 
     text = " ".join(invoke(runner, ["fleet", "add", "--help"], env).stdout.split())
 
     assert "mesh status and mesh health exit 7" in text
+    assert "it never changes their exit code" in text
     assert "favorites it" in text
 
 
@@ -507,6 +507,7 @@ def test_set_with_nothing_to_change_asks_and_writes_nothing(
         (["deadbe01"], "Nothing to set"),
         (["--fleet", "f"], "Missing argument"),
         (["deadbe01", "--fleet", "f", "--no-fleet"], "not both"),
+        (["deadbe01", "--watch", "quiet", "--no-watch"], "not both"),
         (["deadbe01", "--fleet", "-f"], "is not a fleet name"),
         (["deadbe01", "zzz", "--fleet", "f"], "Cannot parse node id"),
     ],

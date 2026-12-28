@@ -207,7 +207,7 @@ def plan_changes(
         nodes: The node repository.
         targets: The nodes; one named twice counts once.
         fleet: The new fleet, ``""`` for none, ``None`` to leave it.
-        watch: The new ``watch`` value, ``None`` to leave it.
+        watch: The new ``watch`` value, ``""`` for none, ``None`` to leave it.
 
     Returns:
         One entry per node, in the order given.

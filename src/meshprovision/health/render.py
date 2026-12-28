@@ -22,6 +22,7 @@ from rich.text import Text
 
 from meshprovision.battery import is_external_power
 from meshprovision.datasources.models import parse_epoch
+from meshprovision.fleet import Watch
 from meshprovision.health.drift import DriftSource, PassiveDrift
 from meshprovision.health.importance import (
     Importance,
@@ -53,6 +54,7 @@ from meshprovision.status import timefmt
 from meshprovision.status.cadence import CadenceSource, interval_text
 from meshprovision.status.merge import humanize_age
 from meshprovision.status.render import ExtraColumns, every_cell, report_to_json_dict
+from meshprovision.status.watch import any_watched
 from meshprovision.termsafe import json_dumps_safe, terminal_safe
 
 if TYPE_CHECKING:
@@ -542,6 +544,7 @@ def _lines(health: NodeHealth, now: datetime) -> Iterable[str]:
         f"{node.node_id.display}  {_name(health)}  {terminal_safe(node.long_name or '')}  "
         f"role {health.role or '?'}  lorastats region {terminal_safe(node.lorastats_region or '?')}"
         + (f"  fleet {terminal_safe(node.fleet)}" if node.fleet else "")
+        + (f"  watch {node.watch.value}" if node.watch is not Watch.NORMAL else "")
     )
     yield f"Verdict: {health.verdict.value.upper()}" + "".join(
         f"\n  - {finding.severity.value}: {finding.text}" for finding in health.findings
@@ -832,10 +835,12 @@ def health_to_json_dict(report: HealthReport) -> dict[str, object]:
         expected interval and thresholds, its modem preset and the nodes
         online around it, plus
         :func:`node_health_to_json_dict`, and its ``fleet`` when some
-        reported node is in one), with insertion-ordered keys.
+        reported node is in one and its ``watch`` level when some reported
+        node's is not ``normal``), with insertion-ordered keys.
     """
     refresh = report.refresh
     with_fleet = _any_fleet(report)
+    with_watch = any_watched(health.node for health in report.nodes)
     return {
         "generated_at": timefmt.isoformat_z(report.generated_at),
         "days": report.days,
@@ -871,6 +876,7 @@ def health_to_json_dict(report: HealthReport) -> dict[str, object]:
                 "online_local_nodes": health.node.online_local_nodes,
                 **node_health_to_json_dict(health),
                 **({"fleet": health.node.fleet} if with_fleet else {}),
+                **({"watch": health.node.watch.value} if with_watch else {}),
             }
             for health in report.nodes
         ],

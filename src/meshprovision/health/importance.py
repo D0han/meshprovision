@@ -14,7 +14,7 @@ to that.
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Collection, Mapping
 from dataclasses import dataclass
 from types import MappingProxyType
 from typing import Final
@@ -156,6 +156,7 @@ def rank_importance(
     roles: Mapping[NodeId, str | None],
     *,
     region: Mapping[NodeId, RegionImportance] = MappingProxyType({}),
+    quiet: Collection[NodeId] = frozenset(),
 ) -> dict[NodeId, Importance]:
     """Score how much the rest of our fleet relies on each node.
 
@@ -176,13 +177,19 @@ def rank_importance(
         metrics_by_node: Our nodes' metrics (the fleet).
         roles: Our nodes' roles, when known.
         region: How much each node's region relied on it, when known.
+        quiet: Our nodes watched as quiet: what they lose without another
+            node does not count in that one's importance.
 
     Returns:
         Each node's importance.
     """
     result: dict[NodeId, Importance] = {}
     for node, metrics in metrics_by_node.items():
-        others = [(other, m) for other, m in metrics_by_node.items() if other != node]
+        others = [
+            (other, m)
+            for other, m in metrics_by_node.items()
+            if other != node and other not in quiet
+        ]
         uplinked = tuple(other for other, m in others if node.hex in _gateway_ids(m))
         sole = tuple(
             other

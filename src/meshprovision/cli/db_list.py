@@ -46,8 +46,8 @@ def db_list(ctx: CliContext, *, fleets: tuple[str, ...], json_output: bool) -> N
     Its ten columns need a wide terminal: piped, or below about 150
     columns, long cells are cut short (node ids never are). Set COLUMNS,
     as in COLUMNS=200 mesh db list, or use --json, which also gives each
-    node's notes and firmware build. A Fleet column is added when a listed
-    node is in a fleet.
+    node's notes, firmware build, fleet and watch level. A Fleet column is
+    added when a listed node is in a fleet.
 
     Args:
         ctx: The shared CLI context, injected by :data:`~meshprovision.
@@ -61,7 +61,7 @@ def db_list(ctx: CliContext, *, fleets: tuple[str, ...], json_output: bool) -> N
     with ctx.open_database() as db:
         records = db.nodes.all()
     if fleets or any(record.fleet for record in records):
-        views = load_fleet_views(ctx, only=fleets)
+        views = load_fleet_views(ctx, only=fleets, judges=False)
         if fleets:
             records = select_fleets(records, fleets, defined=views.scope.defined)
         for warning in views.warnings(record.fleet for record in records):

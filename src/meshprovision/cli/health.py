@@ -101,7 +101,9 @@ def health(
     the cache directory. Never writes to the database or to any device. A
     node the stored mesh network key data hears on its firmware 2.8
     key-derived id gets a renumber hint below the Keys line (stored key
-    data only; the exit code does not change).
+    data only; the exit code does not change). Exits 7 when a node's verdict
+    is crit or a source failed; for a node watched as critical most warnings
+    are crit, and one watched as quiet never counts (see mesh fleet).
 
     Args:
         ctx: The shared CLI context.
@@ -117,8 +119,8 @@ def health(
     Raises:
         SettingsError: If ``--refresh`` is given with ``--no-fetch``, or
             ``--fleet`` with nodes or for a fleet that is not known.
-        SystemExit: With exit code 7 when a node is critical or a source
-            or refresh failed.
+        SystemExit: With exit code 7 when a node that is not quiet is
+            critical or unseen, or a source or refresh failed.
     """
     if refresh and no_fetch:
         raise SettingsError("--refresh has no effect with --no-fetch.", hint="Drop one of the two.")

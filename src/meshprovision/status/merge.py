@@ -29,6 +29,7 @@ from typing import Final, TypeVar
 from meshprovision.datasources.base import SOURCE_LORANET, SOURCE_LORASTATS
 from meshprovision.datasources.models import NodeObservation, without_future_times
 from meshprovision.db.node_record import NodeRecord
+from meshprovision.fleet import Watch
 from meshprovision.nodeid import NodeId
 from meshprovision.status.cadence import (
     Cadence,
@@ -255,6 +256,8 @@ class MergedNode:
             against :attr:`thresholds`.
         cadence: How often the node is expected to be heard, and why.
         thresholds: Its own thresholds (:func:`node_thresholds`).
+        watch: How closely it is watched, its fleet's default included (see
+            :mod:`meshprovision.status.watch`).
     """
 
     node_id: NodeId
@@ -290,6 +293,7 @@ class MergedNode:
     availability: Availability = Availability.UNKNOWN
     cadence: Cadence = _DEFAULT_CADENCE
     thresholds: Thresholds = _DEFAULT_NODE_THRESHOLDS
+    watch: Watch = Watch.NORMAL
 
     @property
     def in_database(self) -> bool:
