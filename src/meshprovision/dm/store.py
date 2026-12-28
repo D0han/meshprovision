@@ -74,14 +74,15 @@ class StoredReply:
     Attributes:
         id: Its id.
         node: The node that sent it, as whoever stored it said.
-        command: The command it answers.
+        command: The command it answers, ``None`` when mesh received the reply
+            without having been told (``mesh dm listen``).
         stored_at: When it was stored, in UTC, to the second.
         parts: Its raw text, one item per message.
     """
 
     id: str
     node: NodeId
-    command: DmCommand
+    command: DmCommand | None
     stored_at: datetime
     parts: tuple[str, ...]
 
@@ -125,12 +126,12 @@ class ReplyStore:
         """
         return self._directory
 
-    def add(self, node: NodeId, command: DmCommand, parts: Sequence[str]) -> StoredReply:
+    def add(self, node: NodeId, command: DmCommand | None, parts: Sequence[str]) -> StoredReply:
         """Store a reply, then delete the oldest ones beyond the bounds.
 
         Args:
             node: The node that sent it.
-            command: The command it answers.
+            command: The command it answers, ``None`` when that is not known.
             parts: Its raw text, one item per message.
 
         Returns:
@@ -149,7 +150,7 @@ class ReplyStore:
         document = {
             "version": REPLY_VERSION,
             "node_id": node.hex,
-            "command": command.value,
+            "command": None if command is None else command.value,
             "parser": parse_reply(command, parts).parser,
             "parts": list(parts),
         }
@@ -244,7 +245,8 @@ def _reply_from_json(document: object, match: re.Match[str]) -> StoredReply | No
     command = document.get("command")
     if (
         document.get("node_id") != match[1]
-        or command not in list(DmCommand)
+        or "command" not in document
+        or (command is not None and command not in list(DmCommand))
         or not isinstance(parts, list)
         or not parts
         or not all(isinstance(part, str) for part in parts)
@@ -258,7 +260,7 @@ def _reply_from_json(document: object, match: re.Match[str]) -> StoredReply | No
     return StoredReply(
         id=match[0],
         node=NodeId.from_hex(match[1]),
-        command=DmCommand(command),
+        command=None if command is None else DmCommand(command),
         stored_at=stored_at,
         parts=tuple(parts),
     )

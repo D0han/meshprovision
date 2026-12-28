@@ -327,3 +327,29 @@ def test_huge_numbers_and_long_lines_are_only_text() -> None:
     lines = (f"DIR 1/{'9' * 5000} n=1", f"!deadbe02 {'x ' * 4000}14.3 4m")
 
     assert parse_reply(DmCommand.DIRECTS, ["\n".join(lines)]).unparsed == lines
+
+
+@pytest.mark.parametrize(
+    "path", sorted((Path(__file__).parent / "dm_replies").glob("*.json")), ids=lambda p: p.stem
+)
+def test_without_a_command_a_captured_reply_is_read_as_with_it(path: Path) -> None:
+    reply = json.loads(path.read_text(encoding="utf-8"))
+
+    assert parse_reply(None, reply["parts"]) == parse_reply(
+        DmCommand(reply["command"]), reply["parts"]
+    )
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Hello, who is this?",
+        # A ver reply of a changed format has a line that ota/1 knows.
+        "FIRMWARE 2.9\nOTA installed 2.8.4.2612262108 277/277 seed",
+    ],
+)
+def test_without_a_command_a_reply_read_only_in_part_is_not_guessed_at(text: str) -> None:
+    parsed = parse_reply(None, [text])
+
+    assert (parsed.parser, parsed.fields) == (None, {})
+    assert parsed.unparsed == tuple(text.split("\n"))

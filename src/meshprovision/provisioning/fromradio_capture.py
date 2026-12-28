@@ -1,4 +1,4 @@
-"""Capture the two ``FromRadio`` messages the meshtastic library drops or defers.
+"""Capture the ``FromRadio`` messages the meshtastic library drops or defers.
 
 Firmware 2.8 sends ``FromRadio.region_presets`` (its own region -> modem
 preset map, ``PhoneAPI`` ``STATE_SEND_REGION_PRESETS``, every 2.8 tag to
@@ -19,7 +19,9 @@ report) and always runs: :func:`_capture_safely` logs and drops anything
 the capture raises. The region map lands on the interface as
 :data:`REGION_PRESETS_ATTR`, read by
 :func:`~meshprovision.provisioning.detect.read_live_config`; each
-notification goes to every open :func:`collect_notifications` log.
+notification goes to every open :func:`collect_notifications` log. The
+same goes for the received mesh packets, which the library also publishes
+late: ``mesh dm listen`` takes them from :func:`collect_packets`.
 ``tests/unit/test_device_facts.py`` pins the wrapped method's name
 and signature in the pinned library.
 """
@@ -27,19 +29,25 @@ and signature in the pinned library.
 from __future__ import annotations
 
 import logging
+import queue
 import threading
 from collections.abc import Iterator
 from contextlib import contextmanager
 from typing import TYPE_CHECKING, Any, Final
 
 if TYPE_CHECKING:
+    from meshtastic.protobuf import mesh_pb2
+
     from meshprovision.provisioning.device_notices import DeviceNotification
 
 __all__ = [
     "MAX_NOTIFICATIONS",
+    "MAX_PACKETS",
     "REGION_PRESETS_ATTR",
     "NotificationLog",
+    "PacketLog",
     "collect_notifications",
+    "collect_packets",
     "install",
 ]
 
@@ -55,10 +63,17 @@ A real device sends a handful per run. The cap stops a rogue TCP peer
 sending ``clientNotification`` frames for the whole connection from growing
 the log, and the lines printed from it, without bound."""
 
+MAX_PACKETS: Final[int] = 5000
+"""Most packets one :class:`PacketLog` holds until they are taken; more are only counted.
+
+Firmware 2.8 replays positions and telemetry of the nodes it knows after
+the config handshake, so a connect can bring a thousand at once."""
+
 _WRAPPED_MARKER: Final[str] = "_meshprovision_capture"
 
 _lock = threading.Lock()
 _open_logs: list[NotificationLog] = []
+_open_packet_logs: list[PacketLog] = []
 
 
 class NotificationLog:
@@ -120,6 +135,70 @@ def collect_notifications() -> Iterator[NotificationLog]:
             _open_logs.remove(log)
 
 
+class PacketLog:
+    """The mesh packets received while one :func:`collect_packets` is open.
+
+    Thread-safe: the reader threads add, the caller takes.
+    """
+
+    def __init__(self) -> None:
+        """Start an empty log."""
+        self._queue: queue.Queue[mesh_pb2.MeshPacket] = queue.Queue(maxsize=MAX_PACKETS)
+        self._dropped = 0
+
+    def add(self, packet: mesh_pb2.MeshPacket) -> None:
+        """Add one packet, or only count it while the log is full.
+
+        Args:
+            packet: The packet; the log keeps it.
+        """
+        try:
+            self._queue.put_nowait(packet)
+        except queue.Full:
+            self._dropped += 1
+
+    def take(self, *, timeout: float) -> mesh_pb2.MeshPacket | None:
+        """Take the oldest packet, waiting for one if there is none.
+
+        Args:
+            timeout: The most seconds to wait; ``0`` does not wait.
+
+        Returns:
+            The packet, ``None`` when none came.
+        """
+        try:
+            return self._queue.get(block=timeout > 0, timeout=timeout)
+        except queue.Empty:
+            return None
+
+    @property
+    def dropped(self) -> int:
+        """How many packets arrived while the log was full, and were not kept."""
+        return self._dropped
+
+
+@contextmanager
+def collect_packets() -> Iterator[PacketLog]:
+    """Record every mesh packet any interface receives meanwhile.
+
+    Open it before connecting: a device delivers what it had queued as soon
+    as the handshake is done. Installs the capture (see :func:`install`)
+    when it is not yet.
+
+    Yields:
+        The log.
+    """
+    install()
+    log = PacketLog()
+    with _lock:
+        _open_packet_logs.append(log)
+    try:
+        yield log
+    finally:
+        with _lock:
+            _open_packet_logs.remove(log)
+
+
 def install() -> None:
     """Wrap ``MeshInterface._handleFromRadio`` once (idempotent)."""
     from meshtastic.mesh_interface import MeshInterface
@@ -156,7 +235,7 @@ def _capture_safely(iface: Any, frame: Any) -> None:
 
 
 def _capture(iface: Any, frame: Any) -> None:
-    """Keep the region map and notifications out of one raw ``FromRadio`` frame.
+    """Keep the region map, notifications and packets out of one raw ``FromRadio`` frame.
 
     Never raises for a frame it cannot read: the library parses the same
     bytes next and reports a malformed frame itself.
@@ -188,3 +267,8 @@ def _capture(iface: Any, frame: Any) -> None:
             logs = tuple(_open_logs)
         for log in logs:
             log.add(notification)
+    elif variant == "packet":
+        with _lock:
+            packet_logs = tuple(_open_packet_logs)
+        for packet_log in packet_logs:
+            packet_log.add(message.packet)

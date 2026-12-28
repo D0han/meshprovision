@@ -282,11 +282,13 @@ RECOGNISERS: Final[tuple[Recogniser, ...]] = (
 _FACTS: Final[tuple[str, ...]] = ("firmware_version", "build_env", "bootloader_version")
 
 
-def parse_reply(command: DmCommand, parts: Sequence[str]) -> ParsedReply:
+def parse_reply(command: DmCommand | None, parts: Sequence[str]) -> ParsedReply:
     """Read a reply.
 
     Args:
-        command: The command it answers.
+        command: The command it answers, ``None`` when nobody told mesh. Then
+            a format counts as known only if every line of the reply is of it:
+            some lines are in the replies to more than one command.
         parts: Its text, one item per message received. The pages of
             ``!directs`` may be in any order, or pasted into one text.
 
@@ -297,11 +299,13 @@ def parse_reply(command: DmCommand, parts: Sequence[str]) -> ParsedReply:
     stripped = (line.strip(" \t") for part in parts for line in _LINE_BREAK_RE.split(part))
     lines = tuple(line for line in stripped if line)
     for recogniser in RECOGNISERS:
-        if recogniser.command is not command:
+        if command is not None and recogniser.command is not command:
             continue
         read = recogniser.read(lines)
         if read is not None:
             fields, unparsed = read
+            if command is None and unparsed:
+                continue
             return ParsedReply(parser=recogniser.id, fields=fields, unparsed=unparsed)
     return ParsedReply(unparsed=lines)
 

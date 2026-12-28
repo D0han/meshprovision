@@ -1,4 +1,4 @@
-"""``mesh dm`` group -- ``ask``, ``import``, ``show``, ``fixture``.
+"""``mesh dm`` group -- ``ask``, ``import``, ``show``, ``fixture`` (and ``listen``).
 
 A node running the nightly fork answers admin commands (``!ver``, ``!ota``,
 ``!directs``, ``!help``) sent to it as a private message. ``import`` keeps
@@ -7,7 +7,9 @@ such an answer, pasted from the phone app, ``show`` prints the ones kept and
 works out what sending a command would cost and whether it would be allowed.
 
 Everything here is offline: these commands send nothing, receive nothing
-and connect to no device. ``import --record`` writes to the database, the
+and connect to no device. The one that does connect, and only receives, is
+``listen`` (:mod:`meshprovision.cli.dm_listen`), which
+:mod:`meshprovision.cli.main` adds to the group. ``import --record`` writes to the database, the
 others only to the reply store in the cache directory
 (:mod:`meshprovision.dm.store`) and the file named; ``ask`` to neither (opening
 the database refreshes its known-good copy, as every command does).
@@ -83,7 +85,8 @@ def dm() -> None:
     """Keep and read a node's replies to admin commands sent as private messages.
 
     This version of mesh sends no command itself: ask --dry-run only
-    estimates what one would cost and whether it would be allowed.
+    estimates what one would cost and whether it would be allowed, and
+    listen only receives.
     """
 
 
@@ -424,7 +427,8 @@ def dm_show(ctx: CliContext, *, node_id: NodeId, json_output: bool) -> None:
     if not found.replies:
         ctx.info(f"No stored replies of {node_id.display}.")
     for reply in found.replies:
-        ctx.info(f"{reply.id}: !{reply.command}, stored {reply.stored_at:%Y-%m-%d %H:%M:%S} UTC")
+        asked = "(unsolicited)" if reply.command is None else f"!{reply.command}"
+        ctx.info(f"{reply.id}: {asked}, stored {reply.stored_at:%Y-%m-%d %H:%M:%S} UTC")
         _print_parts(ctx, reply.parts)
         _print_parsed(ctx, parse_reply(reply.command, reply.parts))
     ctx.require_report_written()
@@ -441,7 +445,7 @@ def _reply_json(reply: StoredReply) -> dict[str, object]:
     """Render one stored reply for ``--json``."""
     return {
         "id": reply.id,
-        "command": reply.command.value,
+        "command": None if reply.command is None else reply.command.value,
         "stored_at": reply.stored_at.isoformat(),
         "parts": list(reply.parts),
         "parsed": parse_reply(reply.command, reply.parts).to_json_dict(),
@@ -493,7 +497,7 @@ def dm_fixture(ctx: CliContext, *, reply_id: str, out: Path) -> None:
     )
     document = {
         "version": _FIXTURE_VERSION,
-        "command": reply.command.value,
+        "command": None if reply.command is None else reply.command.value,
         "parser": parse_reply(reply.command, parts).parser,
         "parts": list(parts),
     }

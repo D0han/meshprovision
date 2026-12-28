@@ -219,3 +219,21 @@ def test_reading_creates_nothing(store: ReplyStore) -> None:
     assert store.of_node(_NODE) == store_module.NodeReplies(replies=(), unusable=0)
     assert store.find("deadbe01-20261228T200000Z") is None
     assert not store.directory.exists()
+
+
+def test_a_reply_nobody_asked_mesh_for_has_no_command(store: ReplyStore) -> None:
+    added = store.add(_NODE, None, ["OTA installed 2.8.4.2612262108 277/277 seed"])
+
+    assert added.command is None
+    assert store.find(added.id) == added
+    assert _document(store, added.id)["command"] is None
+    assert _document(store, added.id)["parser"] == "ota/1"
+
+
+def test_a_file_without_the_command_key_is_unusable(store: ReplyStore) -> None:
+    added = store.add(_NODE, None, ["text"])
+    document = _document(store, added.id)
+    del document["command"]
+    (store.directory / f"{added.id}.json").write_text(json.dumps(document))
+
+    assert store.find(added.id) is None
