@@ -2558,8 +2558,8 @@ for or reads a private key. It prints:
 
 | Exit code | When |
 |---|---|
-| `0` | An `admin_public` key in the `Keys` sheet signed it. That sheet also holds the nodes' own public keys, so read whose key it is; when no active node lists it, a warning says so |
-| `6` | No key in the `Keys` sheet signed it. If a node lists the signer's key all the same, a warning says so: that node would accept the package |
+| `0` | An `admin_public` key in the `Keys` sheet signed it, and at least one active node lists that key as an admin key |
+| `6` | Anything else, and the report says which: no key in the `Keys` sheet signed it; the signer is there, but no active node lists its key (a node's own key, which that sheet also holds, or one that only archived nodes list), so none would accept the package; or the key is only in a node's `unregistered_admin_keys`: that node would accept the package, but nobody has recorded whose key it is |
 | `2` | `FILE` is no seed package, is damaged, or cannot be read. Nothing is printed on STDOUT |
 | `4` | The database is missing or cannot be read |
 | `1` | The report could not be written |
@@ -2574,15 +2574,18 @@ each press of the button makes a different file, and the hashes the site lists
 for its ordinary downloads are of other files.
 
 The file is treated as untrusted: at most 4 MiB, exactly the three files such
-a package has, limits on what they unpack to, nothing written to disk. A ZIP
-that is encrypted, uses ZIP64 or an unusual compression, or has other data
-around it is refused, so give the file as the site saved it. A symbolic link
+a package has, a size limit for each, nothing written to disk. Only a ZIP laid
+out as the site writes it is read. One that is encrypted, compressed or ZIP64,
+or that holds data before, between or after its files, extra fields or
+comments, is refused, as another program could find other files in it. So
+give the file as the site saved it, not packed again. A symbolic link
 is followed; anything but a regular file is refused.
 
 `--json` prints `file`, `sha256`, `members`, `image_size`, `checksums_ok`
 (always `true`: a package with a wrong one exits `2`), `manifest_sha256`,
-`signed_by_known_key`, `signer_refs`, `signer_fingerprint` (`null` when no
-recorded key signed it) and `nodes` (each `node_id`, `short_name`).
+`signed_by_known_key` (whether the signer is in the `Keys` sheet; exit code
+`0` also needs `nodes` not to be empty), `signer_refs`, `signer_fingerprint` (`null` when no
+recorded key signed it) and `nodes` (the active nodes that list the key, each `node_id`, `short_name`).
 
 ## `mesh template`
 
@@ -2870,9 +2873,9 @@ click reports with a `Usage:` line: an unknown option, a missing
 argument, or a node id that does not parse (`mesh status --node`,
 `mesh adopt --node-id`, `mesh db forget`, `mesh db renumber`, `mesh fleet add`, `mesh fleet set`). It also covers `mesh remote diff` without `--dry-run`, which stops before reading anything.
 
-Exit code 6 (`CRYPTO`) is also what `mesh ota inspect` ends with when no key
-in the `Keys` sheet signed the package, and exit code 2 when the file is no
-such package or is damaged.
+Exit code 6 (`CRYPTO`) is also what `mesh ota inspect` ends with unless a key
+in the `Keys` sheet signed the package and an active node lists it as an admin
+key; exit code 2 when the file is no such package or is damaged.
 
 Exit code 4 (`DB`) also covers "another mesh command is running": a
 write command that could not acquire the database's write lock within

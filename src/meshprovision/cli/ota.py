@@ -24,6 +24,7 @@ from meshprovision.crypto.redact import fingerprint
 from meshprovision.crypto.weakkeys import canonical_public_u
 from meshprovision.errors import ExitCode
 from meshprovision.ota_package import MANIFEST_SIZE, find_signer, load_package
+from meshprovision.termsafe import terminal_safe
 
 if TYPE_CHECKING:
     from collections.abc import Mapping, Sequence
@@ -50,11 +51,18 @@ class _Signer:
         refs: The ``Keys`` sheet references of that key. Empty when only
             nodes' ``unregistered_admin_keys`` cells hold it.
         nodes: The active nodes that list the key as an admin key.
+        archived: The archived nodes that do.
     """
 
     digest: str | None
     refs: tuple[str, ...]
     nodes: tuple[NodeRecord, ...]
+    archived: tuple[NodeRecord, ...]
+
+    @property
+    def is_accepted(self) -> bool:
+        """Whether a key of yours signed the package and an active node accepts it."""
+        return bool(self.refs and self.nodes)
 
 
 def _admin_keys(record: NodeRecord, public_keys: Mapping[str, bytes]) -> frozenset[bytes]:
@@ -66,18 +74,20 @@ def _admin_keys(record: NodeRecord, public_keys: Mapping[str, bytes]) -> frozens
 
 
 def _identify(
-    package: OtaPackage, public_keys: Mapping[str, bytes], active: Sequence[NodeRecord]
+    package: OtaPackage, public_keys: Mapping[str, bytes], records: Sequence[NodeRecord]
 ) -> _Signer:
     """Look for a package's signer among the recorded public keys."""
-    listed = [(record, _admin_keys(record, public_keys)) for record in active]
-    unregistered = (key for _, keys in listed for key in keys)
+    listed = [(record, _admin_keys(record, public_keys)) for record in records]
+    unregistered = (key for record, keys in listed if not record.is_archived for key in keys)
     signer = find_signer(package, (*public_keys.values(), *unregistered))
     if signer is None:
-        return _Signer(digest=None, refs=(), nodes=())
+        return _Signer(digest=None, refs=(), nodes=(), archived=())
+    holders = tuple(record for record, keys in listed if signer in keys)
     return _Signer(
         digest=fingerprint(signer),
         refs=tuple(ref for ref, key in public_keys.items() if canonical_public_u(key) == signer),
-        nodes=tuple(record for record, keys in listed if signer in keys),
+        nodes=tuple(record for record in holders if not record.is_archived),
+        archived=tuple(record for record in holders if record.is_archived),
     )
 
 
@@ -99,8 +109,9 @@ def ota_inspect(ctx: CliContext, *, file: Path, json_output: bool) -> None:
     website, and needs no private key. It cannot tell whether the firmware
     inside is the one you want, or safe.
 
-    Exits 0 when a public key in the Keys sheet signed the package, 6 when
-    none did, and 2 when FILE is no such package or is damaged.
+    Exits 0 when a key in the Keys sheet signed the package and at least
+    one active node is recorded with it as an admin key. Exits 6 when no
+    such key did, and 2 when FILE is no such package or is damaged.
 
     Args:
         ctx: The shared CLI context, injected by :data:`~meshprovision.
@@ -111,19 +122,21 @@ def ota_inspect(ctx: CliContext, *, file: Path, json_output: bool) -> None:
     Raises:
         OtaPackageError: If the file is no readable, undamaged package
             (exit code 2).
-        SystemExit: With exit code 6 when no key in the Keys sheet signed it.
+        SystemExit: With exit code 6 unless a key in the Keys sheet signed it
+            that an active node lists as an admin key.
     """
     package = load_package(file)
     with ctx.open_database() as db:
         public_keys = db.keys.public_key_map()
-        active = [record for record in db.nodes.all() if not record.is_archived]
-    signer = _identify(package, public_keys, active)
+        records = db.nodes.all()
+    signer = _identify(package, public_keys, records)
     if json_output:
         echo_json(_report_json(file, package, signer))
     else:
-        _print_report(ctx, file, package, signer, active_count=len(active))
+        active_count = sum(not record.is_archived for record in records)
+        _print_report(ctx, file, package, signer, active_count=active_count)
         ctx.require_report_written()
-    if not signer.refs:
+    if not signer.is_accepted:
         raise SystemExit(int(ExitCode.CRYPTO))
 
 
@@ -148,10 +161,17 @@ def _report_json(file: Path, package: OtaPackage, signer: _Signer) -> dict[str, 
 def _print_report(
     ctx: CliContext, file: Path, package: OtaPackage, signer: _Signer, *, active_count: int
 ) -> None:
-    """Print the report for a person."""
-    ctx.info(f"File: {file.name}")
+    """Print the report for a person.
+
+    Names in it are other people's text, and ``ctx.info`` keeps newlines, so
+    they are made safe here: none can start a line of the report. The
+    package's own file names have been checked to be printable.
+    """
+    ctx.info(f"File: {terminal_safe(file.name)}")
     ctx.info(f"SHA-256: {package.sha256}")
-    ctx.info(f"Files inside: {', '.join(package.members)}")
+    ctx.info("Files inside:")
+    for member in package.members:
+        ctx.info(f"  {member}")
     ctx.info(f"Firmware image: {package.image_size} bytes")
     ctx.info("Checksums: all match (ZIP, firmware CRC16, signed manifest CRC32)")
     ctx.info(f"Manifest: {MANIFEST_SIZE} bytes, not interpreted, SHA-256 {package.manifest_sha256}")
@@ -160,16 +180,23 @@ def _print_report(
         ctx.warn("None of the admin keys recorded in the database signed this package.")
         return
     name = ", ".join(signer.refs) or "a key that is not in the Keys sheet"
-    ctx.info(f"Signed by: {name} ({signer.digest})")
-    listed = ", ".join(f"{node.node_id} {node.short_name}".rstrip() for node in signer.nodes)
-    ctx.info(
-        f"Nodes that list this key: {listed or 'none'} "
-        f"({len(signer.nodes)} of {active_count} active)"
-    )
+    ctx.info(f"Signed by: {terminal_safe(name)} ({signer.digest})")
+    ctx.info(f"Active nodes that list this key: {len(signer.nodes)} of {active_count}")
+    for node in signer.nodes:
+        ctx.info(f"  {node.node_id} {terminal_safe(node.short_name)}".rstrip())
     if not signer.refs:
         ctx.warn(
             "The nodes above would accept this package, but its signer's key is not in your "
             "Keys sheet. Make sure you know whose it is."
         )
     elif not signer.nodes:
-        ctx.warn("No active node is recorded with this key as an admin key, so none would accept.")
+        archived = ", ".join(node.node_id for node in signer.archived)
+        reason = (
+            f"Only archived nodes list it: {archived}."
+            if archived
+            else "It may be a node's own key rather than an admin key."
+        )
+        ctx.warn(
+            "No active node is recorded with this key as an admin key, so none of them would "
+            f"accept this package. {reason}"
+        )

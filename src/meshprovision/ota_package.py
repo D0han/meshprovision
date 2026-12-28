@@ -14,7 +14,7 @@ number 79) and the manifest; the CRC32 covers everything from the magic to
 the signature. The manifest's fields are not documented, so they are not
 interpreted here.
 
-The file is untrusted: every size is limited before anything is unpacked,
+The file is untrusted: every size is limited before a file is taken out,
 nothing is written to disk, and a member's name is never used as a path.
 Only public keys are used, and nothing here contacts a node or the site.
 """
@@ -35,6 +35,7 @@ from typing import TYPE_CHECKING, Final
 from meshprovision.crypto.weakkeys import canonical_public_u
 from meshprovision.crypto.xeddsa import SIGNATURE_SIZE, verify_xeddsa
 from meshprovision.errors import OtaPackageError
+from meshprovision.termsafe import terminal_safe
 
 if TYPE_CHECKING:
     from collections.abc import Iterable
@@ -55,10 +56,10 @@ PACKAGE_MAX_BYTES: Final[int] = 4 * _MIB
 """The largest file read. A real package is under 1 MiB: the chip's whole flash is."""
 
 _IMAGE_MAX_BYTES: Final[int] = 2 * _MIB
-"""The largest unpacked firmware image."""
+"""The largest firmware image."""
 
 _SMALL_MEMBER_MAX_BYTES: Final[int] = 64 * 1024
-"""The largest unpacked ``manifest.json`` or init packet."""
+"""The largest ``manifest.json`` or init packet."""
 
 _NAME_MAX_CHARS: Final[int] = 200
 """The longest name of a file inside the package."""
@@ -68,7 +69,6 @@ _MEMBER_COUNT: Final[int] = 3
 
 _LOCAL_HEADER: Final[bytes] = b"PK\x03\x04"
 _END_RECORD: Final[bytes] = b"PK\x05\x06"
-_END_RECORD_SIZE: Final[int] = 22
 _ZIP64_LOCATOR: Final[bytes] = b"PK\x06\x07"
 _ZIP64_LOCATOR_SIZE: Final[int] = 20
 _ZIP64_VERSION: Final[int] = 45
@@ -77,11 +77,21 @@ _ZIP64_VERSION: Final[int] = 45
 _ENCRYPTED_FLAGS: Final[int] = 0x0041
 """General-purpose flag bits 0 (encrypted) and 6 (strong encryption)."""
 
-_METHODS: Final[frozenset[int]] = frozenset({zipfile.ZIP_STORED, zipfile.ZIP_DEFLATED})
+_LOCAL: Final[struct.Struct] = struct.Struct("<4sHHHHHIIIHH")
+"""A file's own header: signature, version, flags, method, time, date, CRC32,
+packed size, size, name length, extra field length. The name follows."""
+
+_DIRECTORY_ENTRY_SIZE: Final[int] = 46
+"""Byte length of a directory entry without its name."""
+
+_END: Final[struct.Struct] = struct.Struct("<4sHHHHIIH")
+"""The end record: signature, two disk numbers, two file counts, the
+directory's size and offset, comment length."""
+
+_HIDDEN_DATA: Final[str] = "it holds data outside its files, or its headers disagree"
 
 _ZIP_ERRORS: Final[tuple[type[Exception], ...]] = (
     zipfile.BadZipFile,
-    zlib.error,
     struct.error,
     EOFError,
     OSError,
@@ -170,22 +180,23 @@ def load_package(path: Path) -> OtaPackage:
             a writer, a device may never end), is too large or unreadable,
             or :func:`parse_package` refuses its content.
     """
+    shown = terminal_safe(str(path))  # a newline in it must not start a line of its own
     try:
         if not stat.S_ISREG(path.stat().st_mode):
-            raise OtaPackageError(f"{path}: is not a regular file.")
+            raise OtaPackageError(f"{shown}: is not a regular file.")
         with path.open("rb") as handle:
             raw = handle.read(PACKAGE_MAX_BYTES + 1)
     except OSError as exc:
-        raise OtaPackageError(f"{path}: could not be read: {exc}") from exc
+        raise OtaPackageError(f"{shown}: could not be read: {exc}") from exc
     if len(raw) > PACKAGE_MAX_BYTES:
         raise OtaPackageError(
-            f"{path}: is larger than {PACKAGE_MAX_BYTES // _MIB} MiB, far more than any seed "
+            f"{shown}: is larger than {PACKAGE_MAX_BYTES // _MIB} MiB, far more than any seed "
             "package."
         )
     try:
         return parse_package(raw)
     except OtaPackageError as exc:
-        raise OtaPackageError(f"{path}: {exc.message}", hint=exc.hint) from exc
+        raise OtaPackageError(f"{shown}: {exc.message}", hint=exc.hint) from exc
 
 
 def parse_package(raw: bytes) -> OtaPackage:
@@ -233,13 +244,12 @@ def _damaged(detail: str) -> OtaPackageError:
 
 
 def _read_members(raw: bytes) -> dict[str, bytes]:
-    """Unpack the ZIP's files in memory, each within its size limit.
+    """Read the ZIP's files in memory, each within its size limit.
 
-    Python's ``zipfile`` also reads a ZIP with other data before or after
-    it. The site makes none, and another program could find other files in
-    it, so it is refused.
+    Only a ZIP laid out as the site writes one is read. In any other, a
+    different program could find different files (see :func:`_check_layout`).
     """
-    end = len(raw) - _END_RECORD_SIZE
+    end = len(raw) - _END.size
     if not raw.startswith(_LOCAL_HEADER) or end < 0 or not raw.startswith(_END_RECORD, end):
         raise _not_a_package("it is not a plain ZIP file")
     if raw.startswith(_ZIP64_LOCATOR, max(0, end - _ZIP64_LOCATOR_SIZE)):
@@ -248,47 +258,73 @@ def _read_members(raw: bytes) -> dict[str, bytes]:
         with zipfile.ZipFile(io.BytesIO(raw)) as archive:
             infos = archive.infolist()
             names = {info.filename for info in infos}
-            if len(infos) != _MEMBER_COUNT or len(names) != _MEMBER_COUNT:
+            if len(infos) != _MEMBER_COUNT:
                 raise _not_a_package(f"it holds {len(infos)} files instead of {_MEMBER_COUNT}")
+            if len(names) != _MEMBER_COUNT:
+                raise _not_a_package("it holds two files of the same name")
             for info in infos:
                 _check_member(info)
-            return {info.filename: _read_member(archive, info) for info in infos}
+            _check_layout(raw, infos)
+            return {info.filename: archive.read(info) for info in infos}
     except _ZIP_ERRORS as exc:
         raise _not_a_package("its ZIP structure is damaged") from exc
 
 
 def _size_limit(name: str) -> int:
-    """Return the largest unpacked size of a member."""
+    """Return the largest size of a member."""
     return _IMAGE_MAX_BYTES if name.endswith(".bin") else _SMALL_MEMBER_MAX_BYTES
 
 
 def _check_member(info: zipfile.ZipInfo) -> None:
-    """Refuse a member by its header, before anything of it is unpacked."""
+    """Refuse a member by its directory entry, before anything of it is read."""
     name = info.filename
-    if len(name) > _NAME_MAX_CHARS or not name.isprintable() or "/" in name or "\\" in name:
+    is_plain = name == info.orig_filename and name.isprintable() and not {"/", "\\"} & {*name}
+    if len(name) > _NAME_MAX_CHARS or not is_plain:
         raise _not_a_package("a file in it has a name that is no plain file name")
     if info.flag_bits & _ENCRYPTED_FLAGS:
         raise _not_a_package("it is encrypted")
-    if info.extract_version >= _ZIP64_VERSION:
+    if info.extract_version >= _ZIP64_VERSION or info.flag_bits:
         raise _not_a_package("it uses ZIP64 or a newer ZIP feature")
-    if info.compress_type not in _METHODS:
-        raise _not_a_package("it uses an unusual compression method")
+    if info.compress_type != zipfile.ZIP_STORED or info.compress_size != info.file_size:
+        raise _not_a_package("it uses compression")
     if info.file_size > _size_limit(name):
         raise _not_a_package(f"{name} in it is too large")
 
 
-def _read_member(archive: zipfile.ZipFile, info: zipfile.ZipInfo) -> bytes:
-    """Unpack one member, never more than its limit whatever its header says.
+def _check_layout(raw: bytes, infos: list[zipfile.ZipInfo]) -> None:
+    """Refuse a ZIP that holds any byte its directory does not account for.
 
-    ``zipfile`` already stops at the size in the header, but accepts a member
-    that ends before it when the ZIP CRC32 is right.
+    A program may read a ZIP by its directory, as ``zipfile`` does, or from
+    the start, file by file. Both must find the same files: so each one
+    follows the last without a gap, its own header repeats the directory's
+    entry, and the directory and the end record follow the last file. Extra
+    fields and comments, which the site does not write, count as gaps.
     """
-    limit = _size_limit(info.filename)
-    with archive.open(info) as member:
-        data = member.read(limit + 1)
-    if len(data) > limit or len(data) != info.file_size:
-        raise _not_a_package(f"{info.filename} in it does not have the size its header gives")
-    return data
+    position = directory_size = 0
+    for info in infos:
+        header = _LOCAL.unpack_from(raw, position)
+        _, version, flags, method, _, _, crc, packed, size, name_size, _ = header
+        repeated = (version, flags, method, crc, packed, size)
+        if info.header_offset != position or repeated != _directory_entry(info):
+            raise _not_a_package(_HIDDEN_DATA)
+        position += _LOCAL.size + name_size + packed
+        directory_size += _DIRECTORY_ENTRY_SIZE + name_size
+    count = len(infos)
+    end = _END.pack(_END_RECORD, 0, 0, count, count, directory_size, position, 0)
+    if raw[position + directory_size :] != end:
+        raise _not_a_package(_HIDDEN_DATA)
+
+
+def _directory_entry(info: zipfile.ZipInfo) -> tuple[int, ...]:
+    """Return what a file's own header must repeat of its directory entry."""
+    return (
+        info.extract_version,
+        info.flag_bits,
+        info.compress_type,
+        info.CRC,
+        info.compress_size,
+        info.file_size,
+    )
 
 
 def _dfu_files(members: dict[str, bytes]) -> tuple[str, str, object]:

@@ -133,13 +133,9 @@ def test_a_signer_is_found_under_a_key_with_its_unused_top_bit_set() -> None:
     assert find_signer(parse_package(build_seed(_SEED)), [marked]) == public
 
 
-def test_a_deflated_package_is_read_too() -> None:
-    buffer = io.BytesIO()
-    with zipfile.ZipFile(buffer, "w", zipfile.ZIP_DEFLATED) as archive:
-        for name, data in build_parts(build_image(_SEED)).files():
-            archive.writestr(name, data)
-
-    assert parse_package(buffer.getvalue()).manifest == bytes(range(192))
+def test_a_compressed_package_is_refused() -> None:
+    # The site stores its files; bytes could hide behind the end of a compressed one.
+    assert "compression" in _refusal(_deflated(build_image(_SEED)))
 
 
 def test_the_crc16_is_the_one_of_the_signing_script() -> None:
@@ -289,7 +285,7 @@ def test_another_number_of_files_is_refused() -> None:
 
     assert "holds 4 files" in _refusal(zip_stored([*files, ("extra.txt", b"")]))
     assert "holds 2 files" in _refusal(zip_stored(files[:2]))
-    assert "holds 3 files" in _refusal(zip_stored([*files[:2], files[1]]))
+    assert "two files of the same name" in _refusal(zip_stored([*files[:2], files[1]]))
     assert "holds 4 files" in _refusal(zip_stored([*files, files[2]]))
 
 
@@ -375,31 +371,176 @@ def _deflated(image: bytes) -> bytes:
     return buffer.getvalue()
 
 
-def test_a_zip_bomb_is_refused_by_its_header_before_unpacking(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
+def test_a_zip_bomb_is_refused_before_unpacking(monkeypatch: pytest.MonkeyPatch) -> None:
     raw = _deflated(bytes(64 * 1024 * 1024))
     assert len(raw) < 100_000
     monkeypatch.setattr(zipfile.ZipFile, "open", lambda *_: pytest.fail("unpacked"))
 
-    assert "too large" in _refusal(raw)
+    assert "compression" in _refusal(raw)
 
 
-def test_a_zip_bomb_with_a_false_size_is_not_unpacked_beyond_it() -> None:
-    raw = _deflated(bytes(64 * 1024 * 1024))
-    size = struct.pack("<I", 64 * 1024 * 1024)
-    assert raw.count(size) == 2
+def test_an_image_may_have_2_mib_and_no_more() -> None:
+    files = build_parts(build_image(_SEED)).files()
+    limit = 2 * 1024 * 1024
 
-    assert "ZIP structure" in _refusal(raw.replace(size, struct.pack("<I", 5000)))
+    assert "CRC16" in _refusal(zip_stored([*files[:2], (files[2][0], bytes(limit))]))
+    assert "too large" in _refusal(zip_stored([*files[:2], (files[2][0], bytes(limit + 1))]))
 
 
-def test_a_file_shorter_than_its_header_says_is_refused() -> None:
-    image = build_image(_SEED)
-    raw = _deflated(image)
-    size = struct.pack("<I", len(image))
-    assert raw.count(size) == 2
+_HIDDEN = [("manifest.json", b"{}"), ("evil.dat", b"x"), ("evil.bin", b"evil firmware")]
 
-    assert "size its header gives" in _refusal(raw.replace(size, struct.pack("<I", len(image) + 1)))
+
+def _directory_start(raw: bytes) -> int:
+    return raw.index(b"PK\x01\x02")
+
+
+def _with_directory(body: bytes, directory: bytes, start: int) -> bytes:
+    """Join file data, a directory and an end record that is right for them."""
+    end = struct.pack("<HHHHIIH", 0, 0, 3, 3, len(directory), start, 0)
+    return body + directory + b"PK\x05\x06" + end
+
+
+def _parts_of(raw: bytes) -> tuple[bytes, bytes]:
+    start = _directory_start(raw)
+    return raw[:start], raw[start:-22]
+
+
+def _moved(directory: bytes, by: int, *, first: int = 0) -> bytes:
+    """Add ``by`` to the file offsets in a directory, from entry ``first`` on."""
+    changed = bytearray(directory)
+    start, index = directory.find(b"PK\x01\x02"), 0
+    while start >= 0:
+        (offset,) = struct.unpack_from("<I", directory, start + 42)
+        struct.pack_into("<I", changed, start + 42, offset + (by if index >= first else 0))
+        start, index = directory.find(b"PK\x01\x02", start + 1), index + 1
+    return bytes(changed)
+
+
+def test_the_test_helpers_rebuild_a_good_package() -> None:
+    raw = build_seed(_SEED)
+    body, directory = _parts_of(raw)
+
+    assert _with_directory(body, _moved(directory, 0), len(body)) == raw
+
+
+@pytest.mark.parametrize("adjusted", [True, False])
+def test_files_hidden_in_front_are_refused(adjusted: bool) -> None:
+    hidden, _ = _parts_of(zip_stored(_HIDDEN))
+    body, directory = _parts_of(build_seed(_SEED))
+    by = len(hidden) if adjusted else 0
+
+    raw = _with_directory(hidden + body, _moved(directory, by), len(body) + by)
+
+    assert "outside its files" in _refusal(raw)
+
+
+def test_files_hidden_between_the_files_are_refused() -> None:
+    hidden, _ = _parts_of(zip_stored(_HIDDEN))
+    body, directory = _parts_of(build_seed(_SEED))
+    second = body.index(b"PK\x03\x04", 1)
+
+    raw = _with_directory(
+        body[:second] + hidden + body[second:],
+        _moved(directory, len(hidden), first=1),
+        len(body) + len(hidden),
+    )
+
+    assert "outside its files" in _refusal(raw)
+
+
+def test_files_hidden_before_the_directory_are_refused() -> None:
+    hidden, _ = _parts_of(zip_stored(_HIDDEN))
+    body, directory = _parts_of(build_seed(_SEED))
+
+    assert "outside its files" in _refusal(
+        _with_directory(body + hidden, directory, len(body) + len(hidden))
+    )
+
+
+def test_an_entry_that_points_into_another_file_is_refused() -> None:
+    # The .dat entry reads a copy inside the image; read in order, it is the outer one.
+    files = build_parts(build_image(_SEED)).files()
+    copy_of_init = zip_stored([files[1]])[: 30 + len(files[1][0]) + len(files[1][1])]
+    parts = build_parts(copy_of_init + build_image(_SEED))
+    body, directory = _parts_of(parts.zipped())
+    inner = body.index(copy_of_init[:14], body.rindex(files[2][0].encode()))
+    changed = bytearray(directory)
+    entry = directory.index(b"PK\x01\x02", 1)
+    struct.pack_into("<I", changed, entry + 42, inner)
+
+    assert "outside its files" in _refusal(_with_directory(body, bytes(changed), len(body)))
+
+
+def test_bytes_hidden_behind_a_stored_file_are_refused() -> None:
+    body, directory = _parts_of(build_seed(_SEED))
+    last = body.rindex(b"PK\x03\x04")
+    changed_body, changed_directory = bytearray(body + b"hidden"), bytearray(directory)
+    entry = directory.rindex(b"PK\x01\x02")
+    (packed,) = struct.unpack_from("<I", body, last + 18)
+    struct.pack_into("<I", changed_body, last + 18, packed + 6)
+    struct.pack_into("<I", changed_directory, entry + 20, packed + 6)
+
+    assert "compression" in _refusal(
+        _with_directory(bytes(changed_body), bytes(changed_directory), len(changed_body))
+    )
+
+
+def test_data_after_the_directory_is_refused() -> None:
+    body, directory = _parts_of(build_seed(_SEED))
+    end = struct.pack("<HHHHIIH", 0, 0, 3, 3, len(directory), len(body), 0)
+
+    _refusal(body + directory + b"hidden" + b"PK\x05\x06" + end)
+
+
+@pytest.mark.parametrize("offset", [4, 6, 8, 14, 18, 22, 28])
+def test_a_local_header_that_differs_from_the_directory_is_refused(offset: int) -> None:
+    raw = build_seed(_SEED)
+
+    _refusal(_flip(raw, offset))
+
+
+@pytest.mark.parametrize("flag", [0x02, 0x08, 0x20, 0x0800])
+def test_an_unusual_flag_is_refused(flag: int) -> None:
+    raw = _patch_headers(build_seed(_SEED), 6, 8, struct.pack("<H", flag))
+
+    assert "newer ZIP feature" in _refusal(raw)
+
+
+@pytest.mark.parametrize("offset", [4, 6, 8, 10, 12, 16, 20])
+def test_a_wrong_end_record_is_refused(offset: int) -> None:
+    raw = build_seed(_SEED)
+
+    _refusal(_flip(raw, len(raw) - 22 + offset))
+
+
+@pytest.mark.parametrize("offset", [30, 32])
+def test_an_extra_field_or_comment_in_the_directory_is_refused(offset: int) -> None:
+    body, directory = _parts_of(build_seed(_SEED))
+    changed = bytearray(directory + b"\xca\xfe\x00\x00")
+    last = directory.rindex(b"PK\x01\x02")
+    struct.pack_into("<H", changed, last + offset, 4)
+
+    assert "outside its files" in _refusal(_with_directory(body, bytes(changed), len(body)))
+
+
+def test_an_extra_field_in_a_local_header_is_refused() -> None:
+    body, directory = _parts_of(build_seed(_SEED))
+    last = body.rindex(b"PK\x03\x04")
+    (length,) = struct.unpack_from("<H", body, last + 26)
+    changed = bytearray(
+        body[: last + 30 + length] + b"\xca\xfe\x00\x00" + body[last + 30 + length :]
+    )
+    struct.pack_into("<H", changed, last + 28, 4)
+
+    assert "outside its files" in _refusal(_with_directory(bytes(changed), directory, len(changed)))
+
+
+def test_a_name_cut_at_a_nul_is_refused() -> None:
+    files = build_parts(build_image(_SEED)).files()
+
+    assert "no plain file name" in _refusal(
+        zip_stored([*files[:2], (files[2][0] + "\0.txt", files[2][1])])
+    )
 
 
 def test_a_large_manifest_json_is_refused() -> None:
@@ -471,3 +612,15 @@ def test_the_fixture_block_has_the_layout_of_a_real_template() -> None:
 
     assert block.startswith(MAGIC)
     assert zlib.crc32(block[:-4]) == int.from_bytes(block[-4:], "little")
+
+
+def test_a_newline_in_the_path_does_not_start_a_line_of_the_refusal(tmp_path: Path) -> None:
+    path = tmp_path / "x\nSigned by: base_pub"
+    with pytest.raises(OtaPackageError) as missing:
+        load_package(path)
+    path.write_bytes(b"something")
+    with pytest.raises(OtaPackageError) as wrong:
+        load_package(path)
+
+    assert "\n" not in missing.value.message
+    assert "\n" not in wrong.value.message

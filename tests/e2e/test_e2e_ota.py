@@ -11,6 +11,7 @@ from typing import TYPE_CHECKING, Any
 
 import pytest
 
+from meshprovision.crypto.redact import fingerprint
 from meshprovision.db.keys import KeyRecord
 from meshprovision.db.nodes import NodeRecord
 from meshprovision.db.schema import KeyOrigin, KeyType
@@ -29,6 +30,9 @@ _ADMIN = b"\x11" * 32
 _STRANGER = b"\x22" * 32
 _UNREGISTERED = b"\x33" * 32
 _UNUSED = b"\x44" * 32
+_NODE = b"\x55" * 32
+_RETIRED = b"\x66" * 32
+_FORGOTTEN = b"\x67" * 32
 
 
 def _public_row(owner: str, seed: bytes) -> KeyRecord:
@@ -55,7 +59,8 @@ def database(seed_db: Callable[..., Path]) -> Path:
             NodeRecord(
                 node_id="deadbe05",
                 short_name="EX5",
-                authorized_admin_keys=("base_pub",),
+                authorized_admin_keys=("base_pub", "old_pub"),
+                unregistered_admin_keys=(base64.b64encode(curve_public(_FORGOTTEN)).decode(),),
                 archived_at=datetime(2026, 11, 2, tzinfo=UTC),
             ),
         ],
@@ -63,6 +68,8 @@ def database(seed_db: Callable[..., Path]) -> Path:
             _public_row("base", _ADMIN),
             _public_row("alias", _ADMIN),
             _public_row("spare", _UNUSED),
+            _public_row("deadbe01", _NODE),
+            _public_row("old", _RETIRED),
             # A stranger's *public* key filed as a private one must not count as known.
             KeyRecord.from_material(
                 "wrong",
@@ -150,7 +157,7 @@ def test_the_text_report_goes_to_stderr(inspect: Callable[..., Result], database
     assert "File: example-ota-seed.zip" in result.stderr
     assert "192 bytes, not interpreted" in result.stderr
     assert "deadbe01 EX1" in result.stderr
-    assert "(3 of 4 active)" in result.stderr
+    assert "Active nodes that list this key: 3 of 4\n" in result.stderr
     assert "warning" not in result.stderr
 
 
@@ -163,6 +170,15 @@ def test_an_unknown_signer_exits_6(inspect: Callable[..., Result], database: Pat
     assert document["signed_by_known_key"] is False
     assert (document["signer_refs"], document["signer_fingerprint"]) == ([], None)
     assert document["nodes"] == []
+
+
+def test_an_unregistered_key_of_an_archived_node_is_an_unknown_signer(
+    inspect: Callable[..., Result], database: Path
+) -> None:
+    result = inspect(build_seed(_FORGOTTEN))
+
+    assert result.exit_code == ExitCode.CRYPTO
+    assert "Signed by: none of your admin keys" in result.stderr
 
 
 def test_a_signer_only_a_node_lists_is_not_a_known_key(
@@ -179,14 +195,51 @@ def test_a_signer_only_a_node_lists_is_not_a_known_key(
     assert [node["node_id"] for node in document["nodes"]] == ["deadbe03"]
 
 
-def test_a_known_signer_no_node_lists_is_warned_about(
-    inspect: Callable[..., Result], database: Path
+@pytest.mark.parametrize(
+    ("seed", "ref", "said"),
+    [
+        (_UNUSED, "spare_pub", "may be a node's own key"),
+        (_NODE, "deadbe01_pub", "may be a node's own key"),
+        (_RETIRED, "old_pub", "Only archived nodes list it: deadbe05."),
+    ],
+    ids=["spare", "own-key-of-a-node", "archived-only"],
+)
+def test_a_recorded_key_no_active_node_lists_exits_6(
+    inspect: Callable[..., Result], database: Path, seed: bytes, ref: str, said: str
 ) -> None:
-    result = inspect(build_seed(_UNUSED))
+    result = inspect(build_seed(seed))
+    document_result = inspect(build_seed(seed), "--json")
+    document = _document(document_result)
 
+    assert (result.exit_code, document_result.exit_code) == (ExitCode.CRYPTO, ExitCode.CRYPTO)
+    assert ref in result.stderr
+    assert "none of them would accept this package" in result.stderr
+    assert said in result.stderr
+    assert (document["signed_by_known_key"], document["signer_refs"]) == (True, [ref])
+    assert document["nodes"] == []
+
+
+def test_a_name_cannot_forge_a_line_of_the_report(
+    runner: CliRunner, env: dict[str, str], seed_db: Callable[..., Path], tmp_path: Path
+) -> None:
+    seed_db(
+        nodes=[
+            NodeRecord(node_id="deadbe01", short_name="A\nB", authorized_admin_keys=("base_pub",))
+        ],
+        keys=[_public_row("base", _ADMIN)],
+    )
+    path = tmp_path / "p.zip\nSigned by: forged"
+    path.write_bytes(build_seed(_ADMIN))
+
+    result = invoke(runner, ["ota", "inspect", str(path)], env)
+
+    lines = result.stderr.splitlines()
     assert result.exit_code == ExitCode.OK
-    assert "spare_pub" in result.stderr
-    assert "warning: No active node" in result.stderr
+    assert [line for line in lines if line.startswith("Signed by:")] == [
+        f"Signed by: base_pub ({fingerprint(curve_public(_ADMIN))})"
+    ]
+    assert "B" not in lines
+    assert any(line.startswith("  deadbe01 A") for line in lines)
 
 
 @pytest.mark.parametrize("argv", [(), ("--json",)])
@@ -203,7 +256,7 @@ def test_a_file_that_is_no_package_exits_2_with_nothing_on_stdout(
 def test_no_key_material_is_printed(inspect: Callable[..., Result], database: Path) -> None:
     for argv in ((), ("--json",)):
         result = inspect(build_seed(_ADMIN), *argv)
-        for seed in (_ADMIN, _UNREGISTERED, _UNUSED):
+        for seed in (_ADMIN, _UNREGISTERED, _UNUSED, _NODE, _RETIRED):
             for raw in (seed, curve_public(seed)):
                 assert raw.hex() not in result.output
                 assert base64.b64encode(raw).decode() not in result.output

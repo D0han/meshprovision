@@ -14,7 +14,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   it (see `docs/commands.md`, `mesh ota`). It verifies the package's checksums
   and its signature against the public keys in the `Keys` sheet, and names the
   signer and the nodes that list that key. Exits 0 when a key in the sheet
-  signed it, 6 when none did, 2 when the file is no such package or is
+  signed it that at least one active node lists as an admin key, 6 when not
+  (the report says why), 2 when the file is no such package or is
   damaged; `--json` prints it as a document. Offline and read-only: it
   flashes nothing and never asks for or reads a private key.
 - `mesh fleet firmware`: each active node's build, firmware version (the
