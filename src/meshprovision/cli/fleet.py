@@ -1,4 +1,4 @@
-"""``mesh fleet`` group -- ``list``, ``add``, ``set``.
+"""``mesh fleet`` group -- ``list``, ``add``, ``set``, ``firmware``.
 
 A fleet is a name in the ``Nodes`` sheet's ``fleet`` cell that groups
 nodes: the ones on hilltops, the ones carried around, a friend's. The
@@ -7,7 +7,8 @@ commands read and write only those cells of the database (``add``: a new
 row); they connect to no device and no data source. The rules for the two
 values live in :mod:`meshprovision.fleet`, the work on the rows in
 :mod:`meshprovision.db.fleets`. ``list`` also shows what ``fleets.yaml``
-(:mod:`meshprovision.config.fleets`) says about each fleet.
+(:mod:`meshprovision.config.fleets`) says about each fleet. ``firmware`` is
+in :mod:`meshprovision.cli.fleet_firmware`.
 """
 
 from __future__ import annotations
@@ -27,6 +28,7 @@ from meshprovision.cli.common import (
     pass_cli,
 )
 from meshprovision.cli.db_discard import discard_extra_content_option, discarded_json
+from meshprovision.cli.fleet_firmware import fleet_firmware
 from meshprovision.cli.fleet_options import fleet_callback, name_callback
 from meshprovision.cli.help_format import MeshGroup
 from meshprovision.config.fleets import read_fleets
@@ -135,6 +137,9 @@ _json_option = click.option(
 @click.group(name="fleet", cls=MeshGroup, context_settings=CONTEXT_SETTINGS)
 def fleet() -> None:
     """Group the database's nodes into fleets, and say which matter most."""
+
+
+fleet.add_command(fleet_firmware)
 
 
 _UNDEFINED: Final[dict[str, object]] = {"managed": None, "names": None, "watch": None}

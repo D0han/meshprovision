@@ -11,14 +11,18 @@ checks, so existing imports from there keep working.
 from __future__ import annotations
 
 import re
+from enum import StrEnum
 from typing import Final
 
 __all__ = [
     "BARE_KEY_ROTATION_MIN_FIRMWARE",
     "KEY_DERIVED_ID_MIN_FIRMWARE",
+    "FirmwareOrigin",
     "bootloader_version_text",
     "build_env_text",
     "derives_node_id_from_key",
+    "firmware_origin",
+    "fork_build_number",
     "is_fork_build",
     "may_keep_rest_of_bare_key_rotation",
     "parse_firmware_version",
@@ -26,8 +30,12 @@ __all__ = [
 
 _FIRMWARE_VERSION_RE: Final[re.Pattern[str]] = re.compile(r"^\s*v?(\d+)\.(\d+)\.(\d+)")
 
-_FORK_BUILD_RE: Final[re.Pattern[str]] = re.compile(r"\s*v?[0-9]+\.[0-9]+\.[0-9]+\.[0-9]{10}\s*")
+_FORK_BUILD_RE: Final[re.Pattern[str]] = re.compile(r"\s*v?[0-9]+\.[0-9]+\.[0-9]+\.([0-9]{10})\s*")
 """``X.Y.Z.`` and the commit time as ``yyMMddHHmm``; upstream ends in a 7-digit hex hash."""
+
+_UPSTREAM_BUILD_RE: Final[re.Pattern[str]] = re.compile(
+    r"\s*v?[0-9]+\.[0-9]+\.[0-9]+\.[0-9a-f]{7}\s*"
+)
 
 _BUILD_ENV_RE: Final[re.Pattern[str]] = re.compile(r"[A-Za-z0-9][A-Za-z0-9._+-]{0,63}")
 
@@ -39,6 +47,14 @@ KEY_DERIVED_ID_MIN_FIRMWARE: Final[tuple[int, int, int]] = (2, 8, 0)
 
 BARE_KEY_ROTATION_MIN_FIRMWARE: Final[tuple[int, int, int]] = (2, 8, 0)
 """The first firmware that keeps the rest of a bare key rotation (``isBareKeypairRotation``)."""
+
+
+class FirmwareOrigin(StrEnum):
+    """Whose numbering a firmware version follows."""
+
+    FORK = "fork"
+    UPSTREAM = "upstream"
+    UNKNOWN = "unknown"
 
 
 def parse_firmware_version(raw: str) -> tuple[int, int, int] | None:
@@ -110,7 +126,38 @@ def is_fork_build(raw: str) -> bool:
     Returns:
         ``True`` only for the fork's form.
     """
-    return _FORK_BUILD_RE.fullmatch(raw) is not None
+    return fork_build_number(raw) is not None
+
+
+def fork_build_number(raw: str) -> int | None:
+    """Read the fourth part of a version of the nightly fork.
+
+    Args:
+        raw: The raw firmware version string.
+
+    Returns:
+        The commit time ``yyMMddHHmm`` as a number, greater for a newer
+        build, or ``None`` for a version not of the fork's form.
+    """
+    match = _FORK_BUILD_RE.fullmatch(raw)
+    return None if match is None else int(match.group(1))
+
+
+def firmware_origin(raw: str) -> FirmwareOrigin:
+    """Tell a version of the nightly fork from an upstream one.
+
+    Args:
+        raw: The raw firmware version string.
+
+    Returns:
+        ``UNKNOWN`` for text of neither form, also for a bare ``X.Y.Z``,
+        which may be either one cut short.
+    """
+    if is_fork_build(raw):
+        return FirmwareOrigin.FORK
+    if _UPSTREAM_BUILD_RE.fullmatch(raw):
+        return FirmwareOrigin.UPSTREAM
+    return FirmwareOrigin.UNKNOWN
 
 
 def build_env_text(raw: object) -> str:

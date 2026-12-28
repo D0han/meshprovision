@@ -5,8 +5,11 @@ from __future__ import annotations
 import pytest
 
 from meshprovision.firmware import (
+    FirmwareOrigin,
     bootloader_version_text,
     build_env_text,
+    firmware_origin,
+    fork_build_number,
     is_fork_build,
     parse_firmware_version,
 )
@@ -33,6 +36,41 @@ pytestmark = pytest.mark.unit
 )
 def test_is_fork_build(raw: str, expected: bool) -> None:
     assert is_fork_build(raw) is expected
+
+
+@pytest.mark.parametrize(
+    ("raw", "expected"),
+    [
+        ("2.8.4.2612262108", 2612262108),
+        (" v2.8.4.2612262108 ", 2612262108),
+        ("2.8.4.0912262108", 912262108),
+        ("2.8.4.9634bd4", None),
+        ("2.8.4.1234567", None),
+        ("2.8.4.261226210", None),
+        ("2.8.4", None),
+        ("", None),
+    ],
+)
+def test_fork_build_number(raw: str, expected: int | None) -> None:
+    assert fork_build_number(raw) == expected
+
+
+@pytest.mark.parametrize(
+    ("raw", "expected"),
+    [
+        ("2.8.4.2612262108", FirmwareOrigin.FORK),
+        ("2.8.4.9634bd4", FirmwareOrigin.UPSTREAM),
+        (" v2.8.4.9634bd4 ", FirmwareOrigin.UPSTREAM),
+        ("2.8.4.1234567", FirmwareOrigin.UPSTREAM),  # a hash that happens to be all digits
+        ("2.8.4", FirmwareOrigin.UNKNOWN),  # cut short: it may be either
+        ("2.8.4.261226210", FirmwareOrigin.UNKNOWN),  # a fork version with a digit missing
+        ("2.8.4.9634bd4-dirty", FirmwareOrigin.UNKNOWN),
+        ("unknown", FirmwareOrigin.UNKNOWN),
+        ("", FirmwareOrigin.UNKNOWN),
+    ],
+)
+def test_firmware_origin(raw: str, expected: FirmwareOrigin) -> None:
+    assert firmware_origin(raw) is expected
 
 
 def test_a_fork_version_still_parses_to_its_upstream_release() -> None:

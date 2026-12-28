@@ -81,6 +81,7 @@ def dead_stderr(monkeypatch: pytest.MonkeyPatch, request: pytest.FixtureRequest)
     [
         ["db", "list"],
         ["fleet", "list"],
+        ["fleet", "firmware"],
         ["admin", "list"],
         ["db", "verify"],
         ["db", "renumber"],
@@ -90,6 +91,7 @@ def dead_stderr(monkeypatch: pytest.MonkeyPatch, request: pytest.FixtureRequest)
     ids=[
         "db-list",
         "fleet-list",
+        "fleet-firmware",
         "admin-list",
         "db-verify",
         "db-renumber-list",
@@ -204,12 +206,13 @@ def test_a_db_list_of_a_seeded_database_on_a_closed_stderr_fails(
 
 
 @pytest.mark.usefixtures("dead_stderr")
+@pytest.mark.parametrize("command", ["list", "firmware"])
 def test_a_fleet_table_on_a_closed_stderr_fails_the_command(
-    runner: CliRunner, env: dict[str, str], seed_db: Callable[..., Path]
+    runner: CliRunner, env: dict[str, str], seed_db: Callable[..., Path], command: str
 ) -> None:
     seed_db(nodes=[NodeRecord(node_id="deadbe01", fleet="town")])
 
-    result = invoke(runner, ["fleet", "list"], env)
+    result = invoke(runner, ["fleet", command], env)
 
     assert result.exit_code == ExitCode.ERROR
 
