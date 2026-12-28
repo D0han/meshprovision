@@ -1,6 +1,7 @@
 # --- Runtime data and operator secrets (plan section 5) ---
 data/nodes_db.ods
 config/template.yaml
+config/fleets.yaml
 .env
 .env.*
 .cache/

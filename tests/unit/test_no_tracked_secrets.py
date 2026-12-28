@@ -13,7 +13,7 @@ pytestmark = pytest.mark.unit
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 
-_EXACT_MATCHES = frozenset({"data/nodes_db.ods", "config/template.yaml"})
+_EXACT_MATCHES = frozenset({"data/nodes_db.ods", "config/template.yaml", "config/fleets.yaml"})
 _BACKUP_DIR_PREFIX = "data/backups/"
 _SUFFIX_DENYLIST = frozenset({".key", ".pem", ".log"})
 _SEGMENT_DENYLIST = frozenset({".cache", "secrets", "logs"})
@@ -105,6 +105,7 @@ def test_no_sensitive_files_are_tracked() -> None:
     [
         "data/nodes_db.ods",
         "config/template.yaml",
+        "config/fleets.yaml",
         ".env",
         ".env.local",
         ".cache/x.json",
@@ -125,6 +126,7 @@ def test_matcher_flags_known_bad_paths(path: str) -> None:
     [
         "src/meshprovision/examples/env.example",
         "src/meshprovision/examples/template.example.yaml",
+        "src/meshprovision/examples/fleets.example.yaml",
         "data/nodes_db.example.ods",
         "data/known_bad_keys.txt",
         "data/backups/.gitkeep",

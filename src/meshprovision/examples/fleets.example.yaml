@@ -1,0 +1,43 @@
+# meshprovision fleets -- EXAMPLE.
+#
+# Optional. Copy this file to fleets.yaml in the directory of your template
+# (config/fleets.yaml beside config/template.yaml) and edit it there.
+# config/fleets.yaml is gitignored, like the template. Without the file
+# there is one template for every node.
+#
+# A node belongs to the fleet its `fleet` cell names (`mesh fleet set`).
+# Check this file with `mesh template validate`.
+version: 1
+
+fleets:
+  # Nothing given: the template as it is, for a fleet that is only a name.
+  town:
+
+  # Stationary nodes, each named after its place.
+  hilltops:
+    # pattern (the default): names come from the template's name patterns.
+    # manual: you name every node yourself.
+    names: manual
+    # critical, normal (the default) or quiet, for the nodes whose own
+    # `watch` cell is empty.
+    watch: critical
+    # Template settings that differ for this fleet. A section is merged key
+    # by key, a list replaces the template's list. admin_nodes, security
+    # and version cannot be set here: they are the same for every node.
+    set:
+      device: {role: ROUTER_LATE}
+      position: {position_broadcast_secs: 43200}
+      telemetry: {device_update_interval: 43200}
+      is_unmessagable: true
+
+  # Nodes you carry, with names of their own kind.
+  mobile:
+    watch: quiet
+    set:
+      short_name_pattern: "EX{n}{n}"
+      long_name_pattern: "Example Mobile {n}{n}"
+
+  # Other people's nodes: only observed, so names and set are not allowed.
+  friends:
+    manage: false
+    watch: quiet

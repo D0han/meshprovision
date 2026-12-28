@@ -161,6 +161,7 @@ FORBIDDEN_IMPORTS: Final[tuple[tuple[str, tuple[str, ...]], ...]] = (
     ("lora_radio.py", ("meshprovision",)),
     ("provisioning/discovery.py", ("meshtastic", "meshprovision.provisioning.connection")),
     ("config/settings.py", ("meshprovision.config.template",)),
+    ("config/fleets.py", ("meshprovision.db", "meshprovision.provisioning", "meshprovision.cli")),
     ("cli/help_format.py", ("meshprovision",)),
     ("battery.py", ("meshprovision",)),
     ("cli/command_text.py", ("meshprovision",)),
