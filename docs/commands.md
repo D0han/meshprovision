@@ -49,7 +49,9 @@ an unquoted `!` as history expansion.
 Tables fit the terminal width, or 80 columns when the output is piped:
 long cells wrap or are cut with `…`, though node ids are never cut (nor
 `mesh health`'s verdict and importance, or, at 80 columns or more,
-`mesh admin list`'s refs and fingerprints, which wrap instead; a narrow
+`mesh admin list`'s refs and fingerprints, which wrap instead; no cell of
+`mesh fleet firmware` is cut, and at 80 columns or more its versions stay on
+one line; a narrow
 `mesh health` table leaves out its metric columns first, and its
 importance below about 60 columns). Set
 `COLUMNS` (for example `COLUMNS=200 mesh db list`) for wider tables, or use
@@ -2422,7 +2424,7 @@ node's fleet, judge the node by that fleet's settings and take `--fleet` (see
 |---|---|
 | `--fleet NAME` (`add`, `set`) | The fleet: letters a-z, digits and dashes, at most 32 characters, not starting with a dash; capitals are read as lower case. Required for `add` |
 | `--fleet NAME` (`firmware`) | Report on the active nodes of this fleet only (repeatable). An unknown name is refused with exit code `2`, naming the known fleets |
-| `--latest VERSION` (`firmware`) | The fork version to compare with, such as `2.8.4.2612262108`; anything else, an upstream version too, is refused with exit code `2`. Default: the newest one in the database. See [Firmware report](#firmware-report) |
+| `--latest VERSION` (`firmware`) | The fork version to compare with, such as `2.8.4.2612262108`; anything else, an upstream version or ten digits that are no date and time too, is refused with exit code `2`. Default: the newest one in the database. See [Firmware report](#firmware-report) |
 | `--no-fleet` (`set`) | Take the nodes out of their fleet; not together with `--fleet` |
 | `--watch` (`add`, `set`) | `critical`, `normal` or `quiet`. See [Watch levels](#watch-levels); an empty cell means the fleet's default |
 | `--no-watch` (`set`) | Empty the nodes' `watch` cell; not together with `--watch` |
@@ -2498,8 +2500,10 @@ mesh never contacts the fork's site. To find the latest version, open
 <https://nightly.format.ovh/> (a third-party, unofficial site, which may
 change) and find your board: the name of a file you download, and the address
 of its link, hold the whole version (`firmware-BUILD-2.8.4.2612262108.uf2`).
-The top of the page gives only `2.8.4` and the time of the latest commit, and
-that commit may not be built yet for your board, or its build may have failed.
+Do not put a version together from the top of the page: it gives only `2.8.4`
+and the time of the latest commit, which appears to be local time, not the UTC
+of the version, so every node would show as behind. That commit may also not
+be built yet for your board, or its build may have failed.
 
 The exit code is `0` whatever the report says; `1` when it could not be
 written.

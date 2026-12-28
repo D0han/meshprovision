@@ -13,13 +13,14 @@ from typing import TYPE_CHECKING, Final
 
 import click
 from rich import box
+from rich.cells import cell_len
 from rich.table import Table
 
 from meshprovision.cli.common import CONTEXT_SETTINGS, echo_json, handle_cli_errors, pass_cli
 from meshprovision.cli.fleet_views import fleet_filter_option, fleet_text, load_fleet_views
 from meshprovision.cli.help_format import MeshCommand
 from meshprovision.db.fleet_select import select_fleets
-from meshprovision.firmware import FirmwareOrigin, is_fork_build
+from meshprovision.firmware import FirmwareOrigin, fork_build_time, is_fork_build
 from meshprovision.fleet_firmware import LatestSource, report_firmware
 from meshprovision.nodeid import NODE_ID_HEX_WIDTH
 from meshprovision.termsafe import terminal_safe
@@ -33,6 +34,26 @@ __all__ = ["fleet_firmware"]
 _UNKNOWN: Final[str] = "unknown"
 """Shown for a version or LoRaOTA support that nothing recorded tells."""
 
+_COLUMN_WIDTHS: Final[dict[str, int | None]] = {
+    "Node": NODE_ID_HEX_WIDTH,
+    "Short": len("Short"),
+    "Fleet": None,
+    "Build": None,
+    "Version": len("2.8.4.2612262108"),
+    "Origin": len(FirmwareOrigin.UPSTREAM),
+    "Boot\nloader": len("255.9.9"),
+    "LoRa\nOTA": len(_UNKNOWN),
+    "Behind": len("Behind"),
+}
+"""The table's columns, and the width up to which each stays on one line.
+
+``None``: it gives way first. Together they leave room for both such columns
+at :data:`_ONE_LINE_MIN_WIDTH`.
+"""
+
+_ONE_LINE_MIN_WIDTH: Final[int] = 80
+"""The narrowest terminal that has room for :data:`_COLUMN_WIDTHS`; below it all cells wrap."""
+
 _BEHIND: Final[dict[bool | None, str]] = {True: "yes", False: "no", None: "-"}
 
 
@@ -45,6 +66,12 @@ def _latest_callback(ctx: click.Context, param: click.Parameter, value: str | No
         raise click.BadParameter(
             f"{value!r} is not a version of the fork: X.Y.Z and ten digits, "
             "such as 2.8.4.2612262108.",
+            param=param,
+        )
+    if fork_build_time(value) is None:
+        raise click.BadParameter(
+            f"{value!r} does not end in a date and time: the ten digits are year, month, "
+            "day, hour and minute (yyMMddHHmm), in UTC.",
             param=param,
         )
     return value.strip().removeprefix("v")
@@ -122,7 +149,7 @@ def fleet_firmware(
         )
         ctx.require_report_written()
         return
-    ctx.err.print(_table(report), markup=False, highlight=False)
+    ctx.err.print(_table(report, ctx.err.width), markup=False, highlight=False)
     ctx.info(_summary(report))
     ctx.require_report_written()
 
@@ -144,28 +171,44 @@ def _node_json(node: NodeFirmware) -> dict[str, object]:
     }
 
 
-def _table(report: FirmwareReport) -> Table:
-    """Render the nodes, with a Fleet column when one is in a fleet."""
-    with_fleet = any(node.record.fleet for node in report.nodes)
-    table = Table(box=box.SIMPLE_HEAVY, header_style="bold")
-    table.add_column("Node", no_wrap=True, min_width=NODE_ID_HEX_WIDTH)
-    headings = ("Build", "Version", "Origin", "Bootloader", "LoRaOTA", "Behind")
-    for heading in ("Short", *(("Fleet",) if with_fleet else ()), *headings):
-        table.add_column(heading)
-    for node in report.nodes:
-        record = node.record
-        table.add_row(
-            record.node_id,
-            terminal_safe(record.short_name) or "-",
-            *((terminal_safe(record.fleet) or "-",) if with_fleet else ()),
-            terminal_safe(record.build_env) or "-",
-            terminal_safe(record.firmware_version) or _UNKNOWN,
-            node.origin.value,
-            terminal_safe(record.bootloader_version) or "-",
-            record.lora_ota or _UNKNOWN,
-            _BEHIND[node.behind],
-        )
+def _table(report: FirmwareReport, width: int) -> Table:
+    """Render the nodes, with a Fleet column when one is in a fleet.
+
+    Every cell too long for its column wraps; none is cut short, as the end
+    of a version is the part that is compared.
+    """
+    rows = [_cells(node) for node in report.nodes]
+    table = Table(box=box.SIMPLE_HEAVY, header_style="bold", padding=0)
+    shown = [
+        index
+        for index, heading in enumerate(_COLUMN_WIDTHS)
+        if heading != "Fleet" or any(node.record.fleet for node in report.nodes)
+    ]
+    headings = tuple(_COLUMN_WIDTHS.items())
+    for index in shown:
+        heading, limit = headings[index]
+        fits = limit is not None and all(cell_len(row[index]) <= limit for row in rows)
+        is_whole = heading == "Node" or (fits and width >= _ONE_LINE_MIN_WIDTH)
+        table.add_column(heading, no_wrap=is_whole, overflow="fold")
+    for row in rows:
+        table.add_row(*(row[index] for index in shown))
     return table
+
+
+def _cells(node: NodeFirmware) -> tuple[str, ...]:
+    """Render one node's cells, one per :data:`_COLUMN_WIDTHS` entry."""
+    record = node.record
+    return (
+        record.node_id,
+        terminal_safe(record.short_name) or "-",
+        terminal_safe(record.fleet) or "-",
+        terminal_safe(record.build_env) or "-",
+        terminal_safe(record.firmware_version) or _UNKNOWN,
+        node.origin.value,
+        terminal_safe(record.bootloader_version) or "-",
+        record.lora_ota or _UNKNOWN,
+        _BEHIND[node.behind],
+    )
 
 
 def _summary(report: FirmwareReport) -> str:

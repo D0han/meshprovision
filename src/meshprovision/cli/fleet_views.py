@@ -1,9 +1,10 @@
 """The fleets as the read-only reports use them: ``--fleet``, their settings, warnings.
 
-``mesh status``, ``mesh health`` and ``mesh db list`` only show nodes, so a
-fleet that no ``fleets.yaml`` explains (no file, not in it, or a file that
-does not load) is a warning here, never a refusal as in ``mesh provision``.
-Nothing is said of the file while no reported node is in a fleet.
+``mesh status``, ``mesh health``, ``mesh db list`` and ``mesh fleet
+firmware`` only show nodes, so a fleet that no ``fleets.yaml`` explains (no
+file, not in it, or a file that does not load) is a warning here, never a
+refusal as in ``mesh provision``. Nothing is said of the file while no
+reported node is in a fleet.
 """
 
 from __future__ import annotations

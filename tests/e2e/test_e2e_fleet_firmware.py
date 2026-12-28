@@ -217,8 +217,90 @@ def test_a_fleet_the_file_does_not_define_is_a_warning(
     assert result.exit_code == 0
     assert "does not define fleet 'town' (1 node(s))." in result.stderr
     assert "retired" not in result.stderr
+    assert "watched as" not in result.stderr  # this report judges no node
     assert spare.exit_code == 0
     assert "No active nodes in fleet spare." in spare.stderr
+
+
+@pytest.mark.usefixtures("mixed")
+@pytest.mark.parametrize("digits", ["2613262108", "2602300000", "2612262460", "9999999999"])
+def test_a_latest_that_ends_in_no_date_is_a_usage_error(
+    firmware: Callable[..., Result], digits: str
+) -> None:
+    result = firmware("--latest", f"2.8.4.{digits}", "--json")
+
+    assert result.exit_code == ExitCode.CONFIG
+    assert result.stdout == ""
+    assert "does not end in a date and time" in result.stderr
+
+
+@pytest.mark.parametrize("columns", [None, "80"])
+def test_at_80_columns_every_version_is_on_one_line_and_no_column_is_lost(
+    runner: CliRunner, env: dict[str, str], seed_db: Callable[..., Path], columns: str | None
+) -> None:
+    """Also when piped (no COLUMNS), and with the widest usual value in every column."""
+    seed_db(
+        nodes=[
+            NodeRecord(
+                node_id="deadbe01",
+                short_name="EXA1",
+                fleet="far-away-hilltops",
+                build_env="nano-g2-ultra-tiny-router-bme",
+                firmware_version=_NEW,
+                bootloader_version="2.6.3",
+            ),
+            NodeRecord(node_id="deadbe02", firmware_version=_UPSTREAM),
+        ]
+    )
+    size = {} if columns is None else {"COLUMNS": columns}
+
+    result = invoke(runner, ["fleet", "firmware"], {**env, **size})
+
+    table = result.stderr[result.stderr.index("Node") :]
+    [first] = [line.split() for line in table.splitlines() if "deadbe01" in line]
+    [second] = [line.split() for line in table.splitlines() if "deadbe02" in line]
+    assert first[0:2] == ["deadbe01", "EXA1"]
+    assert first[4:] == [_NEW, "fork", "2.6.3", "node", "no"]
+    assert second == ["deadbe02", "-", "-", "-", _UPSTREAM, "upstream", "-", "unknown", "-"]
+    assert "Behind" in table
+    assert "\u2026" not in table
+
+
+@pytest.mark.parametrize(
+    ("columns", "version"), [("50", _NEW), ("80", "2.8.4-typed-by-hand-and-much-too-long-for-this")]
+)
+def test_what_does_not_fit_wraps_and_loses_nothing(
+    runner: CliRunner,
+    env: dict[str, str],
+    seed_db: Callable[..., Path],
+    columns: str,
+    version: str,
+) -> None:
+    seed_db(nodes=[NodeRecord(node_id="deadbe01", fleet="town", firmware_version=version)])
+
+    result = invoke(runner, ["fleet", "firmware"], {**env, "COLUMNS": columns})
+
+    lines = iter(result.stderr.splitlines())
+    first = next(line for line in lines if "deadbe01" in line)
+    start = first.index("2.8")
+    pieces = [first[start:].split(" ")[0]]
+    for line in lines:
+        if not line.strip():
+            break
+        pieces.append(line[start:].split(" ")[0])
+    assert len(pieces) > 1
+    assert "".join(pieces) == version
+    assert "\u2026" not in result.stderr
+
+
+@pytest.mark.parametrize("cell", ["build_env", "firmware_version"])
+def test_markup_in_a_cell_is_shown_as_text(
+    firmware: Callable[..., Result], seed_db: Callable[..., Path], cell: str
+) -> None:
+    text = "[red]x[/red]"
+    seed_db(nodes=[NodeRecord(node_id="deadbe01", **{cell: text})])  # type: ignore[arg-type]
+
+    assert text in firmware().stderr
 
 
 def test_without_a_fork_version_nothing_is_compared(

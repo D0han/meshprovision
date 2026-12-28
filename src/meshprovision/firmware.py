@@ -11,6 +11,7 @@ checks, so existing imports from there keep working.
 from __future__ import annotations
 
 import re
+from datetime import UTC, datetime
 from enum import StrEnum
 from typing import Final
 
@@ -23,6 +24,7 @@ __all__ = [
     "derives_node_id_from_key",
     "firmware_origin",
     "fork_build_number",
+    "fork_build_time",
     "is_fork_build",
     "may_keep_rest_of_bare_key_rotation",
     "parse_firmware_version",
@@ -141,6 +143,25 @@ def fork_build_number(raw: str) -> int | None:
     """
     match = _FORK_BUILD_RE.fullmatch(raw)
     return None if match is None else int(match.group(1))
+
+
+def fork_build_time(raw: str) -> datetime | None:
+    """Read the commit time a version of the nightly fork ends in.
+
+    Args:
+        raw: The raw firmware version string.
+
+    Returns:
+        The time in UTC, or ``None`` for a version not of the fork's form or
+        whose digits are no date and time.
+    """
+    number = fork_build_number(raw)
+    if number is None:
+        return None
+    try:
+        return datetime.strptime(f"20{number:010d}", "%Y%m%d%H%M").replace(tzinfo=UTC)
+    except ValueError:
+        return None
 
 
 def firmware_origin(raw: str) -> FirmwareOrigin:

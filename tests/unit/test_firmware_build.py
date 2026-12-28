@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from datetime import UTC, datetime
+
 import pytest
 
 from meshprovision.firmware import (
@@ -10,6 +12,7 @@ from meshprovision.firmware import (
     build_env_text,
     firmware_origin,
     fork_build_number,
+    fork_build_time,
     is_fork_build,
     parse_firmware_version,
 )
@@ -47,12 +50,33 @@ def test_is_fork_build(raw: str, expected: bool) -> None:
         ("2.8.4.9634bd4", None),
         ("2.8.4.1234567", None),
         ("2.8.4.261226210", None),
+        ("2.8.4.\uff12612262108", None),  # a full-width digit
         ("2.8.4", None),
         ("", None),
     ],
 )
 def test_fork_build_number(raw: str, expected: int | None) -> None:
     assert fork_build_number(raw) == expected
+
+
+@pytest.mark.parametrize(
+    ("raw", "expected"),
+    [
+        ("2.8.4.2612262108", datetime(2026, 12, 26, 21, 8, tzinfo=UTC)),
+        (" v2.8.4.0901020304 ", datetime(2009, 1, 2, 3, 4, tzinfo=UTC)),
+        ("2.8.4.2802290000", datetime(2028, 2, 29, tzinfo=UTC)),
+        ("2.8.4.2602290000", None),
+        ("2.8.4.2613012108", None),
+        ("2.8.4.2612322108", None),
+        ("2.8.4.2612262408", None),
+        ("2.8.4.2612262160", None),
+        ("2.8.4.0000000000", None),
+        ("2.8.4.9634bd4", None),
+        ("", None),
+    ],
+)
+def test_fork_build_time(raw: str, expected: datetime | None) -> None:
+    assert fork_build_time(raw) == expected
 
 
 @pytest.mark.parametrize(
