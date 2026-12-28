@@ -10,7 +10,8 @@ subcommand** — for example `mesh --no-cache status --json`, not
 
 **Output contract:** STDOUT carries only what a script reads: `--json`
 documents, the `mesh status`, `mesh health` and `mesh network` reports,
-the `mesh remote diff --dry-run` report, `--dry-run` change lines and the
+the `mesh remote diff --dry-run` and `mesh dm ask --dry-run` reports,
+`--dry-run` change lines and the
 `mesh db backup --list` listing. Logging, prompts, warnings and errors go
 to STDERR, and so does the human-readable result of `mesh init`, `mesh db list`, `mesh fleet list`,
 `mesh fleet firmware`, `mesh ota inspect`, `mesh dm show`, `mesh dm fixture`,
@@ -40,7 +41,7 @@ comes after the document: `7` from `mesh status` and `mesh health`, `3`
 (no data for any selected region; STDERR says so), `6` and `7` from
 `mesh network`, `4` and `6` from `mesh db verify`, `6` from `mesh ota
 inspect`, `5` from a `mesh remote
-diff --dry-run` refusal and from `mesh peers` when a change failed or did
+diff --dry-run` or `mesh dm ask --dry-run` refusal and from `mesh peers` when a change failed or did
 not survive the read-back, `2` from `mesh admin list` for a template admin
 missing from `Keys`.
 
@@ -2591,6 +2592,7 @@ recorded key signed it) and `nodes` (the active nodes that list the key, each `n
 ## `mesh dm`
 
 ```bash
+mesh dm ask deadbe01 ver --gateway deadbe0a --dry-run   # an estimate; sends nothing
 mesh dm import deadbe01 ver reply.txt
 mesh dm import deadbe01 directs -                    # paste, then Ctrl-D
 mesh dm import deadbe01 ver reply.txt --record       # also update the node's row
@@ -2600,9 +2602,13 @@ mesh dm fixture deadbe01-20261228T200000Z --out ver.json
 
 A node running the nightly fork answers admin commands sent to it as a private
 message: `!ver`, `!ota`, `!directs`, `!help`. These commands keep such answers
-and read them. They are offline: **mesh sends nothing and receives nothing**.
+and read them, and estimate what asking would cost. They are offline: **mesh
+sends nothing and receives nothing**.
 You ask in the phone app, from an account whose key is one of the node's admin
 keys, and paste what comes back.
+
+**`ask NODE COMMAND --gateway NODE --dry-run`** plans one command and prints a
+report; see [Planning a command](#planning-a-command).
 
 **`import NODE COMMAND FILE`** stores a reply. `NODE` is the node that sent it
 (mesh cannot check that: the text does not say; it need not be in the
@@ -2669,13 +2675,108 @@ the newest 50 of a node and 1000 in all. They stay under the id you gave;
 
 | Exit code | When |
 |---|---|
-| `0` | Stored, shown or written, whether or not the format is known |
+| `0` | Stored, shown or written, whether or not the format is known; `ask`: allowed |
 | `1` | The result could not be written to STDERR or STDOUT |
-| `2` | `FILE` cannot be read, or is empty or too long; no reply has that `ID`; `--out` exists or cannot be created; the cache directory is not safe to use; a usage error, such as `--record` for another command than `ver` |
+| `2` | `FILE` cannot be read, or is empty or too long; no reply has that `ID`; `--out` exists or cannot be created; the cache directory is not safe to use; a usage error, such as `--record` for another command than `ver`; `ask` with `--transmit` or without `--dry-run`, before anything is read, or with a template that is not valid |
 | `3` | The reply could not be stored; with `--record`, the node is not in the database |
-| `4` | `--record` or `fixture`: the database is missing, locked or cannot be read or written |
-| `5` | `--record`: the node is archived, or nobody can answer the question |
+| `4` | `--record`, `fixture` or `ask`: the database is missing, locked or cannot be read or written |
+| `5` | `--record`: the node is archived, or nobody can answer the question; `ask`: a rule refuses the command (the report is printed first) |
 | `130` | You declined to record; the reply is stored |
+
+### Planning a command
+
+```bash
+mesh dm ask deadbe01 ver --gateway deadbe0a --dry-run
+mesh dm ask deadbe01 directs --gateway deadbe0a --dry-run --json
+```
+
+`mesh dm ask` works out whether a command to NODE would be allowed, and what it
+would cost the relays on the way. **This version sends nothing**: `--transmit`
+is there but always refused, and without `--dry-run` the command stops too, both
+with exit code `2` before anything is read. It reads the template (the plain
+one, not the fleet's), the database, NODE's local health history and the airtime
+journal, opens no connection, and writes nothing to the cache directory.
+
+| Option | Meaning |
+|---|---|
+| `--gateway` NODE | Required. The database node whose radio would send the command. Checks that the asked node's recorded admin keys include its key. Nothing connects to it. |
+| `--dry-run` | Required. Estimate only; nothing is sent. |
+| `--transmit` | Send the command. Not available in this version. |
+| `--json` | Emit JSON instead of text. |
+
+**The cost.** The model, its limits and the reasons are those of
+[`mesh remote`](#mesh-remote): an estimate, not a measurement. A command is one
+request of at most 54 B, and the answer is charged as the largest one really
+captured, with 48 B a packet for everything but the text:
+
+| Command | Packets charged | Text captured, at most | Packets, at most |
+|---|---|---|---|
+| `ver` | 1 | 176 B | 1 |
+| `help` | 1 | 109 B | 1 |
+| `ota` | 1 | 59 B | 1 |
+| `directs` | 2 | 151 B | 3 |
+
+They come from `*-tiny-router*` builds of one version, `2.8.4.2612262108`.
+`directs` answers in pages, as many as the node's direct neighbours need: two
+came for eight neighbours. The report also shows the cost of the largest answer,
+the last column in packets of 255 B. On `LONG_FAST` a `ver` costs each relay
+2.55 s. The deadline shown is for the first packet of the answer.
+
+**One budget.** All commands of a rolling hour, to any node and through any
+gateway, share one budget of 36 s for each relay, because they share the relays.
+What was sent is to be kept in the airtime journal, `dm/airtime.json` in the
+cache directory. As this version sends nothing, it never writes the journal:
+without one, nothing counts as spent. A command you send from the phone app is
+not counted. A journal that is there but cannot be read refuses the command,
+as what was spent is then unknown.
+
+**Refusals.** Exit code 5, with the report still printed, all at once:
+
+| Code | When |
+|---|---|
+| `not_in_database` | NODE is not in the database. |
+| `archived` | NODE is archived. |
+| `not_template_managed` | NODE's `management` is `observed`. |
+| `not_a_fork_build` | NODE's recorded firmware version is not one of the nightly fork (`X.Y.Z.` and ten digits), or none is recorded. Upstream firmware would show the command to a person as a message. If it does run the fork, record that first, with `mesh dm import NODE ver FILE --record` or `mesh adopt`. |
+| `no_lora_ota` | `ota` only: NODE's recorded build has no LoRaOTA, or no build is recorded. |
+| `region_not_modelled` | The template's region is not `EU_868`. |
+| `preset_not_modelled` | The template runs no modem preset, or one the model lacks. |
+| `override_duty_cycle` | The template sets `lora.override_duty_cycle: true`. |
+| `gateway_is_destination` | `--gateway` names NODE. |
+| `gateway_not_in_database` | The gateway is not an active database node. |
+| `gateway_key_unknown` | The database records no public key for the gateway. |
+| `gateway_not_authorized` | NODE's recorded admin keys do not include the gateway's key. |
+| `destination_busy` | NODE reported transmitting above 5 % of its last hour, within the last day. |
+| `over_polite_share` | The command alone costs one relay more than 36 s (`directs` on `LONG_SLOW`). |
+| `budget_spent` | With the commands of the last hour it would, or the journal cannot be read. |
+| `too_soon` | The last command to NODE was under 60 s ago. |
+
+**Notes.** These never change the exit code:
+
+| Code | When |
+|---|---|
+| `path_unknown` | Whenever there is an estimate: the link counts shown, and that more than the path may pay. |
+| `gateway_assumed` | The gateway's firmware version does not parse; 5 transmissions are assumed. |
+| `admin_key_fallback` | NODE runs a version below 2.8: it answers only once it has heard the gateway's node info. |
+| `two_frequency_slots` | `LONG_MODERATE` or `LONG_SLOW`: the gateway reaches NODE only on its own frequency slot. |
+| `busy_unknown` | No air-utilization reading for NODE from the last day (`mesh health` refreshes it). |
+| `answer_not_seen` | NODE's build is not a `*-tiny-router*` one, or not recorded: no other was seen to answer yet. |
+| `page_count_unknown` | `directs`: how many pages will come is not known. |
+| `largest_replies_over_share` | It fits, but would not with the largest answer. |
+| `worst_case_over_share` | It fits, but would not at contention window 8 on every link. |
+
+**JSON.** `--json` prints `dry_run` (always `true`), `sent` (always `false`),
+`node`, `command`, `verdict` (`allowed` or `refused`; `allowed` means only that
+the offline rules pass), `refusals` and `notes` (lists of `{code, message}`),
+`firmware` (`recorded`, `build_env`), `gateway` (`node`, `authorization`,
+`unanswered_attempts`), `destination_air_util_tx` (`percent`, `age_seconds`, or
+`null`), `requests` (one: `text`, `request_bytes`, `reply_bytes`: a size for
+each packet charged, `max_reply_packets`) and `estimate`: `null` when the region
+or preset is outside the model, else `region`, `preset`, `slot_ms`,
+`cad_symbols`, `timings` (`links`, `deadline_typical`, `deadline_worst_case`),
+`ledger` and `ledger_worst_case` (with the keys `mesh remote` lists) and
+`spent_seconds`, what the journal charges one relay for the last hour, `null`
+when it cannot be read.
 
 ## `mesh template`
 
@@ -2961,7 +3062,7 @@ short. Under `nohup`, SIGHUP stays ignored.
 Exit code 2 (`CONFIG`) also covers command-line usage errors, which
 click reports with a `Usage:` line: an unknown option, a missing
 argument, or a node id that does not parse (`mesh status --node`,
-`mesh adopt --node-id`, `mesh db forget`, `mesh db renumber`, `mesh fleet add`, `mesh fleet set`, `mesh dm`). It also covers `mesh remote diff` without `--dry-run`, which stops before reading anything.
+`mesh adopt --node-id`, `mesh db forget`, `mesh db renumber`, `mesh fleet add`, `mesh fleet set`, `mesh dm`). It also covers `mesh remote diff` and `mesh dm ask` without `--dry-run`, and `mesh dm ask --transmit`, which stop before reading anything.
 
 Exit code 6 (`CRYPTO`) is also what `mesh ota inspect` ends with unless a key
 in the `Keys` sheet signed the package and an active node lists it as an admin
@@ -2995,8 +3096,8 @@ also covers two `mesh adopt`/`--enroll` refusals: `NodeNotEnrolledError`
 disambiguated by message text, not exit code. `mesh adopt --from-backup`
 adds `NodeIdentityError` to this same code: its node id could not be
 resolved at all, or resolved ambiguously without `--force` (see
-[Adopting from a config backup](#mesh-adopt) above). It is also the exit code of a refusal by `mesh remote diff --dry-run`,
-which prints its report first.
+[Adopting from a config backup](#mesh-adopt) above). It is also the exit code of a refusal by `mesh remote diff --dry-run`
+or `mesh dm ask --dry-run`, which print their report first.
 
 Exit code 2 (`CONFIG`) also covers `mesh adopt --from-backup`'s
 `BackupParseError`: an unreadable path, a file matching none of the

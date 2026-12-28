@@ -11,10 +11,20 @@ import pytest
 
 import meshprovision
 from meshprovision.cli.main import cli
+from meshprovision.dm.parse import DmCommand
 from meshprovision.lora_regions import REGION_BANDS
 from meshprovision.provisioning.plan import PlanWarningCode
 from meshprovision.remote import render
 from meshprovision.remote.budget import TYPICAL_CW, relay_budget_seconds
+from meshprovision.remote.dm_plan import (
+    COMMAND_REPLIES,
+    DM_NOTE_ORDER,
+    DM_REFUSAL_ORDER,
+    MESSAGE_FRAMING_BYTES,
+    DmInputs,
+    plan_dm,
+)
+from meshprovision.remote.dm_render import dm_plan_to_json
 from meshprovision.remote.plan import (
     BUSY_EVIDENCE_MAX_AGE_SECONDS,
     BUSY_SHARE_OF_DUTY,
@@ -197,3 +207,70 @@ def test_every_remote_reply_size_is_documented() -> None:
 )
 def test_the_remote_section_states_each_value(phrase: str) -> None:
     assert _standalone(phrase, _remote_section()) == 1
+
+
+def _ask_section() -> str:
+    return _between(_DOCS, "### Planning a command", "## `mesh template`")
+
+
+def test_every_dm_ask_option_has_a_row() -> None:
+    ask = cli.commands["dm"].commands["ask"]  # type: ignore[attr-defined]
+    rows = re.findall(r"^\| `(--[\w-]+)`", _ask_section(), flags=re.MULTILINE)
+
+    assert sorted(rows) == sorted(
+        name for param in ask.params if isinstance(param, click.Option) for name in param.opts
+    )
+
+
+def test_every_dm_ask_code_has_a_row_in_report_order() -> None:
+    section = _ask_section()
+    refusals = _between(section, "**Refusals.**", "**Notes.**")
+    notes = _between(section, "**Notes.**", "**JSON.**")
+
+    for table, order in ((refusals, DM_REFUSAL_ORDER), (notes, DM_NOTE_ORDER)):
+        rows = re.findall(r"^\| `(\w+)` \|", table, flags=re.MULTILINE)
+        assert rows == [code.value for code in order]
+
+
+def test_the_answer_sizes_charged_are_documented() -> None:
+    rows = re.findall(
+        r"^\| `(\w+)` \| (\d+) \| (\d+) B \| (\d+) \|", _ask_section(), flags=re.MULTILINE
+    )
+
+    assert rows == [
+        (
+            command.value,
+            str(len(reply.reply_bytes)),
+            str(max(reply.reply_bytes) - MESSAGE_FRAMING_BYTES),
+            str(reply.max_packets),
+        )
+        for command, reply in COMMAND_REPLIES.items()
+    ]
+
+
+def test_the_dm_ask_json_keys_are_documented() -> None:
+    plan = plan_dm(
+        DmInputs(
+            destination=Destination("!deadbe01", True, template_managed=True),
+            gateway=Gateway("!deadbe0a", True),
+            region="EU_868",
+            preset="LONG_FAST",
+            hop_limit=3,
+            override_duty_cycle=False,
+            command=DmCommand.VER,
+            build_env="",
+            journal=(),
+            now=0.0,
+        )
+    )
+    document: dict[str, object] = dm_plan_to_json(plan)
+    keys = set(document)
+    for name in ("firmware", "gateway", "estimate"):
+        part = document[name]
+        assert isinstance(part, dict)
+        keys |= set(part)
+    requests = document["requests"]
+    assert isinstance(requests, list)
+    keys |= set(requests[0])
+
+    assert sorted(key for key in keys if f"`{key}`" not in _ask_section()) == []

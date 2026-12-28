@@ -80,7 +80,8 @@ documented here rather than buried.
    cover](security.md#what-dataknown_bad_keystxt-does-and-does-not-cover).
 10. **Remote admin is offline groundwork only.** `meshprovision.remote`
     plans a read-only diff of a node over the mesh (`mesh remote diff
-    --dry-run`) and sends nothing; there is no live remote read and no
+    --dry-run`) or one admin command to a node of the nightly fork (`mesh dm
+    ask --dry-run`), and sends nothing; there is no live remote read and no
     remote write. Its docstrings cite the maintainer's research documents
     on remote admin (OPINION-REMOTE-ADMIN, COMPARE, T1 to T7, PRESETS-PL,
     SIM-REVIEW, REFINED, PLAN-REVIEW-59 and simulator runs such as "A1 run

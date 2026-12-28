@@ -17,7 +17,8 @@ from [loranet.pl](https://loranet.pl) and [lorastats.pl](https://lorastats.pl).
   device; [Firmware 2.8 and beyond](docs/firmware-compatibility.md) says
   which parts are verified and which are inferred.
 - **No live remote access.** `mesh remote diff --dry-run` only estimates
-  what reading a node over the mesh would cost; nothing reads or writes a
+  what reading a node over the mesh would cost, and `mesh dm ask --dry-run`
+  what an admin command to it would; nothing reads or writes a
   node's configuration over the mesh. Provisioning needs a Serial, BLE or
   TCP connection to the device itself.
 - **Read-only monitoring.** `mesh status`, `mesh health` and `mesh
@@ -142,7 +143,7 @@ One console script, `mesh`, with fourteen subcommands/subcommand groups.
 | `mesh db` | Database integrity/backup: `verify`, `backup`, `restore`, `list`, `forget`, `renumber` (alone: list the nodes firmware 2.8 gave a new id; `renumber OLD`: move one). |
 | `mesh fleet` | Group nodes into fleets: `list`, `add` (a node you cannot connect to, such as a friend's), `set` (fleet and watch level), `firmware` (what each node runs, and which are behind the newest nightly fork version in the database or the one you give). Database only. |
 | `mesh ota` | `inspect`: check a signed LoRaOTA seed package, and which of your admin keys signed it. Offline; flashes nothing. |
-| `mesh dm` | Replies of a node on the nightly fork to admin commands you sent it from the phone app: `import` (store one, `--record` its version and build), `show`, `fixture` (a copy without ids and known names). Offline; sends nothing. |
+| `mesh dm` | Replies of a node on the nightly fork to admin commands you sent it from the phone app: `import` (store one, `--record` its version and build), `show`, `fixture` (a copy without ids and known names); and `ask --dry-run`: what sending such a command would cost the relays, and whether it would be allowed. Offline; sends nothing. |
 | `mesh template` | `validate` the template file and the fleets beside it — no database or device needed. |
 
 The five commands you'll actually type most often:
