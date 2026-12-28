@@ -486,7 +486,7 @@ Fleet names follow the rule of the `fleet` cell (letters a-z, digits and
 dashes, at most 32 characters, capitals read as lower case); put one that
 YAML reads as something else (`2026`, `on`) in quotes. As in the template, a
 key given twice, an alias, an unknown key, an empty file and a newer
-`version` are refused. `mesh template validate` checks the file and every
+`version` are refused; so is a file over 256 KiB. `mesh template validate` checks the file and every
 fleet in it.
 
 In this version the file is only checked and shown (`mesh template

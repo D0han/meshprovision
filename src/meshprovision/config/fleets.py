@@ -45,6 +45,7 @@ from meshprovision.fleet import Watch, canonical_fleet, canonical_watch, fleet_p
 
 __all__ = [
     "FLEETS_FILE_NAME",
+    "FLEETS_MAX_BYTES",
     "FLEETS_VERSION",
     "FleetRules",
     "Fleets",
@@ -58,6 +59,10 @@ FLEETS_FILE_NAME: Final[str] = "fleets.yaml"
 
 FLEETS_VERSION: Final[int] = 1
 """The newest file ``version`` this meshprovision understands; a newer file is refused."""
+
+FLEETS_MAX_BYTES: Final[int] = 256 * 1024
+"""Largest file read: hundreds of fleets with long comments. Far above it, only parsing
+and quoting the errors of what is surely another file would take seconds."""
 
 _SHARED_FIELDS: Final[tuple[str, ...]] = ("admin_nodes", "security", "version")
 """Template fields that are the same for every fleet, so ``set`` refuses them."""
@@ -240,7 +245,8 @@ def fleets_path(template_path: Path) -> Path:
         ``fleets.yaml`` in that path's directory. A template that is a link
         has its fleets beside the link, not beside the file it points to.
     """
-    return template_path.with_name(FLEETS_FILE_NAME)
+    # Not with_name(): it raises for "." and "/", which the variable may hold.
+    return template_path.parent / FLEETS_FILE_NAME
 
 
 def read_fleets(template_path: Path) -> Fleets | None:
@@ -258,7 +264,7 @@ def read_fleets(template_path: Path) -> Fleets | None:
 
     Raises:
         TemplateValidationError: If the file is there but cannot be read,
-            is empty, or is not a valid fleets file.
+            is over :data:`FLEETS_MAX_BYTES`, is empty, or is not a valid fleets file.
     """
     path = fleets_path(template_path)
     text = _read_text(path)
@@ -292,7 +298,7 @@ def read_fleets(template_path: Path) -> Fleets | None:
 def _read_text(path: Path) -> str | None:
     """Return the file's text, or ``None`` when there is no file."""
     try:
-        mode = path.stat().st_mode
+        status = path.stat()
     except (FileNotFoundError, NotADirectoryError) as exc:
         if path.is_symlink():
             raise TemplateValidationError(
@@ -301,8 +307,13 @@ def _read_text(path: Path) -> str | None:
         return None
     except OSError as exc:
         raise TemplateValidationError(f"Could not read {path}: {exc}") from exc
-    if not stat.S_ISREG(mode):
+    if not stat.S_ISREG(status.st_mode):
         raise TemplateValidationError(f"{path} is not a regular file.")
+    if status.st_size > FLEETS_MAX_BYTES:
+        raise TemplateValidationError(
+            f"{path} is {status.st_size} bytes, over the limit of {FLEETS_MAX_BYTES // 1024} KiB "
+            "for a fleets file."
+        )
     try:
         return path.read_text(encoding="utf-8")
     except UnicodeDecodeError as exc:

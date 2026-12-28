@@ -9,6 +9,7 @@ import pytest
 
 from meshprovision.config.fleets import (
     FLEETS_FILE_NAME,
+    FLEETS_MAX_BYTES,
     Fleets,
     NameSource,
     fleets_path,
@@ -68,6 +69,32 @@ def test_the_file_is_beside_the_template_path_as_given(tmp_path: Path) -> None:
     link.symlink_to(tmp_path / "elsewhere" / "real.yaml")
 
     assert fleets_path(link) == tmp_path / "fleets.yaml"
+
+
+@pytest.mark.parametrize(("template", "expected"), [(".", "fleets.yaml"), ("/", "/fleets.yaml")])
+def test_a_template_path_without_a_file_name_has_a_fleets_path(
+    template: str, expected: str
+) -> None:
+    assert fleets_path(Path(template)) == Path(expected)
+
+
+def test_a_file_too_large_for_fleets_is_refused_unread(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    body = "version: 1\n"
+    largest = body + "#" * (FLEETS_MAX_BYTES - len(body))
+    assert dict(_fleets(tmp_path, largest).rules) == {}
+
+    (tmp_path / FLEETS_FILE_NAME).write_text(largest + "#", encoding="utf-8")
+    monkeypatch.setattr(Path, "read_text", lambda *_a, **_k: pytest.fail("it was read"))
+    with pytest.raises(TemplateValidationError, match="over the limit of 256 KiB"):
+        read_fleets(tmp_path / "template.yaml")
+
+
+def test_an_unknown_key_cannot_print_a_line_of_its_own(tmp_path: Path) -> None:
+    message = _refusal(tmp_path, 'fleets: {a: {"x\\nmesh OK": 1}}\n')
+
+    assert "fleets.a.x\\x0amesh OK: Extra inputs" in message
 
 
 def test_each_fleet_has_its_own_rules_and_the_defaults(tmp_path: Path) -> None:

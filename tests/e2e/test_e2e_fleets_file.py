@@ -265,6 +265,28 @@ def test_the_shipped_examples_agree(
     assert _fleet_problems(_json(runner, ["db", "verify"], env)) == []
 
 
+@pytest.mark.parametrize("template", [".", "/"])
+@pytest.mark.parametrize("argv", [["db", "verify"], ["fleet", "list"]])
+def test_a_directory_as_the_template_path_is_no_crash(
+    runner: CliRunner,
+    env: dict[str, str],
+    seed_db: Callable[..., Path],
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    template: str,
+    argv: list[str],
+) -> None:
+    """The environment variable, unlike --template-path, may name a directory."""
+    seed_db(nodes=[NodeRecord(node_id="deadbe01", fleet="hilltops")])
+    monkeypatch.chdir(tmp_path)
+    env["MESHPROVISION_TEMPLATE_PATH"] = template
+
+    result = invoke(runner, argv, env)
+
+    assert result.exit_code == 0, result.output
+    assert result.exception is None
+
+
 # --- mesh fleet list --------------------------------------------------------------
 
 

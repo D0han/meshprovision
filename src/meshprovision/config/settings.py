@@ -759,10 +759,11 @@ def format_validation_error(exc: ValidationError, *, source: str) -> str:
     Returns:
         A multi-line string: a header naming ``source`` and the problem
         count, followed by one indented ``field.path: message`` line per
-        error.
+        error. A control character in a path (an unknown key may hold a
+        newline) is escaped.
     """
     lines = [f"{source} failed validation ({exc.error_count()} problem(s)):"]
     for err in exc.errors():
-        loc = ".".join(str(part) for part in err["loc"]) or "<root>"
+        loc = terminal_safe(".".join(str(part) for part in err["loc"])) or "<root>"
         lines.append(f"  {loc}: {err['msg']}")
     return "\n".join(lines)

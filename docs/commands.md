@@ -2309,10 +2309,12 @@ mesh fleet set deadbe02 --no-fleet
 
 A fleet is a name that groups nodes: the ones on hilltops, the ones you
 carry, a friend's. It is the `fleet` cell of a node's row, and exists as
-soon as one row names it. A node is in one fleet or none. The `watch` cell
+soon as one row names it or a `fleets.yaml` (below) defines it. A node is in
+one fleet or none. The `watch` cell
 says how closely that one node is watched. Both are cells you may also edit
 in LibreOffice (see [the Nodes sheet](database.md#nodes-sheet)). The
-commands use only the database: no device, no network.
+commands use only the database, and `list` also the `fleets.yaml`: no
+device, no network.
 
 What a fleet is (whether mesh manages its nodes, who names them, their
 default watch level, which template settings differ) goes in an optional
