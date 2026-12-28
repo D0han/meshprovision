@@ -124,7 +124,7 @@ covered in [Installation](docs/installation.md).
 
 ## Command cheat sheet
 
-One console script, `mesh`, with twelve subcommands/subcommand groups.
+One console script, `mesh`, with thirteen subcommands/subcommand groups.
 **Global options go before the subcommand** — `mesh --no-cache status
 --json`, not `mesh status --no-cache`. Every command supports `-h`/`--help`.
 
@@ -141,6 +141,7 @@ One console script, `mesh`, with twelve subcommands/subcommand groups.
 | `mesh admin` | Admin-key custody: `bootstrap`, `import`, `list`. |
 | `mesh db` | Database integrity/backup: `verify`, `backup`, `restore`, `list`, `forget`, `renumber` (alone: list the nodes firmware 2.8 gave a new id; `renumber OLD`: move one). |
 | `mesh fleet` | Group nodes into fleets: `list`, `add` (a node you cannot connect to, such as a friend's), `set` (fleet and watch level), `firmware` (what each node runs, and which are behind the newest nightly fork version in the database or the one you give). Database only. |
+| `mesh ota` | `inspect`: check a signed LoRaOTA seed package, and which of your admin keys signed it. Offline; flashes nothing. |
 | `mesh template` | `validate` the template file and the fleets beside it — no database or device needed. |
 
 The five commands you'll actually type most often:
@@ -189,7 +190,7 @@ pytest --cov --cov-report=term-missing --cov-fail-under=97
 
 A separate `package` job builds the sdist/wheel (`python -m build`),
 runs `twine check`, and smoke-tests the built wheel's console script
-against all twelve subcommands. Locally, `pre-commit install` plus
+against all thirteen subcommands. Locally, `pre-commit install` plus
 `pre-commit run --all-files` covers the same lint/type/secret checks
 before you push. Run `pre-commit` from the same virtualenv where you ran
 `pip install -e ".[dev]"` — the mypy and no-tracked-secrets hooks are

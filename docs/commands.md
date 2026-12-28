@@ -2,7 +2,7 @@
 
 Part of the meshprovision docs — see the [README](../README.md).
 
-The toolkit installs **one** console script, `mesh`, with twelve
+The toolkit installs **one** console script, `mesh`, with thirteen
 subcommands/subcommand groups. **Global options go before the
 subcommand** — for example `mesh --no-cache status --json`, not
 `mesh status --no-cache`. Every command and subcommand supports
@@ -13,13 +13,13 @@ documents, the `mesh status`, `mesh health` and `mesh network` reports,
 the `mesh remote diff --dry-run` report, `--dry-run` change lines and the
 `mesh db backup --list` listing. Logging, prompts, warnings and errors go
 to STDERR, and so does the human-readable result of `mesh init`, `mesh db list`, `mesh fleet list`,
-`mesh fleet firmware`, `mesh admin list`, `mesh db verify`
+`mesh fleet firmware`, `mesh ota inspect`, `mesh admin list`, `mesh db verify`
 and `mesh template validate` (with `--json`, their document goes to
 STDOUT). So `mesh status --json | jq .` never needs filtering. A STDERR
 that closes mid-run (`mesh provision --yes 2>&1 | head`) never stops a
 write in progress: its remaining messages are dropped and the run, device
 writes and database save included, finishes. Two things still fail: a
-command whose result is printed on STDERR (the seven above, `mesh adopt
+command whose result is printed on STDERR (the eight above, `mesh adopt
 --dry-run` and `mesh peers` without `--apply`) exits `1` when it could not
 print it, and a confirmation, prompt or choice refuses with exit code `5`,
 as `--non-interactive` does, since nobody can see it. A STDOUT that cannot
@@ -37,7 +37,8 @@ non-interactive run without `--yes` prints it and then refuses with exit
 code `5`, having written nothing. A non-zero exit code that reports findings
 comes after the document: `7` from `mesh status` and `mesh health`, `3`
 (no data for any selected region; STDERR says so), `6` and `7` from
-`mesh network`, `4` and `6` from `mesh db verify`, `5` from a `mesh remote
+`mesh network`, `4` and `6` from `mesh db verify`, `6` from `mesh ota
+inspect`, `5` from a `mesh remote
 diff --dry-run` refusal and from `mesh peers` when a change failed or did
 not survive the read-back, `2` from `mesh admin list` for a template admin
 missing from `Keys`.
@@ -2525,6 +2526,64 @@ the level, also when they concern a quiet node. When a reported node is
 `critical` or `quiet`, each node in the `--json` of both commands has its
 level as `watch`, and `mesh health NODE` names it in the first line.
 
+## `mesh ota`
+
+```bash
+mesh ota inspect firmware-ota-seed.zip
+mesh ota inspect firmware-ota-seed.zip --json
+```
+
+LoRaOTA updates a node's firmware over LoRa. It starts from a *seed package*:
+the `...-ota-seed.zip` that the seed-ota button of the nightly fork's
+(third-party) site signs in the browser. A node accepts the update from its
+neighbour only when one of the node's own admin keys signed it, and a transfer
+takes many hours, so check the package first.
+
+`inspect FILE` reads the package and the database. It is offline and changes
+nothing: it flashes nothing, contacts no node and no website, and never asks
+for or reads a private key. It prints:
+
+- the file's name and SHA-256, the names of the files inside, and the size of
+  the firmware image;
+- that the checksums match: the ZIP's own, the firmware's CRC16 (against the
+  init packet and `manifest.json`) and the signed manifest's CRC32;
+- the SHA-256 of the 192-byte signed manifest. Its fields are not documented,
+  so mesh does not interpret them;
+- who signed it: the `Keys` sheet refs and the fingerprint of the key, or
+  `none of your admin keys`;
+- which active nodes list that key as an admin key, in
+  `authorized_admin_keys` or `unregistered_admin_keys`. The others would
+  refuse the package. This is what the database last recorded, not what a
+  node holds now.
+
+| Exit code | When |
+|---|---|
+| `0` | An `admin_public` key in the `Keys` sheet signed it. That sheet also holds the nodes' own public keys, so read whose key it is; when no active node lists it, a warning says so |
+| `6` | No key in the `Keys` sheet signed it. If a node lists the signer's key all the same, a warning says so: that node would accept the package |
+| `2` | `FILE` is no seed package, is damaged, or cannot be read. Nothing is printed on STDOUT |
+| `4` | The database is missing or cannot be read |
+| `1` | The report could not be written |
+
+**What it does not prove.** A good signature says who signed the manifest, not
+that the firmware is the version you want, is made for your board, or is
+harmless: whoever signed trusted the site for that. mesh also does not check
+that the manifest describes the firmware image beside it. The SHA-256 tells
+whether two copies of a file are the same one. If the site or a person gives
+you a hash of this very file, compare it; but signing uses random numbers, so
+each press of the button makes a different file, and the hashes the site lists
+for its ordinary downloads are of other files.
+
+The file is treated as untrusted: at most 4 MiB, exactly the three files such
+a package has, limits on what they unpack to, nothing written to disk. A ZIP
+that is encrypted, uses ZIP64 or an unusual compression, or has other data
+around it is refused, so give the file as the site saved it. A symbolic link
+is followed; anything but a regular file is refused.
+
+`--json` prints `file`, `sha256`, `members`, `image_size`, `checksums_ok`
+(always `true`: a package with a wrong one exits `2`), `manifest_sha256`,
+`signed_by_known_key`, `signer_refs`, `signer_fingerprint` (`null` when no
+recorded key signed it) and `nodes` (each `node_id`, `short_name`).
+
 ## `mesh template`
 
 ```bash
@@ -2810,6 +2869,10 @@ Exit code 2 (`CONFIG`) also covers command-line usage errors, which
 click reports with a `Usage:` line: an unknown option, a missing
 argument, or a node id that does not parse (`mesh status --node`,
 `mesh adopt --node-id`, `mesh db forget`, `mesh db renumber`, `mesh fleet add`, `mesh fleet set`). It also covers `mesh remote diff` without `--dry-run`, which stops before reading anything.
+
+Exit code 6 (`CRYPTO`) is also what `mesh ota inspect` ends with when no key
+in the `Keys` sheet signed the package, and exit code 2 when the file is no
+such package or is damaged.
 
 Exit code 4 (`DB`) also covers "another mesh command is running": a
 write command that could not acquire the database's write lock within
