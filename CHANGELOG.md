@@ -9,6 +9,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- `mesh status`, `mesh health` and `mesh db list` by fleet (see
+  `docs/commands.md`, `mesh status`, Fleets). `--fleet NAME` (repeatable)
+  limits them to a fleet's nodes; an unknown name is refused with exit code
+  2, naming the known ones. When a shown node is in a fleet the tables get a
+  `Fleet` column and the nodes in `mesh status --json` and `mesh health
+  --json` a `fleet` key. A managed node's expected interval, and so when it
+  is stale or offline, and its modem preset come from its own fleet's
+  settings. A fleet that `fleets.yaml` does not define, or a missing or
+  invalid file, is a warning in these commands. Without fleets nothing
+  changes.
 - `mesh provision` by fleet (see `docs/commands.md`, Provisioning by
   fleet). A node gets the template with the settings of its fleet in
   `fleets.yaml` over it: the fleet `--fleet` names, else its row's.

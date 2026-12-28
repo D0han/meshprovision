@@ -498,8 +498,13 @@ refuse the node, and `mesh peers` does not send it. `mesh peers`, and the
 `sync_peers` step, leave the nodes of a `manage: false` fleet out; a favorite
 a device already has is left alone. An invalid file ends each of them before
 it connects; `mesh peers` does not check the settings in `set`. `watch` is
-only checked and shown so far, and `mesh remote` still compares every node
-with the plain template.
+only checked and shown so far.
+
+`mesh status` and `mesh health` take a managed node's expected interval and
+modem preset from its fleet's template. They and `mesh db list` only show
+nodes, so there a missing or invalid file, or a fleet it does not define, is
+a warning (see [`mesh status`](commands.md#mesh-status)). `mesh remote`
+still compares every node with the plain template.
 
 ### Every section field
 

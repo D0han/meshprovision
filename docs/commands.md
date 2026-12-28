@@ -924,7 +924,7 @@ packets, taken from the first of:
 |---|---|
 | `override` | `--expected-interval HOURS` (every reported node; combine with `--node`) |
 | `history` | the mean gap between the hours its [`mesh health`](#mesh-health) history heard it in (last 7 days; needs 3 heard hours; hours after the last heard one do not count, so an outage does not stretch its own interval) |
-| `template` | for a template-managed node: the template's `device.node_info_broadcast_secs` (at least 3600 s, the firmware's minimum; unset means the role default of the template's `device.role`) |
+| `template` | for a template-managed node: the `device.node_info_broadcast_secs` of the template, with the settings of the node's fleet over it (at least 3600 s, the firmware's minimum; unset means the role default of that `device.role`) |
 | `role` | its role's node-info default: 3 h; 24 h for `TAK`/`TAK_TRACKER`; 48 h for `CLIENT_HIDDEN`/`REPEATER`, which send none |
 
 `E` is at most 48 h. Then
@@ -954,7 +954,8 @@ telemetry is also off by default in recent firmware. `--stale-after` and
 versions. The template is the one `MESHPROVISION_TEMPLATE_PATH` names: a
 missing file is skipped silently, one that does not load with one warning;
 with `--expected-interval` only its interval is unused (its modem preset is
-still shown, see [`mesh health`](#mesh-health)). `--json` gives each
+still shown, see [`mesh health`](#mesh-health)). A node in a fleet takes the
+interval and preset of its own fleet (see **Fleets** below). `--json` gives each
 node's `expected_interval_seconds`, `expected_interval_source`,
 `stale_after_seconds` and `offline_after_seconds`; the top-level `thresholds`
 are the floors. Learning reads the history files only (no request); a node
@@ -1033,6 +1034,7 @@ the node).
 mesh status
 mesh status --json
 mesh status --node deadbe01 --node '!a0cb5cc4'
+mesh status --fleet hilltops --fleet friends
 mesh status --source loranet
 mesh status --region Zachód --region Gdańsk
 mesh status --refresh-regions
@@ -1052,6 +1054,7 @@ mesh status --no-history-refresh
 | `--watch` | Poll repeatedly instead of running once |
 | `--interval` | Poll interval, in seconds (`--watch` only); defaults to the cache TTL (at least 5 s, at most one week) |
 | `--node` | Report on this node only (repeatable) |
+| `--fleet` | Report on the active nodes of this fleet only (repeatable; not together with `--node`) |
 | `--source` | Restrict to `loranet` or `lorastats` (repeatable) |
 | `--region` | lorastats region to query (repeatable; overrides `MESHPROVISION_LORASTATS_REGIONS`) |
 | `--refresh-regions` | Read the lorastats region list from lorastats.pl again now, instead of the cached one (only when no region is configured) |
@@ -1249,7 +1252,26 @@ request refused this way does not count as a failed read of the lorastats
 region list page.
 
 **Archived nodes** (see `mesh db forget` below) are excluded from the
-default report — an explicit `--node` request for one still wins.
+default report and from `--fleet` — an explicit `--node` request for one
+still wins.
+
+**Fleets.** When a reported node is in a [fleet](#mesh-fleet), the table has
+a `Fleet` column (not with `--detail brief`) and each node in `--json` a
+`fleet` key, `null` for a node in none; otherwise neither is there. `--fleet
+NAME` limits the report, its requests and its exit code to that fleet's
+active nodes, in the order of the database. A name that neither
+[`fleets.yaml`](configuration.md#fleets-fleetsyaml) defines nor any row has
+is refused with exit code `2`, naming the known fleets; a known fleet without
+active nodes gives an empty report and exit code `0`.
+
+A template-managed node's expected interval (so when it is stale or offline)
+and the modem preset shown when no source reports one come from the template
+with its own fleet's settings over it. A fleet that the file does not define,
+a missing file or one that does not load is a warning, never a failure: the
+nodes are shown under the name in their row and judged with the template
+alone. `--watch` reads the file once, when it starts, and gives each such
+warning once. The nodes of a `manage: false` fleet are shown, and count in
+the exit code, like any other.
 
 ## `mesh health`
 
@@ -1261,6 +1283,7 @@ history file per node in the cache directory.
 ```bash
 mesh health                     # every active node, one row each
 mesh health ab446357            # one node in detail (several can be given)
+mesh health --fleet hilltops    # one fleet's active nodes, one row each
 mesh health --days 30 --json
 mesh health --no-fetch          # history and database only, no request at all
 mesh health --refresh           # refresh even if refreshed in the last 10 minutes
@@ -1269,6 +1292,7 @@ mesh health --refresh           # refresh even if refreshed in the last 10 minut
 | Option | Meaning |
 |---|---|
 | `NODE` (any number) | Report on these nodes in detail instead of every active node in a table; also checks what each uplinked as an MQTT gateway |
+| `--fleet NAME` | Report on the active nodes of this fleet only, one row each (repeatable; not together with `NODE`). Importance still counts all your nodes. The `Fleet` column, the `fleet` key, unknown names and warnings are as for [`mesh status`](#mesh-status) |
 | `--days N` | Window of the history to judge, 1 to 30 days (default 7) |
 | `--no-fetch` | Ask nothing: use the local history and the database only (no `MESHPROVISION_CONTACT` needed, nor checked) |
 | `--refresh` | Refresh the history even if it was refreshed in the last 10 minutes (still at most once a minute per node); refused with `--no-fetch` |
@@ -2068,6 +2092,7 @@ mesh db restore data/backups/nodes_db-20260101T000000.000000Z.ods
 mesh db restore --known-good
 mesh db list
 mesh db list --json
+mesh db list --fleet hilltops
 mesh db forget deadbe01
 mesh db renumber
 mesh db renumber deadbe01
@@ -2081,6 +2106,7 @@ mesh db renumber deadbe01 3a7c19e2
 | `--retention` (`backup`) | Number of backups to retain; `0` keeps them all (default: 20). A database that does not load is still backed up as it is, but with a warning and without pruning, so repeated runs cannot push the last good backups out |
 | `--list` (`backup`) | List existing backups instead of creating one; also reports the known-good copy's timestamp, when one exists |
 | `--known-good` (`restore`) | Restore the known-good safety copy instead of naming a `BACKUP` path — mutually exclusive with it. Refused, before touching the database, when the copy's recorded provenance is not verified (see [Recovering from a bad hand-edit](database.md#recovering-from-a-bad-hand-edit)); a `BACKUP` path is never provenance-checked |
+| `--fleet` (`list`) | List the nodes of this fleet only, archived ones too (repeatable). An unknown name is refused with exit code `2`, naming the known fleets. The table has a `Fleet` column when a listed node is in a fleet, and a fleet that `fleets.yaml` does not define is a warning |
 | `-y`/`--yes` (`restore`, `forget`, `renumber`) | Assume yes to the confirmation |
 | `--force` (`renumber`) | Move the row even when `NEW` is not the id derived from a key `OLD` is known to hold (the other guards still apply) |
 | `--discard-extra-content` (`forget`, `renumber`) | Save even though the database holds content mesh does not keep; the save deletes it, after a backup of the file as it is now (see [Content mesh does not keep](#content-mesh-does-not-keep)) |
@@ -2371,8 +2397,10 @@ default watch level, which template settings differ) goes in an optional
 [`fleets.yaml`](configuration.md#fleets-fleetsyaml) beside the template.
 
 `mesh provision` and `mesh peers` follow that file (see [Provisioning by
-fleet](#provisioning-by-fleet)). `mesh status` and `mesh health` treat every
-node the same so far, whatever its fleet and watch level.
+fleet](#provisioning-by-fleet)). `mesh status` and `mesh health` show each
+node's fleet, judge the node by that fleet's settings and take `--fleet` (see
+**Fleets** under [`mesh status`](#mesh-status)); they do not use the watch
+level yet.
 
 | Option | Meaning |
 |---|---|
