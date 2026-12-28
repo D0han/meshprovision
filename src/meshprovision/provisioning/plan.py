@@ -788,5 +788,6 @@ def build_plan(inputs: PlanInputs) -> ChangePlan:
         build_env=live.build_env,
         bootloader_version=live.bootloader_version,
         region_table_differences=region_table_differences(live.region_presets),
+        fleet=inputs.fleet,
         db_entry=inputs.db_entry,
     )

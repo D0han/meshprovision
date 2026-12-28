@@ -15,7 +15,7 @@ node :func:`run_provision` reports drift via
 :class:`~meshprovision.provisioning.plan.PlanInputs` and applies it the same
 way it does for a fresh node. ``build_plan`` already implements the
 already-provisioned defaults: with ``desired_short_name``/``desired_long_name``
-left ``None`` (see :func:`meshprovision.provisioning.pipeline.allocate_names`)
+left ``None`` (see :func:`meshprovision.provisioning.node_fleet.choose_names`)
 the database's names win, and the
 recorded BLE PIN is reused because this module passes it back in. From
 :mod:`meshprovision.provisioning.repair` this module uses ``diff_record``
@@ -56,6 +56,13 @@ from meshprovision.cli.plan_output import (
     warn_notifications,
 )
 from meshprovision.cli.provision_apply import ProvisionOptions, apply_and_persist
+from meshprovision.cli.provision_fleet import (
+    fleet_and_name_options,
+    load_node_templates,
+    pick_fleet,
+    warn_not_recorded,
+    warn_taken_names,
+)
 from meshprovision.cli.provision_keys import (
     finalize_admin_key_rotation_error,
     refuse_other_node_ref,
@@ -87,9 +94,9 @@ from meshprovision.nodeid import NodeId
 from meshprovision.provisioning import apply, connection, detect, repair
 from meshprovision.provisioning import plan as plan_mod
 from meshprovision.provisioning.fromradio_capture import collect_notifications
+from meshprovision.provisioning.node_fleet import NodeTemplates, choose_names
 from meshprovision.provisioning.pipeline import (
     alias_would_rotate_admin_key,
-    allocate_names,
     audit_live_admin_keys,
     audit_node_key,
     duplicate_candidate_keys,
@@ -220,6 +227,8 @@ class ProvisionResult:
             applied.
         persisted: Whether the database was updated.
         exit_code: The process exit code this run should produce.
+        template: The template the plan was built from: the node's
+            fleet's, else the one given.
         notifications: The client notifications the device sent during
             the run, in arrival order.
     """
@@ -228,6 +237,7 @@ class ProvisionResult:
     plan: plan_mod.ChangePlan
     persisted: bool
     exit_code: int
+    template: TemplateConfig
     notifications: tuple[DeviceNotification, ...] = ()
 
 
@@ -346,6 +356,7 @@ def _gather_plan_inputs(
     template: TemplateConfig,
     opts: ProvisionOptions,
     mesh: MeshPreflight | None = None,
+    fleets: NodeTemplates | None = None,
 ) -> _GatheredPlanInputs:
     """Read the device and the database, and assemble the plan's inputs.
 
@@ -362,6 +373,7 @@ def _gather_plan_inputs(
         opts: The operator's provisioning flags.
         mesh: The pre-flight mesh key data (see
             :mod:`meshprovision.cli.mesh_keycheck`), ``None`` when skipped.
+        fleets: Every fleet's version of ``template``, ``None`` for none.
 
     Returns:
         The plan inputs, the detection, any drift, and the path of this
@@ -387,7 +399,11 @@ def _gather_plan_inputs(
             id (see :mod:`meshprovision.provisioning.renumbered`).
         PlanConflictError: If a bootstrap's ``--ref`` is a node id other than
             the device's (see
-            :func:`~meshprovision.cli.provision_keys.refuse_other_node_ref`).
+            :func:`~meshprovision.cli.provision_keys.refuse_other_node_ref`),
+            the node is in a ``manage: false`` fleet, or its fleet's nodes
+            are named by hand and it has no name.
+        TemplateValidationError: If the row names a fleet the fleets file
+            does not define.
     """
     iface = session.interface
     live = detect.read_live_config(iface)
@@ -406,6 +422,10 @@ def _gather_plan_inputs(
             f"Node {live.node_id.display} was archived via `mesh db forget`.",
             node_id=live.node_id.display,
         )
+
+    # Before the enrollment check, whose hint would be wrong for a fleet
+    # that --enroll does not open.
+    choice = pick_fleet(ctx, fleets or NodeTemplates(template), record, requested=opts.fleet)
 
     if record is not None and record.management is ManagementMode.OBSERVED and not opts.enroll:
         raise NodeNotEnrolledError(
@@ -428,7 +448,7 @@ def _gather_plan_inputs(
         drifts = ()
         removed_admin_key_refs = ()
 
-    plan_template, bootstrap_note = template_for_bootstrap(template, db.keys, opts.admin_ref)
+    plan_template, bootstrap_note = template_for_bootstrap(choice.template, db.keys, opts.admin_ref)
     admin_keys = resolve_admin_keys(db.keys, plan_template, known_bad=known_bad)
 
     db_public_key: bytes | None = None
@@ -470,8 +490,14 @@ def _gather_plan_inputs(
         host_generated=host_generated,
     )
 
-    desired_short, desired_long = allocate_names(
-        db.nodes, template, existing=record, rename=opts.rename
+    warn_taken_names(ctx, db.nodes, live.node_id, opts)
+    desired_short, desired_long = choose_names(
+        db.nodes,
+        choice,
+        existing=record,
+        rename=opts.rename,
+        short_name=opts.short_name,
+        long_name=opts.long_name,
     )
 
     ble_pin = (
@@ -480,6 +506,8 @@ def _gather_plan_inputs(
         else apply.generate_ble_pin()
     )
 
+    # The template itself, never a fleet's version of it: no fleet decides
+    # which keys are admin keys.
     admin_refs = node_key_admin_refs(live.node_id, keys=db.keys, nodes=db.nodes, template=template)
 
     # Secondary check (S1 1b): the live-reported key claims material registered
@@ -545,6 +573,7 @@ def _gather_plan_inputs(
             else ()
         ),
         mesh_key_notes=mesh_key.plan_notes,
+        fleet=choice.name,
     )
     # The recovered file's own path, which may carry an older spelling of
     # the database's name (see pending_keys.load_pending).
@@ -623,6 +652,7 @@ def run_provision(
     transport: connection.Transport,
     notifications: NotificationLog | None = None,
     mesh: MeshPreflight | None = None,
+    fleets: NodeTemplates | None = None,
 ) -> ProvisionResult:
     """Run the full provisioning pipeline against an already-open device session.
 
@@ -650,6 +680,9 @@ def run_provision(
             are printed after the verify. ``None`` reports none.
         mesh: The pre-flight mesh key data, loaded before the database
             lock (see :func:`~meshprovision.cli.mesh_keycheck.preflight_key_data`).
+        fleets: Every fleet's version of ``template`` (see
+            :func:`~meshprovision.cli.provision_fleet.load_node_templates`),
+            from which the node's is picked; ``None`` for none.
 
     Returns:
         The full :class:`ProvisionResult`.
@@ -675,11 +708,14 @@ def run_provision(
             device's LoRa region for the first time (see
             :func:`~meshprovision.provisioning.renumbered.region_first_refusal`),
             regenerate a key with ``--no-reconnect``, or switch off the
-            serial API over a serial ``transport``. Raised before
-            anything is written, ``--dry-run`` included.
+            serial API over a serial ``transport``; or if the node's fleet
+            is not managed, or needs a name that was not given. Raised
+            before anything is written, ``--dry-run`` included.
+        TemplateValidationError: If the node's row names a fleet the
+            fleets file does not define.
         click.Abort: If the operator declines the confirmation prompt.
     """
-    gathered = _gather_plan_inputs(ctx, session, db, template, opts, mesh)
+    gathered = _gather_plan_inputs(ctx, session, db, template, opts, mesh, fleets)
     inputs, detection, drifts, pending_path, pending_owner, bootstrap_note, _ = gathered
     live = inputs.live
     db_public_key = inputs.db_public_key
@@ -757,6 +793,7 @@ def run_provision(
             plan=change_plan,
             persisted=False,
             exit_code=int(ExitCode.OK),
+            template=inputs.template,
             notifications=seen,
         )
 
@@ -797,17 +834,22 @@ def run_provision(
         # here propagates before apply.apply_plan ever runs.
         pending_keys.write_pending(db.path, change_plan.node_id, keypair, now=datetime.now(tz=UTC))
 
-    outcome, persisted = apply_and_persist(
-        ctx,
-        db,
-        session,
-        change_plan=change_plan,
-        keypair=keypair,
-        live=live,
-        opts=opts,
-        admin_nodes=template.admin_nodes,
-        pending_keypair_recovered=pending_matches,
-    )
+    persisted = False
+    try:
+        outcome, persisted = apply_and_persist(
+            ctx,
+            db,
+            session,
+            change_plan=change_plan,
+            keypair=keypair,
+            live=live,
+            opts=opts,
+            admin_nodes=template.admin_nodes,
+            pending_keypair_recovered=pending_matches,
+        )
+    finally:
+        if not persisted:
+            warn_not_recorded(ctx, opts)
     if persisted and pending_owner not in (None, change_plan.node_id):
         # Named after the id the node had, when firmware 2.8 renumbered it
         # (apply_and_persist already cleared the one under the node's id).
@@ -823,6 +865,7 @@ def run_provision(
         plan=change_plan,
         persisted=persisted,
         exit_code=outcome.exit_code,
+        template=inputs.template,
         notifications=received,
     )
 
@@ -830,6 +873,7 @@ def run_provision(
 @click.command(name="provision", cls=MeshCommand, context_settings=CONTEXT_SETTINGS)
 @transport_options
 @provisioning_options
+@fleet_and_name_options
 @click.option(
     "--rename", is_flag=True, default=False, help="Allow renaming an already-provisioned node."
 )
@@ -852,6 +896,9 @@ def provision(
     allow_weak_admin_key: bool,
     force_regenerate_key: bool,
     rename: bool,
+    fleet: str | None,
+    short_name: str | None,
+    long_name: str | None,
     no_reconnect: bool,
     discard_extra_content: bool,
     no_fetch: bool,
@@ -863,6 +910,10 @@ def provision(
     factory-default, already provisioned, or foreign; builds and prints
     an exact change plan; and, unless ``--dry-run`` is passed, applies it
     to the device and records the result in the ODS database.
+
+    With a fleets.yaml beside the template, the node gets the settings of
+    the fleet its row or ``--fleet`` names; a node of a fleet with manage:
+    false is refused.
 
     Args:
         ctx: The shared CLI context, injected by :data:`~meshprovision.
@@ -885,6 +936,9 @@ def provision(
         force_regenerate_key: Whether to force key regeneration, from
             ``--force-regenerate-key``.
         rename: Whether renaming is allowed, from ``--rename``.
+        fleet: The fleet to provision the node as, from ``--fleet``.
+        short_name: The node's new short name, from ``--short-name``.
+        long_name: The node's new long name, from ``--long-name``.
         no_reconnect: Whether to skip the reconnect-verify step, from
             ``--no-reconnect``.
         discard_extra_content: Whether to save over content mesh does not
@@ -916,9 +970,13 @@ def provision(
         no_reconnect=no_reconnect,
         json_output=json_output,
         no_fetch=no_fetch,
+        fleet=fleet,
+        short_name=short_name,
+        long_name=long_name,
     )
 
     template = ctx.load_template()
+    fleets = load_node_templates(ctx, template, requested=fleet)
     mesh = preflight_key_data(ctx, no_fetch=no_fetch)
     with ctx.open_database(
         for_write=not dry_run, discard_extra_content=discard_extra_content
@@ -937,9 +995,10 @@ def provision(
                 transport=backend.transport,
                 notifications=notices,
                 mesh=mesh,
+                fleets=fleets,
             )
-            if template.sync_peers and not dry_run and not result.exit_code:
-                sync_peers_after_provision(ctx, db, session)
+            if result.template.sync_peers and not dry_run and not result.exit_code:
+                sync_peers_after_provision(ctx, db, session, fleets=fleets.fleets)
 
     if result.exit_code:
         raise SystemExit(result.exit_code)

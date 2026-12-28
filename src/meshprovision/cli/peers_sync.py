@@ -22,6 +22,7 @@ from meshprovision.provisioning.device_write import DEVICE_EXCEPTIONS
 
 if TYPE_CHECKING:
     from meshprovision.cli.common import CliContext, DbSession
+    from meshprovision.config.fleets import Fleets
     from meshprovision.provisioning.apply import DeviceSession
 
 __all__ = [
@@ -89,7 +90,12 @@ def _weak_key_warning(contact: peers.PeerContact) -> str:
 
 
 def _plan(
-    db: DbSession, session: DeviceSession, *, known_bad: frozenset[bytes], prune_archived: bool
+    db: DbSession,
+    session: DeviceSession,
+    *,
+    known_bad: frozenset[bytes],
+    prune_archived: bool,
+    unmanaged: frozenset[str],
 ) -> tuple[NodeId, peers.PeersPlan, dict[NodeId, str]]:
     """Plan the sync against the session's current interface.
 
@@ -98,6 +104,7 @@ def _plan(
         session: The open device session.
         known_bad: The known-bad-keys blocklist for the weak-key audit.
         prune_archived: Whether to plan unfavoriting archived nodes.
+        unmanaged: The fleets whose nodes are not sent.
 
     Returns:
         The device's own id, the plan, and the warning for each
@@ -110,7 +117,9 @@ def _plan(
     live = peers.read_live_peers(iface)
     contacts = peers.screen_held_keys(
         peers.screen_contacts(
-            peers.build_contacts(nodes, public_keys), public_keys, known_bad=known_bad
+            peers.build_contacts(nodes, public_keys, unmanaged=unmanaged),
+            public_keys,
+            known_bad=known_bad,
         ),
         live,
         public_keys,
@@ -139,7 +148,12 @@ class _ReadBack:
 
 
 def _remaining_after(
-    db: DbSession, session: DeviceSession, *, known_bad: frozenset[bytes], prune_archived: bool
+    db: DbSession,
+    session: DeviceSession,
+    *,
+    known_bad: frozenset[bytes],
+    prune_archived: bool,
+    unmanaged: frozenset[str],
 ) -> _ReadBack:
     """Re-read the device after the writes and list what did not stick.
 
@@ -148,6 +162,7 @@ def _remaining_after(
         session: The open device session.
         known_bad: The blocklist the first plan was screened with.
         prune_archived: Whether the first plan unfavorited archived nodes.
+        unmanaged: The fleets whose nodes were not sent.
 
     Returns:
         The read-back, with the id of the device that answered; empty when
@@ -157,7 +172,9 @@ def _remaining_after(
     if not session.reads_back:
         return _ReadBack()
     session.refresh()
-    got, replan, _ = _plan(db, session, known_bad=known_bad, prune_archived=prune_archived)
+    got, replan, _ = _plan(
+        db, session, known_bad=known_bad, prune_archived=prune_archived, unmanaged=unmanaged
+    )
     return _ReadBack(
         node_id=got,
         missing=tuple(action.contact.node_id for action in replan.actions),
@@ -184,6 +201,7 @@ def run_peers(
     *,
     apply: bool,
     prune_archived: bool = False,
+    fleets: Fleets | None = None,
 ) -> PeersReport:
     """Plan the peers sync and, with ``apply``, perform and verify it.
 
@@ -194,6 +212,9 @@ def run_peers(
         apply: Whether to write. ``False`` only reports the plan.
         prune_archived: Whether to also unfavorite nodes archived in the
             database that the device still has favorited.
+        fleets: The fleets file, or ``None`` when there is none. The nodes
+            of its ``manage: false`` fleets are not sent; what the device
+            already holds of them, a favorite included, stays.
 
     Returns:
         The report. Every problem that needs attention is also printed
@@ -202,7 +223,17 @@ def run_peers(
         of changes sent leaves out the writes that failed).
     """
     known_bad = ctx.known_bad_keys()
-    own, plan, weak_reasons = _plan(db, session, known_bad=known_bad, prune_archived=prune_archived)
+    unmanaged = frozenset() if fleets is None else fleets.unmanaged
+    own, plan, weak_reasons = _plan(
+        db, session, known_bad=known_bad, prune_archived=prune_archived, unmanaged=unmanaged
+    )
+    left_out = [
+        record.node.display
+        for record in db.nodes.all()
+        if record.fleet in unmanaged and not record.is_archived and record.node != own
+    ]
+    if left_out:
+        ctx.info(f"Not sent, of a fleet with manage: false: {', '.join(left_out)}")
     for node_id in plan.weak_key:
         ctx.warn(f"{node_id.display}: {weak_reasons[node_id]}")
     for node_id in plan.key_mismatch:
@@ -242,7 +273,7 @@ def run_peers(
         ctx.error(f"{node_id.display}: {message}")
     try:
         read_back = _remaining_after(
-            db, session, known_bad=known_bad, prune_archived=prune_archived
+            db, session, known_bad=known_bad, prune_archived=prune_archived, unmanaged=unmanaged
         )
     except ConnectionBackendError as exc:
         unconfirmed = _planned_nodes(plan)
@@ -280,7 +311,9 @@ def run_peers(
     return PeersReport(own_node=own, plan=plan, applied=True, outcome=outcome, remaining=remaining)
 
 
-def sync_peers_after_provision(ctx: CliContext, db: DbSession, session: DeviceSession) -> None:
+def sync_peers_after_provision(
+    ctx: CliContext, db: DbSession, session: DeviceSession, *, fleets: Fleets | None = None
+) -> None:
     """Run the sync as the optional last step of ``mesh provision``.
 
     Never fatal: the node is already provisioned and recorded, so any
@@ -291,6 +324,7 @@ def sync_peers_after_provision(ctx: CliContext, db: DbSession, session: DeviceSe
         db: The open database session.
         session: The open device session, already past its provisioning
             reconnect.
+        fleets: The fleets file, or ``None`` when there is none.
     """
     ctx.info("Syncing peer contacts and favorites (template: sync_peers)...")
     caught: tuple[type[BaseException], ...] = (
@@ -299,7 +333,7 @@ def sync_peers_after_provision(ctx: CliContext, db: DbSession, session: DeviceSe
         *connection.device_io_errors(),
     )
     try:
-        report = run_peers(ctx, db, session, apply=True)
+        report = run_peers(ctx, db, session, apply=True, fleets=fleets)
     except caught as exc:
         ctx.warn(
             f"Peer sync failed ({exc}); the node itself is provisioned. Run `mesh peers --apply`."

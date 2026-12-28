@@ -12,7 +12,6 @@ values live in :mod:`meshprovision.fleet`, the work on the rows in
 
 from __future__ import annotations
 
-import unicodedata
 from typing import TYPE_CHECKING, Final
 
 import click
@@ -28,6 +27,7 @@ from meshprovision.cli.common import (
     pass_cli,
 )
 from meshprovision.cli.db_discard import discard_extra_content_option, discarded_json
+from meshprovision.cli.fleet_options import fleet_callback, name_callback
 from meshprovision.cli.help_format import MeshGroup
 from meshprovision.config.fleets import read_fleets
 from meshprovision.db.fleets import (
@@ -38,7 +38,8 @@ from meshprovision.db.fleets import (
     refuse_existing_node,
     summarize_fleets,
 )
-from meshprovision.fleet import Watch, canonical_fleet, fleet_problem
+from meshprovision.errors import TemplateValidationError
+from meshprovision.fleet import Watch
 from meshprovision.name_pattern import LONG_NAME_MAX_BYTES, SHORT_NAME_MAX_BYTES
 from meshprovision.nodeid import is_always_reserved_id
 from meshprovision.termsafe import terminal_safe
@@ -58,47 +59,33 @@ __all__ = [
     "fleet_set",
 ]
 
-_NAME_MAX_BYTES: Final[dict[str, int]] = {
-    "short_name": SHORT_NAME_MAX_BYTES,
-    "long_name": LONG_NAME_MAX_BYTES,
-}
-
-
-# Remove the favorite once peers skip unmanaged fleets (step S4), and the exit
-# codes once `watch` decides them (step S6); the same in fleet_add's docstring.
-_ADD_SIDE_EFFECTS: Final[str] = (
+# Remove once `watch` decides the exit codes (step S6); the same in fleet_add's docstring.
+_ADD_EXIT_CODES: Final[str] = (
     "{node} will count as one of your nodes. While it was never heard, mesh status and mesh "
-    "health exit 7; so does mesh status when it is offline, and mesh health when it is "
-    "critical. And mesh peers, also as the last step of mesh provision, favorites it on every "
-    "device that already holds it; such a favorite stays on the device."
+    "health exit 7; so does mesh status when it is offline, and mesh health when it is critical."
 )
-"""What an added row does in other commands, whatever its fleet and watch value."""
+"""What an added row does to the reports, whatever its fleet and watch value."""
+
+_ADD_FAVORITE: Final[str] = (
+    "mesh peers, also as the last step of mesh provision, will favorite {node} on every device "
+    "that already holds it; such a favorite stays on the device. To prevent that, give fleet "
+    "{fleet} manage: false in fleets.yaml first."
+)
+"""What an added row does to devices, unless its fleet is only observed."""
 
 
-def _fleet_callback(ctx: click.Context, param: click.Parameter, value: str | None) -> str | None:
-    """Parse ``--fleet``, failing as a usage error on text that is no fleet name."""
-    del ctx
-    if value is None:
-        return None
-    problem = fleet_problem(value)
-    if problem is None and not value.strip():
-        problem = "a fleet name is needed"
-    if problem is not None:
-        raise click.BadParameter(problem, param=param)
-    return canonical_fleet(value)
+def _is_observed_only(ctx: CliContext, name: str) -> bool:
+    """Whether the fleets file says ``manage: false`` for a fleet.
 
-
-def _name_callback(ctx: click.Context, param: click.Parameter, value: str) -> str:
-    """Parse a node name, failing as a usage error on one the firmware would cut."""
-    del ctx
-    name = value.strip()
-    limit = _NAME_MAX_BYTES[param.name or ""]
-    size = len(name.encode("utf-8", "surrogatepass"))
-    if size > limit:
-        raise click.BadParameter(f"it is {size} bytes, over the limit of {limit}.", param=param)
-    if any(unicodedata.category(char) in ("Cc", "Cs") for char in name):
-        raise click.BadParameter("it holds a control character.", param=param)
-    return name
+    A file that does not load is no reason to refuse a new row: it is
+    warned of, and counts as not saying so.
+    """
+    try:
+        fleets = read_fleets(ctx.settings.template_path)
+    except TemplateValidationError as exc:
+        ctx.warn(f"Not using the fleets file: {exc.user_message}")
+        return False
+    return fleets is not None and name in fleets.unmanaged
 
 
 def _new_node_callback(ctx: click.Context, param: click.Parameter, value: str) -> NodeId:
@@ -240,19 +227,19 @@ def fleet_list(ctx: CliContext, *, json_output: bool) -> None:
     "fleet_name",
     metavar="NAME",
     required=True,
-    callback=_fleet_callback,
+    callback=fleet_callback,
     help="The fleet the node belongs to.",
 )
 @click.option(
     "--short-name",
     default="",
-    callback=_name_callback,
+    callback=name_callback,
     help=f"The node's short name, at most {SHORT_NAME_MAX_BYTES} bytes.",
 )
 @click.option(
     "--long-name",
     default="",
-    callback=_name_callback,
+    callback=name_callback,
     help=f"The node's long name, at most {LONG_NAME_MAX_BYTES} bytes.",
 )
 @_watch_option
@@ -281,10 +268,10 @@ def fleet_add(
 
     From then on it counts as one of your nodes, whatever its fleet. While
     it was never heard, mesh status and mesh health exit 7; so does mesh
-    status when it is offline, and mesh health when it is critical. And
-    mesh peers, also as the last step of mesh provision, favorites it on
-    every device that already holds it; such a favorite stays on the
-    device.
+    status when it is offline, and mesh health when it is critical.
+    Unless fleets.yaml says manage: false for its fleet, mesh peers, also
+    as the last step of mesh provision, favorites it on every device that
+    already holds it; such a favorite stays on the device.
 
     Args:
         ctx: The shared CLI context, injected by :data:`~meshprovision.
@@ -306,7 +293,9 @@ def fleet_add(
     ctx = ctx.with_assume_yes(yes)
     with ctx.open_database(for_write=True, discard_extra_content=discard_extra_content) as db:
         refuse_existing_node(db.nodes, node_id, fleet=fleet_name)
-        ctx.warn(_ADD_SIDE_EFFECTS.format(node=node_id.display))
+        ctx.warn(_ADD_EXIT_CODES.format(node=node_id.display))
+        if not _is_observed_only(ctx, fleet_name):
+            ctx.warn(_ADD_FAVORITE.format(node=node_id.display, fleet=fleet_name))
         question = f"Add {node_id.display} to fleet {fleet_name}, as an observed node?"
         if not ctx.confirm(question, default=False):
             raise click.Abort()
@@ -347,7 +336,7 @@ def _named(records: Iterable[NodeRecord]) -> str:
     "fleet_name",
     metavar="NAME",
     default=None,
-    callback=_fleet_callback,
+    callback=fleet_callback,
     help="Move the nodes to this fleet.",
 )
 @click.option("--no-fleet", is_flag=True, default=False, help="Take the nodes out of their fleet.")

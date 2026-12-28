@@ -396,6 +396,8 @@ class PlanInputs:
             device's key, already rendered by the caller (digests only,
             never a key), one ``mesh_key_elsewhere`` warning each; empty
             when the check found nothing or did not run.
+        fleet: The fleet :attr:`template` is that of, ``None`` when no
+            fleet applies; recorded on the row with the rest.
     """
 
     live: detect.LiveConfig
@@ -418,6 +420,7 @@ class PlanInputs:
     pending_keypair_recovered: bool = False
     same_name_rows: tuple[NameMatch, ...] = ()
     mesh_key_notes: tuple[str, ...] = ()
+    fleet: str | None = None
 
     def __repr__(self) -> str:
         """Return a repr that never exposes :attr:`ble_pin` or :attr:`db_public_key`.
@@ -445,7 +448,7 @@ class PlanInputs:
             f"node_key_admin_refs={self.node_key_admin_refs!r}, "
             f"pending_keypair_recovered={self.pending_keypair_recovered!r}, "
             f"same_name_rows={self.same_name_rows!r}, "
-            f"mesh_key_notes={self.mesh_key_notes!r})"
+            f"mesh_key_notes={self.mesh_key_notes!r}, fleet={self.fleet!r})"
         )
 
 
@@ -496,6 +499,9 @@ class ChangePlan:
         bootloader_version: The device's bootloader version (``""`` when
             unknown), carried through for :meth:`to_record`.
         region_table_differences: See :mod:`~meshprovision.provisioning.plan_device`.
+        fleet: The fleet whose settings this plan writes, for
+            :meth:`to_record`; ``None`` when none applied, which leaves
+            the row's as it is.
         db_entry: The database row this plan was built against, used as
             :meth:`to_record`'s default baseline.
     """
@@ -518,6 +524,7 @@ class ChangePlan:
     build_env: str = ""
     bootloader_version: str = ""
     region_table_differences: tuple[str, ...] = ()
+    fleet: str | None = None
     db_entry: NodeRecord | None = None
 
     @property
@@ -709,6 +716,8 @@ class ChangePlan:
             "bootloader_version": self.bootloader_version or None,
             "lora_ota": lora_ota_support(self.build_env),
             "region_table_differences": list(self.region_table_differences),
+            # Only when one applies: without fleets the document is what it always was.
+            **({} if self.fleet is None else {"fleet": self.fleet}),
         }
 
     def to_record(
@@ -794,6 +803,8 @@ class ChangePlan:
             "bootloader_version": self.bootloader_version or base.bootloader_version,
             "management": ManagementMode.TEMPLATE,
         }
+        if self.fleet is not None:
+            changes["fleet"] = self.fleet
         if self.key_plan.desired_admin_key_refs or self.key_plan.rejected_admin_key_refs:
             changes["authorized_admin_keys"] = self.key_plan.desired_admin_key_refs
         elif self.key_plan.removed_admin_key_refs:

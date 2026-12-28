@@ -191,6 +191,15 @@ class Fleets:
     path: Path
     rules: Mapping[str, FleetRules]
 
+    @property
+    def unmanaged(self) -> frozenset[str]:
+        """The fleets whose nodes are only observed.
+
+        Returns:
+            The names with ``manage: false``.
+        """
+        return frozenset(name for name, rules in self.rules.items() if not rules.manage)
+
     def template_for(self, name: str, template: TemplateConfig) -> TemplateConfig:
         """Lay one fleet's settings over the template.
 

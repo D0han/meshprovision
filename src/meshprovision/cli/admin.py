@@ -35,6 +35,7 @@ from meshprovision.cli.provision import (
     provisioning_options,
     run_provision,
 )
+from meshprovision.cli.provision_fleet import load_node_templates
 from meshprovision.cli.transport import (
     TransportOptions,
     device_session,
@@ -271,7 +272,8 @@ def admin_bootstrap(
     connected node's keypair, writes it to the device, records it in both
     sheets, and (when ``--ref`` names an alias different from the node's
     own hex id) additionally files the same public/private material under
-    that alias. Reports which of the template's other admins are already
+    that alias. A node whose row names a fleet of fleets.yaml gets that
+    fleet's settings. Reports which of the template's other admins are already
     authorized on this node, and which cross-authorizations are still
     pending.
 
@@ -342,6 +344,7 @@ def admin_bootstrap(
     )
 
     template = ctx.load_template()
+    fleets = load_node_templates(ctx, template)
     mesh = preflight_key_data(ctx, no_fetch=no_fetch)
     with ctx.open_database(
         for_write=not dry_run, discard_extra_content=discard_extra_content
@@ -362,6 +365,7 @@ def admin_bootstrap(
                 transport=backend.transport,
                 notifications=notices,
                 mesh=mesh,
+                fleets=fleets,
             )
 
         if result.persisted:

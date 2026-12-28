@@ -71,6 +71,10 @@ class ProvisionOptions:
             management, from --enroll.
         no_fetch: Whether the pre-flight mesh key check asks lorastats
             nothing (stored data only), from ``--no-fetch``.
+        fleet: The fleet to provision the node as, from ``--fleet``;
+            ``None`` for the one its row names, if any.
+        short_name: The short name to give the node, from ``--short-name``.
+        long_name: The long name to give the node, from ``--long-name``.
     """
 
     dry_run: bool = False
@@ -83,6 +87,9 @@ class ProvisionOptions:
     admin_ref: str | None = None
     enroll: bool = False
     no_fetch: bool = False
+    fleet: str | None = None
+    short_name: str | None = None
+    long_name: str | None = None
 
 
 def record_proven_private_key(

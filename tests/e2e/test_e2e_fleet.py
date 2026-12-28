@@ -164,7 +164,7 @@ def test_the_table_escapes_what_a_terminal_would_act_on(
 def test_add_warns_what_other_commands_do_with_the_node(
     runner: CliRunner, env: dict[str, str], seed_db: Callable[..., Path], answer: str | None
 ) -> None:
-    """Remove with the behaviour it names: peers in S4, exit codes in S6."""
+    """Remove the exit codes with the behaviour they name, in S6."""
     seed_db(nodes=[])
     argv = ["fleet", "add", "deadbe0f", "--fleet", "friends"]
     argv = [*argv, "--yes"] if answer is None else ["--interactive", *argv]
@@ -173,10 +173,42 @@ def test_add_warns_what_other_commands_do_with_the_node(
 
     text = " ".join(result.stderr.split())
     assert "While it was never heard, mesh status and mesh health exit 7" in text
-    assert "favorites it on every device that already holds it" in text
+    assert "will favorite !deadbe0f on every device that already holds it" in text
+    assert "give fleet friends manage: false in fleets.yaml first" in text
     if answer is not None:
         assert text.index("exit 7") < text.index("Add !deadbe0f")
         assert _records(env) == {}
+
+
+@pytest.mark.parametrize(
+    ("text", "favorite"),
+    [
+        ("fleets: {friends: {manage: false}}", False),
+        ("fleets: {friends: }", True),
+        ("fleets: {others: {manage: false}}", True),
+        ("fleets: [", True),
+    ],
+    ids=["observed-only", "managed", "not-defined", "broken-file"],
+)
+def test_add_warns_of_the_favorite_unless_the_fleet_is_only_observed(
+    runner: CliRunner,
+    env: dict[str, str],
+    seed_db: Callable[..., Path],
+    text: str,
+    favorite: bool,
+) -> None:
+    seed_db(nodes=[])
+    Path(env["MESHPROVISION_TEMPLATE_PATH"]).with_name("fleets.yaml").write_text(
+        text, encoding="utf-8"
+    )
+
+    result = invoke(runner, ["fleet", "add", "deadbe0f", "--fleet", "friends", "--yes"], env)
+
+    assert result.exit_code == 0
+    assert "exit 7" in result.stderr
+    assert ("will favorite" in " ".join(result.stderr.split())) is favorite
+    assert ("Not using the fleets file" in result.stderr) is (text == "fleets: [")
+    assert _records(env)["deadbe0f"].fleet == "friends"
 
 
 def test_add_help_names_the_same_side_effects(runner: CliRunner, env: dict[str, str]) -> None:
