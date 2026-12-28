@@ -9,6 +9,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- `mesh provision` by fleet (see `docs/commands.md`, Provisioning by
+  fleet). A node gets the template with the settings of its fleet in
+  `fleets.yaml` over it: the fleet `--fleet` names, else its row's.
+  `--fleet` is recorded when the run succeeds. New `--short-name` and
+  `--long-name` name the node (4 and 24 bytes at most); a `names: manual`
+  fleet needs them for a node without recorded names (exit code 5), and
+  `--rename` leaves its names alone. A node of a `manage: false` fleet is
+  refused (exit code 5), also with `--enroll`, and `mesh peers` and the
+  `sync_peers` step no longer send it to other devices; a favorite they
+  already have stays. An unknown fleet is refused with exit code 2. `mesh
+  admin bootstrap` follows the row's fleet too. Without the file, or for a
+  node in no fleet, the plan is unchanged.
 - `fleets.yaml`, an optional file beside the template that says what each
   fleet is (see `docs/configuration.md`, Fleets): whether mesh manages its
   nodes, whether their names come from the patterns or from you, their
@@ -19,7 +31,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   file does not define, of a template-managed node in a `manage: false`
   fleet and of a file that does not load, and `mesh fleet list` shows what
   the file says (`--json`: `fleets_path`, and `managed`, `names`, `watch`
-  per fleet). No other command uses it yet, `mesh provision` included.
+  per fleet).
   Without the file, no check or table changes. An example ships as
   `examples/fleets.example.yaml`.
 - Fleets: a name that groups nodes, and a watch level per node, in new
@@ -27,8 +39,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `mesh fleet`). `mesh fleet list` counts each fleet's nodes, `mesh fleet
   add` creates an observed row for a node you cannot connect to (a
   friend's, say), and `mesh fleet set` changes the two values on any number
-  of nodes; `mesh db list --json` has both. They are only recorded so far:
-  no other command treats a node differently because of them. A cell that
+  of nodes; `mesh db list --json` has both. The watch level is only
+  recorded so far: no other command uses it. A cell that
   holds anything else is kept and reported (`unrecognized_value` in `mesh db
   verify`), and never stops the database from loading. An older database
   loads with the columns empty and the next save adds them; an older mesh

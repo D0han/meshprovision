@@ -489,10 +489,14 @@ key given twice, an alias, an unknown key, an empty file and a newer
 `version` are refused; so is a file over 256 KiB. `mesh template validate` checks the file and every
 fleet in it.
 
-In this version the file is only checked and shown (`mesh template
-validate`, `mesh db verify`, `mesh fleet list`). `mesh provision` does not
-read it yet: it writes the plain template to every node, also to one in a
-`manage: false` fleet.
+`mesh provision` and `mesh admin bootstrap` write a node the template of its
+fleet, refuse one of a `manage: false` fleet, and never name one of a
+`names: manual` fleet themselves (see [Provisioning by
+fleet](commands.md#provisioning-by-fleet)). `mesh peers`, and the
+`sync_peers` step, leave the nodes of a `manage: false` fleet out; a favorite
+a device already has is left alone. An invalid file ends each of them before
+it connects; `mesh peers` does not check the settings in `set`. `watch` is only checked and shown so far, and `mesh remote`
+still compares every node with the plain template.
 
 ### Every section field
 

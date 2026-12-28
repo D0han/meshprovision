@@ -229,6 +229,7 @@ mesh provision --port /dev/ttyUSB0 --force-regenerate-key
 mesh provision --port /dev/ttyUSB0 --allow-lockdown
 mesh provision --dry-run --interface tcp --host 192.168.1.50 --json
 mesh provision --port /dev/ttyUSB0 --enroll
+mesh provision --port /dev/ttyUSB0 --fleet hilltops --short-name PEAK --long-name "Example Peak"
 ```
 
 | Option | Meaning |
@@ -242,6 +243,8 @@ mesh provision --port /dev/ttyUSB0 --enroll
 | `--allow-weak-admin-key` | Authorize admin keys that fail the weak-key audit; does not relax the `security.is_managed` safety gate, and never overrides an all-zero or small-order key |
 | `--force-regenerate-key` | Regenerate the node keypair unconditionally |
 | `--rename` | Allow renaming an already-provisioned node |
+| `--fleet NAME` | Provision the node as one of this fleet of `fleets.yaml`, and record it in the database once that succeeds. Default: the fleet its row names (see [Provisioning by fleet](#provisioning-by-fleet)) |
+| `--short-name`, `--long-name` | Give the node this name, at most 4 and 24 bytes (UTF-8), with or without a fleet. Needs no `--rename` |
 | `--no-reconnect` | Verify writes against the in-memory interface only (weaker guarantee) |
 | `--discard-extra-content` | Save even though the database holds content mesh does not keep; the save deletes it, after a backup of the file as it is now (see [Content mesh does not keep](#content-mesh-does-not-keep)) |
 | `--no-fetch` | Ask lorastats nothing: check the device's key against stored mesh data only (see [Mesh key check](#mesh-key-check)) |
@@ -558,6 +561,39 @@ when it did not run.
 | `device_id_changed` | The device's hardware id (`MyNodeInfo.device_id`) differs from the one the node's row recorded: other hardware under this node id (a swapped board, or a clone of the key), or the upgrade from firmware 2.7 changed how the firmware derives it (see [Device facts](#device-facts)). Applying the plan records the new id |
 | `region_table_mismatch` | The region -> preset table firmware 2.8 sends (`FromRadio.region_presets`) differs from this build's own table; the warning lists each region that differs (also `region_table_differences` in `--json`: under `plan` for `mesh provision`, top level for `mesh adopt`). The device's table decides what it accepts: a template region or preset it lacks is refused (see [Device facts](#device-facts)) |
 | `mesh_key_elsewhere` | The pre-flight mesh key check found the device's public key advertised on the mesh by another node id (in the stored lorastats raw packets): a migration (info), a hand-over or an ambiguous case (warning), or a clone (critical). A clone regenerates the key of an ordinary node; for a node that backs admin keys it is only this warning (anyone can replay a public key, so mesh evidence never refuses). The message names the key by its 8-digit digest (see [Mesh key check](#mesh-key-check)) |
+
+### Provisioning by fleet
+
+With a [`fleets.yaml`](configuration.md#fleets-fleetsyaml) beside the
+template, a node gets the template with its fleet's settings over it. The
+fleet is the one `--fleet` names, else the one in the node's `fleet` cell;
+the run prints it (`Fleet: hilltops`), and the `--json` plan then has a
+`fleet` key. A node in no fleet gets the template alone, and without the
+file a `fleet` cell is only a name: both plan exactly what they would
+without fleets. The admin keys and the `security` section are the same in
+every fleet.
+
+- The template and every fleet are validated before anything is connected.
+  A `--fleet` that the file does not define, or that is given without a
+  file, is refused then (exit code `2`). A row's fleet is known only once
+  the device is read; one the file does not define is refused before
+  anything is written (exit code `2`).
+- `--fleet` is recorded on the row only together with the rest of a
+  successful run, also when the device needs no change. `--dry-run` stores
+  nothing. A run that fails names the options to give the next one again.
+- A node of a fleet with `manage: false` is refused (exit code `5`), also
+  with `--enroll`, until it is in another fleet: `mesh fleet set`, or
+  `--fleet` with another fleet's name.
+- In a fleet with `names: manual` a node keeps its recorded names, and
+  `--rename` changes neither. A node with no recorded short or long name is
+  refused (exit code `5`) until you give it with `--short-name` and
+  `--long-name`. In every other fleet the names come from the fleet's
+  patterns; a node that already has names keeps them when it changes
+  fleet, unless run with `--rename`.
+- A given name that another active node has is a warning, not a refusal.
+
+`mesh admin bootstrap` follows the row's fleet in the same way, but has none
+of the three options.
 
 ### Mesh key check
 
@@ -2249,7 +2285,10 @@ mesh peers --port /dev/ttyUSB0 --apply --prune-archived   # also unfavorite arch
 
 Makes the connected device know the rest of your fleet and keep it
 favorited. Every active (non-archived) node in the database, except the
-device itself, is sent to the device as a **contact** (id, names, hardware
+device itself and the nodes of a fleet with `manage: false` in
+[`fleets.yaml`](configuration.md#fleets-fleetsyaml) (named in one line; what
+the device already holds of them, a favorite included, is left alone), is
+sent to the device as a **contact** (id, names, hardware
 model, role and the public key the Keys sheet records for it) and marked
 **favorite**. A device only keeps the nodes it has heard recently and
 evicts the rest; a favorite is never evicted, which matters most for
@@ -2320,9 +2359,9 @@ What a fleet is (whether mesh manages its nodes, who names them, their
 default watch level, which template settings differ) goes in an optional
 [`fleets.yaml`](configuration.md#fleets-fleetsyaml) beside the template.
 
-This version only records the two values and checks the file: `mesh
-provision`, `mesh status`, `mesh health` and `mesh peers` treat every node
-the same whatever its fleet and watch level.
+`mesh provision` and `mesh peers` follow that file (see [Provisioning by
+fleet](#provisioning-by-fleet)). `mesh status` and `mesh health` treat every
+node the same so far, whatever its fleet and watch level.
 
 | Option | Meaning |
 |---|---|
@@ -2348,10 +2387,12 @@ the same whatever its fleet and watch level.
   health` and `mesh network` report it, one that was never heard makes
   `mesh status` and `mesh health` exit `7`, as does an offline one for
   `mesh status` and a critical one for `mesh health`; its names count as
-  taken when `mesh provision` picks one, and `mesh peers` (also as the last
-  step of `mesh provision`) handles it like every other row, so a device
-  that already holds the node favorites it, and that favorite stays on the
-  device. `add` warns about the exit codes and the favorite before it asks.
+  taken when `mesh provision` picks one. Unless `fleets.yaml` says `manage:
+  false` for its fleet, `mesh peers` (also as the last step of `mesh
+  provision`) handles it like every other row, so a device that already
+  holds the node favorites it, and that favorite stays on the device. `add`
+  warns about the exit codes, and about the favorite where it applies,
+  before it asks.
   A node that has a row, archived or not, is refused with exit code `4`.
   For a node you can connect to, use [`mesh adopt`](#mesh-adopt).
 - `set` changes the fleet, the watch value or both on every `NODE` named,
