@@ -118,6 +118,7 @@ class DmRefusalCode(StrEnum):
 
     NOT_A_FORK_BUILD = "not_a_fork_build"
     NO_LORA_OTA = "no_lora_ota"
+    TARGET_KEY_UNKNOWN = "target_key_unknown"
     BUDGET_SPENT = "budget_spent"
     TOO_SOON = "too_soon"
 
@@ -167,6 +168,8 @@ class Destination:
         firmware: The recorded firmware version string, or ``""``.
         authorized_keys: The raw public keys the node's ``authorized_admin_keys`` refs
             resolve to in the Keys sheet: last-known, never read off the device.
+        key_recorded: The Keys sheet has the node's own ``<hex>_pub`` key. Only the plan of
+            an admin command uses it: the command is encrypted to that key.
         air_util_tx: The newest recorded transmit air utilisation, if any.
     """
 
@@ -176,6 +179,7 @@ class Destination:
     template_managed: bool = False
     firmware: str = ""
     authorized_keys: frozenset[bytes] = frozenset()
+    key_recorded: bool = False
     air_util_tx: AirUtilReading | None = None
 
 

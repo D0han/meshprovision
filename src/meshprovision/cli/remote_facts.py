@@ -49,6 +49,7 @@ def destination_facts(
         authorized_keys=frozenset(
             public_keys[ref] for ref in record.authorized_admin_keys if ref in public_keys
         ),
+        key_recorded=record.public_key_ref in public_keys,
         air_util_tx=reading,
     )
 

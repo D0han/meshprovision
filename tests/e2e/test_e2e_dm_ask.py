@@ -31,6 +31,7 @@ if TYPE_CHECKING:
 pytestmark = pytest.mark.e2e
 
 _KEY = base64.b64encode(bytes(range(32))).decode("ascii")
+_TARGET_KEY = base64.b64encode(bytes(range(1, 33))).decode("ascii")
 
 
 @pytest.fixture(autouse=True)
@@ -81,11 +82,12 @@ def database(seed_db: Callable[..., Path]) -> Path:
         ],
         keys=[
             KeyRecord(
-                key_ref=ref_for("deadbe0a", KeyType.ADMIN_PUBLIC),
-                owner_node_id="deadbe0a",
+                key_ref=ref_for(node_id, KeyType.ADMIN_PUBLIC),
+                owner_node_id=node_id,
                 key_type=KeyType.ADMIN_PUBLIC,
-                key_value=_KEY,
+                key_value=key,
             )
+            for node_id, key in (("deadbe0a", _KEY), ("deadbe01", _TARGET_KEY))
         ],
     )
 
@@ -164,6 +166,7 @@ def test_an_allowed_dry_run_writes_nothing(
     assert document["requests"][0]["text"] == "!ver"
     assert document["estimate"]["spent_seconds"] == 0
     assert _KEY not in result.output
+    assert _TARGET_KEY not in result.output
     assert db_fingerprint(database) == before
     assert not Path(env["MESHPROVISION_CACHE_DIR"]).exists()
 
@@ -182,7 +185,10 @@ def test_a_refusal_still_prints_the_report(ask: Callable[..., Result], database:
     result = ask("deadbe02", "ota", "--gateway", "deadbe0a", "--dry-run", "--json")
 
     assert result.exit_code == 5
-    assert _codes(_document(result)["refusals"]) == ["no_lora_ota"]
+    assert _codes(_document(result)["refusals"]) == [
+        "no_lora_ota",
+        "target_key_unknown",
+    ]
 
 
 def test_the_journal_is_read_and_left_alone(

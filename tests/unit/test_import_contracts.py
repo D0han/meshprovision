@@ -318,6 +318,7 @@ STDLIB_PLUS: Final[tuple[tuple[str, tuple[str, ...]], ...]] = (
             "meshprovision.remote.plan",
             "meshprovision.remote.plan_types",
             "meshprovision.remote.render",
+            "meshprovision.termsafe",
         ),
     ),
     ("remote/firmware.py", ("meshprovision.firmware",)),

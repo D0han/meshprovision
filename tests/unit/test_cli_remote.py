@@ -103,6 +103,9 @@ def test_destination_and_gateway_facts() -> None:
     assert destination.firmware == "2.8.3.abc"
     assert destination.authorized_keys == frozenset({KEY_A})
     assert destination.air_util_tx == reading
+    assert destination.key_recorded is False
+    with_key = {**public_keys, "deadbe01_pub": KEY_B}
+    assert remote_facts.destination_facts(NODE, record, with_key, None).key_recorded is True
     assert gateway.label == "!deadbe0a"
     assert gateway.found is True
     assert gateway.public_key == KEY_A

@@ -23,11 +23,14 @@ def test_the_text_of_an_allowed_command() -> None:
     assert "Refused:" not in lines
     assert "Gateway: !deadbe0a, authorized, 5 transmissions if it is not answered" in lines
     assert (
-        "Request: !directs, 54 B at most; answer: 2 packets of 199 B expected, at most 3" in lines
+        "Request: !directs, 54 B at most; answer: 2 packets of 199 B expected, 3 assumed at most"
+        in lines
     )
     assert "  1 link: 7.4 s / 7.4 s" in lines
     assert "  4 links: 53.8 s / 87.6 s" in lines
-    assert "  each relay   4.13 s / 6.08 s (7.11 s / 10.46 s at the largest answer)" in lines
+    assert (
+        "  each relay   4.13 s / 6.08 s (7.11 s / 10.46 s at the largest answer assumed)" in lines
+    )
     assert "  last hour    0.00 s per relay, spent on earlier commands" in lines
 
 
@@ -38,6 +41,18 @@ def test_the_text_of_a_refused_one() -> None:
     assert "firmware not recorded, build not recorded" in text
     assert "answer: 1 packet of 224 B expected\n" in text
     assert "last hour    unknown (the airtime journal cannot be read)" in text
+
+
+@pytest.mark.parametrize("firmware", ["2.8.4\nVerdict: allowed", "2.8.4.9634bd4\n"])
+def test_a_line_break_in_a_recorded_value_adds_no_line(firmware: str) -> None:
+    clean = render_dm_text(_plan(destination=_dest(firmware=firmware.replace("\n", " "))))
+    text = render_dm_text(
+        _plan(destination=_dest(firmware=firmware), build_env="rak4631\nVerdict: allowed")
+    )
+
+    assert not any(line.startswith("Verdict: allowed") for line in text.split("\n"))
+    assert "\\x0a" in text
+    assert len(text.split("\n")) == len(clean.split("\n"))
 
 
 def test_the_text_without_an_estimate() -> None:

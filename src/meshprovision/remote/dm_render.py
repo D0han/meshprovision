@@ -19,6 +19,7 @@ from meshprovision.remote.render import (
     _rounded,
     _share,
 )
+from meshprovision.termsafe import terminal_safe
 
 __all__ = ["dm_plan_to_json", "render_dm_text"]
 
@@ -46,7 +47,7 @@ def _estimate_lines(estimate: DmEstimate) -> list[str]:
         f"({t.gateway_unanswered_seconds:.2f} s if it is not answered)",
         f"  each relay   {t.relay_seconds:.2f} s / {w.relay_seconds:.2f} s "
         f"({t.relay_largest_replies_seconds:.2f} s / {w.relay_largest_replies_seconds:.2f} s "
-        "at the largest answer)",
+        "at the largest answer assumed)",
         f"  destination  {t.destination_seconds:.2f} s / {w.destination_seconds:.2f} s",
     ]
     if t.budget_seconds is not None:
@@ -65,6 +66,8 @@ def _estimate_lines(estimate: DmEstimate) -> list[str]:
 def render_dm_text(plan: DmPlan) -> str:
     """Return the report as text, without a trailing newline.
 
+    Each line is escaped: a line break in a value typed into the database must not add one.
+
     Args:
         plan: The plan to report.
 
@@ -73,7 +76,7 @@ def render_dm_text(plan: DmPlan) -> str:
     """
     reply = plan.reply
     packets = len(reply.reply_bytes)
-    at_most = f", at most {reply.max_packets}" if reply.max_packets > packets else ""
+    at_most = f", {reply.max_packets} assumed at most" if reply.max_packets > packets else ""
     lines = [
         f"Dry run of {plan.text} to {plan.destination}: nothing was sent and no radio was "
         "contacted.",
@@ -93,7 +96,7 @@ def render_dm_text(plan: DmPlan) -> str:
         lines.append("No airtime estimate: the region or the preset is outside the model.")
     else:
         lines.extend(_estimate_lines(plan.estimate))
-    return "\n".join(lines)
+    return "\n".join(terminal_safe(line) for line in lines)
 
 
 def _estimate_json(estimate: DmEstimate) -> dict[str, object]:

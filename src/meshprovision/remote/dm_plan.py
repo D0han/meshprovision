@@ -95,7 +95,7 @@ class CommandReply:
 
     Attributes:
         reply_bytes: The on-air size of each packet expected.
-        max_packets: The most packets it may have.
+        max_packets: The most packets assumed.
     """
 
     reply_bytes: tuple[int, ...]
@@ -117,7 +117,9 @@ COMMAND_REPLIES: Final[Mapping[DmCommand, CommandReply]] = MappingProxyType(
 """What each command's answer is charged as. ``directs`` lists the direct neighbours in pages,
 as many as it needs: two were captured, of 151 B and 59 B for eight neighbours, and each is
 charged as the larger. [measured: the texts of real answers over the air from *-tiny-router*
-builds, version 2.8.4.2612262108; the largest seen of each. policy: at most three pages]"""
+builds, version 2.8.4.2612262108; the largest seen of each. policy: three pages at
+most, an assumption: the full page captured held six neighbours, so a node with more than
+about 18 would send a fourth]"""
 
 DM_REFUSAL_ORDER: Final[tuple[RefusalCode | DmRefusalCode, ...]] = (
     RefusalCode.NOT_IN_DATABASE,
@@ -125,6 +127,7 @@ DM_REFUSAL_ORDER: Final[tuple[RefusalCode | DmRefusalCode, ...]] = (
     RefusalCode.NOT_TEMPLATE_MANAGED,
     DmRefusalCode.NOT_A_FORK_BUILD,
     DmRefusalCode.NO_LORA_OTA,
+    DmRefusalCode.TARGET_KEY_UNKNOWN,
     RefusalCode.REGION_NOT_MODELLED,
     RefusalCode.PRESET_NOT_MODELLED,
     RefusalCode.OVERRIDE_DUTY_CYCLE,
@@ -151,6 +154,14 @@ DM_NOTE_ORDER: Final[tuple[NoteCode | DmNoteCode, ...]] = (
     NoteCode.WORST_CASE_OVER_SHARE,
 )
 """Every note of this plan, in report order."""
+
+
+_JOURNAL: Final[str] = "dm/airtime.json in the cache directory"
+_DELETE_JOURNAL: Final[str] = "it can be deleted an hour after the last command"
+_AHEAD_REMEDY: Final[str] = (
+    f"the airtime journal ({_JOURNAL}) has a command dated in the future, which counts until an "
+    f"hour after that date; if the clock is right now, {_DELETE_JOURNAL}"
+)
 
 
 @dataclass(frozen=True, slots=True)
@@ -382,6 +393,14 @@ def _destination_findings(inputs: DmInputs) -> tuple[Finding, ...]:
     findings.append(fork)
     if inputs.command is DmCommand.OTA:
         findings.append(_ota_finding(node, inputs.build_env, support))
+    if not dest.key_recorded:
+        findings.append(
+            Finding(
+                DmRefusalCode.TARGET_KEY_UNKNOWN,
+                f"the database records no public key for {node}, and a command is encrypted to "
+                "it; `mesh adopt` or `mesh provision` records it over a local link.",
+            )
+        )
     if fork is None:
         findings.extend(_answer_notes(inputs, support))
     return tuple(finding for finding in findings if finding is not None)
@@ -408,8 +427,8 @@ def _answer_notes(inputs: DmInputs, support: LoraOta | None) -> list[Finding]:
             Finding(
                 DmNoteCode.PAGE_COUNT_UNKNOWN,
                 f"the answer has as many pages as {node} needs for its direct neighbours: "
-                f"{len(reply.reply_bytes)} are charged, and up to {reply.max_packets} shown as "
-                "the largest answer.",
+                f"{len(reply.reply_bytes)} are charged, and {reply.max_packets} assumed "
+                "for the largest answer; a node with many neighbours may send more.",
             )
         )
     return findings
@@ -424,31 +443,47 @@ def _over_share_finding(ledger: Ledger, budget: float) -> Finding:
     )
 
 
-def _share_findings(estimate: DmEstimate) -> tuple[Finding, ...]:
-    """Judge the command alone, then with what the last hour's commands left of the share."""
+def _is_ahead(charge: AirtimeCharge, now: float) -> bool:
+    return charge.time > now
+
+
+def _journal_findings(journal: Sequence[AirtimeCharge] | None) -> tuple[Finding, ...]:
+    """Refuse on a journal that cannot be read, whatever the region and preset."""
+    if journal is not None:
+        return ()
+    return (
+        Finding(
+            DmRefusalCode.BUDGET_SPENT,
+            f"the airtime journal ({_JOURNAL}) cannot be read, so what the last hour's commands "
+            f"cost is unknown; {_DELETE_JOURNAL}.",
+        ),
+    )
+
+
+def _share_findings(estimate: DmEstimate, *, ahead: bool) -> tuple[Finding, ...]:
+    """Judge the command alone, then with what the last hour's commands left of the share.
+
+    Args:
+        estimate: The command's cost, and what was spent.
+        ahead: The journal has a charge dated in the future.
+    """
     ledger, worst, spent = estimate.ledger, estimate.ledger_worst_case, estimate.spent_seconds
     budget = ledger.budget_seconds
     if budget is None:
         return ()
-    findings = [] if ledger.fits else [_over_share_finding(ledger, budget)]
+    if not ledger.fits:
+        return (_over_share_finding(ledger, budget),)
     if spent is None:
-        findings.append(
-            Finding(
-                DmRefusalCode.BUDGET_SPENT,
-                "the airtime journal (dm/airtime.json in the cache directory) cannot be read, "
-                "so what the last hour's commands cost is unknown; it can be deleted an hour "
-                "after the last command.",
-            )
-        )
-    if findings or spent is None:
-        return tuple(findings)
+        return ()
+    findings = []
     if spent + ledger.relay_seconds > budget:
+        remedy = _AHEAD_REMEDY if ahead else "wait until the older ones are an hour old"
         return (
             Finding(
                 DmRefusalCode.BUDGET_SPENT,
                 f"commands of the last hour cost one relay {spent:.2f} s and this one would "
                 f"cost {ledger.relay_seconds:.2f} s, together over the polite share of "
-                f"{budget:.2f} s per rolling hour; wait until the older ones are an hour old.",
+                f"{budget:.2f} s per rolling hour; {remedy}.",
             ),
         )
     before = f" with the {spent:.2f} s of the last hour's commands" if spent else ""
@@ -478,6 +513,13 @@ def _gap_findings(inputs: DmInputs) -> tuple[Finding, ...]:
     since = seconds_since_command(inputs.journal or (), node, inputs.now)
     if since is None or since >= MIN_COMMAND_GAP_SECONDS:
         return ()
+    if any(c.node == node and _is_ahead(c, inputs.now) for c in inputs.journal or ()):
+        return (
+            Finding(
+                DmRefusalCode.TOO_SOON,
+                f"when the last command to {node} was sent is not certain; {_AHEAD_REMEDY}.",
+            ),
+        )
     return (
         Finding(
             DmRefusalCode.TOO_SOON,
@@ -553,11 +595,13 @@ def plan_dm(inputs: DmInputs) -> DmPlan:
         *gateway_findings,
         *_busy_findings(dest, region_ok=region_ok),
         *_gap_findings(inputs),
+        *_journal_findings(inputs.journal),
     ]
     estimate = None
     if region_ok and inputs.preset is not None and inputs.preset in PRESET_RADIO:
         estimate = _estimate(inputs, inputs.preset, attempts)
-        findings.extend(_share_findings(estimate))
+        ahead = any(_is_ahead(charge, inputs.now) for charge in inputs.journal or ())
+        findings.extend(_share_findings(estimate, ahead=ahead))
         findings.append(_path_note(inputs, len(estimate.timings), shown="deadlines"))
     return DmPlan(
         destination=dest.label,

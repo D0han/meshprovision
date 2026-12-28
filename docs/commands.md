@@ -2709,7 +2709,7 @@ journal, opens no connection, and writes nothing to the cache directory.
 request of at most 54 B, and the answer is charged as the largest one really
 captured, with 48 B a packet for everything but the text:
 
-| Command | Packets charged | Text captured, at most | Packets, at most |
+| Command | Packets charged | Longest text captured | Packets assumed at most |
 |---|---|---|---|
 | `ver` | 1 | 176 B | 1 |
 | `help` | 1 | 109 B | 1 |
@@ -2718,8 +2718,9 @@ captured, with 48 B a packet for everything but the text:
 
 They come from `*-tiny-router*` builds of one version, `2.8.4.2612262108`.
 `directs` answers in pages, as many as the node's direct neighbours need: two
-came for eight neighbours. The report also shows the cost of the largest answer,
-the last column in packets of 255 B. On `LONG_FAST` a `ver` costs each relay
+came for eight neighbours, the first with six. Three at most is an assumption: a
+node with more than about 18 neighbours would send more. The report also shows
+the cost of the largest answer assumed, the last column in packets of 255 B. On `LONG_FAST` a `ver` costs each relay
 2.55 s. The deadline shown is for the first packet of the answer.
 
 **One budget.** All commands of a rolling hour, to any node and through any
@@ -2728,7 +2729,9 @@ What was sent is to be kept in the airtime journal, `dm/airtime.json` in the
 cache directory. As this version sends nothing, it never writes the journal:
 without one, nothing counts as spent. A command you send from the phone app is
 not counted. A journal that is there but cannot be read refuses the command,
-as what was spent is then unknown.
+as what was spent is then unknown. An entry dated in the future (the clock was
+set back) counts until an hour after its date, and the refusal says so. In both
+cases you can delete the file once an hour has passed since the last command.
 
 **Refusals.** Exit code 5, with the report still printed, all at once:
 
@@ -2739,6 +2742,7 @@ as what was spent is then unknown.
 | `not_template_managed` | NODE's `management` is `observed`. |
 | `not_a_fork_build` | NODE's recorded firmware version is not one of the nightly fork (`X.Y.Z.` and ten digits), or none is recorded. Upstream firmware would show the command to a person as a message. If it does run the fork, record that first, with `mesh dm import NODE ver FILE --record` or `mesh adopt`. |
 | `no_lora_ota` | `ota` only: NODE's recorded build has no LoRaOTA, or no build is recorded. |
+| `target_key_unknown` | The database records no public key for NODE. The command is encrypted to it; `mesh adopt` or `mesh provision` records it. |
 | `region_not_modelled` | The template's region is not `EU_868`. |
 | `preset_not_modelled` | The template runs no modem preset, or one the model lacks. |
 | `override_duty_cycle` | The template sets `lora.override_duty_cycle: true`. |
@@ -2762,7 +2766,7 @@ as what was spent is then unknown.
 | `busy_unknown` | No air-utilization reading for NODE from the last day (`mesh health` refreshes it). |
 | `answer_not_seen` | NODE's build is not a `*-tiny-router*` one, or not recorded: no other was seen to answer yet. |
 | `page_count_unknown` | `directs`: how many pages will come is not known. |
-| `largest_replies_over_share` | It fits, but would not with the largest answer. |
+| `largest_replies_over_share` | It fits, but would not with the largest answer assumed. |
 | `worst_case_over_share` | It fits, but would not at contention window 8 on every link. |
 
 **JSON.** `--json` prints `dry_run` (always `true`), `sent` (always `false`),

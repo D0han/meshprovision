@@ -2,6 +2,8 @@
 
 ``import --record`` writes the database, so unlike ``mesh remote`` the module may name the
 database's write API; what it must not name is any way to a radio or the network.
+This is about the module's own names and imports: the health store it reads loads the
+meshtastic library in turn, as for every ``mesh`` command.
 """
 
 from __future__ import annotations

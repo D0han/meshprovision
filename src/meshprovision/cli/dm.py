@@ -9,7 +9,8 @@ works out what sending a command would cost and whether it would be allowed.
 Everything here is offline: these commands send nothing, receive nothing
 and connect to no device. ``import --record`` writes to the database, the
 others only to the reply store in the cache directory
-(:mod:`meshprovision.dm.store`) and the file named; ``ask`` writes nothing.
+(:mod:`meshprovision.dm.store`) and the file named; ``ask`` to neither (opening
+the database refreshes its known-good copy, as every command does).
 This module names no transport and no send API
 (``tests/unit/test_readonly_dm_boundary.py``).
 """

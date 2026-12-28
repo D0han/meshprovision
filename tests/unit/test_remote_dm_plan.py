@@ -54,6 +54,7 @@ def _dest(**overrides: Any) -> Destination:
         "template_managed": True,
         "firmware": FORK,
         "authorized_keys": frozenset({KEY}),
+        "key_recorded": True,
         "air_util_tx": AirUtilReading(1.0, 60.0),
         **overrides,
     }
@@ -126,7 +127,10 @@ def test_an_allowed_command() -> None:
         ({"destination": _dest(firmware="2.8.4")}, ["not_a_fork_build"]),
         ({"command": DmCommand.OTA, "build_env": "rak4631"}, ["no_lora_ota"]),
         ({"command": DmCommand.OTA, "build_env": ""}, ["no_lora_ota"]),
+        ({"destination": _dest(key_recorded=False)}, ["target_key_unknown"]),
         ({"region": "US"}, ["region_not_modelled"]),
+        ({"region": "US", "journal": None}, ["region_not_modelled", "budget_spent"]),
+        ({"preset": None, "journal": None}, ["preset_not_modelled", "budget_spent"]),
         ({"preset": None}, ["preset_not_modelled"]),
         ({"preset": "SHORT_TURBO"}, ["preset_not_modelled"]),
         ({"override_duty_cycle": True}, ["override_duty_cycle"]),
@@ -156,6 +160,7 @@ def test_refusals_are_reported_together_in_report_order() -> None:
             template_managed=False,
             firmware="",
             authorized_keys=frozenset(),
+            key_recorded=False,
             air_util_tx=AirUtilReading(9.0, 60.0),
         ),
         command=DmCommand.OTA,
@@ -169,6 +174,7 @@ def test_refusals_are_reported_together_in_report_order() -> None:
         "not_template_managed",
         "not_a_fork_build",
         "no_lora_ota",
+        "target_key_unknown",
         "override_duty_cycle",
         "gateway_not_authorized",
         "destination_busy",
@@ -377,6 +383,28 @@ def test_a_charge_from_the_future_counts_as_made_now() -> None:
     assert seconds_since_command(ahead, NODE, NOW) == 0.0
 
 
+def test_a_charge_from_the_future_is_named_as_such() -> None:
+    """Waiting does not help until its date, so the message must not promise it."""
+    ahead = _plan(journal=(_charge(-7200.0, 36.0),))
+    to_another = _plan(journal=(_charge(-7200.0, 36.0, "!deadbe02"), _charge(5.0, 0.1)))
+
+    for code in ("too_soon", "budget_spent"):
+        message = _message(ahead, code)
+        assert "in the future" in message
+        assert "dm/airtime.json" in message
+        assert "Wait" not in message
+        assert "wait until" not in message
+    assert "in the future" in _message(to_another, "budget_spent")
+    assert "Wait 55 s." in _message(to_another, "too_soon")
+
+
+def test_a_missing_target_key_says_how_to_record_it() -> None:
+    message = _message(_plan(destination=_dest(key_recorded=False)), "target_key_unknown")
+
+    assert "!deadbe01" in message
+    assert "`mesh adopt`" in message
+
+
 def test_a_journal_that_cannot_be_read_is_no_empty_one() -> None:
     plan = _plan(journal=None)
 
@@ -427,3 +455,11 @@ def test_loading_the_planner_loads_nothing_that_can_connect() -> None:
         [sys.executable, "-c", code], capture_output=True, text=True, check=True
     )
     assert result.stdout.strip() == "[]"
+
+
+def test_a_target_key_nobody_looked_up_counts_as_unknown() -> None:
+    destination = Destination(
+        NODE, True, template_managed=True, firmware=FORK, authorized_keys=frozenset({KEY})
+    )
+
+    assert _refusals(_plan(destination=destination)) == ["target_key_unknown"]

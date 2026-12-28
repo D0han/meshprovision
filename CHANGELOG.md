@@ -13,9 +13,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   estimate of what an admin command to a node on the nightly fork would cost
   each relay, and whether it would be allowed (see `docs/commands.md`, Planning
   a command). Uses the model and rules of `mesh remote diff`, and also refuses
-  a node not recorded as running the fork, `ota` for a build without LoRaOTA,
-  a command under 60 s after the last one to that node, and more than 36 s of
-  relay airtime for all commands of an hour. Exits 5 when refused; `--json`
+  a node not recorded as running the fork or without a recorded public key,
+  `ota` for a build without LoRaOTA, a command under 60 s after the last one to
+  that node, and more than 36 s of relay airtime for all commands of an hour. Exits 5 when refused; `--json`
   prints it as a document. It sends nothing: `--transmit` exits 2, as not
   available in this version.
 - `mesh dm import`, `show` and `fixture`: keep the replies a node on the
