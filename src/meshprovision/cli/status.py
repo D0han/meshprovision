@@ -46,6 +46,7 @@ from meshprovision.cli.common import (
     pass_cli,
     template_hints,
 )
+from meshprovision.cli.fleet_views import FleetViews, fleet_filter_option, load_fleet_views
 from meshprovision.cli.help_format import MeshCommand
 from meshprovision.datasources.base import SOURCE_LORANET, SOURCE_LORASTATS
 from meshprovision.datasources.lorastats_packets import LorastatsPackets
@@ -57,6 +58,7 @@ from meshprovision.health.report import assess_status, refresh_status_histories,
 from meshprovision.health.store import HISTORY_DIRNAME, HistoryStore
 from meshprovision.nodeid import NodeId
 from meshprovision.status import render
+from meshprovision.status.fleets import FleetScope
 from meshprovision.status.merge import (
     DEFAULT_OFFLINE_AFTER,
     DEFAULT_STALE_AFTER,
@@ -107,6 +109,10 @@ is not coming back, and the monitor should stop rather than poll forever
 in silence."""
 
 
+_NO_FLEETS: Final[FleetScope] = FleetScope()
+"""Every active node, all judged with the template."""
+
+
 def _build_options(
     *,
     nodes: tuple[NodeId, ...],
@@ -120,6 +126,7 @@ def _build_options(
     expected_interval: float | None = None,
     template_interval: timedelta | None = None,
     template_preset: str | None = None,
+    fleets: FleetScope = _NO_FLEETS,
 ) -> StatusOptions:
     """Build a validated :class:`StatusOptions` from raw CLI values.
 
@@ -150,6 +157,8 @@ def _build_options(
             template-managed nodes' (see
             :func:`~meshprovision.cli.common.template_hints`).
         template_preset: The template's modem preset, likewise.
+        fleets: The fleets to report on, and what each one's own template
+            says instead.
 
     Returns:
         The validated :class:`~meshprovision.status.report.StatusOptions`.
@@ -203,6 +212,7 @@ def _build_options(
         expected_interval=None if expected_interval is None else timedelta(hours=expected_interval),
         template_interval=template_interval,
         template_preset=template_preset,
+        fleets=fleets,
     )
 
 
@@ -303,11 +313,36 @@ def _run_once(ctx: CliContext, options: StatusOptions, client: CachedHTTPClient)
     return dataclasses.replace(report, command_options=invocation_globals())
 
 
+def _warn_of_fleets(
+    ctx: CliContext, views: FleetViews, report: StatusReport, told: frozenset[str] = frozenset()
+) -> frozenset[str]:
+    """Warn of the reported nodes' fleets that nothing explains, each warning once.
+
+    Args:
+        ctx: The shared CLI context.
+        views: The fleets file.
+        report: The report.
+        told: The warnings already given.
+
+    Returns:
+        ``told`` with the ones given now.
+    """
+    new = [
+        warning
+        for warning in views.warnings(node.fleet or "" for node in report.nodes)
+        if warning not in told
+    ]
+    for warning in new:
+        ctx.warn(warning)
+    return told.union(new)
+
+
 def _watch_loop(
     ctx: CliContext,
     options: StatusOptions,
     client: CachedHTTPClient,
     *,
+    views: FleetViews,
     poll: float,
     json_output: bool,
     fail_on_offline: bool,
@@ -323,6 +358,7 @@ def _watch_loop(
         ctx: The shared CLI context.
         options: The options shaping each run.
         client: The already-open HTTP client shared by every poll.
+        views: The fleets file, as read when the command started.
         poll: Seconds to sleep between polls.
         json_output: Emit JSON instead of the table.
         fail_on_offline: Count offline and unseen nodes toward the exit code.
@@ -335,6 +371,7 @@ def _watch_loop(
     last_report: StatusReport | None = None
     last_db_error: DbError | None = None
     consecutive_db_failures = 0
+    told: frozenset[str] = frozenset()
     try:
         while True:
             try:
@@ -356,6 +393,8 @@ def _watch_loop(
                 # every poll would re-query lorastats once per node each
                 # --interval, the request pattern lorastats bans IPs for.
                 options = dataclasses.replace(options, force_refresh=False)
+            options = dataclasses.replace(options, fleets=options.fleets.accepted())
+            told = _warn_of_fleets(ctx, views, last_report, told)
             last_report = _emit(ctx, last_report, json_output=json_output, detail=detail)
             ctx.info(
                 f"cache: {last_report.cache_hits} hit(s), {last_report.cache_misses} "
@@ -399,6 +438,9 @@ def _watch_loop(
     callback=node_ids_callback,
     metavar="ID",
     help="Report on this node only (repeatable).",
+)
+@fleet_filter_option(
+    help_text="Report on the active nodes of this fleet only (repeatable; not with --node)."
 )
 @click.option(
     "--source",
@@ -485,6 +527,7 @@ def status(
     watch: bool,
     interval: float | None,
     nodes: tuple[NodeId, ...],
+    fleets: tuple[str, ...],
     sources: tuple[str, ...],
     regions: tuple[str, ...],
     refresh_regions: bool,
@@ -513,6 +556,7 @@ def status(
         watch: Whether to poll repeatedly, from ``--watch``.
         interval: Poll interval override, from ``--interval``.
         nodes: Node ids to restrict the report to, from ``--node``.
+        fleets: Fleets to restrict the report to, from ``--fleet``.
         sources: Data sources to restrict the report to, from
             ``--source``.
         regions: lorastats regions to query, from ``--region``.
@@ -532,7 +576,8 @@ def status(
 
     Raises:
         SettingsError: If the resolved thresholds are not strictly
-            ordered.
+            ordered, or ``--fleet`` is given with ``--node`` or for a fleet
+            that is not known.
         MissingContactError: If ``MESHPROVISION_CONTACT`` is unset and
             lorastats is one of the resolved sources.
         meshprovision.errors.DbError: If the database cannot be loaded.
@@ -545,7 +590,9 @@ def status(
         SystemExit: With the degraded exit code, when the run (or the
             last poll, for ``--watch``) is degraded.
     """
-    interval_of_template, preset_of_template = template_hints(ctx.read_template_quietly())
+    template = ctx.read_template_quietly()
+    interval_of_template, preset_of_template = template_hints(template)
+    views = load_fleet_views(ctx, only=fleets, template=template, nodes=nodes)
     options = _build_options(
         nodes=nodes,
         sources=sources,
@@ -558,6 +605,7 @@ def status(
         expected_interval=expected_interval,
         template_interval=interval_of_template,
         template_preset=preset_of_template,
+        fleets=views.scope,
     )
 
     with ctx.http_client(require_contact=SOURCE_LORASTATS in options.sources) as client:
@@ -573,9 +621,9 @@ def status(
             )
             shown = _Detail(level=detail, client=client, stale_refresher=stale)
         if not watch:
-            report = _emit(
-                ctx, _run_once(ctx, options, client), json_output=json_output, detail=shown
-            )
+            report = _run_once(ctx, options, client)
+            _warn_of_fleets(ctx, views, report)
+            report = _emit(ctx, report, json_output=json_output, detail=shown)
             code = report.exit_code(fail_on_offline=fail_on_offline)
             if code:
                 raise SystemExit(code)
@@ -590,6 +638,7 @@ def status(
             ctx,
             options,
             client,
+            views=views,
             poll=poll,
             json_output=json_output,
             fail_on_offline=fail_on_offline,

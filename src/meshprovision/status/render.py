@@ -217,6 +217,9 @@ _AVAILABILITY_STYLES: Final[MappingProxyType[Availability, str]] = MappingProxyT
 
 _DASH: Final[str] = "-"
 
+_FLEET_POSITION: Final[int] = 3
+"""Where the ``Fleet`` column goes when it is shown: after ``Node``, ``Short`` and ``Long``."""
+
 _LAST_BOOT_TOLERANCE: Final[timedelta] = timedelta(minutes=65)
 """How much longer than the device's own uptime the time from ``LastBoot`` to
 its metrics may be before that ``LastBoot`` counts as contradicted (a newer
@@ -556,6 +559,8 @@ def build_table(
     while a long-offline node's row is never silently mislabeled by a
     header that no longer applies to it.
 
+    A ``Fleet`` column follows ``Long`` when some reported node is in a fleet.
+
     ``brief`` keeps only :data:`BRIEF_COLUMNS`; ``hidden`` drops the named
     columns (:data:`DEFAULT_HIDDEN_COLUMNS` for ``--detail default``;
     with ``Node`` hidden, a node without a short name shows its id under
@@ -596,6 +601,10 @@ def build_table(
         _row(node, report.generated_at, (trends or {}).get(node.node_id, NodeTrends()))
         for node in report.nodes
     ]
+    if _any_fleet(report):
+        columns.insert(_FLEET_POSITION, ("Fleet", "left"))
+        for row, node in zip(rows, report.nodes, strict=True):
+            row.insert(_FLEET_POSITION, _text_cell(node.fleet))
     if "Node" in hidden:
         # Without the Node column, a row without a short name would be
         # told apart by nothing: its id stands in (Short is never wrapped).
@@ -626,6 +635,11 @@ def build_table(
         table.add_row(*row)
     table.caption = _caption(report, extra)
     return table
+
+
+def _any_fleet(report: StatusReport) -> bool:
+    """Tell whether the report shows fleets: only when some node of it is in one."""
+    return any(node.fleet for node in report.nodes)
 
 
 def _with_trend(cell: Text, trend: Trend | None) -> Text:
@@ -709,11 +723,13 @@ def _caption(report: StatusReport, extra: ExtraColumns | None) -> Text:
         caption.append("\n")
         caption.append(f"{source}: {count} field(s) could not be coerced", style="dim yellow")
     if not report.nodes:
-        empty_state = (
-            f"No active nodes ({report.archived_count} archived)"
-            if report.archived_count
-            else "No nodes in the database"
-        )
+        if report.fleets:
+            plural = "s" if len(report.fleets) > 1 else ""
+            empty_state = f"No active nodes in fleet{plural} {', '.join(report.fleets)}"
+        elif report.archived_count:
+            empty_state = f"No active nodes ({report.archived_count} archived)"
+        else:
+            empty_state = "No nodes in the database"
         caption = Text(empty_state) + Text("\n") + caption
     if extra is not None and extra.caption is not None:
         caption.append("\n")
@@ -790,6 +806,9 @@ def report_to_json_dict(report: StatusReport) -> dict[str, object]:
                 "renumber": [...],
             }
 
+        Each node also has ``fleet`` when some reported node is in one
+        (``None`` for a node in none).
+
         ``renumber`` holds the renumber hints (see
         :func:`~meshprovision.network.render_keycheck.move_json`).
 
@@ -800,6 +819,7 @@ def report_to_json_dict(report: StatusReport) -> dict[str, object]:
     """
     counts = report.counts
     names = _names(report)
+    with_fleet = _any_fleet(report)
     generated_at = report.generated_at.astimezone(UTC).isoformat(timespec="seconds")
     return {
         "generated_at": generated_at.replace("+00:00", "Z"),
@@ -824,7 +844,10 @@ def report_to_json_dict(report: StatusReport) -> dict[str, object]:
             {"source": failure.source, "message": failure.message, "hint": failure.hint}
             for failure in report.failures
         ],
-        "nodes": [node.to_json_dict() for node in report.nodes],
+        "nodes": [
+            {**node.to_json_dict(), **({"fleet": node.fleet} if with_fleet else {})}
+            for node in report.nodes
+        ],
         "renumber": [
             move_json(move, names.get(move.old), options=report.command_options)
             for move in report.renumber

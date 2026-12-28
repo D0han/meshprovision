@@ -17,8 +17,9 @@ the cross-process write lock -- see :func:`~meshprovision.db.atomic_writer
 .restore_backup`'s docstring and :mod:`meshprovision.db.locking`. ``mesh
 db list`` is the offline counterpart to ``mesh status``: a plain dump of
 the ``Nodes`` sheet's own content, with no device connection or external
-data source involved. ``mesh db forget`` archives (soft-deletes) a node:
-its row is never removed, only its ``archived_at`` cell is set, so
+data source involved (defined in :mod:`meshprovision.cli.db_list`).
+``mesh db forget`` archives (soft-deletes) a node: its row is never
+removed, only its ``archived_at`` cell is set, so
 ``authorized_admin_keys``/``notes`` survive for audit history while
 :attr:`~meshprovision.db.nodes.NodeRecord.is_archived` gates whether
 ``mesh status``/``mesh provision``/``mesh admin bootstrap``/``mesh adopt``
@@ -51,8 +52,6 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 import click
-from rich import box
-from rich.table import Table
 
 from meshprovision.cli.common import (
     CONTEXT_SETTINGS,
@@ -62,6 +61,7 @@ from meshprovision.cli.common import (
     pass_cli,
 )
 from meshprovision.cli.db_discard import discard_extra_content_option, discarded_json
+from meshprovision.cli.db_list import db_list
 from meshprovision.cli.db_renumber import db_renumber
 from meshprovision.cli.help_format import MeshGroup
 from meshprovision.config.fleets import fleets_path, read_fleets
@@ -82,8 +82,6 @@ from meshprovision.errors import (
     SchemaError,
     TemplateValidationError,
 )
-from meshprovision.nodeid import NODE_ID_HEX_WIDTH
-from meshprovision.termsafe import terminal_safe
 
 if TYPE_CHECKING:
     from meshprovision.cli.common import CliContext
@@ -627,100 +625,6 @@ def db_restore(
         )
 
 
-@db.command(name="list")
-@click.option(
-    "--json", "json_output", is_flag=True, default=False, help="Emit JSON instead of a table."
-)
-@pass_cli
-@handle_cli_errors
-def db_list(ctx: CliContext, *, json_output: bool) -> None:
-    """List every node recorded in the database, with no device or network dependency.
-
-    The offline counterpart to ``mesh status``: a plain dump of the
-    ``Nodes`` sheet's own content -- for when an operator just wants to
-    see what's recorded without opening the ``.ods`` by hand, without
-    ``MESHPROVISION_CONTACT`` configured, or without any of the fleet
-    actually reachable over the network.
-
-    Its ten columns need a wide terminal: piped, or below about 150
-    columns, long cells are cut short (node ids never are). Set COLUMNS,
-    as in COLUMNS=200 mesh db list, or use --json, which also gives each
-    node's notes, firmware build and fleet.
-
-    Args:
-        ctx: The shared CLI context, injected by :data:`~meshprovision.
-            cli.common.pass_cli`.
-        json_output: Whether to emit JSON, from ``--json``.
-    """
-    with ctx.open_database() as db:
-        records = db.nodes.all()
-
-    if json_output:
-        echo_json(
-            {
-                "nodes": [
-                    {
-                        "node_id": record.node_id,
-                        "short_name": record.short_name,
-                        "long_name": record.long_name,
-                        "hw_model": record.hw_model,
-                        "firmware_type": record.firmware_type.value,
-                        "firmware_version": record.firmware_version,
-                        "management": record.management.value,
-                        "region": record.region,
-                        "role": record.role,
-                        "authorized_admin_keys": list(record.authorized_admin_keys),
-                        "notes": record.notes,
-                        "archived_at": (
-                            None
-                            if record.archived_at is None
-                            else schema.utc_timestamp(record.archived_at)
-                        ),
-                        "build_env": record.build_env,
-                        "bootloader_version": record.bootloader_version,
-                        "lora_ota": record.lora_ota or "",
-                        "fleet": record.fleet,
-                        "watch": record.watch,
-                    }
-                    for record in records
-                ]
-            }
-        )
-        return
-
-    if not records:
-        ctx.info("No nodes found.")
-        ctx.require_report_written()
-        return
-
-    table = Table(box=box.SIMPLE_HEAVY, header_style="bold")
-    table.add_column("Node", no_wrap=True, min_width=NODE_ID_HEX_WIDTH)
-    table.add_column("Short")
-    table.add_column("Long")
-    table.add_column("Mgmt")
-    table.add_column("HW model")
-    table.add_column("Firmware")
-    table.add_column("Region")
-    table.add_column("Role")
-    table.add_column("Admin keys")
-    table.add_column("Archived")
-    for record in records:
-        table.add_row(
-            record.node_id,
-            terminal_safe(record.short_name) if record.short_name else "-",
-            terminal_safe(record.long_name) if record.long_name else "-",
-            record.management.value,
-            record.hw_model or "-",
-            terminal_safe(record.firmware_version) if record.firmware_version else "-",
-            record.region or "-",
-            record.role or "-",
-            ", ".join(record.authorized_admin_keys) or "-",
-            schema.utc_timestamp(record.archived_at) if record.archived_at else "-",
-        )
-    ctx.err.print(table, markup=False, highlight=False)
-    ctx.require_report_written()
-
-
 @db.command(name="forget")
 @click.argument("node_id", callback=node_id_callback)
 @click.option("-y", "--yes", is_flag=True, default=False, help="Assume yes to the confirmation.")
@@ -796,4 +700,5 @@ def db_forget(
         )
 
 
+db.add_command(db_list)
 db.add_command(db_renumber)

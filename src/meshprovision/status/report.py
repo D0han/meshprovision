@@ -57,13 +57,13 @@ from meshprovision.datasources.models import NodeObservation
 from meshprovision.datasources.region_memo import REGION_MEMO_FILENAME, RegionMemo
 from meshprovision.db.nodes import NodeRecord, NodeRepository
 from meshprovision.db.ods import OdsDatabase
-from meshprovision.db.schema import ManagementMode
 from meshprovision.errors import DataSourceError, DbIntegrityError, ExitCode
 from meshprovision.health.keys import stored_key_moves
 from meshprovision.health.store import HISTORY_DIRNAME, HistoryStore
 from meshprovision.network.keycheck import KeyMove
 from meshprovision.nodeid import NodeId
 from meshprovision.status.cadence import CadenceHint, learned_interval
+from meshprovision.status.fleets import FleetScope
 from meshprovision.status.merge import (
     SOURCE_PRIORITY,
     Availability,
@@ -165,6 +165,9 @@ class StatusOptions:
             template was read.
         template_preset: The template's modem preset, shown for a
             template-managed node no source reports one for.
+        fleets: Which fleets to report on, and the interval and preset of
+            each one's own template, which replace the template's for its
+            nodes.
     """
 
     thresholds: Thresholds = field(default_factory=Thresholds)
@@ -176,6 +179,7 @@ class StatusOptions:
     expected_interval: timedelta | None = None
     template_interval: timedelta | None = None
     template_preset: str | None = None
+    fleets: FleetScope = field(default_factory=FleetScope)
 
 
 _DEFAULT_STATUS_OPTIONS: Final[StatusOptions] = StatusOptions()
@@ -238,6 +242,7 @@ class StatusReport:
         command_options: The global ``mesh`` options (``--db-path`` and
             the like, as given on the command line) the hints' commands
             repeat, in the text and in ``--json``; ``""`` for none.
+        fleets: The fleets the report was limited to, empty for no limit.
     """
 
     generated_at: datetime
@@ -253,6 +258,7 @@ class StatusReport:
     archived_count: int = 0
     renumber: tuple[KeyMove, ...] = ()
     command_options: str = ""
+    fleets: tuple[str, ...] = ()
 
     @property
     def counts(self) -> Mapping[Availability, int]:
@@ -513,11 +519,6 @@ def collect_observations(
     )
 
 
-def _is_template_managed(record: NodeRecord | None) -> bool:
-    """Tell whether a node's record says the template manages it."""
-    return record is not None and record.management is ManagementMode.TEMPLATE
-
-
 def _cadence_hints(
     records: Mapping[NodeId, NodeRecord],
     node_ids: Sequence[NodeId],
@@ -529,22 +530,35 @@ def _cadence_hints(
     Args:
         records: Every known node's database record.
         node_ids: The reported nodes.
-        options: The override and the template's interval.
+        options: The override, and the interval of the template or of the
+            node's fleet.
         learned: The intervals learned from the health histories.
 
     Returns:
-        One hint per reported node; the template's interval only for a
+        One hint per reported node; a configured interval only for a
         template-managed node.
     """
-    hints: dict[NodeId, CadenceHint] = {}
-    for node_id in node_ids:
-        managed = _is_template_managed(records.get(node_id))
-        hints[node_id] = CadenceHint(
+    template = (options.template_interval, options.template_preset)
+    return {
+        node_id: CadenceHint(
             override=options.expected_interval,
             learned=learned.get(node_id),
-            configured=options.template_interval if managed else None,
+            configured=options.fleets.hints_for(records.get(node_id), template)[0],
         )
-    return hints
+        for node_id in node_ids
+    }
+
+
+def _configured_presets(
+    records: Mapping[NodeId, NodeRecord], node_ids: Sequence[NodeId], options: StatusOptions
+) -> dict[NodeId, str]:
+    """Collect the modem preset each node's template or fleet gives it, if any."""
+    template = (options.template_interval, options.template_preset)
+    presets = (
+        (node_id, options.fleets.hints_for(records.get(node_id), template)[1])
+        for node_id in node_ids
+    )
+    return {node_id: preset for node_id, preset in presets if preset is not None}
 
 
 def learned_intervals(
@@ -601,8 +615,9 @@ def build_report(
         options: The floors to classify availability against
             (``options.thresholds``), what decides each node's expected
             interval (``options.expected_interval``,
-            ``options.template_interval``) and the template's preset
-            (``options.template_preset``); other fields of ``options`` are
+            ``options.template_interval``), the template's preset
+            (``options.template_preset``) and what replaces both for a
+            fleet (``options.fleets``); other fields of ``options`` are
             not read here -- they shape what the caller already collected.
         learned: Each node's interval learned from its health history,
             when there is one.
@@ -620,15 +635,7 @@ def build_report(
         now=now,
         thresholds=options.thresholds,
         cadences=_cadence_hints(records, node_ids, options, learned or {}),
-        template_presets=(
-            {}
-            if options.template_preset is None
-            else {
-                node_id: options.template_preset
-                for node_id in node_ids
-                if _is_template_managed(records.get(node_id))
-            }
-        ),
+        template_presets=_configured_presets(records, node_ids, options),
     )
     return StatusReport(
         generated_at=now,
@@ -695,6 +702,8 @@ def run_status(
         meshprovision.errors.MissingContactError: If
             ``MESHPROVISION_CONTACT`` is unset and lorastats is one of
             the configured sources.
+        meshprovision.errors.SettingsError: If ``options.fleets`` names a
+            fleet that is not known.
         meshprovision.errors.SchemaError: If the database cannot be read
             or does not match the expected schema.
         meshprovision.errors.DbValidationError: If any database cell
@@ -720,9 +729,7 @@ def run_status(
         # case excludes archived nodes -- they were deliberately
         # decommissioned via `mesh db forget` and querying/reporting on them
         # every run would just show a permanently "offline" ghost entry.
-        ids = options.node_ids or tuple(
-            node_id for node_id, record in records.items() if not record.is_archived
-        )
+        ids = options.fleets.reported(records, options.node_ids)
         archived_count = sum(1 for record in records.values() if record.is_archived)
         # The histories only matter without an override; reading them asks nothing.
         learned = (
@@ -779,6 +786,7 @@ def run_status(
             network_requests=stats.network_requests - before.network_requests,
             archived_count=archived_count,
             renumber=renumber_hints(settings, ids, now=time.time()),
+            fleets=options.fleets.only,
         )
     finally:
         if owned_client:

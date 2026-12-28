@@ -1,4 +1,4 @@
-"""Parsing of the fleet and node-name options, shared by ``mesh fleet`` and ``mesh provision``."""
+"""Parsing of the fleet and node-name options the commands share."""
 
 from __future__ import annotations
 
@@ -10,7 +10,7 @@ import click
 from meshprovision.fleet import canonical_fleet, fleet_problem
 from meshprovision.name_pattern import LONG_NAME_MAX_BYTES, SHORT_NAME_MAX_BYTES
 
-__all__ = ["fleet_callback", "given_name_callback", "name_callback"]
+__all__ = ["fleet_callback", "fleets_callback", "given_name_callback", "name_callback"]
 
 _NAME_MAX_BYTES: Final[dict[str, int]] = {
     "short_name": SHORT_NAME_MAX_BYTES,
@@ -44,6 +44,14 @@ def fleet_callback(ctx: click.Context, param: click.Parameter, value: str | None
     if problem is not None:
         raise click.BadParameter(problem, param=param)
     return canonical_fleet(value)
+
+
+def fleets_callback(
+    ctx: click.Context, param: click.Parameter, value: tuple[str, ...]
+) -> tuple[str, ...]:
+    """Parse a repeatable ``--fleet`` like :func:`fleet_callback`, each fleet once."""
+    parsed = (fleet_callback(ctx, param, name) for name in value)
+    return tuple(dict.fromkeys(name for name in parsed if name is not None))
 
 
 def name_callback(ctx: click.Context, param: click.Parameter, value: str) -> str:

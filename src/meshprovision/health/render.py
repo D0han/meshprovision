@@ -202,12 +202,16 @@ def build_table(report: HealthReport, *, hidden: frozenset[str] = frozenset()) -
         hidden: Headers of the columns to leave out.
 
     Returns:
-        The ``rich`` table, with a caption summing up the run.
+        The ``rich`` table, with a caption summing up the run; with a
+        ``Fleet`` column when some reported node is in a fleet.
     """
     table = Table(box=box.SIMPLE_HEAVY, header_style="bold")
+    with_fleet = _any_fleet(report)
+    fleet_column: tuple[tuple[str, JustifyMethod], ...] = (("Fleet", "left"),)
     columns: tuple[tuple[str, JustifyMethod], ...] = (
         ("Node", "left"),
         ("Short", "left"),
+        *(fleet_column if with_fleet else ()),
         ("Verdict", "left"),
         ("Importance", "left"),
         ("Last heard", "left"),
@@ -234,6 +238,7 @@ def build_table(report: HealthReport, *, hidden: frozenset[str] = frozenset()) -
         cells: list[str | Text] = [
             health.node.node_id.display,
             _name(health),
+            *((terminal_safe(health.node.fleet or _DASH),) if with_fleet else ()),
             Text(health.verdict.value.upper(), style=VERDICT_STYLES[health.verdict]),
             Text(health.importance.level, style=_IMPORTANCE_STYLES[health.importance.level]),
             _ago(_last_heard(health), now),
@@ -245,6 +250,11 @@ def build_table(report: HealthReport, *, hidden: frozenset[str] = frozenset()) -
         table.add_row(*(cell for cell, show in zip(cells, shown, strict=True) if show))
     table.caption = _caption(report)
     return table
+
+
+def _any_fleet(report: HealthReport) -> bool:
+    """Tell whether the report shows fleets: only when some node of it is in one."""
+    return any(health.node.fleet for health in report.nodes)
 
 
 def _caption(report: HealthReport) -> Text:
@@ -326,7 +336,7 @@ _METRIC_COLUMNS: Final[tuple[tuple[str, JustifyMethod], ...]] = (
 _FOLDING_COLUMNS: Final[frozenset[str]] = frozenset({*_KEY_COLUMN_WIDTHS, "Reasons"})
 """Columns whose long words break onto the next line instead of being cut."""
 _TABLE_COLUMN_COUNT: Final[int] = 14
-"""How many columns :func:`build_table` has."""
+"""How many columns :func:`build_table` has without ``Fleet``."""
 _COLUMN_GAP: Final[int] = 3
 """What each column of the table's box costs besides its cells (padding, separator)."""
 _USEFUL_WIDTH: Final[int] = 5
@@ -334,20 +344,22 @@ _USEFUL_WIDTH: Final[int] = 5
 _REASONS_USEFUL_WIDTH: Final[int] = 12
 
 
-def columns_to_hide(width: int) -> frozenset[str]:
+def columns_to_hide(width: int, *, with_fleet: bool = False) -> frozenset[str]:
     """Pick the columns a table this wide leaves out.
 
     Args:
         width: The console width.
+        with_fleet: Whether the table has the ``Fleet`` column.
 
     Returns:
         The first headers of :data:`_NARROW_DROP_ORDER`, as few as leave
         every other column at least :data:`_USEFUL_WIDTH` (the key
         columns their whole values, Reasons a few words).
     """
-    others = _TABLE_COLUMN_COUNT - len(_KEY_COLUMN_WIDTHS) - 1
+    count = _TABLE_COLUMN_COUNT + with_fleet
+    others = count - len(_KEY_COLUMN_WIDTHS) - 1
     needed = (
-        _TABLE_COLUMN_COUNT * _COLUMN_GAP
+        count * _COLUMN_GAP
         + sum(_KEY_COLUMN_WIDTHS.values())
         + _REASONS_USEFUL_WIDTH
         + others * _USEFUL_WIDTH
@@ -356,6 +368,8 @@ def columns_to_hide(width: int) -> frozenset[str]:
     for column in _NARROW_DROP_ORDER:
         if needed <= width:
             break
+        if column == "Fleet" and not with_fleet:
+            continue
         hidden.append(column)
         needed -= _COLUMN_GAP + _KEY_COLUMN_WIDTHS.get(column, _USEFUL_WIDTH)
     return frozenset(hidden)
@@ -369,6 +383,7 @@ _NARROW_DROP_ORDER: Final[tuple[str, ...]] = (
     "SNR\nmedian",
     "Pkt/h",
     "Every",
+    "Fleet",
     "Short",
     "Batt",
     "Last heard",
@@ -526,6 +541,7 @@ def _lines(health: NodeHealth, now: datetime) -> Iterable[str]:
     yield (
         f"{node.node_id.display}  {_name(health)}  {terminal_safe(node.long_name or '')}  "
         f"role {health.role or '?'}  lorastats region {terminal_safe(node.lorastats_region or '?')}"
+        + (f"  fleet {terminal_safe(node.fleet)}" if node.fleet else "")
     )
     yield f"Verdict: {health.verdict.value.upper()}" + "".join(
         f"\n  - {finding.severity.value}: {finding.text}" for finding in health.findings
@@ -683,7 +699,9 @@ def render_console(report: HealthReport, *, console: Console, detail: bool) -> N
     if detail:
         console.print(build_detail(report), markup=False, highlight=False)
         return
-    table = build_table(report, hidden=columns_to_hide(console.width))
+    table = build_table(
+        report, hidden=columns_to_hide(console.width, with_fleet=_any_fleet(report))
+    )
     console.print(table, markup=False, highlight=False)
 
 
@@ -813,9 +831,11 @@ def health_to_json_dict(report: HealthReport) -> dict[str, object]:
         when it could not be made), ``key_notes`` and ``nodes`` (each node's identity, its
         expected interval and thresholds, its modem preset and the nodes
         online around it, plus
-        :func:`node_health_to_json_dict`), with insertion-ordered keys.
+        :func:`node_health_to_json_dict`, and its ``fleet`` when some
+        reported node is in one), with insertion-ordered keys.
     """
     refresh = report.refresh
+    with_fleet = _any_fleet(report)
     return {
         "generated_at": timefmt.isoformat_z(report.generated_at),
         "days": report.days,
@@ -850,6 +870,7 @@ def health_to_json_dict(report: HealthReport) -> dict[str, object]:
                 "modem_preset": health.node.modem_preset,
                 "online_local_nodes": health.node.online_local_nodes,
                 **node_health_to_json_dict(health),
+                **({"fleet": health.node.fleet} if with_fleet else {}),
             }
             for health in report.nodes
         ],

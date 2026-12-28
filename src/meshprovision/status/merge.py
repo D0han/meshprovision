@@ -328,6 +328,16 @@ class MergedNode:
         """
         return None if self.record is None else self.record.management.value
 
+    @property
+    def fleet(self) -> str | None:
+        """The fleet this node's database row names.
+
+        Returns:
+            The ``fleet`` cell, or ``None`` when it is empty or the node
+            has no row.
+        """
+        return None if self.record is None else self.record.fleet or None
+
     def to_json_dict(self) -> dict[str, object]:
         """Render this node as a stable, secret-free JSON-able mapping.
 

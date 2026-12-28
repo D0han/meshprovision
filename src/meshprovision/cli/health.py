@@ -29,6 +29,7 @@ from meshprovision.cli.common import (
     pass_cli,
     template_hints,
 )
+from meshprovision.cli.fleet_views import fleet_filter_option, fleet_text, load_fleet_views
 from meshprovision.cli.help_format import MeshCommand
 from meshprovision.datasources.lorastats_regions import RegionList
 from meshprovision.errors import SettingsError
@@ -44,6 +45,9 @@ __all__ = ["health"]
 
 @click.command(name="health", cls=MeshCommand, context_settings=CONTEXT_SETTINGS)
 @click.argument("nodes", nargs=-1, callback=node_ids_callback, metavar="[NODE]...")
+@fleet_filter_option(
+    help_text="Report on the active nodes of this fleet only (repeatable; not with NODE)."
+)
 @click.option(
     "--days",
     type=click.IntRange(1, MAX_DAYS),
@@ -82,6 +86,7 @@ def health(
     ctx: CliContext,
     *,
     nodes: tuple[NodeId, ...],
+    fleets: tuple[str, ...],
     days: int,
     no_fetch: bool,
     refresh: bool,
@@ -101,6 +106,7 @@ def health(
     Args:
         ctx: The shared CLI context.
         nodes: Node ids to report on in detail; empty means every active node.
+        fleets: The fleets to report on, from ``--fleet``; empty means all.
         days: The window, from ``--days``.
         no_fetch: Ask nothing, from ``--no-fetch``.
         refresh: Refresh within the 10-minute interval, from ``--refresh``.
@@ -109,14 +115,17 @@ def health(
         json_output: Emit JSON, from ``--json``.
 
     Raises:
-        SettingsError: If ``--refresh`` is given with ``--no-fetch``.
+        SettingsError: If ``--refresh`` is given with ``--no-fetch``, or
+            ``--fleet`` with nodes or for a fleet that is not known.
         SystemExit: With exit code 7 when a node is critical or a source
             or refresh failed.
     """
     if refresh and no_fetch:
         raise SettingsError("--refresh has no effect with --no-fetch.", hint="Drop one of the two.")
     regions = ctx.settings.lorastats_regions or ()
-    interval_of_template, preset_of_template = template_hints(ctx.read_template_quietly())
+    template = ctx.read_template_quietly()
+    interval_of_template, preset_of_template = template_hints(template)
+    views = load_fleet_views(ctx, only=fleets, template=template, nodes=nodes)
     options = HealthOptions(
         days=days,
         fetch=not no_fetch,
@@ -129,11 +138,16 @@ def health(
         expected_interval=None if expected_interval is None else timedelta(hours=expected_interval),
         template_interval=interval_of_template,
         template_preset=preset_of_template,
+        fleets=views.scope,
     )
     with ctx.http_client(sends=not no_fetch) as client:
         report = run_health(ctx.settings, options, client=client)
         report = dataclasses.replace(report, command_options=invocation_globals())
-    if not report.nodes:
+    for warning in views.warnings(health.node.fleet or "" for health in report.nodes):
+        ctx.warn(warning)
+    if not report.nodes and fleets:
+        ctx.info(f"No active nodes in {fleet_text(fleets)}: nothing to assess.")
+    elif not report.nodes:
         ctx.info(
             f"No active nodes in {ctx.settings.db_path}: nothing to assess. Add one with "
             "`mesh adopt` or `mesh provision`, or point --db-path at your database."

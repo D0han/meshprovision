@@ -909,6 +909,13 @@ def test_a_narrow_table_keeps_node_verdict_and_importance_whole(width: int) -> N
     assert "lorastats" in "".join(text.split())
 
 
+def test_the_fleet_column_counts_in_what_a_narrow_table_leaves_out() -> None:
+    assert render.columns_to_hide(130) == frozenset()
+    assert render.columns_to_hide(130, with_fleet=True) == {"Top relay"}
+    assert "Fleet" in render.columns_to_hide(60, with_fleet=True)
+    assert "Fleet" not in render.columns_to_hide(60)
+
+
 def test_a_narrow_table_leaves_out_the_least_telling_columns_first() -> None:
     assert render.columns_to_hide(250) == frozenset()
     assert "Importance" in render.columns_to_hide(40)

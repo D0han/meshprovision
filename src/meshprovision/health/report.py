@@ -20,7 +20,7 @@ from __future__ import annotations
 
 import time
 from collections.abc import Callable, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from types import MappingProxyType
 from typing import TYPE_CHECKING, Final
@@ -58,6 +58,7 @@ from meshprovision.network.maintenance import StoredImpact, stored_impacts
 from meshprovision.network.store import NETWORK_DIRNAME
 from meshprovision.nodeid import NodeId
 from meshprovision.status.cadence import learned_interval
+from meshprovision.status.fleets import FleetScope
 from meshprovision.status.merge import MergedNode, Thresholds, with_learned_cadence
 from meshprovision.status.report import (
     SourceFailure,
@@ -118,6 +119,8 @@ class HealthOptions:
             template-managed nodes.
         template_preset: The template's modem preset, for the
             template-managed nodes no source reports one for.
+        fleets: Which fleets to report on, and each one's own interval and
+            preset, as for ``mesh status``.
     """
 
     days: int = DEFAULT_DAYS
@@ -131,6 +134,7 @@ class HealthOptions:
     expected_interval: timedelta | None = None
     template_interval: timedelta | None = None
     template_preset: str | None = None
+    fleets: FleetScope = field(default_factory=FleetScope)
 
 
 @dataclass(frozen=True, slots=True)
@@ -556,11 +560,13 @@ def run_health(
     Raises:
         meshprovision.errors.MissingContactError: If fetching and
             ``MESHPROVISION_CONTACT`` is unset.
+        meshprovision.errors.SettingsError: If ``options.fleets`` names a
+            fleet that is not known.
         meshprovision.errors.DbError: If the database cannot be loaded.
     """
     records = load_records(settings.db_path)
     active = tuple(node_id for node_id, record in records.items() if not record.is_archived)
-    ids = options.node_ids or active
+    ids = options.fleets.reported(records, options.node_ids)
     fetch = options.fetch and bool(ids)
     store = HistoryStore(settings.require_cache_dir() / HISTORY_DIRNAME)
     before = client.stats.network_requests
@@ -574,6 +580,7 @@ def run_health(
         expected_interval=options.expected_interval,
         template_interval=options.template_interval,
         template_preset=options.template_preset,
+        fleets=options.fleets,
     )
     if fetch:
         status = run_status(settings, status_options, client=client)
