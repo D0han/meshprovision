@@ -1,4 +1,4 @@
-"""Meshtastic firmware version parsing.
+"""Meshtastic firmware version and build parsing.
 
 A leaf module (stdlib only) so that a pure module such as
 :mod:`meshprovision.provisioning.plan`, which must never import
@@ -16,12 +16,23 @@ from typing import Final
 __all__ = [
     "BARE_KEY_ROTATION_MIN_FIRMWARE",
     "KEY_DERIVED_ID_MIN_FIRMWARE",
+    "bootloader_version_text",
+    "build_env_text",
     "derives_node_id_from_key",
+    "is_fork_build",
     "may_keep_rest_of_bare_key_rotation",
     "parse_firmware_version",
 ]
 
 _FIRMWARE_VERSION_RE: Final[re.Pattern[str]] = re.compile(r"^\s*v?(\d+)\.(\d+)\.(\d+)")
+
+_FORK_BUILD_RE: Final[re.Pattern[str]] = re.compile(r"\s*v?[0-9]+\.[0-9]+\.[0-9]+\.[0-9]{10}\s*")
+"""``X.Y.Z.`` and the commit time as ``yyMMddHHmm``; upstream ends in a 7-digit hex hash."""
+
+_BUILD_ENV_RE: Final[re.Pattern[str]] = re.compile(r"[A-Za-z0-9][A-Za-z0-9._+-]{0,63}")
+
+_BOOTLOADER_VERSION_MAX: Final[int] = 0xFFFFFF
+"""The largest ``major << 16 | minor << 8 | patch`` of one byte each."""
 
 KEY_DERIVED_ID_MIN_FIRMWARE: Final[tuple[int, int, int]] = (2, 8, 0)
 """The first firmware that derives a node's id from its public key (``createNewIdentity``)."""
@@ -84,3 +95,51 @@ def may_keep_rest_of_bare_key_rotation(raw: str) -> bool:
     """
     parsed = parse_firmware_version(raw)
     return parsed is None or parsed >= BARE_KEY_ROTATION_MIN_FIRMWARE
+
+
+def is_fork_build(raw: str) -> bool:
+    """Tell whether a firmware version names a build of the nightly fork.
+
+    The fork's fourth part is ten digits (``"2.8.4.2612281054"``), and a
+    greater one is a newer build; upstream's is a short commit hash
+    (``"2.8.4.9634bd4"``).
+
+    Args:
+        raw: The raw firmware version string.
+
+    Returns:
+        ``True`` only for the fork's form.
+    """
+    return _FORK_BUILD_RE.fullmatch(raw) is not None
+
+
+def build_env_text(raw: object) -> str:
+    """Normalize a device-reported build name (``MyNodeInfo.pio_env``).
+
+    Args:
+        raw: The reported value, or ``None``.
+
+    Returns:
+        The PlatformIO environment name, or ``""`` when the device
+        reported none or text that cannot be one.
+    """
+    if not isinstance(raw, str):
+        return ""
+    name = raw.strip()
+    return name if _BUILD_ENV_RE.fullmatch(name) else ""
+
+
+def bootloader_version_text(packed: object) -> str:
+    """Render ``DeviceMetadata.bootloader_version`` as ``X.Y.Z``.
+
+    Args:
+        packed: The reported ``major << 16 | minor << 8 | patch``, or
+            ``None``.
+
+    Returns:
+        For example ``"2.6.3"`` for ``0x020603``, or ``""`` when the
+        device reported none (0) or a number that is no such version.
+    """
+    if not isinstance(packed, int) or not 0 < packed <= _BOOTLOADER_VERSION_MAX:
+        return ""
+    return f"{packed >> 16}.{packed >> 8 & 0xFF}.{packed & 0xFF}"
