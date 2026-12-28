@@ -2652,10 +2652,14 @@ damaged files left out.
 report: a JSON file with `command`, `parser` and `parts`. Node ids become
 `deadbe01` (the node that replied), `deadbe02` and so on, the same one
 everywhere, also where the decimal number or the last four digits stand. Names
-in the database, archived nodes included, and the names in a neighbour list
-become `N01`, `N02` and so on. **Read the result before you share it**: a name
-the database does not have, a place or a message stays. So does a name of only
-digits outside a neighbour list. `FILE` is created owner-only; an existing one
+in the database, archived nodes included, become `N01`, `N02` and so on. So
+does every word in a line with a node id, whether or not mesh knows the
+format, except numbers, also with a unit (`14.3`, `2d`): a neighbour's name
+goes, and so do words such as `snr`. Text of 40 or more characters that looks
+like a key (base64 or hex) becomes `[key]`. **Read the result before you share
+it**: in a line without an id, a name the database does not have stays, as
+does one of only digits; so may places, messages, and keys that are shorter or
+split up. `FILE` is created owner-only; an existing one
 is never replaced.
 
 The replies are in `dm/replies/` in the [cache

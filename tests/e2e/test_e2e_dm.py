@@ -311,6 +311,20 @@ def test_without_yes_nothing_is_recorded_but_the_reply_is_stored(
     assert len(list(_replies_dir(env).iterdir())) == 1
 
 
+def test_the_old_value_shown_before_recording_is_escaped(
+    mesh: Callable[..., Result], seed_db: Callable[..., Path]
+) -> None:
+    seed_db(nodes=[NodeRecord(node_id="deadbe01", firmware_version="1\u202e2\nwarning: forged")])
+
+    result = mesh("import", "deadbe01", "ver", "-", "--record", "-y", stdin=_reply("ver-1"))
+
+    assert result.exit_code == ExitCode.OK, result.stderr
+    assert "\\u202e" in result.stderr
+    assert "\u202e" not in result.stderr
+    assert "warning: forged" in result.stderr
+    assert not any(line.startswith("warning: forged") for line in result.stderr.splitlines())
+
+
 def test_a_declined_record_changes_nothing(
     runner: CliRunner, env: dict[str, str], database: Path, tmp_path: Path
 ) -> None:
@@ -509,12 +523,13 @@ def test_fixture_writes_a_private_file_without_ids_or_names(
         "version": 1,
         "command": "directs",
         "parser": "directs/1",
-        "parts": ["DIR 1/1 n=1\n!deadbe02 N01 14.3 4m\nfrom N02 (N03) !deadbe01 3735928323"],
+        "parts": ["DIR 1/1 n=1\n!deadbe02 N01 14.3 4m\nN02 N03 (N04) !deadbe01 3735928323"],
     }
     assert out.stat().st_mode & 0o777 == 0o600
     assert result.stdout == ""
     assert "    !deadbe02 N01 14.3 4m" in result.stderr.splitlines()
     assert "Read it before you share it" in result.stderr
+    assert "keys" in result.stderr
     assert reply_id not in out.read_text(encoding="utf-8")
     assert db_fingerprint(database) == before
 

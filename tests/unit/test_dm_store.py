@@ -117,6 +117,10 @@ def test_a_second_can_hold_only_so_many(store: ReplyStore, monkeypatch: pytest.M
     assert store.of_node(_NODE).replies == (first,)
 
 
+def test_the_limits_are_those_the_docs_state() -> None:
+    assert (MAX_REPLY_SIZE, MAX_REPLIES_PER_NODE, store_module.MAX_REPLIES) == (16384, 50, 1000)
+
+
 def test_the_oldest_replies_of_a_node_go_first(store: ReplyStore, clock: _Clock) -> None:
     other = store.add(_OTHER, DmCommand.VER, ["x"])
     added = []

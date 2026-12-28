@@ -4,14 +4,20 @@ For a copy that is to leave this computer, such as a test fixture. Every id
 becomes ``deadbeNN``, the same one everywhere, in whichever of its spellings
 it stands: ``!`` and eight hex digits, those digits alone, the decimal
 number, or the last four digits that firmware puts in a default name. Every
-name the caller knows becomes ``N01``, ``N02`` and so on, and so does the
-name in each neighbour line of ``!directs``, known or not.
+name the caller knows becomes ``N01``, ``N02`` and so on, and text that looks
+like a key becomes ``[key]``.
 
-A name nobody told us about stays, as does anything else a person wrote: the
-result must be read before it is shared. Too much may be replaced (a word
-that is also a node's name); that is the side to err on. Only a known name
-of nothing but ASCII digits, punctuation and spaces is left in running text,
-since replacing every ``8`` would destroy the numbers of a reply.
+A name nobody told us about is most likely to stand beside its node's id, in
+a line whose format may be new: that is what a fixture is made for. So in a
+line that holds an id, known format or not, every word is taken for a name,
+except numbers, also with a unit; and the first word after an id is one
+whatever it looks like. That loses words such as ``snr``: too much replaced
+is the side to err on.
+
+In a line without an id such a name stays, as does anything else a person
+wrote: the result must be read before it is shared. There a known name of
+nothing but ASCII digits, punctuation and spaces is left too, since
+replacing every ``8`` would destroy the numbers of a reply.
 
 Pure: the standard library, :mod:`meshprovision.nodeid` and
 :mod:`meshprovision.dm.parse` only.
@@ -32,7 +38,21 @@ _FIRST_ID: Final[int] = 0xDEADBE01
 
 _LINE_BREAKS_RE: Final[re.Pattern[str]] = re.compile(r"(\r\n|\n|\r)")
 
-_ID_RE: Final[re.Pattern[str]] = re.compile(r"(?<!\w)(?:0x)?([0-9a-fA-F]{8})(?!\w)")
+_BARE_ID: Final[str] = r"(?:0x)?[0-9a-fA-F]{8}(?![0-9A-Za-z])"
+"""An id without its ``!``: whole, or it is part of something longer."""
+
+_ID_RE: Final[re.Pattern[str]] = re.compile(rf"![0-9a-fA-F]{{8}}|(?<![0-9A-Za-z]){_BARE_ID}")
+
+_ID_LINE_RE: Final[re.Pattern[str]] = re.compile(rf"![0-9a-fA-F]{{8}}|(?<![0-9A-Za-z@]){_BARE_ID}")
+"""A line about a node. After an ``@`` stands a commit or an address, not an id."""
+
+_KEY: Final[str] = r"[A-Za-z0-9+/_-]{40,}={0,2}"
+"""Base64 or hex long enough to be a key: 32 bytes are 43 or 64 characters."""
+
+_WORD_RE: Final[re.Pattern[str]] = re.compile(r"[^\s,;|=:()\[\]]+")
+
+_QUANTITY_RE: Final[re.Pattern[str]] = re.compile(r"[+-]?[0-9.]+(?:dB|%|(?:[smhdw][0-9]*)+)")
+"""A number with a unit, such as ``4m``, ``1d2h`` or ``-7dB``."""
 
 _ONLY_DIGITS_AND_SIGNS_RE: Final[re.Pattern[str]] = re.compile(r"[ -@\[-`{-~]*")
 """ASCII text without a letter, the empty one included."""
@@ -54,7 +74,7 @@ def anonymise(
         The same parts, with the replacements.
     """
     aliases = _Aliases(node)
-    in_text = (NodeId.from_hex(digits) for part in parts for digits in _ID_RE.findall(part))
+    in_text = (NodeId.from_hex(found[-8:]) for part in parts for found in _ID_RE.findall(part))
     pattern = _pattern(names, ids := tuple(dict.fromkeys((node, *in_text, *known))))
     by_number = {str(item.num): item for item in ids}
     by_tail: dict[str, NodeId] = {}
@@ -63,18 +83,28 @@ def anonymise(
 
     def replace(match: re.Match[str]) -> str:
         text = match[0]
-        if match.lastgroup in ("marked", "digits"):
-            return aliases.id(NodeId.from_hex(text)).hex
+        if match.lastgroup == "key":
+            return "[key]"
+        if match.lastgroup in ("id", "bare"):
+            return text[:-8] + aliases.id(NodeId.from_hex(text[-8:])).hex
         if match.lastgroup == "name":
             return aliases.name(text)
         if match.lastgroup == "number":
             return str(aliases.id(by_number[text]).num)
         return aliases.id(by_tail[text.lower()]).hex[-4:]
 
+    def replace_words(line: str) -> str:
+        done = []
+        end, after_id = 0, False
+        for match in pattern.finditer(line):
+            done += [aliases.words(line[end : match.start()], after_id=after_id), replace(match)]
+            end, after_id = match.end(), match.lastgroup in ("id", "bare")
+        return "".join([*done, aliases.words(line[end:], after_id=after_id)])
+
     def replace_line(line: str) -> str:
         neighbor = NEIGHBOR_RE.fullmatch(line.strip(" \t"))
         if neighbor is None:
-            return pattern.sub(replace, line)
+            return replace_words(line) if _ID_LINE_RE.search(line) else pattern.sub(replace, line)
         digits, name, snr, age = neighbor.groups()
         return f"{aliases.id(NodeId.from_hex(digits)).display} {aliases.name(name)} {snr} {age}"
 
@@ -96,6 +126,22 @@ class _Aliases:
         """Return the name that stands for ``name``."""
         return self._names.setdefault(name, f"N{len(self._names) + 1:02d}")
 
+    def words(self, text: str, *, after_id: bool) -> str:
+        """Replace every word but the numbers; right after an id, the first one always."""
+        is_first = after_id
+
+        def replace(match: re.Match[str]) -> str:
+            nonlocal is_first
+            word = match[0]
+            is_number = _ONLY_DIGITS_AND_SIGNS_RE.fullmatch(word) or _QUANTITY_RE.fullmatch(word)
+            if is_number and match.start() == 0:
+                return word  # Joined to the id, such as a full stop.
+            is_name = is_first or not is_number
+            is_first = False
+            return self.name(word) if is_name else word
+
+        return _WORD_RE.sub(replace, text)
+
 
 def _pattern(names: Iterable[str], ids: Sequence[NodeId]) -> re.Pattern[str]:
     """Build the one pattern that finds everything to replace, in one pass.
@@ -110,9 +156,10 @@ def _pattern(names: Iterable[str], ids: Sequence[NodeId]) -> re.Pattern[str]:
     return re.compile(
         "|".join(
             [
-                r"(?<=!)(?P<marked>[0-9a-fA-F]{8})(?!\w)",
+                f"(?P<key>{_KEY})",
+                rf"(?P<id>(?!!{_KEY})![0-9a-fA-F]{{8}})",
                 *([f"(?P<name>{spelled})"] if spelled else []),
-                r"(?:(?<!\w)|(?<=\b0x))(?P<digits>[0-9a-fA-F]{8})(?!\w)",
+                rf"(?<![0-9A-Za-z])(?P<bare>{_BARE_ID})",
                 rf"(?<![\w.])(?P<number>{numbers})(?!\w)",
                 rf"(?<!\w)(?P<tail>(?i:{tails}))(?!\w)",
             ]

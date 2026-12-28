@@ -24,7 +24,7 @@ def _run(*parts: str, names: tuple[str, ...] = (), known: tuple[NodeId, ...] = (
 def test_an_id_gets_the_same_replacement_everywhere() -> None:
     assert _run("!4e5f6071 !0a1b2c3d", "!4E5F6071 then !99aabbcc") == [
         "!deadbe02 !deadbe01",
-        "!deadbe02 then !deadbe03",
+        "!deadbe02 N01 !deadbe03",
     ]
 
 
@@ -39,8 +39,8 @@ def test_an_id_already_of_that_form_is_not_mixed_up_with_another() -> None:
 @pytest.mark.parametrize(
     ("text", "expected"),
     [
-        ("node 4e5f6071.", "node deadbe02."),
-        ("node 0x4e5f6071", "node 0xdeadbe02"),
+        ("node 4e5f6071.", "N01 deadbe02."),
+        ("node 0x4e5f6071", "N01 0xdeadbe02"),
         (f"num {_OTHER.num}", f"num {0xDEADBE02}"),
         (f"num {_NODE.num}", f"num {0xDEADBE01}"),
         ("node 6071", "node be02"),
@@ -54,7 +54,7 @@ def test_the_other_spellings_of_an_id(text: str, expected: str) -> None:
 
 
 def test_the_short_form_of_an_id_that_only_the_text_names() -> None:
-    assert _run("6071 is !4e5f6071") == ["be02 is !deadbe02"]
+    assert _run("6071 is !4e5f6071") == ["be02 N01 !deadbe02"]
 
 
 def test_known_names_go_the_longest_first_and_consistently() -> None:
@@ -83,6 +83,61 @@ def test_a_firmware_version_is_not_taken_for_a_node_number() -> None:
 
 def test_an_indented_neighbor_line_is_one_too() -> None:
     assert _run("  !4e5f6071 ZOE 14.3 4m ") == ["!deadbe02 N01 14.3 4m"]
+
+
+@pytest.mark.parametrize(
+    ("line", "expected"),
+    [
+        ("!4e5f6071 ZOE 14.3 2d", "!deadbe02 N01 14.3 2d"),
+        ("!4e5f6071 ZOE 14.3 1w", "!deadbe02 N01 14.3 1w"),
+        ("!4e5f6071 ZOE 14.3 1d2h", "!deadbe02 N01 14.3 1d2h"),
+        ("!4e5f6071 ZOE 14 4m", "!deadbe02 N01 14 4m"),
+        ("!4E5F6071 ZOE 14.3 4m", "!deadbe02 N01 14.3 4m"),
+        ("4e5f6071 ZOE 14.3 4m", "deadbe02 N01 14.3 4m"),
+        ("!4e5f6071 ZOE -7dB 50%", "!deadbe02 N01 -7dB 50%"),
+        ("!4e5f6071 ZOE 14.3", "!deadbe02 N01 14.3"),
+        ("!4e5f6071 ZOE", "!deadbe02 N01"),
+        ("!4e5f6071ZOE 14.3 4m", "!deadbe02N01 14.3 4m"),
+        ("!4e5f6071 (ZOE) 14.3", "!deadbe02 (N01) 14.3"),
+        ("!4e5f6071,ZOE,14.3,2d", "!deadbe02,N01,14.3,2d"),
+        ("!4e5f6071 ZOE snr=14.3 age:2d", "!deadbe02 N01 N02=14.3 N03:2d"),
+        ("1. ZOE !4e5f6071 14.3 2d", "1. N01 !deadbe02 N02 2d"),
+        ("!4e5f6071 ZOE of the hill 14.3 2d", "!deadbe02 N01 N02 N03 N04 14.3 2d"),
+        ("4e5f6071 8 14.3 2d", "deadbe02 N01 14.3 2d"),
+        ("!4e5f6071. 8 14.3 2d", "!deadbe02. N01 14.3 2d"),
+        ("!4e5f6071 🦊 14.3 2d", "!deadbe02 N01 14.3 2d"),
+        ("!4e5f6071 4m 14.3 2d", "!deadbe02 N01 14.3 2d"),
+        ("!4e5f6071 8 14.3 2d", "!deadbe02 N01 14.3 2d"),
+        ("!4e5f6071 ZOE 3dom 2d", "!deadbe02 N01 N02 2d"),
+        ("!4e5f6071 ZOE | !0a1b2c3d ANNA", "!deadbe02 N01 | !deadbe01 N02"),
+    ],
+)
+def test_no_word_beside_an_id_survives_whatever_the_line_looks_like(
+    line: str, expected: str
+) -> None:
+    """A format the parser does not know is the main reason to make a fixture."""
+    assert _run(line) == [expected]
+
+
+def test_a_commit_or_an_address_is_no_node_id() -> None:
+    line = "FW 2.8.4.2612262108 @{} rak4631 at @0x000f4000"
+
+    assert _run(line.format("4e5f6071")) == [
+        "FW 2.8.4.2612262108 @deadbe02 rak4631 at @0xdeadbe03",
+    ]
+
+
+@pytest.mark.parametrize(
+    "key",
+    ["Ab+/" * 10 + "Abc=", "Ab-_" * 10 + "Abc", "4e5f6071" * 8, "AB" * 20],
+    ids=["base64", "url-safe", "hex", "40 characters"],
+)
+def test_text_that_looks_like_a_key_is_replaced(key: str) -> None:
+    assert _run(f"key {key}, !4e5f6071 {key}\n!{key}") == ["N01 [key], !deadbe02 [key]\n![key]"]
+
+
+def test_text_too_short_for_a_key_is_not() -> None:
+    assert _run("AB" * 19 + "A") == ["AB" * 19 + "A"]
 
 
 def test_a_name_is_text_not_a_pattern() -> None:

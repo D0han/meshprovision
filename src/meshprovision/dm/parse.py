@@ -100,17 +100,24 @@ class Recogniser:
 
 _LINE_BREAK_RE: Final[re.Pattern[str]] = re.compile(r"\r\n|\n|\r")
 
+_FORK_VERSION: Final[str] = r"[0-9]{1,3}\.[0-9]{1,3}\.[0-9]{1,3}\.[0-9]{10}"
+"""Bounded: the version is recorded, and code that reads it back turns it into numbers."""
+
 _BOOTLOADER_RE: Final[re.Pattern[str]] = re.compile(
     r"BL ([0-9]{1,3}\.[0-9]{1,3}\.[0-9]{1,3}) \(0x([0-9a-f]{6})\) @(0x[0-9a-f]{1,8})"
 )
 _SOFTDEVICE_RE: Final[re.Pattern[str]] = re.compile(
     r"SD FWID (0x[0-9a-f]{4}) v([0-9]{1,3}\.[0-9]{1,3}\.[0-9]{1,3})"
 )
-_FIRMWARE_RE: Final[re.Pattern[str]] = re.compile(r"FW (\S+) @([0-9a-f]{7,40}) (\S+)")
+_FIRMWARE_RE: Final[re.Pattern[str]] = re.compile(
+    rf"FW ({_FORK_VERSION}) @([0-9a-f]{{7,40}}) (\S+)"
+)
 _UPTIME_RE: Final[re.Pattern[str]] = re.compile(
     r"up ([0-9]{1,5})d ([01][0-9]|2[0-3])h([0-5][0-9])m, reset (\S.*)"
 )
-_OTA_RE: Final[re.Pattern[str]] = re.compile(r"OTA installed (\S+) ([0-9]{1,6})/([0-9]{1,6}) seed")
+_OTA_RE: Final[re.Pattern[str]] = re.compile(
+    rf"OTA installed ({_FORK_VERSION}) ([0-9]{{1,6}})/([0-9]{{1,6}}) seed"
+)
 _DUTY_RE: Final[re.Pattern[str]] = re.compile(r"!seed duty ([0-9]{1,3}\.[0-9])%")
 _PAGE_RE: Final[re.Pattern[str]] = re.compile(r"DIR ([0-9]{1,3})/([0-9]{1,3}) n=([0-9]{1,4})")
 NEIGHBOR_RE: Final[re.Pattern[str]] = re.compile(

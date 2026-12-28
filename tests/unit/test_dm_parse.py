@@ -137,6 +137,12 @@ def test_directs_without_neighbors_still_needs_every_page() -> None:
     assert parse_reply(DmCommand.DIRECTS, ["DIR 1/2 n=0"]).fields["complete"] is False
 
 
+def test_a_lone_carriage_return_ends_a_line() -> None:
+    parsed = parse_reply(DmCommand.OTA, ["!seed duty 2.0%\rhi"])
+
+    assert (parsed.fields, parsed.unparsed) == ({"seed_duty_percent": 2.0}, ("hi",))
+
+
 def test_spaces_around_a_line_do_not_matter() -> None:
     parsed = parse_reply(DmCommand.OTA, ["  !seed duty 2.0% \n\t \n hi\t"])
 
@@ -213,6 +219,8 @@ def test_a_neighbor_line_of_another_shape_stays_raw(line: str) -> None:
         "OTA installed 2.8.4.2612262108 278/277 seed",
         "OTA installed 2.8.4.2612262108 0/0 seed",
         "OTA installed 2.8.4 277/277 seed",
+        f"OTA installed {'9' * 5000}.8.4.2612262108 277/277 seed",
+        "OTA installed 2.8.1234.2612262108 277/277 seed",
         "a new line",
     ],
 )
@@ -242,6 +250,11 @@ def test_the_reset_reason_is_free_text(reason: str) -> None:
         f"FW 2.8.4 @b91ac37 {_BUILD}",
         f"FW 2.8.4.2613992108 @b91ac37 {_BUILD}",
         f"FW {_VERSION} b91ac37 {_BUILD}",
+        f"FW {'9' * 5000}.1.1.2612262108 @b91ac37 {_BUILD}",
+        f"FW 1234.8.4.2612262108 @b91ac37 {_BUILD}",
+        f"FW 2.1234.4.2612262108 @b91ac37 {_BUILD}",
+        f"FW 2.8.1234.2612262108 @b91ac37 {_BUILD}",
+        f"FW v{_VERSION} @b91ac37 {_BUILD}",
         f"FW {_VERSION} @b91ac37",
         f"FW {_VERSION} @b91ac37 -{_BUILD}",
         f"FW {_VERSION} @b91ac37 {'x' * 65}",

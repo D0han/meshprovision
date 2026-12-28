@@ -339,9 +339,10 @@ def dm_fixture(ctx: CliContext, *, reply_id: str, out: Path) -> None:
     """Write a copy of a stored reply without node ids and known names.
 
     ID is the one mesh dm show prints. Node ids become deadbe01, deadbe02
-    and so on; names in the database, and those in a neighbour list, become
-    N01, N02 and so on. Anything else stays, also a name the database does
-    not have, so read the result before you share it.
+    and so on; names in the database, and every word in a line with a node
+    id, become N01, N02 and so on; text that looks like a key becomes [key].
+    Anything else stays, also a name the database does not have, so read the
+    result before you share it.
 
     Args:
         ctx: The shared CLI context, injected by :data:`~meshprovision.
@@ -377,8 +378,9 @@ def dm_fixture(ctx: CliContext, *, reply_id: str, out: Path) -> None:
     ctx.success(f"Wrote {out}:")
     _print_parts(ctx, parts)
     ctx.warn(
-        "Read it before you share it: only ids and the names mesh knows were replaced. "
-        "Other names, places or messages may still be there."
+        "Read it before you share it: ids, the words beside them, the names mesh knows and "
+        "text that looks like a key were replaced. Other names, places, messages or keys "
+        "may still be there."
     )
     ctx.require_report_written()
 
