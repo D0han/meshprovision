@@ -31,14 +31,14 @@ from meshprovision.cli.dm_ask import (
     run_command,
     transmit_option,
 )
-from meshprovision.cli.dm_progress import ask_ota, estimate_json
+from meshprovision.cli.dm_progress import ask_ota, estimate_json, warn_of_future
 from meshprovision.cli.help_format import MeshCommand, examples
 from meshprovision.cli.next_steps import print_next
 from meshprovision.cli.transport import TransportOptions, transport_options
 from meshprovision.dm.estimate import estimate_text
 from meshprovision.dm.installs import is_installed
 from meshprovision.dm.parse import DmCommand, parse_reply
-from meshprovision.dm.progress import transfer_of
+from meshprovision.dm.progress import future_dated, transfer_of
 from meshprovision.dm.seed_lines import SeedState
 from meshprovision.dm.seeds import SEEDS_FILENAME, last_ota_reply, read_seeds, with_finishes
 from meshprovision.dm.store import REPLIES_DIRNAME, ReplyStore
@@ -272,13 +272,17 @@ def dm_seed_status(ctx: CliContext, *, json_output: bool) -> None:
             hint=f"Delete {cache_dir / SEEDS_FILENAME} if you know that none is.",
         )
     store = ReplyStore(cache_dir / REPLIES_DIRNAME)
+    ended, now = with_finishes(cache_dir, notes), time.time()
+    transfers = [transfer_of(cache_dir, note, now=now) for note in ended]
+    nodes = [label for note in ended for label in (note.node, note.target)]
+    warn_of_future(ctx, future_dated(cache_dir, nodes, now=now))
     rows = [
         (
             note,
             last_ota_reply(store, NodeId.from_hex(note.node.removeprefix("!"))),
-            transfer_of(cache_dir, note).sender,
+            transfer.sender,
         )
-        for note in with_finishes(cache_dir, notes)
+        for note, transfer in zip(ended, transfers, strict=True)
     ]
     if json_output:
         echo_json({"seeds": [_seed_json(*row) for row in rows]})

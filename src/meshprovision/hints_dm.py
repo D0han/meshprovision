@@ -14,7 +14,7 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import Final
 
-from meshprovision.dm.estimate import Estimate, ask_again_text, percent, speed_text
+from meshprovision.dm.estimate import USUAL_AIRTIME, Estimate, ask_again_text, percent, speed_text
 from meshprovision.dm.seed_lines import ActAnswer, SeedState
 from meshprovision.hints import GATEWAY, NODE, PACKAGE, Hint, Slot, mesh_line, named
 from meshprovision.lora_ota import LoraOta, lora_ota_support
@@ -56,9 +56,6 @@ DFU_REPORT: Final[str] = (
     "nodes. Seeed advises against Bluetooth updates: see docs/troubleshooting.md."
 )
 """How a package gets on the first node: what a user reported, no more."""
-
-_USUAL_AIRTIME: Final[float] = 2.0
-"""The share of the time, in percent, at which a node answers that it sends after ``!seed ID``."""
 
 _RUNNING: Final[tuple[str, ...]] = ("starting", "sending", "sent")
 _DAY: Final[int] = 24 * 3600
@@ -104,12 +101,12 @@ def airtime_text(fields: Mapping[str, object]) -> str:
     Returns:
         A sentence, ``""`` for the usual share and where the answer names none.
     """
-    share = float(str(fields.get("seed_airtime_percent", _USUAL_AIRTIME)))
-    if fields.get("seed_state") not in _RUNNING or share == _USUAL_AIRTIME:
+    share = float(str(fields.get("seed_airtime_percent", USUAL_AIRTIME)))
+    if fields.get("seed_state") not in _RUNNING or share == USUAL_AIRTIME:
         return ""
-    rest = "more" if share > _USUAL_AIRTIME else "less"
+    rest = "more" if share > USUAL_AIRTIME else "less"
     return (
-        f"It sends at {share:g} % airtime, not the usual {_USUAL_AIRTIME:g} %, so it takes {rest} "
+        f"It sends at {share:g} % airtime, not the usual {USUAL_AIRTIME:g} %, so it takes {rest} "
         "of the shared channel."
     )
 
@@ -548,7 +545,7 @@ def after_seed_status(
     hints = [_progress_hint(node) for node, _ in active[:1]]
     hints += [
         Hint(f"Ask how far {node} is with {target}:", route.plans("ask", node, "ota"))
-        for node, target in active[:1]
+        for node, target in (() if busy or finished else active[:1])  # at most three in all
     ]
     hints += [Hint("To end it:", route.plans("seed-stop", node)) for node, _ in active[:1]]
     hints += [

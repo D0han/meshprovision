@@ -173,3 +173,4 @@ def test_the_rate_comes_from_the_stored_answers_and_the_age_from_the_newest(
     assert state.sending.per_hour == pytest.approx(10.0, abs=0.1)
     assert state.age == pytest.approx(3600, abs=5)
     assert not state.can_install
+    assert dm_next.ota_state(tmp_path, _NODE, fields, told_at=now + 200).age == 0.0

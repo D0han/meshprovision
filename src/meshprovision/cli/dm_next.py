@@ -27,6 +27,7 @@ from meshprovision.dm.parse import SEED_RESULT_PARSER, DmCommand, device_facts, 
 from meshprovision.dm.progress import node_progress
 from meshprovision.dm.seed_lines import SeedState, seed_results
 from meshprovision.dm.seeds import read_seeds
+from meshprovision.dm.store import until
 from meshprovision.hints_dm import (
     LATER,
     SOON,
@@ -111,13 +112,13 @@ def ota_state(
     told = now if told_at is None else told_at
     label, target = node.display, str(fields.get("seed_target", ""))
     findings = install_findings(label, label, install_facts(cache_dir, node), now)
-    known = node_progress(cache_dir, node)
+    known = node_progress(cache_dir, node, now=now)
     return OtaState(
         fields=fields,
         can_install=not any(isinstance(finding.code, DmRefusalCode) for finding in findings),
         sending=None if known.sends is None else known.sends.estimate,
         receiving=None if known.holds is None else known.holds.estimate,
-        age=now - told,
+        age=max(0.0, now - told),
         target_is_gateway=gateway is not None and target == gateway.hex,
         receiver_installed=bool(target)
         and is_installed(
@@ -329,10 +330,11 @@ def next_after_show(
         replies: Its answers, the oldest first.
     """
     parsed = [parse_reply(reply.command, reply.parts) for reply in replies]
+    dated = until(replies, time.time())
     ota = [
         (reply.stored_at.timestamp(), p.fields)
         for reply, p in zip(replies, parsed, strict=True)
-        if (p.parser or "").startswith(f"{DmCommand.OTA}/")
+        if reply in dated and (p.parser or "").startswith(f"{DmCommand.OTA}/")
     ]
     unread = replies[-1].id if replies and parsed[-1].parser is None else ""
     state = ota_state(cache_dir, node, ota[-1][1], told_at=ota[-1][0]) if ota else None

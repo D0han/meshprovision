@@ -35,7 +35,7 @@ if TYPE_CHECKING:
     from meshprovision.dm.progress import Holding, Progress, Sending, Transfer
     from meshprovision.nodeid import NodeId
 
-__all__ = ["ask_ota", "dm_progress", "estimate_json"]
+__all__ = ["ask_ota", "dm_progress", "estimate_json", "warn_of_future"]
 
 _TIME: Final[str] = "%Y-%m-%d %H:%M:%S"
 
@@ -64,12 +64,14 @@ def dm_progress(ctx: CliContext, *, node_id: NodeId, json_output: bool) -> None:
         json_output: Whether to emit JSON, from ``--json``.
     """
     cache_dir = ctx.trusted_cache_dir(create=False)
-    known, now = node_progress(cache_dir, node_id), time.time()
+    now = time.time()
+    known = node_progress(cache_dir, node_id, now=now)
     if known.unusable:
         ctx.warn(
             f"{known.unusable} stored reply file(s) of {node_id.display} cannot be read "
             "and do not count."
         )
+    warn_of_future(ctx, known.future)
     if not known.notes_readable:
         ctx.warn(
             f"The notes of transfers ({cache_dir / SEEDS_FILENAME}) cannot be read, so the other "
@@ -83,6 +85,20 @@ def dm_progress(ctx: CliContext, *, node_id: NodeId, json_output: bool) -> None:
         _print_transfer(ctx, known.transfer, now, shown=node_id.display)
     ctx.require_report_written()
     next_after_progress(ctx, cache_dir, known)
+
+
+def warn_of_future(ctx: CliContext, count: int) -> None:
+    """Tell of answers left out because of their date, if there are any.
+
+    Args:
+        ctx: The shared CLI context.
+        count: How many.
+    """
+    if count:
+        ctx.warn(
+            f"{count} stored reply file(s) are dated in the future (was the clock wrong once?) "
+            "and do not count."
+        )
 
 
 def ask_ota(node: str) -> str:
@@ -188,6 +204,7 @@ def estimate_json(found: Estimate | None) -> dict[str, object] | None:
         "span_seconds": round(found.span_seconds),
         "widest_gap_seconds": round(found.widest_gap_seconds),
         "still_seconds": round(found.still_seconds),
+        "new_parts": found.new_parts,
         "cut_off_by": None if found.cut_off_by is None else found.cut_off_by.value,
     }
 
@@ -245,4 +262,5 @@ def _progress_json(known: Progress, now: float) -> dict[str, object]:
         "transfer": transfer,
         "newest_unread": known.has_unread,
         "unusable": known.unusable,
+        "future_dated": known.future,
     }

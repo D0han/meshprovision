@@ -39,6 +39,7 @@ __all__ = [
     "NodeReplies",
     "ReplyStore",
     "StoredReply",
+    "until",
 ]
 
 REPLIES_DIRNAME: Final[str] = "dm/replies"
@@ -58,6 +59,9 @@ MAX_REPLIES: Final[int] = 1000
 
 _MAX_FILE_BYTES: Final[int] = 16 * MAX_REPLY_SIZE
 """The largest file read: JSON writes a character in at most 12 bytes."""
+
+CLOCK_SLACK_SECONDS: Final[int] = 5 * 60
+"""How far a stored time may lie ahead before the clock must have been wrong once."""
 
 _MAX_SAME_SECOND: Final[int] = 999
 _STAMP_FORMAT: Final[str] = "%Y%m%dT%H%M%SZ"
@@ -98,6 +102,17 @@ class NodeReplies:
 
     replies: tuple[StoredReply, ...]
     unusable: int
+
+
+def until(replies: Sequence[StoredReply], now: float) -> tuple[StoredReply, ...]:
+    """Leave out the replies dated in the future: when they came is not known.
+
+    Args:
+        replies: The replies.
+        now: The time, in Unix seconds.
+    """
+    latest = now + CLOCK_SLACK_SECONDS
+    return tuple(reply for reply in replies if reply.stored_at.timestamp() <= latest)
 
 
 def _utc_now() -> datetime:

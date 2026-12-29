@@ -22,8 +22,11 @@ from meshprovision.dm.ask import (
 )
 from meshprovision.dm.estimate import (
     GAP_SECONDS,
+    MIN_PARTS,
+    MIN_SPAN_SECONDS,
     MIN_WAIT_SECONDS,
     STALL_SECONDS,
+    USUAL_AIRTIME,
     Basis,
     Break,
     Sample,
@@ -31,6 +34,7 @@ from meshprovision.dm.estimate import (
 )
 from meshprovision.dm.listen import IgnoreReason
 from meshprovision.dm.parse import DmCommand
+from meshprovision.dm.store import CLOCK_SLACK_SECONDS
 from meshprovision.lora_regions import REGION_BANDS
 from meshprovision.provisioning.plan import PlanWarningCode
 from meshprovision.remote import render
@@ -339,6 +343,9 @@ def test_the_limits_of_the_estimate_and_its_codes_are_documented() -> None:
     assert f"more than {GAP_SECONDS // 3600} h apart" in text
     assert f"for {STALL_SECONDS // 60} minutes or more" in text
     assert f"at least {MIN_WAIT_SECONDS // 60} minutes" in text
+    assert f"{MIN_SPAN_SECONDS // 60} minutes or more apart, with at least {MIN_PARTS} new" in text
+    assert f"a share of airtime under {USUAL_AIRTIME:g} %" in text
+    assert f"more than {CLOCK_SLACK_SECONDS // 60} minutes in the future" in text
 
 
 def test_every_dm_ask_code_has_a_row_in_report_order() -> None:

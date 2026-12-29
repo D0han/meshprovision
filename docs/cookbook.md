@@ -523,7 +523,7 @@ mesh dm ask deadbe01 ota --gateway deadbe0a --host 192.0.2.10 --transmit
     seed !deadbe02 sending 3/277
 ...
 Next:
-  - deadbe01 has sent 3 of 277 parts (1 %). Ask again in about 1 h:
+  - deadbe01 has sent 3 of 277 parts (1 %), not enough yet for a time left. Ask again in about 1 h:
       mesh dm ask deadbe01 ota --gateway deadbe0a --host 192.0.2.10 --transmit
 ```
 
@@ -563,7 +563,7 @@ mesh dm progress deadbe01
 Transfer !deadbe01 -> !deadbe02, asked for 2026-12-29 13:45:00 UTC; not known to be over:
   sender !deadbe01: 48 of 277 parts (17 %) confirmed, stored 2026-12-29 19:00:00 UTC, 1 min ago
   receiver !deadbe02: 49 of 277 parts (17 %) there, stored 2026-12-29 19:00:36 UTC, 1 min ago
-    No estimate: a rate needs a second answer. Ask again in about 1 h: `mesh dm ask deadbe02 ota --gateway GW --transmit`.
+    No estimate: a rate needs two answers that count parts, and there is one. Ask again in about 1 h: `mesh dm ask deadbe02 ota --gateway GW --transmit`.
 ```
 
 The time left is a guess from the parts so far: [what it leaves

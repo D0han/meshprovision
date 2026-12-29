@@ -3255,35 +3255,46 @@ node and changes nothing. It shows
 A transfer started from the phone app has no note: then only NODE's own side is shown. The
 [recipe](cookbook.md#3-watching-a-transfer) has the output.
 
-**The estimate** needs two answers of the same node to `ota`. It is the parts gained between the
-first and the newest answer that count, divided by the time between them, so:
+**The estimate** needs two answers of the same node to `ota`, 10 minutes or more apart, with at
+least 5 new parts between them; until then it says that it is not enough yet. It is the parts
+gained between the first and the newest answer that count, divided by the time between them, so:
 
 - It counts from the newest answer, whose age it states. What happened since, mesh does not know.
-- Answers from before the transfer was noted, before a stop, before the count went down, or about
-  another image, receiver or number of parts do not count. When some were left out, it says so.
-- When two answers are more than 6 h apart it says so: a pause between them would not show.
+- Answers from before the transfer was noted, before a stop, before the count went down, about
+  another image, receiver or number of parts, or from when the node sent at another share of
+  airtime do not count. When some were left out, it says so.
+- `starting` and a count of 0 are no base for a rate. A receiver keeps its parts between two
+  transfers, and the sender only learns how many while it starts, so that jump is no speed.
+- When two answers are more than 6 h apart it says so: a pause, or a stop and a new start from
+  the phone app at the same share of airtime, would not show between them.
 - Without a new part for 30 minutes or more before the newest answer it gives no time and says
-  that the transfer may have stalled. After less than that it says that it cannot tell.
+  that the transfer may have stalled. A slower transfer gets longer: at a share of airtime under
+  2 % that much more (2 h at 0.5 %), and at least three times what a part took before. After less
+  than that it says that it cannot tell.
 - The time of an answer is when mesh stored it. For one pasted with `mesh dm import` that is
-  later than the node sent it, so import it at once. Answers stored within a minute give no rate.
+  later than the node sent it, so import it at once.
+- An answer dated more than 5 minutes in the future does not count, and a warning tells how many.
+  The clock was wrong when it was stored.
 - `mesh dm seed` answered with `ALREADY` renews the note, so the estimate starts anew.
 
 **When to ask again.** It suggests about a tenth of the whole transfer, or what is left if that is
-shorter, but at least 15 minutes and at most 6 h, and an hour while no rate is known. Every
+shorter, but at least 15 minutes and at most 6 h, and an hour while no rate is known (longer at a share of airtime under 2 %). Every
 question costs airtime. mesh refuses one within 60 s of the last command to the same node.
 
 **JSON.** `--json` prints `node_id`, `holds`, `sends`, `transfer`, `newest_unread` (whether the
-newest answer to `!ota` is of a form mesh cannot read) and `unusable` (damaged files left out).
+newest answer to `!ota` is of a form mesh cannot read), `unusable` (damaged files left out) and `future_dated` (replies of the nodes
+shown, left out for their date).
 
 | Key | Holds |
 |---|---|
 | `holds` | `null` without an answer, else `stored_at`, `age_seconds`, `state`, `version`, `done`, `total`, `percent`, `estimate` |
 | `sends` | The same with `target_id` and `airtime_percent` (`null` when the node names none); `null` when it last named no transfer |
 | `transfer` | `null` without a note, else `node_id`, `target_id`, `asked_at`, `finished_at`, `state` (in which it ended), `sender` (as `sends`), `receiver` (as `holds`), each `null` when nothing was stored since, and `receiver_holds_other_image` |
-| `estimate` | `basis`, `samples` (the answers it rests on), `parts_per_hour`, `seconds_left` (from the newest answer on), `ask_again_seconds` (the same), `span_seconds`, `widest_gap_seconds`, `still_seconds` (without a new part), `cut_off_by` (`restart`, `other_image` or `null`) |
+| `estimate` | `basis`, `samples` (the answers it rests on), `parts_per_hour`, `seconds_left` (from the newest answer on), `ask_again_seconds` (the same), `span_seconds`, `widest_gap_seconds`, `still_seconds` (without a new part), `new_parts` (gained between the first and the newest), `cut_off_by` (`restart`, `other_image`, `other_airtime` or `null`) |
 
-`basis` is `rate`, or why there is none: `one_sample`, `too_close`, `no_progress`, `stalled`,
-`all_parts` (the check follows) or `not_running`.
+`basis` is `rate`, or why there is none: `one_sample`, `no_count` (the newest answer
+has none to go by), `too_close`, `too_few_parts`, `no_progress`, `stalled`, `all_parts` (the check
+follows) or `not_running`.
 
 The exit code is `0`, also when nothing is known. Notes that cannot be read are a warning here.
 

@@ -137,7 +137,7 @@ Part of the meshprovision docs — see the [README](../README.md).
 - `mesh dm progress` shows no estimate? It needs two answers of the same node to `ota` about the
   same transfer, some time apart, and says what is missing. Ask once, wait as long as it
   suggests, and ask again: `mesh dm ask NODE ota --gateway GW --transmit`. After a stop, a
-  restart or another image it starts anew. See [Following a
+  restart, another image or another share of airtime it starts anew. See [Following a
   transfer](commands.md#following-a-transfer).
 
 - A node gone `offline` right after a firmware 2.8 upgrade, its metrics

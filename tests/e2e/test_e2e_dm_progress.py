@@ -139,7 +139,7 @@ def test_both_ends_of_a_running_transfer(
         "30 min ago\n"
         "  receiver !deadbe02: 101 of 277 parts (36 %) there, stored 2026-12-29 13:00:00 "
         "UTC, 1 h ago\n"
-        "    No estimate: a rate needs a second answer. Ask again: "
+        "    No estimate: a rate needs two answers that count parts, and there is one. Ask again: "
         "`mesh dm ask deadbe02 ota --gateway GW --transmit`.\n"
         "Next:\n"
         "  - deadbe01 has sent 104 of 277 parts (37 %), about 17 h more at 10 parts per hour (from "
@@ -157,7 +157,7 @@ def test_the_json_document_has_the_same_facts_and_a_fixed_shape(
     runner: CliRunner, env: dict[str, str], cache: Path, answer: Answer
 ) -> None:
     _note(cache, 5)
-    answer("deadbe01", 4, _sends(4))
+    answer("deadbe01", 4, _sends(4, more=" zigzag 12% x3 loud"))
     answer("deadbe01", 0, _sends(44, more=" zigzag 12% x3 loud"))
 
     estimate = {
@@ -169,6 +169,7 @@ def test_the_json_document_has_the_same_facts_and_a_fixed_shape(
         "span_seconds": 14400,
         "widest_gap_seconds": 14400,
         "still_seconds": 0,
+        "new_parts": 40,
         "cut_off_by": None,
     }
     stored = {"stored_at": "2026-12-29T14:00:00+00:00", "age_seconds": 0}
@@ -185,7 +186,7 @@ def test_the_json_document_has_the_same_facts_and_a_fixed_shape(
     }
     nothing = {**estimate, "basis": "not_running", "samples": 1}
     nothing |= {"parts_per_hour": None, "seconds_left": None, "ask_again_seconds": 3600}
-    nothing |= {"span_seconds": 0, "widest_gap_seconds": 0}
+    nothing |= {"span_seconds": 0, "widest_gap_seconds": 0, "new_parts": 0}
     assert _json(runner, env) == {
         "node_id": "deadbe01",
         "holds": {
@@ -210,6 +211,7 @@ def test_the_json_document_has_the_same_facts_and_a_fixed_shape(
         },
         "newest_unread": False,
         "unusable": 0,
+        "future_dated": 0,
     }
 
 
@@ -241,16 +243,18 @@ def test_answers_from_before_the_transfer_do_not_count(
     runner: CliRunner, env: dict[str, str], cache: Path, answer: Answer
 ) -> None:
     """It was stopped and started again; the count went on from where it was."""
-    answer("deadbe01", 9, _sends(4))
+    answer("deadbe01", 10, _sends(3))
+    answer("deadbe01", 9, _sends(14))
     answer("deadbe02", 9, _receives(4))
     _note(cache, 3)
-    before = _json(runner, env)["transfer"]
+    before, older = _json(runner, env)["transfer"], _estimate(runner, env)
     answer("deadbe01", 2, _sends(44))
     answer("deadbe01", 1, _sends(54))
 
     after = _json(runner, env)
 
     assert (before["sender"], before["receiver"]) == (None, None)
+    assert older["samples"] == 1  # a rate from before the new start would be of another transfer
     assert after["sends"]["estimate"]["samples"] == 2
     assert after["sends"]["estimate"]["parts_per_hour"] == 10.0
 
@@ -301,6 +305,173 @@ def test_a_result_the_node_wrote_by_itself_is_newer_than_its_last_answer(
     assert f"sends to !deadbe02: {state}, 277 of 277 parts (100 %), stored" in result.stderr
     assert "No estimate" not in result.stderr
     assert next_commands(result.stderr)[0] == command
+
+
+def _estimate(runner: CliRunner, env: dict[str, str], node: str = "deadbe01") -> dict[str, Any]:
+    document = _json(runner, env, node)
+    found = document["sends" if node == "deadbe01" else "holds"]["estimate"]
+    assert isinstance(found, dict)
+    return found
+
+
+@pytest.mark.usefixtures("still")
+def test_the_parts_a_receiver_kept_are_no_speed(
+    runner: CliRunner, env: dict[str, str], cache: Path, answer: Answer
+) -> None:
+    """The sender learns them only while it starts."""
+    _note(cache, 5)
+    answer("deadbe01", 4, _sends(0, "starting"))
+    first = _estimate(runner, env)
+    answer("deadbe01", 3, _sends(200))
+    jumped = _estimate(runner, env)
+    answer("deadbe01", 2, _sends(210))
+    after = _estimate(runner, env)
+
+    assert (first["basis"], jumped["basis"]) == ("no_count", "one_sample")
+    assert (after["basis"], after["samples"], after["parts_per_hour"]) == ("rate", 2, 10.0)
+    assert after["cut_off_by"] is None
+
+
+@pytest.mark.usefixtures("still")
+def test_another_share_of_airtime_starts_both_ends_anew(
+    runner: CliRunner, env: dict[str, str], cache: Path, answer: Answer
+) -> None:
+    """Only the sender names the share, so its answers have to cut off those of the receiver."""
+    slow = " zigzag 0.5% x3 loud"
+    _note(cache, 20)
+    for hours_ago, done in ((19, 10), (10, 100)):
+        answer("deadbe01", hours_ago, _sends(done))
+        answer("deadbe02", hours_ago, _receives(done))
+    answer("deadbe01", 1, _sends(102, more=slow))
+    answer("deadbe02", 0.9, _receives(102))
+
+    sender, receiver = _estimate(runner, env), _estimate(runner, env, "deadbe02")
+
+    assert (sender["basis"], sender["cut_off_by"]) == ("one_sample", "other_airtime")
+    assert (receiver["basis"], receiver["cut_off_by"]) == ("one_sample", "other_airtime")
+    assert receiver["ask_again_seconds"] == 4 * 3600
+    assert "another share of airtime then" in _show(runner, env).stderr
+
+
+@pytest.mark.usefixtures("still")
+def test_a_count_named_while_the_sender_starts_is_no_base(
+    runner: CliRunner, env: dict[str, str], answer: Answer
+) -> None:
+    answer("deadbe01", 2, _sends(5, "starting"))
+    answer("deadbe01", 1, _sends(200))
+
+    assert _estimate(runner, env)["basis"] == "one_sample"
+
+
+@pytest.mark.usefixtures("still")
+def test_the_share_alone_starts_the_row_anew(
+    runner: CliRunner, env: dict[str, str], answer: Answer
+) -> None:
+    answer("deadbe01", 9, _sends(5))
+    answer("deadbe01", 1, _sends(100, more=" zigzag 0.5% loud"))
+
+    assert _estimate(runner, env)["cut_off_by"] == "other_airtime"
+
+
+@pytest.mark.usefixtures("still")
+def test_a_receiver_first_asked_after_the_change_has_nothing_left_out(
+    runner: CliRunner, env: dict[str, str], cache: Path, answer: Answer
+) -> None:
+    _note(cache, 20)
+    answer("deadbe01", 19, _sends(10))
+    answer("deadbe01", 1, _sends(102, more=" zigzag 0.5% loud"))
+    answer("deadbe02", 0.9, _receives(102))
+
+    assert _estimate(runner, env, "deadbe02")["cut_off_by"] is None
+
+
+@pytest.mark.usefixtures("still")
+def test_what_the_sender_does_for_another_node_leaves_the_receiver_alone(
+    runner: CliRunner, env: dict[str, str], cache: Path, answer: Answer
+) -> None:
+    _note(cache, 20)
+    for hours_ago, more in ((19, ""), (1, " zigzag 0.5% loud")):
+        answer("deadbe01", hours_ago, _sends(50, more=more).replace("deadbe02", "deadbe03"))
+    answer("deadbe02", 10.9, _receives(10))
+    answer("deadbe02", 0.9, _receives(110))
+
+    document = _json(runner, env, "deadbe02")
+
+    for holding in (document["holds"], document["transfer"]["receiver"]):
+        assert holding["estimate"]["basis"] == "rate"
+        assert holding["estimate"]["parts_per_hour"] == 10.0
+
+
+@pytest.mark.usefixtures("still")
+def test_the_next_step_after_show_goes_by_no_answer_from_the_future(
+    runner: CliRunner, env: dict[str, str], answer: Answer
+) -> None:
+    answer("deadbe01", 1, _sends(44))
+    answer("deadbe01", -48, _sends(200))
+
+    result = invoke(runner, ["dm", "show", "deadbe01"], env)
+
+    assert "sent 44 of 277" in next_block(result.stderr)
+
+
+@pytest.mark.usefixtures("still")
+def test_a_repeat_count_and_a_share_not_named_are_the_usual_ones(
+    runner: CliRunner, env: dict[str, str], answer: Answer
+) -> None:
+    answer("deadbe01", 3, _sends(4))
+    answer("deadbe01", 2, _sends(14, more=" zigzag 2% x1 loud"))
+    same = _estimate(runner, env)
+    answer("deadbe01", 1, _sends(24, more=" zigzag 2% x3 loud"))
+
+    assert (same["basis"], same["samples"]) == ("rate", 2)
+    assert _estimate(runner, env)["cut_off_by"] == "other_airtime"
+
+
+@pytest.mark.usefixtures("still")
+def test_answers_dated_in_the_future_do_not_count_and_are_told(
+    runner: CliRunner, env: dict[str, str], cache: Path, answer: Answer
+) -> None:
+    _note(cache, 5)
+    answer("deadbe01", 4, _sends(4))
+    answer("deadbe01", 0, _sends(44))
+    answer("deadbe01", -48, _sends(200))
+    answer("deadbe02", -48, _receives(200))
+
+    shown, document = _show(runner, env), _json(runner, env)
+    ended = SeedNote("!deadbe01", "!deadbe02", 1e9, _OLD, finished_at=1.1e9, state="verified")
+    noted = SeedNote("!deadbe01", "!deadbe02", _NOW.timestamp() - 5 * 3600, _VERSION)
+    assert write_seeds(cache, (ended, noted))
+    status = invoke(runner, ["dm", "seed-status"], env)
+
+    assert document["sends"]["done"] == 44
+    assert document["transfer"]["receiver"] is None
+    assert document["future_dated"] == 2
+    for result in (shown, status):
+        said = " ".join(result.stderr.split())
+        assert said.count("2 stored reply file(s) are dated in the future") == 1
+        assert "44 of 277" in said or "10 parts per hour" in said
+
+
+@pytest.mark.usefixtures("still")
+def test_a_clock_a_little_ahead_does_no_harm(
+    runner: CliRunner, env: dict[str, str], answer: Answer
+) -> None:
+    answer("deadbe01", -4 / 60, _sends(44))
+
+    document = _json(runner, env)
+
+    assert (document["sends"]["age_seconds"], document["future_dated"]) == (0, 0)
+
+
+@pytest.mark.usefixtures("still")
+def test_a_result_beside_an_answer_that_names_no_transfer_counts(
+    runner: CliRunner, env: dict[str, str], answer: Answer
+) -> None:
+    text = f"OTA installed {_VERSION} 277/277 seed\n!seed duty 2.0%"
+    answer("deadbe01", 1, f"{text}\nOTA seed !deadbe02 verified 277/277")
+    assert _json(runner, env)["sends"]["state"] == "verified"
+    answer("deadbe01", 0.5, text)
+    assert _json(runner, env)["sends"] is None
 
 
 @pytest.mark.usefixtures("still")

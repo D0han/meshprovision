@@ -8,21 +8,29 @@ rates are worked out in :mod:`meshprovision.dm.estimate`.
 from __future__ import annotations
 
 import dataclasses
-from collections.abc import Mapping, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Final
 
 from meshprovision.dm.answers import act_answer
-from meshprovision.dm.estimate import Estimate, Sample, estimate
+from meshprovision.dm.estimate import USUAL_AIRTIME, Estimate, Sample, estimate
 from meshprovision.dm.parse import DmCommand, parse_reply
 from meshprovision.dm.seed_lines import ENDED_STATES, ActAnswer, SeedState, seed_results
 from meshprovision.dm.seeds import read_seeds, with_finishes
-from meshprovision.dm.store import REPLIES_DIRNAME, ReplyStore, StoredReply
+from meshprovision.dm.store import REPLIES_DIRNAME, ReplyStore, StoredReply, until
 from meshprovision.nodeid import NodeId
 from meshprovision.remote.plan_types import SeedNote
 
-__all__ = ["Holding", "Progress", "Sending", "Transfer", "node_progress", "transfer_of"]
+__all__ = [
+    "Holding",
+    "Progress",
+    "Sending",
+    "Transfer",
+    "future_dated",
+    "node_progress",
+    "transfer_of",
+]
 
 _OTA_PARSER_PREFIX: Final[str] = f"{DmCommand.OTA}/"
 _STOPPED: Final[frozenset[ActAnswer]] = frozenset({ActAnswer.OK, ActAnswer.NONE_RUNNING})
@@ -107,6 +115,7 @@ class Progress:
         has_unread: Whether its newest answer to ``!ota`` is of a form mesh cannot read.
         notes_readable: Whether the notes could be read.
         unusable: How many stored files of the node could not be read.
+        future: How many answers shown here are dated in the future; they do not count.
     """
 
     node: NodeId
@@ -116,6 +125,7 @@ class Progress:
     has_unread: bool = False
     notes_readable: bool = True
     unusable: int = 0
+    future: int = 0
 
 
 def _number(fields: Mapping[str, object], name: str) -> int:
@@ -149,9 +159,10 @@ def _sendings(replies: Sequence[StoredReply]) -> list[tuple[float, Sending | Non
     for reply in replies:
         at = reply.stored_at.timestamp()
         fields = _ota_fields(reply)
-        if fields is not None:
-            found.append((at, _sending(at, fields)))
-        elif results := seed_results(reply.parts):
+        named = None if fields is None else _sending(at, fields)
+        if named is not None:
+            found.append((at, named))
+        elif results := seed_results(reply.parts):  # also beside an answer that names none
             last = results[-1]
             said = {
                 "seed_target": last.target.removeprefix("!"),
@@ -160,8 +171,9 @@ def _sendings(replies: Sequence[StoredReply]) -> list[tuple[float, Sending | Non
                 "seed_total": last.total,
             }
             found.append((at, _sending(at, said, is_result=True)))
-        elif reply.command is DmCommand.SEED_STOP and (
-            act_answer(reply.command, reply.parts) in _STOPPED
+        elif fields is not None or (
+            reply.command is DmCommand.SEED_STOP
+            and (act_answer(reply.command, reply.parts) in _STOPPED)
         ):
             found.append((at, None))
     return found
@@ -187,19 +199,39 @@ def _send_sample(at: float, sending: Sending | None) -> Sample:
         return Sample(at)
     is_running = not sending.is_result and sending.state not in ENDED_STATES
     key = f"{sending.target} {sending.version}"
-    return Sample(at, sending.done, sending.total, key, is_running)
+    return Sample(
+        at,
+        sending.done,
+        sending.total,
+        key,
+        is_running,
+        counted=sending.state == SeedState.SENDING,
+        airtime=_airtime(sending),
+        repeat=int(str(sending.fields.get("seed_repeat", 1))),
+    )
 
 
-def _hold_sample(holding: Holding) -> Sample:
+def _airtime(sending: Sending | None) -> float:
+    share = USUAL_AIRTIME if sending is None else sending.fields.get("seed_airtime_percent")
+    return USUAL_AIRTIME if share is None else float(str(share))
+
+
+def _hold_sample(holding: Holding, airtime: float) -> Sample:
     is_partial = holding.state == "ready" and holding.done < holding.total
     is_running = holding.state == "rx" or is_partial
-    return Sample(holding.at, holding.done, holding.total, holding.version, is_running)
+    return Sample(
+        holding.at,
+        holding.done,
+        holding.total,
+        holding.version,
+        is_running,
+        airtime=airtime,
+    )
 
 
 def _counted(samples: Sequence[Sample], start: float) -> Estimate | None:
-    """Estimate from the answers after ``start``, unless the newest is from before it."""
-    is_later = bool(samples) and samples[-1].at > start
-    return estimate([sample for sample in samples if sample.at > start or not is_later])
+    """Estimate from the answers after ``start``, from the newest alone if all are before it."""
+    return estimate([sample for sample in samples if sample.at > start] or samples[-1:])
 
 
 def _last_sending(replies: Sequence[StoredReply], note: SeedNote | None) -> Sending | None:
@@ -213,11 +245,29 @@ def _last_sending(replies: Sequence[StoredReply], note: SeedNote | None) -> Send
     return dataclasses.replace(last, estimate=_counted(samples, start))
 
 
-def _last_holding(replies: Sequence[StoredReply], start: float) -> Holding | None:
+def _last_holding(
+    replies: Sequence[StoredReply], start: float = 0.0, sender: Sending | None = None
+) -> Holding | None:
+    """Return what a node last said of the image it holds.
+
+    Args:
+        replies: Its replies.
+        start: Only answers after this count for the rate.
+        sender: What the node that sends it the image last said, if that is known: what cut off
+            its answers changed the speed here too, and is not seen in the answers of this one.
+    """
     found = _holdings(replies)
     if not found:
         return None
-    counted = _counted([_hold_sample(holding) for holding in found], start)
+    told = None if sender is None else sender.estimate
+    cut = None if told is None else told.cut_off_by
+    if sender is not None and told is not None and cut is not None:
+        start = max(start, sender.at - told.span_seconds - 1)
+    samples = [_hold_sample(holding, _airtime(sender)) for holding in found]
+    counted = _counted(samples, start)
+    if counted is not None and counted.cut_off_by is None and cut is not None:
+        dropped = any(sample.is_base and sample.at <= start for sample in samples[:-1])
+        counted = dataclasses.replace(counted, cut_off_by=cut if dropped else None)
     return dataclasses.replace(found[-1], estimate=counted)
 
 
@@ -245,28 +295,46 @@ def _transfer(note: SeedNote, sending: Sending | None, holding: Holding | None) 
     return Transfer(note, sender, receiver, is_other)
 
 
-def transfer_of(cache_dir: Path, note: SeedNote) -> Transfer:
+def transfer_of(cache_dir: Path, note: SeedNote, *, now: float) -> Transfer:
     """Read both ends of a transfer mesh noted. Nothing is created or changed.
 
     Args:
         cache_dir: The cache directory, once it passed the trust check.
         note: The note, with its end filled in if one is known.
+        now: The time, in Unix seconds. Answers dated after it do not count.
 
     Returns:
         What each end said since the transfer was asked for.
     """
     store = ReplyStore(cache_dir / REPLIES_DIRNAME)
-    sender = store.of_node(NodeId.parse(note.node)).replies
-    target = store.of_node(NodeId.parse(note.target)).replies
-    return _transfer(note, _last_sending(sender, note), _last_holding(target, note.asked_at))
+    both = [store.of_node(NodeId.parse(label)).replies for label in (note.node, note.target)]
+    sender, target = (until(replies, now) for replies in both)
+    sending = _last_sending(sender, note)
+    is_this = sending is not None and sending.target == note.target and sending.at > note.asked_at
+    holding = _last_holding(target, note.asked_at, sending if is_this else None)
+    return _transfer(note, sending, holding)
 
 
-def node_progress(cache_dir: Path, node: NodeId) -> Progress:
+def future_dated(cache_dir: Path, nodes: Iterable[str], *, now: float) -> int:
+    """Count the stored replies of some nodes that are dated in the future.
+
+    Args:
+        cache_dir: The cache directory.
+        nodes: The ids of the nodes; one named twice counts once.
+        now: The time, in Unix seconds.
+    """
+    store = ReplyStore(cache_dir / REPLIES_DIRNAME)
+    each = [store.of_node(NodeId.parse(label)).replies for label in set(nodes)]
+    return sum(len(replies) - len(until(replies, now)) for replies in each)
+
+
+def node_progress(cache_dir: Path, node: NodeId, *, now: float) -> Progress:
     """Read how far the transfers of a node are. Nothing is created or changed.
 
     Args:
         cache_dir: The cache directory, once it passed the trust check.
         node: The node, whether it sends or receives.
+        now: The time, in Unix seconds. Answers dated after it do not count.
 
     Returns:
         What its stored answers and the notes say.
@@ -276,13 +344,17 @@ def node_progress(cache_dir: Path, node: NodeId) -> Progress:
     notes = read_seeds(cache_dir)
     note = _note_of(node.display, with_finishes(cache_dir, notes or ()))
     is_sender = note is not None and note.node == node.display
-    start = note.asked_at if note is not None and not is_sender else 0.0
-    sends = _last_sending(stored.replies, note if is_sender else None)
-    holds = _last_holding(stored.replies, start)
+    replies = until(stored.replies, now)
+    sends = _last_sending(replies, note if is_sender else None)
     transfer = None
     if note is not None and not (is_sender and _is_past(note, sends)):
-        transfer = transfer_of(cache_dir, note)
-    asked = [reply for reply in stored.replies if reply.command is DmCommand.OTA]
+        transfer = transfer_of(cache_dir, note, now=now)
+    if note is None or is_sender:
+        holds = _last_holding(replies)
+    else:
+        holds = _last_holding(replies, note.asked_at, transfer.sender if transfer else None)
+    shown = {node.display} | ({transfer.note.node, transfer.note.target} if transfer else set())
+    asked = [reply for reply in replies if reply.command is DmCommand.OTA]
     return Progress(
         node=node,
         holds=holds,
@@ -291,4 +363,5 @@ def node_progress(cache_dir: Path, node: NodeId) -> Progress:
         has_unread=bool(asked) and _ota_fields(asked[-1]) is None,
         notes_readable=notes is not None,
         unusable=stored.unusable,
+        future=future_dated(cache_dir, shown, now=now),
     )

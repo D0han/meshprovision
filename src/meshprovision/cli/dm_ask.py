@@ -340,7 +340,10 @@ def run_command(
             None
             if seed_target is None
             else seed_facts(
-                seed_target, receiver, active_seeds(cache_dir), last_directs(cache_dir, node_id)
+                seed_target,
+                receiver,
+                active_seeds(cache_dir),
+                last_directs(cache_dir, node_id, now=now),
             )
         ),
         install=install_facts(cache_dir, node_id) if command is DmCommand.INSTALL else None,
