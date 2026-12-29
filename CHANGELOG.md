@@ -24,6 +24,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   answers are too close, have fewer than 5 new parts between them or have no count yet. The hints after
   `mesh dm ask NODE ota` and `mesh dm seed-status` (with a new key `estimate` in `--json`) give the
   same estimate and say when to ask again. It replaces the one that counted from the `seed` command.
+- `mesh dm seed` and `mesh dm install` warn of a downgrade: when the image is older than what the
+  node that gets it runs now. The warning names both versions, where mesh has them from and how old
+  that is. It is in `--dry-run`, in the hint after it and before the question, and is a note
+  (`image_older`), not a refusal: the name still has to be typed. `image_same` says that there is
+  nothing to gain, and `image_age_unknown` which version is missing and the command that gets it.
+  `mesh next` compares in the same way, and no longer names a sender whose image is not newer.
 - `mesh dm seed` warns when the sending node's own list of direct neighbours, at most 24 h old,
   does not have the receiver, as the node then refuses (`NOT DIRECT`). It is a note
   (`target_not_listed`), not a refusal, in `--dry-run` and before the question.

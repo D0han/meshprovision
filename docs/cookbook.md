@@ -527,6 +527,16 @@ warning: !deadbe01 (HILL) is to send the firmware image it holds to !deadbe02 (M
 Type MILL to start it, anything else to stop: MILL
 ```
 
+Is there a line like this one above the question? Then the image is older than what the
+receiver runs now:
+
+```text
+warning: this is a downgrade: the image !deadbe01 holds is 2.8.4.2612262108 (its answer to !ota, 3 h ago), older than what !deadbe02 runs now, 2.8.4.2612281054 (the database, updated 2 d ago).
+```
+
+mesh does not refuse it, so stop here unless you want to go back: type anything but the name.
+The dry run warns too.
+
 The sender answers at once, and works on alone from then on:
 
 ```text

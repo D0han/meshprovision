@@ -179,7 +179,9 @@ the second line says how old its newest facts are.
 - **What would be refused now is not named.** The text then gives the reasons, as in the table of
   refusals, and the command shows what is stored instead. Other rules can still refuse later.
 - **What a node runs** is what its row says, or its own answer to `ver` or `ota` if that is newer than
-  the row's `last_updated_ts`. A note of an old transfer never leads to sending an older version.
+  the row's `last_updated_ts`. A note of an old transfer never leads to sending an older version,
+  and a node whose last answer names an image no newer than what the receiver runs is not named as
+  its sender.
 - One question to a node is listed once, for its most urgent reason.
 - A transfer or install started from the phone app has no note, so it is not listed.
 - With the template or the database missing or broken, only the setup is listed.
@@ -3017,6 +3019,9 @@ cases you can delete the file once an hour has passed since the last command.
 | `busy_unknown` | No air-utilization reading for NODE from the last day (`mesh health` refreshes it). |
 | `answer_not_seen` | NODE's build is not a `*-tiny-router*` one, or not recorded: no other was seen to answer yet. |
 | `page_count_unknown` | `directs`: how many pages will come is not known. |
+| `image_older` | `seed` and `install`: the image is older than what the node that gets it runs now, so this is a downgrade. Both versions are shown, with where mesh has them from and how old that is. A warning, also before the question of `--transmit`. See [An older image](#an-older-image). |
+| `image_same` | `seed` and `install`: the image is the version that node runs already, so there is nothing to gain. |
+| `image_age_unknown` | `seed` and `install`: the two versions cannot be compared. Says which one is missing, and the command that gets it. |
 | `seed_airtime` | `seed`, always: what the transfer costs beyond the command, and how to end it. |
 | `target_not_listed` | `seed`: NODE's newest stored answer to `directs` is at most 24 h old, has all its neighbours, and TARGET is not one of them. NODE refuses such a TARGET (`NOT DIRECT`). The list can be out of date, so mesh only warns, also before the question of `--transmit`, and names the command that gets a new one. Without such an answer it says nothing. |
 | `target_is_gateway` | `seed`: TARGET is the gateway itself. Allowed, but it is busy receiving while it serves mesh. |
@@ -3226,6 +3231,8 @@ checks of the gateway. TARGET may be an observed node. A hub (`*-ota-hub`) is re
 TARGET, as it cannot be updated this way, and as NODE for a node of another
 build: use the hub's own page or the phone app.
 
+**An older image** than what TARGET runs now is warned of: see [below](#an-older-image).
+
 **The answer.** mesh stores and prints whatever comes. `result` in `--json` says what it means:
 
 | NODE answers | `result` | What mesh does |
@@ -3296,6 +3303,30 @@ journal that cannot be read refuses it too, as it could not be charged.
 The answers `OK seeding`, `ALREADY seeding`, `OK seed stopped` and `NO seed running` came from a
 real node; the others were read in the fork's source. `mesh dm seed` itself was not tried on a
 real node yet, and `seed-stop` only on one that sent nothing.
+
+### An older image
+
+`mesh dm seed` compares the image NODE holds with what TARGET runs now, and warns when the image
+is older:
+
+```text
+warning: this is a downgrade: the image !deadbe01 holds is 2.8.4.2612262108 (its answer to !ota, 3 h ago), older than what !deadbe02 runs now, 2.8.4.2612281054 (the database, updated 2 d ago).
+```
+
+The same sentence is in the plan of `--dry-run` (`image_older`) and in the hint after it. It is a
+warning, not a refusal: you may want to go back. With `--transmit` it comes before the question,
+and TARGET's name still has to be typed. The versions come from what is stored; no node is asked:
+
+- **The image**: NODE's newest stored answer to `ota` (or to `ver`, when a later one names the
+  image). Without one mesh takes it to be what NODE runs, and says so.
+- **What TARGET runs**: TARGET's row, or its own answer to `ver` or `ota` if that is newer than
+  the row's `last_updated_ts`, as in [`mesh next`](#mesh-next).
+
+So look at the ages: an old answer may no longer be true. Two builds of the nightly fork are
+compared by the time at the end of the version, any others by the first three numbers. When a
+version is missing or that does not tell, mesh says so and names the command that helps, usually
+`mesh dm ask TARGET ver --gateway GW --transmit --record`. When both are the same it says that there
+is nothing to gain.
 
 ### Following a transfer
 
@@ -3394,6 +3425,11 @@ missing, old or says something else, the command is refused, and the refusal nam
 not `import` an old one for this. The other rules are those of [Planning a
 command](#planning-a-command), 60 s after the last command to NODE included, so wait
 a minute after asking.
+
+**An older image.** When the image that waits is older than what NODE runs now, mesh warns that
+this is a downgrade, in `--dry-run` and before the question. What runs is what NODE's row says, or
+its newest answer to `ver` if that is newer. It is a warning, as [for `seed`](#an-older-image), not
+a refusal. `mesh next` does not name such an install.
 
 **The question.** With `--transmit`, once no rule refuses the command and before
 anything is opened or charged, mesh shows that answer in full with its age, says

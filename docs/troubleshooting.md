@@ -141,6 +141,12 @@ Part of the meshprovision docs — see the [README](../README.md).
   the last 24 h without that receiver. Wait 60 s and ask for a new list: `mesh dm ask NODE
   directs --gateway GW --transmit`. If the receiver is in it, try again; if not, choose a
   sender that hears it.
+- `mesh dm seed` or `mesh dm install` warns `this is a downgrade`? The image is older than what
+  the node that gets it runs now, by what is stored. Often the two nodes are the wrong way
+  round: the first one sends. If a version in the warning is wrong or old, ask the nodes again:
+  `mesh dm ask NODE ota --gateway GW --transmit` for the image, `mesh dm ask TARGET ver
+  --gateway GW --transmit --record` for what runs. If you do want the older version, type the
+  name: it is only a warning. See [An older image](commands.md#an-older-image).
 - `mesh dm progress` shows no estimate? It needs two answers of the same node to `ota` about the
   same transfer, some time apart, and says what is missing. Ask once, wait as long as it
   suggests, and ask again: `mesh dm ask NODE ota --gateway GW --transmit`. After a stop, a

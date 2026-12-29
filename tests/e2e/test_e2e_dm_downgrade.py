@@ -222,6 +222,12 @@ def test_an_install_of_an_older_image_is_warned_of_and_still_asked(
     assert [packet.decoded.payload for packet in _packets(daemon)] == [b"!install"]
 
 
+def test_the_docs_quote_the_warning_as_it_is(repo_root: Path) -> None:
+    for name in ("commands.md", "cookbook.md"):
+        text = (repo_root / "docs" / name).read_text(encoding="utf-8")
+        assert f"\nwarning: t{_SEED_WARNING}\n" in text
+
+
 def test_an_install_of_a_newer_image_warns_of_nothing(run: Run, env: dict[str, str]) -> None:
     _told(env, "deadbe01", 2, _holds(_C, "ready"))
 
