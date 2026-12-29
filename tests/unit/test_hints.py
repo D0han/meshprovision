@@ -371,6 +371,22 @@ _CASES: dict[str, tuple[Callable[[], tuple[Hint, ...]], list[str]]] = {
         lambda: hints_dm.after_seed_status([], ["deadbe02"]),
         [f"mesh dm ask deadbe02 ota {_DRY}"],
     ),
+    "seed-status, one running and one over": (
+        lambda: hints_dm.after_seed_status([("deadbe01", "deadbe02")], ["deadbe03"]),
+        [
+            _PROGRESS,
+            f"mesh dm seed-stop deadbe01 {_DRY}",
+            f"mesh dm ask deadbe03 ota {_DRY}",
+        ],
+    ),
+    "seed-status, one running and one busy": (
+        lambda: hints_dm.after_seed_status([("deadbe01", "deadbe02")], [], ["deadbe03"]),
+        [
+            _PROGRESS,
+            f"mesh dm seed-stop deadbe01 {_DRY}",
+            f"mesh dm ask deadbe03 ota {_DRY}",
+        ],
+    ),
     "seed-status, none": (lambda: hints_dm.after_seed_status([], []), []),
     "nothing stored": (
         lambda: hints_dm.after_show("deadbe01", has_replies=False, state=None),
