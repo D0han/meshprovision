@@ -16,6 +16,8 @@ _SLOTS: Final[dict[str, str]] = {
     "<FLEET>": "hilltops",
     "<FILE>": "answer.txt",
     "<PACKAGE.zip>": "package.zip",
+    "<BACKUP>": __file__,  # click wants a file that exists
+    "<BASE64>": "A" * 43 + "=",
 }
 
 
@@ -37,9 +39,11 @@ def require_runnable(line: str) -> None:
     Raises:
         click.UsageError: If it names no command, or an option or value it does not take.
     """
-    program, *words = (_SLOTS.get(word, word) for word in shlex.split(line))
+    for slot, value in _SLOTS.items():
+        line = line.replace(slot, value)
+    assert "<" not in line, line
+    program, *words = shlex.split(line, comments=True)
     assert program == "mesh", line
-    assert not [word for word in words if word.startswith("<")], line
     context = cli.make_context("mesh", words)
     while isinstance(group := context.command, click.Group):
         name, command, rest = group.resolve_command(

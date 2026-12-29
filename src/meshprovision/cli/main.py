@@ -94,7 +94,8 @@ Start here, in this order
   mesh provision --dry-run   see what would change on a connected device
   mesh status                see which of your nodes are online
 
-Most commands then say what to do next.
+Most commands then say what to do next. The usual jobs, step by step:
+  https://github.com/D0han/meshprovision/blob/master/docs/cookbook.md
 """
 """Shown below the commands by a bare ``mesh`` and by ``mesh --help``."""
 

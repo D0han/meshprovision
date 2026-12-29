@@ -2,8 +2,10 @@
 
 Part of the meshprovision docs — see the [README](../README.md).
 
-The toolkit installs **one** console script, `mesh`, with fourteen
-subcommands/subcommand groups. **Global options go before the
+This is the reference: every command and flag. For the usual jobs, step by step,
+see the [Cookbook](cookbook.md).
+
+The toolkit installs **one** console script, `mesh`. **Global options go before the
 subcommand** — for example `mesh --no-cache status --json`, not
 `mesh status --no-cache`. Every command and subcommand supports
 `-h`/`--help`.

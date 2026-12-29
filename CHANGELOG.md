@@ -9,6 +9,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- A [cookbook](docs/cookbook.md): the usual jobs step by step, from first setup to a
+  firmware update over LoRa, with real output. The README starts with "Which command do
+  I use?". A test checks that every command shown there exists.
+- Errors name what you probably meant: a node typed by its name, or an id that is not in
+  the database, is answered with the closest nodes, and a mistyped `mesh dm ask` command
+  with the closest command. Nothing is done to a guess. With several serial ports and
+  nobody to ask, the message lists them, and empty `mesh db list`, `mesh fleet list` and
+  `mesh status` say how to add a node. The main `dm`, `fleet` and `ota` commands have
+  examples in `--help`, and `mesh admin bootstrap` ends with `Next:` too. Exit codes, STDOUT and
+  `--json` are unchanged.
 - Commands say what to do next: a block `Next:` at the end of STDERR with up to
   three commands to copy, built from what just happened and from the ids and options
   you typed. For example, `mesh dm ask NODE ota` leads to `mesh dm install NODE`

@@ -1,0 +1,613 @@
+# Cookbook
+
+Part of the meshprovision docs — see the [README](../README.md).
+
+The usual jobs, step by step. Every flag is in [Commands](commands.md); when
+something goes wrong, see [When it fails](#when-it-fails).
+
+**How to read it.** Run the commands from the directory that holds `.env`, in the
+order shown. The nodes are invented: `deadbe0a` is an admin node that also serves as
+the gateway, `deadbe01` is Hilltop, `deadbe02` is Old mill. Replace
+
+- `/dev/ttyACM0` with your port, or use another [link](#provision-a-new-node);
+- `192.0.2.10` with your gateway's address, or drop `--host` for a gateway on USB;
+- anything in `<ANGLE BRACKETS>`.
+
+A node is named by its **id**, 8 hex digits, not by its name. This shows both:
+
+```bash
+mesh db list
+```
+
+The output below was printed by these commands against simulated devices; `...`
+marks what was left out. Most commands end with `Next:` and the command that usually
+follows, with your own ids filled in.
+
+| I want to | Recipe |
+|---|---|
+| start from nothing | [First-time setup](#first-time-setup) |
+| set up a new node | [Provision a new node](#provision-a-new-node) |
+| record a node that already works, without changing it | [Adopt a deployed node](#adopt-a-deployed-node) |
+| let one node administer the others | [Register an admin node](#register-an-admin-node) |
+| group nodes and watch some more closely | [Organise nodes in fleets](#organise-nodes-in-fleets) |
+| know what is online, also from cron | [Check the network](#check-the-network) |
+| find copied keys and nodes that changed id | [Check keys and moved ids](#check-keys-and-moved-ids) |
+| know what firmware runs where | [Record firmware versions](#record-firmware-versions) |
+| update a node over LoRa | [Update over LoRa](#update-over-lora) |
+| undo a mistake in the database, retire a node | [Back up, restore, forget](#back-up-restore-forget) |
+
+## First-time setup
+
+*Once, in a new directory. No device needed.*
+
+```bash
+mesh init
+```
+
+It asks before it creates each file, and for a contact address: lorastats.pl bans
+clients that send none or a made-up one, so give your real one.
+
+Now edit `config/template.yaml`: `lora.region`, the name patterns, and `admin_nodes`
+(for example `[ADMIN1]`, or leave it empty). Then check it:
+
+```bash
+mesh template validate
+mesh db verify
+```
+
+```text
+error: 1 problem(s) (error):
+error:   Keys.ADMIN1: Template admin_nodes entry 'ADMIN1' does not resolve to a 'ADMIN1_pub' row in the Keys sheet.
+Next:
+  - Admin ADMIN1 has no key yet. Connect its own device and see what registering it would do.
+      mesh admin bootstrap --ref ADMIN1 --dry-run
+```
+
+That error is expected when you listed an admin:
+[register it](#register-an-admin-node) next. With an empty `admin_nodes`, go on to
+[provision a node](#provision-a-new-node).
+
+## Register an admin node
+
+*Once for every label in `admin_nodes`, before you provision other nodes. An admin
+node may administer every node provisioned after it.*
+
+Connect the admin's own device:
+
+```bash
+mesh admin bootstrap --ref ADMIN1 --port /dev/ttyACM0 --dry-run
+mesh admin bootstrap --ref ADMIN1 --port /dev/ttyACM0
+mesh admin list
+mesh db verify
+```
+
+The second command provisions the device from the template and asks first:
+
+```text
+Apply this plan to !deadbe0a over serial /dev/ttyACM0? [y/N]: y
+...
+Device public key: sha256:6236b9f5
+Database updated: data/nodes_db.ods
+...
+Next:
+  - Check that every admin label has its key now:
+      mesh db verify
+```
+
+`mesh db verify` then warns that `ADMIN1_pub shares its public key with deadbe0a_pub
+(alias for the same node)`. That is as it should be: one key under two names.
+
+Do you only have the admin's **public** key? Register that instead; no device needed:
+
+```bash
+mesh admin import ADMIN1=<BASE64>
+```
+
+More: [the admin-key model](security.md#the-admin-key-model).
+
+## Provision a new node
+
+*A factory-fresh node, or one whose settings should follow the template again.*
+
+First look, then write. `--fleet` is optional; see
+[fleets](#organise-nodes-in-fleets).
+
+```bash
+mesh provision --port /dev/ttyACM0 --fleet hilltops --short-name HILL --long-name Hilltop --dry-run
+mesh provision --port /dev/ttyACM0 --fleet hilltops --short-name HILL --long-name Hilltop
+```
+
+The dry run writes nothing and lists every change:
+
+```text
+owner.short_name: 'be01' -> 'HILL'
+owner.long_name: 'Meshtastic be01' -> 'Hilltop'
+device.role: CLIENT -> ROUTER_LATE
+...
+lora.region: UNSET -> EU_868
+...
+security.admin_key: authorize [ADMIN1_pub]
+...
+!deadbe01 FACTORY (not in database; factory default names; no admin keys)
+...
+Next:
+  - Apply this plan to the device; it asks first unless --yes is given:
+      mesh provision --port /dev/ttyACM0 --fleet hilltops --short-name HILL --long-name Hilltop
+```
+
+Read the warnings too: a node that gets a new key cannot be reached by nodes that still
+hold its old one. The real run asks, reboots the device, reads every setting back, and
+adds your other nodes to its contacts:
+
+```text
+Apply this plan to !deadbe01 over serial /dev/ttyACM0? [y/N]: y
+Waiting for the device to reboot; do not unplug or swap it...
+...
+owner.short_name: confirmed -- confirmed
+...
+Database updated: data/nodes_db.ods
+Syncing peer contacts and favorites (template: sync_peers)...
+!deadbe0a: add contact + favorite
+Peers synced: 1 node(s) updated.
+```
+
+**Other links.** Only the option that names the device changes:
+
+```bash
+mesh provision --dry-run                                  # the only USB device, or choose from a list
+mesh provision --ble-scan --dry-run                       # look for Bluetooth nodes
+mesh provision --ble-address AA:BB:CC:DD:EE:FF --dry-run  # a Bluetooth node you know
+mesh provision --host 192.0.2.20 --dry-run                # over the network
+```
+
+**After adding a node**, tell the older ones about it. Connect each of them; without
+`--apply` it only shows what is missing:
+
+```bash
+mesh peers --port /dev/ttyACM0
+mesh peers --port /dev/ttyACM0 --apply
+```
+
+```text
+!deadbe01: add contact + favorite
+!deadbe05: add contact + favorite
+2 node(s) need changes; re-run with --apply to write them.
+```
+
+## Adopt a deployed node
+
+*A node that already works as it is. mesh reads it into the database and writes nothing
+to it.*
+
+```bash
+mesh adopt --port /dev/ttyACM0 --dry-run
+mesh adopt --port /dev/ttyACM0
+mesh fleet set deadbe02 --fleet hilltops
+```
+
+```text
+Record !deadbe02's current state in the database? [y/N]: y
+Recorded !deadbe02 as observed.
+Next:
+  - It is in no fleet. Put it in one (hilltops, mobile, sensors, friends):
+      mesh fleet set deadbe02 --fleet <FLEET>
+```
+
+`observed` means that `mesh provision` leaves it alone. To put it under the template
+later, look at the plan with `--enroll` first:
+
+```bash
+mesh provision --port /dev/ttyACM0 --enroll --dry-run
+mesh provision --port /dev/ttyACM0 --enroll
+```
+
+## Organise nodes in fleets
+
+*When nodes need different names, settings or attention.* Create
+`config/fleets.yaml` beside the template. This one covers the usual kinds:
+
+```yaml
+version: 1
+fleets:
+  hilltops:                 # stationary: each node is named after its place
+    names: manual
+    watch: critical         # structural nodes: a stale one is an alarm
+    set:
+      device: {role: ROUTER_LATE}
+  mobile:                   # carried: named after the owner
+    names: manual
+  sensors:                  # named after their use, numbered by mesh
+    set:
+      short_name_pattern: "SE{n}{n}"
+      long_name_pattern: "Sensor {n}{n}"
+  friends:                  # other people's nodes: mesh only watches them
+    manage: false
+    watch: quiet
+```
+
+```bash
+mesh template validate
+```
+
+```text
+Template OK: config/template.yaml
+Fleets OK: config/fleets.yaml (hilltops, mobile, sensors, friends)
+```
+
+**Your own nodes** join a fleet when you provision them. With `names: manual` you give
+the name; with patterns mesh takes the next free number:
+
+```bash
+mesh provision --port /dev/ttyACM0 --fleet mobile --short-name ALIC --long-name Alice-Mobile --dry-run
+mesh provision --host 192.0.2.20 --fleet sensors --dry-run
+```
+
+```text
+owner.short_name: 'be05' -> 'SE00'
+owner.long_name: 'Meshtastic be05' -> 'Sensor 00'
+```
+
+**A friend's node**, which you cannot connect to, is added by its id:
+
+```bash
+mesh fleet add cafe0001 --short-name BOBM --long-name Bob-Mobile --fleet friends
+```
+
+```text
+!cafe0001 is watched as quiet: it never changes the exit code of mesh status or mesh health.
+Add !cafe0001 to fleet friends, as an observed node? [y/N]: y
+Added !cafe0001 to fleet friends.
+```
+
+**A single node** can be watched differently from its fleet:
+
+```bash
+mesh fleet set deadbe0a --watch critical
+mesh fleet list
+```
+
+| Watch level | Use it for | `mesh status` exits `7` when the node is |
+|---|---|---|
+| `critical` | nodes others depend on | stale, offline or never heard |
+| `normal` | everything else | offline or never heard |
+| `quiet` | friends' nodes, nodes often switched off | never |
+
+`mesh fleet set` changes the database, not the device: run `mesh provision` on a node
+to apply its new fleet's settings. More: [Provisioning by
+fleet](commands.md#provisioning-by-fleet).
+
+## Check the network
+
+*Any time; it reads loranet.pl and lorastats.pl and changes nothing.*
+
+```bash
+mesh status
+mesh status --fleet hilltops
+mesh health
+mesh health deadbe02
+```
+
+`status` says when each node was last heard, `health` what looks wrong with it and how
+much others depend on it. For one node:
+
+```text
+!deadbe02  MILL  Old mill  role CLIENT  lorastats region PL  fleet hilltops  watch critical
+Verdict: CRIT
+  - crit: not heard for 40 h (expected every 3h, its role's default)
+...
+Next:
+  - deadbe02 is watched as critical and was not heard lately. If it is off on purpose, watch it less closely:
+      mesh fleet set deadbe02 --watch quiet
+```
+
+**In a script or cron**, the exit code is the alarm: `0` all is well, `7` a node needs
+attention or a source failed, `2` or `4` no report was made (setup or database). Use
+`--json` for anything a program reads:
+
+```cron
+*/30 *  *   *   *    cd "$HOME/meshprovision" && .venv/bin/mesh --no-hints status --json > "$HOME/mesh-status.json" || echo "mesh status exited $?"
+```
+
+More: [Running from cron](commands.md#running-from-cron).
+
+**Who carries your traffic**, for a whole region:
+
+```bash
+mesh network relays --region PL    # relays you depend on but do not own
+mesh network impact --region PL    # who depends on your nodes
+mesh network graph --region PL     # single points of failure
+```
+
+## Check keys and moved ids
+
+*Now and then, and after a firmware 2.8 upgrade.*
+
+```bash
+mesh network keys --region PL
+```
+
+```text
+Our nodes: 1 of 3 advertised a key; no finding involves them.
+CRITICAL  clone (outsiders)  sha256:5cc7e745  2 nodes heard at the same time: c1000001 Cl1, c2000002
+Cl2; their direct messages can be read by each other (CVE-2025-52464)
+```
+
+The line `Our nodes` is the one to read first; `outsiders` are not yours. If a finding
+names one of yours, see [Duplicate keys](security.md#duplicate-cloned-keys). The exit
+code is `6` only for a critical finding about one of your nodes.
+
+**A copy may sit in a neighbouring region.** Leave out `--region` for all the regions
+your nodes are in, or name several:
+
+```bash
+mesh network keys
+mesh network keys --region PL --region Zachód
+```
+
+With data from two or more, what shows only when they are compared is listed under
+`Across regions:`.
+
+**A node vanished after an upgrade to firmware 2.8?** That firmware derives the id from
+the key, so the node came back under a new one. After `mesh network keys`:
+
+```bash
+mesh db renumber
+mesh db renumber deadbe01
+```
+
+```text
+!deadbe01 HILL: now !81c14927 on firmware 2.8; run `mesh db renumber deadbe01` (!81c14927 last heard 2026-12-29 11:26:16, PL)
+...
+Renumbered !deadbe01 to !81c14927.
+```
+
+The first command only lists. The second asks first: say yes only for the same device.
+
+## Record firmware versions
+
+*To see which nodes are behind.*
+
+```bash
+mesh fleet firmware
+```
+
+```text
+ Node     Short Fleet    Build                       Version          Origin  loader OTA     Behind
+...
+ deadbe01 HILL  hilltops seeed_solar-tiny-router-gps 2.8.4.2612262108 fork    2.6.3  node    no
+```
+
+`provision` and `adopt` record the version of the node they connect to. A node on the
+nightly fork can also be asked over the radio, through your gateway (what that needs is
+[below](#before-the-first-command)):
+
+```bash
+mesh dm ask deadbe01 ver --gateway deadbe0a --host 192.0.2.10 --dry-run
+mesh dm ask deadbe01 ver --gateway deadbe0a --host 192.0.2.10 --transmit --record
+```
+
+```text
+!deadbe01 replied to !ver with 1 message(s):
+...
+    FW 2.8.4.2612281054 @b91ac37 seeed_solar-tiny-router-gps
+...
+  firmware_version: 2.8.4.2612262108 -> 2.8.4.2612281054
+Record this on !deadbe01? [y/N]: y
+Recorded firmware_version on !deadbe01.
+```
+
+Asked in the phone app instead? Save the answer to a file and import it:
+
+```bash
+mesh dm import deadbe01 ver reply.txt --record
+```
+
+## Update over LoRa
+
+*For nodes on the nightly fork with LoRaOTA (`*-tiny-router*` builds). One node sends
+the image it holds to a direct neighbour; then the neighbour installs it.*
+
+> **Try it first with a node on your desk.** Sending an image occupies a shared radio
+> channel for hours to days. Installing reboots the node, and if it fails somebody has
+> to go there with a USB cable. `mesh dm seed` and `mesh dm install` were not tried on
+> a real node with mesh yet.
+
+### Before the first command
+
+- The gateway is a node of yours on USB or the network. Both it and the node you ask
+  are in the database, and the node has the gateway's key as an admin key.
+- `--dry-run` sends nothing and says whether the command is allowed. `--transmit` sends
+  it: `ask` and `seed-stop` at once, `seed` and `install` after you typed a name.
+- Leave 60 s between two commands to the same node. mesh refuses an earlier one.
+- mesh takes over the gateway's network connection, so the phone app may drop off.
+
+### 1. Get the image onto the first node
+
+Check the package:
+
+```bash
+mesh ota inspect package.zip
+```
+
+```text
+Checksums: all match (ZIP, firmware CRC16, signed manifest CRC32)
+...
+Signed by: ADMIN1_pub (sha256:d19bf3f0)
+Active nodes that list this key: 2 of 3
+  deadbe01 HILL
+  deadbe02 MILL
+```
+
+The receiving node must be in that list, or it will not accept the image. mesh does not
+flash: put the package on the first node with a DFU tool, after reading [what is known
+about Bluetooth updates](troubleshooting.md#general). Then ask what it runs, what it
+holds and whom it hears:
+
+```bash
+mesh dm ask deadbe01 ver --gateway deadbe0a --host 192.0.2.10 --transmit --record
+mesh dm ask deadbe01 ota --gateway deadbe0a --host 192.0.2.10 --transmit
+mesh dm ask deadbe01 directs --gateway deadbe0a --host 192.0.2.10 --transmit
+```
+
+```text
+    OTA installed 2.8.4.2612281054 277/277 seed
+...
+    DIR 1/1 n=3
+    !deadbe02 MILL 14.3 4m
+```
+
+The first line must end in `seed`: the node has an image it can send on. The receiver
+must be in the `directs` list.
+
+### 2. Send it to the neighbour
+
+```bash
+mesh dm seed deadbe01 deadbe02 --gateway deadbe0a --host 192.0.2.10 --dry-run
+mesh dm seed deadbe01 deadbe02 --gateway deadbe0a --host 192.0.2.10 --transmit
+```
+
+The second states the cost and waits for the receiver's short name, typed at a
+terminal. No option answers that for you:
+
+```text
+warning: !deadbe01 (HILL) is to send the firmware image it holds to !deadbe02 (MILL) over the radio.
+...
+Type MILL to start it, anything else to stop: MILL
+```
+
+What a real node answers here is not known yet; mesh shows the text as it came.
+
+### 3. Watch it
+
+`seed-status` reads what mesh noted and sends nothing. Ask the sender only every few
+hours, since every question costs airtime:
+
+```bash
+mesh dm seed-status
+mesh dm ask deadbe01 ota --gateway deadbe0a --host 192.0.2.10 --transmit
+```
+
+```text
+    seed !deadbe02 sending 100/277 fast 9% x1
+```
+
+It is done when that line says `verified`:
+
+```text
+    seed !deadbe02 verified 277/277
+...
+Next:
+  - !deadbe02 has the whole image. Before it can be installed there, it has to say so itself. See whether you may ask it:
+      mesh dm ask deadbe02 ota --gateway deadbe0a --dry-run
+```
+
+To end it early:
+
+```bash
+mesh dm seed-stop deadbe01 --gateway deadbe0a --host 192.0.2.10 --transmit
+```
+
+### 4. Install and check
+
+The receiver has to say `ready` itself, at most an hour before the install:
+
+```bash
+mesh dm ask deadbe02 ota --gateway deadbe0a --host 192.0.2.10 --transmit
+```
+
+```text
+    OTA ready 2.8.4.2612281054 277/277 seed
+```
+
+Wait a minute, then install. This one asks for the name too:
+
+```bash
+mesh dm install deadbe02 --gateway deadbe0a --host 192.0.2.10 --dry-run
+mesh dm install deadbe02 --gateway deadbe0a --host 192.0.2.10 --transmit
+```
+
+```text
+warning: !deadbe02 (MILL) is to install the firmware image it holds, and reboot.
+...
+Type MILL to install it, anything else to stop: MILL
+...
+    OK installing
+...
+!deadbe02 answered that it installs the image and reboots. mesh does not see whether that works.
+```
+
+`OK installing` only means that it began. After another minute, ask what runs now:
+
+```bash
+mesh dm ask deadbe02 ver --gateway deadbe0a --host 192.0.2.10 --transmit --record
+mesh fleet firmware
+```
+
+The new version in the answer is the proof. More: [Sending a firmware
+image](commands.md#sending-a-firmware-image-to-a-neighbour), [Installing a received
+image](commands.md#installing-a-received-image).
+
+### Read answers later, or only listen
+
+```bash
+mesh dm show deadbe01
+mesh dm listen --gateway deadbe0a --host 192.0.2.10 --for 10m
+```
+
+`show` reads the stored answers. `listen` stores what nodes send to the gateway, for
+example after you asked in the phone app, and sends nothing over the mesh.
+
+## Back up, restore, forget
+
+mesh makes a backup before every change of the database, and keeps a known-good copy
+of the last one that loaded. Before you edit the spreadsheet by hand:
+
+```bash
+mesh db backup
+```
+
+After the edit, always:
+
+```bash
+mesh db verify
+```
+
+```text
+data/nodes_db.ods is not a readable ODF spreadsheet: File is not a zip file
+Hint: A known-good copy from 2026-12-29T10:37:16Z is available. Run: mesh db restore --known-good
+```
+
+Then go back. It asks first, and backs up the broken file too:
+
+```bash
+mesh db restore --known-good
+```
+
+Or pick an older copy from the list:
+
+```bash
+mesh db backup --list
+mesh db restore <BACKUP>
+```
+
+**A node is gone for good?** Archive it. Reports leave it out; its row and keys stay:
+
+```bash
+mesh db forget deadbe05
+```
+
+## When it fails
+
+| It says | Do this |
+|---|---|
+| `Node database not found` | You are in another directory, or setup is not done: `cd` to the one with `.env`, or run `mesh init`. |
+| `MESHPROVISION_CONTACT is not set` | Put your own e-mail address or URL in `.env`. |
+| `Cannot parse node id: 'Hilltop'` | Use the id, not the name. The message names the closest node; `mesh db list` shows them all. |
+| `Multiple serial candidates found` | Add `--port` with one of the ports it lists. |
+| `was recorded by mesh adopt and is not yet under template management` | Look at `mesh provision --enroll --dry-run`, then run it without `--dry-run`. |
+| `mesh status` exits `7` | A node was not heard, or a source failed: `mesh health` says which and why. |
+| `no_fresh_ota_reply` from `mesh dm install` | Ask the node `ota` again, wait a minute, then install. |
+| No reply to `mesh dm ask` | The question or the answer may be lost. Wait a minute, check with `mesh status` that the node is heard, then ask once more. |
+
+Permission denied on a port, Bluetooth pairing, an unreachable host and more:
+[Troubleshooting](troubleshooting.md).

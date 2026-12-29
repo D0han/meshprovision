@@ -106,6 +106,21 @@ Part of the meshprovision docs — see the [README](../README.md).
 
 ## General
 
+- `Cannot parse node id: 'Hilltop'`? Commands take a node's id, 8 hex digits,
+  not its name. The message names the node it thinks you meant; nothing was done
+  to it. `mesh db list` shows every id.
+- `is not in the database` for an id you typed? Check it against the closest
+  one the message names. A node you have on your desk is added with `mesh adopt`
+  or `mesh provision`, a friend's with `mesh fleet add`. After an upgrade to
+  firmware 2.8 the node may have a new id: `mesh db renumber`.
+- `Multiple serial candidates found`? The message lists them: add `--port` with
+  one. Unplug the others if you do not know which is which.
+- `Node database not found`? You are probably not in the directory that holds
+  `.env` and `data/`. `cd` there, or run `mesh init` for a new setup.
+- `Node ... was recorded by mesh adopt and is not yet under template management`?
+  That is on purpose: `adopt` promises to leave the node as it is. Look at `mesh
+  provision --enroll --dry-run`, then run it without `--dry-run`.
+
 - A firmware update of a Seeed solar node over Bluetooth fails in the Meshtastic
   app? A user reports that the update built into that app fails on these nodes,
   and that the nRF DFU app, also over Bluetooth, works. That is one report, not a

@@ -7,6 +7,24 @@ real, hand-editable ODS spreadsheet meant to be opened and corrected in
 LibreOffice — not hidden behind commands — and reports network health
 from [loranet.pl](https://loranet.pl) and [lorastats.pl](https://lorastats.pl).
 
+## Which command do I use?
+
+| I want to | Command | Recipe |
+|---|---|---|
+| set mesh up | `mesh init` | [First-time setup](docs/cookbook.md#first-time-setup) |
+| make a node an admin of the others | `mesh admin bootstrap` | [Register an admin node](docs/cookbook.md#register-an-admin-node) |
+| set up a new node | `mesh provision --dry-run`, then without it | [Provision a new node](docs/cookbook.md#provision-a-new-node) |
+| record a node without changing it | `mesh adopt` | [Adopt a deployed node](docs/cookbook.md#adopt-a-deployed-node) |
+| group nodes, watch some more closely, add a friend's | `mesh fleet` | [Fleets](docs/cookbook.md#organise-nodes-in-fleets) |
+| see who is online and what is wrong | `mesh status`, `mesh health` | [Check the network](docs/cookbook.md#check-the-network) |
+| find copied keys, or a node that changed id | `mesh network keys`, `mesh db renumber` | [Keys and moved ids](docs/cookbook.md#check-keys-and-moved-ids) |
+| know what firmware runs where | `mesh fleet firmware` | [Firmware versions](docs/cookbook.md#record-firmware-versions) |
+| update a node over LoRa (nightly fork) | `mesh dm seed`, `mesh dm install` | [Update over LoRa](docs/cookbook.md#update-over-lora) |
+| undo a database mistake | `mesh db restore --known-good` | [Back up, restore, forget](docs/cookbook.md#back-up-restore-forget) |
+
+New here? Follow [Install](#install), then [Quick start](#quick-start). Most
+commands end with `Next:` and the command that usually follows.
+
 ## Status and limitations
 
 - **Alpha.** Commands, the template and the database layout may still
@@ -16,15 +34,15 @@ from [loranet.pl](https://loranet.pl) and [lorastats.pl](https://lorastats.pl).
   where possible, run in the firmware simulator, but not tried on a
   device; [Firmware 2.8 and beyond](docs/firmware-compatibility.md) says
   which parts are verified and which are inferred.
-- **No live remote access.** `mesh remote diff --dry-run` only estimates
-  what reading a node over the mesh would cost, and `mesh dm ask --dry-run`
-  what an admin command to it would. `mesh dm ask --transmit` sends one such
-  command, which changes nothing, to a node on the nightly fork. `mesh dm seed`
-  makes such a node send the firmware image it holds to a neighbour, which takes a shared
-  channel for hours to days, and `mesh dm install` makes one install an image it
-  received, and reboot, so a person has to confirm each; nothing reads or
-  writes a node's configuration over the mesh. Provisioning needs a Serial, BLE or
-  TCP connection to the device itself.
+- **Settings are never changed over the mesh.** `mesh provision` needs a
+  Serial, BLE or TCP connection to the device itself; `mesh remote diff`
+  only estimates what reading a node remotely would cost. What mesh can
+  send over the radio, with `--transmit` and only to nodes on the nightly
+  fork, is one admin command at a time: `mesh dm ask` (a question that
+  changes nothing), `mesh dm seed` and `seed-stop` (start and end sending a
+  firmware image to a neighbour, which takes a shared channel for hours to
+  days) and `mesh dm install` (install a received image, and reboot). `seed`
+  and `install` need a person who types the node's name.
 - **Read-only monitoring.** `mesh status`, `mesh health` and `mesh
   network` read loranet.pl and lorastats.pl, which ban IP addresses that
   send no or a dummy contact address: set your own in
@@ -68,8 +86,9 @@ from [loranet.pl](https://loranet.pl) and [lorastats.pl](https://lorastats.pl).
 - An offline estimate of reading a node's configuration over the mesh
   (`mesh remote diff --dry-run`): the requests, their deadlines, the
   airtime each relay would spend against a polite share, and the rules
-  that refuse the read. Nothing is sent; there is no live remote read or
-  remote write.
+  that refuse the read. Nothing is sent.
+- Questions and firmware updates over LoRa for nodes on the nightly fork
+  (`mesh dm`), each charged to an airtime budget and started by a person.
 
 ## Requirements
 
@@ -129,7 +148,7 @@ covered in [Installation](docs/installation.md).
 
 ## Command cheat sheet
 
-One console script, `mesh`, with fourteen subcommands/subcommand groups.
+Everything is a subcommand of one console script, `mesh`.
 **Global options go before the subcommand** — `mesh --no-cache status
 --json`, not `mesh status --no-cache`. Every command supports `-h`/`--help`.
 
@@ -155,7 +174,7 @@ The five commands you'll actually type most often:
 ```bash
 mesh db verify                                  # sanity-check the database
 mesh provision --dry-run --port /dev/ttyUSB0    # preview a plan, write nothing
-mesh provision --port /dev/ttyUSB0 --yes        # provision for real
+mesh provision --port /dev/ttyUSB0              # provision for real; asks first
 mesh adopt --port /dev/ttyUSB0                  # inventory an already-deployed device
 mesh status --json                              # machine-readable network health
 ```
@@ -168,6 +187,7 @@ status` and `mesh health` on a schedule.
 
 | Doc | Covers |
 |---|---|
+| [Cookbook](docs/cookbook.md) | The usual jobs step by step, with the output to expect. Start here |
 | [Installation](docs/installation.md) | Requirements, source/`pipx` install, extras, the hand-copy setup path |
 | [Configuration](docs/configuration.md) | Environment variables, full `config/template.yaml` walkthrough |
 | [The node database](docs/database.md) | `Nodes`/`Keys` sheet schemas, `observed-*` rows, hand-editing tips, the shipped example |
@@ -196,7 +216,7 @@ pytest --cov --cov-report=term-missing --cov-fail-under=97
 
 A separate `package` job builds the sdist/wheel (`python -m build`),
 runs `twine check`, and smoke-tests the built wheel's console script
-against all thirteen subcommands. Locally, `pre-commit install` plus
+against every subcommand. Locally, `pre-commit install` plus
 `pre-commit run --all-files` covers the same lint/type/secret checks
 before you push. Run `pre-commit` from the same virtualenv where you ran
 `pip install -e ".[dev]"` — the mypy and no-tracked-secrets hooks are
