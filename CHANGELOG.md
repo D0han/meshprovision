@@ -9,6 +9,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Commands say what to do next: a block `Next:` at the end of STDERR with up to
+  three commands to copy, built from what just happened and from the ids and options
+  you typed. For example, `mesh dm ask NODE ota` leads to `mesh dm install NODE`
+  only when mesh would allow it. STDOUT does not change, and with `--json` there are
+  none. `mesh --no-hints ...` or `MESHPROVISION_NO_HINTS=1` switches them off (see
+  `docs/commands.md`, Next steps). A bare `mesh` and `mesh --help` now end with where to
+  start.
 - `mesh dm install NODE --gateway NODE --transmit`: make a node of the nightly fork
   install the firmware image it received over LoRa (`!install`; see
   `docs/commands.md`, Installing a received image). **The node reboots**, and a failed

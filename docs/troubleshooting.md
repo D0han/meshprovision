@@ -106,6 +106,14 @@ Part of the meshprovision docs — see the [README](../README.md).
 
 ## General
 
+- A firmware update of a Seeed solar node over Bluetooth fails in the Meshtastic
+  app? A user reports that the update built into that app fails on these nodes,
+  and that the nRF DFU app, also over Bluetooth, works. That is one report, not a
+  guarantee: Seeed itself advises against Bluetooth updates on that board, so it
+  is at your own risk. Whether DFU over USB works was not tried. mesh does
+  not flash; see [Sending a firmware image to a
+  neighbour](commands.md#sending-a-firmware-image-to-a-neighbour).
+
 - A node gone `offline` right after a firmware 2.8 upgrade, its metrics
   gone? Firmware 2.8 gave it a new id (the CRC-32 of its key). Run `mesh
   db renumber` to list such nodes, then the `mesh db renumber OLD` it

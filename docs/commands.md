@@ -77,6 +77,7 @@ or a command in them stays on one line for copying.
 | `--force-refresh` | Alias for `--no-cache` |
 | `--non-interactive` / `--interactive` | Turn every prompt into an error |
 | `--env-file` | Explicit `.env` file to read instead of searching upward from the CWD. Must exist (except for `mesh init`, which creates it); a missing file is an error rather than a silent fall-back to the defaults |
+| `--no-hints` | Do not say what to do next after a command (see [Next steps](#next-steps-hints)); also `MESHPROVISION_NO_HINTS=1` |
 | `--version` | Print the version and exit |
 | `-h`, `--help` | Show help and exit |
 
@@ -89,6 +90,47 @@ A `mesh` command named in a hint or message (`Run: mesh db restore
 `--db-path` and `--template-path` given on the command line, so running
 it acts on the same files; values from the environment or `.env` carry
 over by themselves and are not repeated.
+
+## Next steps (hints)
+
+When a command is done, most of them say what to do next, in a block that
+starts with `Next:` at the end of STDERR. For example, a node that has
+received a whole firmware image:
+
+```text
+$ mesh dm ask deadbe01 ota --gateway deadbe0a --host 192.0.2.10 --transmit
+...
+Next:
+  - deadbe01 holds all of 2.8.4.2612281054. In a minute (mesh keeps 60 s between two commands to one node), install it: it reboots and is gone for about a minute. mesh first asks you to type its short name:
+      mesh dm install deadbe01 --gateway deadbe0a --host 192.0.2.10 --transmit
+```
+
+The same command while that node still sends an image to another one:
+
+```text
+Next:
+  - deadbe01 has sent 100 of 277 parts, about 18 h more at the rate so far. Ask again then, not sooner than needed:
+      mesh dm ask deadbe01 ota --gateway deadbe0a --host 192.0.2.10 --transmit
+  - What mesh noted of it, without the radio:
+      mesh dm seed-status
+```
+
+- There are at most three, built from what just happened, with the node ids,
+  the gateway and the transport options as you typed them, quoted for a shell. A
+  word in angle brackets, such as `<GATEWAY>`, is one mesh does not know:
+  replace it, brackets included.
+- A hint runs nothing. Where mesh cannot tell whether a command is allowed, it
+  names the `--dry-run`, which says so. A later run can still be
+  refused: nodes and databases change.
+- There is no block when nothing is left to do, and none after a refusal, whose message
+  names the remedy itself. Two results with a non-zero exit code have one: a command
+  of `mesh dm` that nobody answered, and `mesh db verify` when all it misses is
+  the key of an admin label. `mesh status` and `mesh health` print theirs before
+  they exit `7`.
+- STDOUT never has it, and with `--json` there is none at all. To switch it off, put
+  `--no-hints` before the subcommand (`mesh --no-hints status`), or set
+  `MESHPROVISION_NO_HINTS=1` in the environment or in `.env`. That also
+  leaves out the list `mesh init` prints after it created files.
 
 ## `mesh init`
 
@@ -2578,6 +2620,13 @@ you a hash of this very file, compare it; but signing uses random numbers, so
 each press of the button makes a different file, and the hashes the site lists
 for its ordinary downloads are of other files.
 
+**After a good result** somebody flashes the package once, unchanged, on the
+node that is to send it on; mesh does not flash. For Seeed solar nodes see what a user
+reports about Bluetooth, and Seeed's advice against it, under
+[Sending a firmware image to a neighbour](#sending-a-firmware-image-to-a-neighbour).
+Then ask that node for `ver`, and plan the transfer with `mesh dm seed
+--dry-run`.
+
 The file is treated as untrusted: at most 4 MiB, exactly the three files such
 a package has, a size limit for each, nothing written to disk. Only a ZIP laid
 out as the site writes it is read. One that is encrypted, compressed or ZIP64,
@@ -3073,7 +3122,10 @@ remote administration (`AdminMessage`), which mesh does not use for it.
 - **Seeed SenseCAP Solar nodes:** the seed package is made to be flashed over
   Bluetooth (DFU), but Seeed advises against Bluetooth updates on that
   board. So to *start* from such a node, somebody has to put the package on it
-  once, at their own risk; whether that works over USB was not tried.
+  once, at their own risk. A user reports that this works over Bluetooth with the
+  nRF DFU app, while the update built into the Meshtastic app fails on
+  these nodes. That is one report, not a guarantee, and it does not take back
+  Seeed's advice; whether it works over USB was not tried.
   Such a node can receive an image without it. A package is for one build, so a
   node of another board cannot stand in.
 
