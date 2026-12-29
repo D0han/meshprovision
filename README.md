@@ -79,7 +79,7 @@ lists what is open over the whole setup.
   restore --known-good`; any other mistake via the dated backups.
 - Network status reporting (`mesh status`), merging
   loranet.pl and lorastats.pl through a TTL disk cache.
-- A database that keeps itself current: a newer firmware version or hardware model from a node's
+- A database that keeps itself current: a newer firmware version from a node's
   answer or from those websites goes to its row, with a line that says so (`mesh db learned` lists
   them; `--no-record` or `MESHPROVISION_NO_AUTO_RECORD=1` switches it off).
 - Per-node health from lorastats.pl's packet reports (`mesh health`):
@@ -164,7 +164,7 @@ Everything is a subcommand of one console script, `mesh`.
 | `mesh provision` | Provision a connected device from the template: connects, diffs, writes. |
 | `mesh adopt` | Inventory an already-configured device — strictly read-only toward it. |
 | `mesh peers` | Give the connected device every fleet node as a favorited contact (`--apply` to write). |
-| `mesh status` | Network health from loranet.pl/lorastats.pl, merged with the database. Records a newer firmware version or hardware model. |
+| `mesh status` | Network health from loranet.pl/lorastats.pl, merged with the database. Records a newer firmware version or a missing hardware model. |
 | `mesh health` | Per-node health, importance and suggestions from lorastats packet reports, with a 30-day local history. |
 | `mesh network` | Region-wide views from lorastats raw packets: `keys` (network-wide key scan), `relays` (relays we depend on but don't own), `impact` (what depends on our nodes), `graph` (single points of failure). |
 | `mesh remote` | `diff --dry-run`: what reading a node over the mesh would cost the relays, and whether it would be allowed. Offline; sends nothing. |

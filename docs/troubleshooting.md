@@ -155,16 +155,20 @@ Part of the meshprovision docs — see the [README](../README.md).
   keep](commands.md#content-mesh-does-not-keep), once that is out of the file, and for an open
   LibreOffice that saved the file meanwhile.
 - `not recorded (database busy)` after `mesh status`, `health` or `network`? The report is complete,
-  only a newer firmware version or hardware model from a website is not in the database yet. Run the
-  command again.
+  only a newer firmware version or missing hardware model from a website is not in the database yet.
+  Run the command again.
+- `not recorded (open in LibreOffice)`? Save and close the file; the next run records the value. If it
+  is not open, LibreOffice was killed and left its marker `.~lock.nodes_db.ods#` next to the
+  database: open and close the file once, or delete the marker.
 - `mesh status` shows no `recorded:` line although loranet.pl has another version? `mesh db learned
-  --differs` says why when the node itself answered later, the website gives no time, or the node was
-  last heard with another key than the recorded one (then see `mesh network keys`). A website's value
-  that is older than the row's `last_updated_ts` is not listed: `mesh provision` or `mesh adopt` read
-  the node since. To see what it runs now, ask it: `mesh dm ask NODE ver --gateway GW --transmit`.
+  --differs` says why when the node itself answered later, you changed the cell, the website gives
+  no time, or the node was last heard with another key than the recorded one (then see `mesh network
+  keys`). A website's value that is older than the row's `last_updated_ts` is not listed: `mesh
+  provision` or `mesh adopt` read the node since. To see what it runs now, ask it: `mesh dm ask NODE
+  ver --gateway GW --transmit`.
 - A firmware version or model in the database changed and you did not do it? `mesh db learned` says
-  when and from which source. To undo it, correct the cell: the same report is not taken again, a
-  newer one is. `MESHPROVISION_NO_AUTO_RECORD=1` switches it off.
+  when and from which source. To undo it, correct the cell: websites leave it alone until they
+  say something else than before. `MESHPROVISION_NO_AUTO_RECORD=1` switches it off.
 - `not recorded (it came under another key ...)`, or `mesh -v dm listen` ignores a reply as
   `encrypted with another key than the recorded one`? The key in the database is not the one the
   node uses now, or somebody else sent the message, so its row stays as it is. If the node got a new

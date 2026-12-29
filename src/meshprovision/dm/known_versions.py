@@ -38,7 +38,8 @@ def running_version(
     Args:
         replies: Its stored replies, the oldest first, without those dated in the future.
         recorded: The firmware version in its row, or ``""``.
-        updated: When its row was last updated, ``None`` when that is not known.
+        updated: From when that is: when its row was last updated, or when what mesh recorded
+            in it since was so. ``None`` when that is not known.
 
     Returns:
         The version, blank when nothing says it.

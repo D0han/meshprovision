@@ -76,7 +76,10 @@ def test_a_newer_fact_changes_the_cell(trust: Trust) -> None:
         (_row(), _said(), (Known(_THEN - CLOCK_GRACE, _DIRECT),), Skip.DIRECT_IS_NEWER),
         (_row(), _said(), (Known(_THEN - CLOCK_GRACE - _SECOND, _DIRECT),), None),
         # What was recorded from a later time stays, whoever said it.
-        (_row(), _said(_DIRECT), (Known(_THEN + _SECOND, _SITE),), Skip.ROW_IS_NEWER),
+        # The clock of a website does not hold back what the node says itself.
+        (_row(), _said(_DIRECT), (Known(_THEN + CLOCK_GRACE + _SECOND, _SITE),), Skip.ROW_IS_NEWER),
+        (_row(), _said(_DIRECT), (Known(_THEN + CLOCK_GRACE, _SITE),), None),
+        (_row(), _said(_DIRECT), (Known(_THEN + _SECOND, _DIRECT),), Skip.ROW_IS_NEWER),
         (_row(), _said(_DIRECT), (Known(_THEN - _SECOND, _SITE),), None),
         # The same report again: a person changed the cell since.
         (_row(), _said(), (Known(_THEN, _SITE),), Skip.ROW_IS_NEWER),
@@ -102,6 +105,42 @@ def test_what_is_not_dated_fills_an_empty_cell_only() -> None:
     assert decision.changes == (Change("hw_model", "", "RAK4631"),)
     assert decision.held == (Held(_CHANGE, Skip.NOT_DATED),)
     assert decision.skip is None
+
+
+@pytest.mark.parametrize("dated", [True, False])
+def test_a_website_never_replaces_a_recorded_model(dated: bool) -> None:
+    said = _said(dated=dated, hw_model="RAK4631")
+    row = _row(hw_model="HELTEC_V3")
+    change = Change("hw_model", "HELTEC_V3", "RAK4631")
+
+    assert decide(row, said, now=_NOW).held == (Held(change, Skip.MODEL_IS_RECORDED),)
+    assert decide(row, _said(_DIRECT, hw_model="RAK4631"), now=_NOW).changes == (change,)
+
+
+@pytest.mark.parametrize(
+    ("trust", "agreed", "is_held"),
+    [
+        (_SITE, "2.8.4", True),
+        (_SITE, "2.8.4.2612281054", True),
+        (_SITE, "2.8.40", False),
+        (_SITE, "2.8.2", False),
+        (_SITE, "", False),
+        (_DIRECT, "2.8.4", False),
+    ],
+)
+def test_a_cell_changed_since_a_website_agreed_is_left_alone(
+    trust: Trust, agreed: str, is_held: bool
+) -> None:
+    decision = decide(_row(), _said(trust), now=_NOW, agreed={"firmware_version": agreed})
+
+    assert decision.held == ((Held(_CHANGE, Skip.CHANGED_SINCE),) if is_held else ())
+    assert decision.changes == (() if is_held else (_CHANGE,))
+
+
+def test_a_longer_form_of_the_agreed_version_is_the_same_one() -> None:
+    said = _said(firmware_version="2.8.4.2612281054")
+
+    assert decide(_row(), said, now=_NOW, agreed={"firmware_version": "2.8.4"}).changes == ()
 
 
 def test_each_cell_is_judged_by_what_was_said_of_it() -> None:

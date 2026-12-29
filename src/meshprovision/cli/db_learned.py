@@ -31,6 +31,8 @@ __all__ = ["db_learned"]
 _WHY = {
     Skip.DIRECT_IS_NEWER: "the node itself answered later",
     Skip.NOT_DATED: "the source does not say from when that is",
+    Skip.MODEL_IS_RECORDED: "a website never replaces a recorded model",
+    Skip.CHANGED_SINCE: "the database had the same and was changed since",
     Skip.WRONG_KEY: "the node was last heard with another key than the recorded one",
 }
 
@@ -85,9 +87,9 @@ def db_learned(
 ) -> None:
     """Show what mesh changed in the database by itself, the oldest first.
 
-    mesh status, health and network take a newer firmware version or
-    hardware model over from loranet.pl and lorastats.pl, and mesh dm what a
-    node answers. Each change is noted with its time and source, in the
+    mesh status, health and network take over a newer firmware version, or a
+    hardware model where none is recorded, from loranet.pl and lorastats.pl,
+    and mesh dm what a node answers. Each change is noted with its time and source, in the
     cache directory; only the newest 256 to 512 KB are kept.
 
     Offline and read-only: it asks nothing and changes no file.

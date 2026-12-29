@@ -168,7 +168,7 @@ the second line says how old its newest facts are.
 | 2 | `transfer` | A transfer started with `mesh dm seed` runs (ask when it is time to, until then `mesh dm progress`), its sender was busy, or it ended and the receiver neither answered since nor runs that version or a newer one. A transfer you stopped is not listed |
 | 3 | `install` | A node of yours said that a whole image waits that is newer than what it runs, or was asked to install one and has not said what it runs since |
 | 4 | `critical` | A node watched as [`critical`](#watch-levels) was last heard longer ago than `mesh status` allows it, or the image it received failed its check |
-| 5 | `firmware` | A node is behind the newest nightly fork version in the database and one with the same build could send it, or a node's newest `ver` reply states something else than its row (`mesh dm record`; only its `--dry-run` when the row has a newer version, nothing proves who sent the reply, or mesh cannot read all of it, and it says which), or a website gave another version or model in the last 7 days that mesh left out because the node answered later. One transfer at a time |
+| 5 | `firmware` | A node is behind the newest nightly fork version in the database and one with the same build could send it, or a node's newest `ver` reply states something else than its row (`mesh dm record`; only its `--dry-run` when the row has a newer version, nothing proves who sent the reply, or mesh cannot read all of it, and it says which), or a website gave another version in the last 7 days that mesh left out because the node answered later. One transfer at a time |
 | 6 | `fleet` | Nodes without a fleet and a watch level: your own when `fleets.yaml` has a fleet for them, observed ones always |
 | 7 | `admin_key` | An admin label of the template has no key |
 
@@ -179,7 +179,8 @@ the second line says how old its newest facts are.
 - **What would be refused now is not named.** The text then gives the reasons, as in the table of
   refusals, and the command shows what is stored instead. Other rules can still refuse later.
 - **What a node runs** is what its row says, or its own answer to `ver` or `ota` if that is newer than
-  the row's `last_updated_ts`. `installed` in an answer to `ota` counts only when that is no older
+  the row's `last_updated_ts` and than a version mesh recorded [by itself](#what-mesh-changed-by-itself)
+  since. `installed` in an answer to `ota` counts only when that is no older
   version. A note of an old transfer never leads to sending an older version. When every possible
   sender said that its image is no update, the list says so, and how old the answer is: one over
   24 h old, or older than the sender's row, leads to asking again.
@@ -1025,8 +1026,9 @@ only audits admin keys.
 ## `mesh status`
 
 It never writes to a device. In the database it updates two facts by itself, a node's firmware
-version and its hardware model, when a source has a newer one; see [What the websites change in the
-database](#what-the-websites-change-in-the-database). With `--no-record` it is strictly read-only.
+version when a source has a newer one, and its hardware model when none is recorded; see [What the
+websites change in the database](#what-the-websites-change-in-the-database). With `--no-record` it is
+strictly read-only.
 
 Data sources: loranet.pl's bulk `https://loranet.pl/nodes.json` dump
 (preferred for telemetry) and lorastats.pl per-node queries (last-seen
@@ -1186,7 +1188,7 @@ mesh status --no-history-refresh
 | `--expected-interval` | Expect every reported node every HOURS (at most 48) instead of the learned interval; 0.5 gives the fixed thresholds |
 | `--detail` | Table columns: `brief`, `default` (the default) or `full` (below) |
 | `--history-refresh`, `--no-history-refresh` | Whether the table refreshes a node's health history over an hour old (on by default, below) |
-| `--record` / `--no-record` | Whether a newer firmware version or hardware model from the sources updates the node's row. On by default (see [What the websites change in the database](#what-the-websites-change-in-the-database)) |
+| `--record` / `--no-record` | Whether a newer firmware version from the sources, or a hardware model where none is recorded, goes to the node's row. On by default (see [What the websites change in the database](#what-the-websites-change-in-the-database)) |
 | `--fail-on-offline`, `--no-fail-on-offline` | Whether an offline or unseen database node, or a stale one watched as `critical`, makes the exit code non-zero (on by default, below) |
 
 The table columns are: Node, Short, Long, Mgmt, Status, Last seen, Every,
@@ -1405,48 +1407,54 @@ the exit code, like any other, unless they are watched as
 ### What the websites change in the database
 
 `mesh status`, `mesh health` and `mesh network` get facts about your nodes from loranet.pl and
-lorastats.pl anyway (`mesh network keys` and `impact` from lorastats.pl only). When one is newer than the database, they write it to the node's
-row, without asking, and STDERR has a line for each cell:
+lorastats.pl anyway (`mesh network keys` and `impact` from lorastats.pl only). When a firmware
+version is newer than the row's, or the row has no hardware model, they write it to the row, without
+asking, and STDERR has a line for each cell:
 
 ```text
 recorded: Hilltop firmware 2.8.3.2611010000 -> 2.8.4.2612281054 (loranet 22:48)
 recorded: Hilltop hardware (empty) -> RAK4631 (loranet 22:48)
 ```
 
-No further request is made for it. Only `firmware_version` and `hw_model` are written, and the
-`main_chipset` that follows from the model. `last_updated_ts` stays as it is.
+No further request is made for it. Only `firmware_version` and an empty `hw_model` are written, and
+the `main_chipset` that follows from the model. `last_updated_ts` stays as it is.
 
-**A website counts less than the node itself.** A value is left out when:
+**A website counts less than the node itself, and less than you.** A value is left out when:
 
 - the node has no row, or an archived one;
 - the row's `last_updated_ts`, or an answer of the node about the same fact, is newer than the
   website's value or less than 5 minutes older. A firmware version from loranet.pl is as old as the
   node's last map report, not as its last packet;
+- the row has another hardware model. The board behind a node does not change, so this is a finding
+  and not an update: `mesh health` goes on to report it as drift;
+- the row had the same value as the website once and was changed since, by you or by the node's
+  answer, and the website still says the same. Only another version from the website counts again;
 - the source does not say from when the value is (lorastats.pl never does). It then fills an empty
   cell only;
 - it is dated in the future, or is not a whole version or a known model;
 - the stored data of `mesh network` last heard the node with another key than the recorded one, since
-  the row was updated;
-- the same report was recorded before, and you changed the cell since.
+  the row was updated.
 
 An older version from a newer report is recorded, with `(older than before)` after it.
 
 **Names, role and region are never written.** When a source has other ones than the row, STDERR
 says so in one line, and [`mesh db learned --differs`](#mesh-db) lists them, with the values left out
-above because the node answered later, the source gives no time, or the key is another one:
+above that are not simply out of date:
 
 ```text
 1 node differs from loranet: see `mesh db learned --differs`
 ```
 
 **When it cannot be saved**, the report is the same and so is the exit code. A line `not recorded
-(database busy)`, or with another reason, says so; the next run tries again.
+(database busy)`, or with another reason, says so; the next run tries again. While LibreOffice has
+the file open it is left alone: `not recorded (open in LibreOffice)`.
 
-**`--json`** has three more keys at its end: `recorded` (each `node_id`, `column`, `before`, `after`,
-`is_older`, `source`, `observed_at`), `not_recorded` (`null`, or `database_busy`, `database_error`,
-`no_database` or `turned_off`) and `differs` (each `node_id`, `column`, `recorded`, `observed`,
-`reason`, `source`, `observed_at`; `null` when nothing was compared). `reason` is `null` for a name,
-role or region, else `direct_is_newer`, `not_dated` or `wrong_key`.
+**`--json`** has three more keys at its end: `recorded` (each `node_id`, `column`, `before`,
+`after`, `is_older`, `source`, `observed_at`), `not_recorded` (`null`, or `database_busy`,
+`database_open`, `database_error`, `no_database` or `turned_off`) and `differs` (each `node_id`,
+`column`, `recorded`, `observed`, `reason`, `source`, `observed_at`; `null` when nothing was
+compared). `reason` is `null` for a name, role or region, else `direct_is_newer`,
+`model_is_recorded`, `changed_since`, `not_dated` or `wrong_key`.
 
 **To switch it off**, give `--no-record`, or set `MESHPROVISION_NO_AUTO_RECORD=1` in the environment
 or in `.env`; `--record` turns it on for one run then. Nothing is compared or noted either.
@@ -1456,7 +1464,7 @@ or in `.env`; `--record` turns it on for one run then. Nothing is compared or no
 
 Per-node health and importance from lorastats.pl's packet reports, with a
 local 30-day history. It never writes to a device; in the database it updates a node's
-firmware version and hardware model, as [`mesh status`
+firmware version and fills in a missing hardware model, as [`mesh status`
 does](#what-the-websites-change-in-the-database). Besides what `mesh status` writes it keeps one
 history file per node in the cache directory.
 
@@ -1476,7 +1484,7 @@ mesh health --refresh           # refresh even if refreshed in the last 10 minut
 | `--days N` | Window of the history to judge, 1 to 30 days (default 7) |
 | `--no-fetch` | Ask nothing: use the local history and the database only (no `MESHPROVISION_CONTACT` needed, nor checked) |
 | `--refresh` | Refresh the history even if it was refreshed in the last 10 minutes (still at most once a minute per node); refused with `--no-fetch` |
-| `--record` / `--no-record` | Whether a newer firmware version or hardware model from the sources updates the node's row. On by default (see [What the websites change in the database](#what-the-websites-change-in-the-database)) |
+| `--record` / `--no-record` | Whether a newer firmware version from the sources, or a hardware model where none is recorded, goes to the node's row. On by default (see [What the websites change in the database](#what-the-websites-change-in-the-database)) |
 | `--expected-interval HOURS` | Every reported node's expected interval (above 0, at most 48), as for `mesh status`; without it each node's is learned from its history, else taken from the template or its role |
 | `--json` | Emit one JSON document instead of text |
 
@@ -1663,7 +1671,7 @@ score's alone. In `--json`,
 | another router within its reach | one relay byte carried 80%+ of its relayed receptions (20+) |
 
 **Drift from the database.** For each active, template-managed node whose
-row a device run has filled (it has a firmware version), `mesh health`
+row a device run has filled (it has a firmware version and a `last_updated_ts`), `mesh health`
 compares what it already collected with the row; it asks nothing more of
 anyone, and the node is never contacted. The short and long names and the
 role come from the newest node info in the node's history, the hardware
@@ -1743,7 +1751,8 @@ seen.
 
 Region-wide views of the mesh from lorastats.pl's raw packets: every
 gateway's uplink of every packet in a region, not only our nodes'. It never writes to a
-device; in the database it updates the firmware version and hardware model of your own nodes, as
+device; in the database it updates the firmware version of your own nodes and fills in a missing
+hardware model, as
 [`mesh status` does](#what-the-websites-change-in-the-database). It
 keeps a 30-day store of each region's traffic in the cache directory.
 
@@ -1771,7 +1780,7 @@ mesh network graph --json             # relay graph, single points, every edge
 | `--region R` | A lorastats region to look at (repeatable, at most 16); default: our nodes' regions |
 | `--no-fetch` | Ask nothing: use the stored data only (no `MESHPROVISION_CONTACT` needed, nor checked) |
 | `--refresh` | Fetch even if fetched in the last 15 minutes (still at most once a minute per region); refused with `--no-fetch` |
-| `--record` / `--no-record` | Whether a newer firmware version or hardware model from the sources updates the node's row. On by default (see [What the websites change in the database](#what-the-websites-change-in-the-database)) |
+| `--record` / `--no-record` | Whether a newer firmware version from the sources, or a hardware model where none is recorded, goes to the node's row. On by default (see [What the websites change in the database](#what-the-websites-change-in-the-database)) |
 | `--json` | Emit one JSON document instead of text |
 
 "Ours" is every active (not archived) node of the database, observed ones
@@ -2502,8 +2511,11 @@ It is offline and changes no file. The list is `learn/learned.jsonl` in the cach
 line per change, readable by you only and without any key. At 256 KB it becomes `learned.1.jsonl`,
 which replaces the one before. Another database has its own lines. When you delete the file, mesh
 forgets which answers of a node it recorded, so a website's value may replace one sooner; replies
-that are still stored count all the same. With `--no-cache` it is used as usual. A line that cannot
-be written costs only the line.
+that are still stored count all the same. `learn/agreed.json` beside it holds the value at which a
+website and a cell last agreed, by which mesh knows that you changed the cell; without it the next
+newer report counts again. [`mesh db renumber`](#mesh-db) moves neither: a node starts anew under
+its new id, and only reports about the new id count there. With `--no-cache` it is used as usual. A
+line that cannot be written costs only the line.
 
 ### Content mesh does not keep
 
@@ -3451,7 +3463,8 @@ and TARGET's name still has to be typed. The versions come from what is stored; 
   image). Without one mesh takes it to be what NODE runs, and says so.
   An answer whose line does not end in `seed` names no image that NODE can send.
 - **What TARGET runs**: TARGET's row, or its own answer to `ver` if that is newer than the row's
-  `last_updated_ts`, as in [`mesh next`](#mesh-next). `installed` in a later answer to `ota` counts
+  `last_updated_ts` and than a version mesh recorded by itself since, as in [`mesh
+  next`](#mesh-next). `installed` in a later answer to `ota` counts
   too, unless it names an older version: it tells the state of the image, which can stay when a node
   is updated in another way. Then mesh goes by the newer version and says that the sources disagree.
 
@@ -3784,9 +3797,9 @@ Otherwise it holds `region`, `preset`, `slot_ms`, `cad_symbols`, `settle`
 ## Running from cron
 
 `mesh status` and `mesh health` never write to a device and suit a schedule. In the database they
-only [record a newer firmware version or hardware
-model](#what-the-websites-change-in-the-database); with `--no-record` not even that. `mesh provision`, `mesh
-adopt` and the other commands that write do not. A crontab line needs:
+only [record a newer firmware version or a missing hardware
+model](#what-the-websites-change-in-the-database); with `--no-record` not even that. `mesh
+provision`, `mesh adopt` and the other commands that write do not. A crontab line needs:
 
 - **A working directory and the script's path.** cron starts in your
   home directory with a minimal `PATH`. `cd` into the directory you run

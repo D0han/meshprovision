@@ -3,8 +3,9 @@
 The one set of rules for every source: a node's stored reply, the device itself, or a website
 that passes on what it heard (loranet, lorastats). A row holds what was last seen, so a fact
 counts only when it is newer than the row and than what was recorded since. A website is
-trusted less than the node: it never replaces what the node said later, and what it does not
-date only fills an empty cell.
+trusted less than the node: it never replaces what the node said later, nor a hardware model,
+nor a cell that was changed since the website and the database agreed. What it does not date
+only fills an empty cell.
 
 Pure: no I/O and no clock.
 """
@@ -34,6 +35,7 @@ __all__ = [
     "Trust",
     "decide",
     "is_future",
+    "says_the_same",
 ]
 
 RECORDABLE: Final[frozenset[str]] = frozenset(
@@ -90,10 +92,13 @@ class Skip(StrEnum):
     ROW_IS_NEWER = "row_is_newer"
     DIRECT_IS_NEWER = "direct_is_newer"
     NOT_DATED = "not_dated"
+    MODEL_IS_RECORDED = "model_is_recorded"
+    CHANGED_SINCE = "changed_since"
 
     TURNED_OFF = "turned_off"
     NO_DATABASE = "no_database"
     DATABASE_BUSY = "database_busy"
+    DATABASE_OPEN = "database_open"
     DATABASE_ERROR = "database_error"
 
 
@@ -195,6 +200,7 @@ class Decision:
 
 
 _NOTHING_KNOWN: Final[Mapping[str, Sequence[Known]]] = MappingProxyType({})
+_NOTHING_AGREED: Final[Mapping[str, str]] = MappingProxyType({})
 
 
 @dataclass(frozen=True, slots=True)
@@ -205,27 +211,44 @@ class _Judge:
     trust: Trust
     now: float
     known: Mapping[str, Sequence[Known]] = field(default=_NOTHING_KNOWN)
+    agreed: Mapping[str, str] = field(default=_NOTHING_AGREED)
 
     def __call__(self, column: str, fact: Fact, recorded: str) -> Skip | None:
         """Return why a fact must not be written, ``None`` when it may be."""
         if is_future(fact.at, self.now):
             return Skip.FUTURE_DATED
-        grace = CLOCK_GRACE if self.trust is Trust.AGGREGATOR else timedelta()
+        is_website = self.trust is Trust.AGGREGATOR
+        grace = CLOCK_GRACE if is_website else timedelta()
         updated = self.row.last_updated_ts
         if updated is not None and fact.at <= updated + grace:
             return Skip.ROW_IS_NEWER
         said = self.known.get(column, ())
         if any(k.trust > self.trust and fact.at <= k.at + grace for k in said):
             return Skip.DIRECT_IS_NEWER
-        # The same reply may be recorded again on request; a website's same report may not
-        # undo what a person typed after it was recorded.
-        if any(
-            fact.at < k.at or (fact.at == k.at and self.trust is Trust.AGGREGATOR) for k in said
-        ):
+        if is_website and recorded and column == "hw_model":
+            return Skip.MODEL_IS_RECORDED  # a board does not change: a finding, not news
+        if is_website and self._was_changed_since(column, fact.value, recorded):
+            return Skip.CHANGED_SINCE
+        if any(self._is_older(fact.at, k) for k in said):
             return Skip.ROW_IS_NEWER
         if recorded and not fact.is_dated:
             return Skip.NOT_DATED
         return None
+
+    def _is_older(self, at: datetime, known: Known) -> bool:
+        """Whether what was recorded before is from a later time than a fact."""
+        if self.trust is Trust.AGGREGATOR:
+            return at <= known.at  # the same report again is no news either
+        # The node's own answer is not held back by the clock of a website. The same reply may
+        # be recorded again on request.
+        return at + (CLOCK_GRACE if known.trust < self.trust else timedelta()) < known.at
+
+    def _was_changed_since(self, column: str, value: str, recorded: str) -> bool:
+        """Whether a website still says what the cell once had too and has no longer."""
+        agreed = self.agreed.get(column, "")
+        # One of the two may be cut short, as in says_the_same.
+        is_the_same = f"{value}.".startswith(f"{agreed}.") or f"{agreed}.".startswith(f"{value}.")
+        return is_the_same and not says_the_same(recorded, value, self.trust)
 
 
 def is_future(at: datetime, now: float) -> bool:
@@ -244,6 +267,7 @@ def decide(
     *,
     now: float,
     known: Mapping[str, Sequence[Known]] = _NOTHING_KNOWN,
+    agreed: Mapping[str, str] = _NOTHING_AGREED,
 ) -> Decision:
     """Say what an observation changes in its node's row, and whether it may.
 
@@ -252,6 +276,7 @@ def decide(
         observation: What was observed.
         now: The time, in Unix seconds.
         known: What was said of each cell before, by column.
+        agreed: The value at which a website and the cell last agreed, by column.
 
     Returns:
         The decision.
@@ -262,7 +287,7 @@ def decide(
     if row is None:
         return Decision(skip=Skip.NOT_IN_DATABASE)
     whole = Skip.ARCHIVED if row.is_archived else observation.doubt
-    judge = _Judge(row, observation.trust, now, known)
+    judge = _Judge(row, observation.trust, now, known, agreed)
     cells = row.to_row()
     changes: list[Change] = []
     held: list[Held] = []
@@ -270,7 +295,7 @@ def decide(
     for column, fact in facts.items():
         reason = whole or judge(column, fact, cells[column])
         reasons.append(reason)
-        if _says_the_same(cells[column], fact.value, observation.trust):
+        if says_the_same(cells[column], fact.value, observation.trust):
             continue
         change = Change(column, cells[column], fact.value)
         if reason is None:
@@ -281,8 +306,14 @@ def decide(
     return Decision(tuple(changes), tuple(held), skip)
 
 
-def _says_the_same(recorded: str, stated: str, trust: Trust) -> bool:
-    """Whether a value adds nothing: it is the recorded one, or a website cut that short."""
+def says_the_same(recorded: str, stated: str, trust: Trust) -> bool:
+    """Whether a value adds nothing: it is the recorded one, or a website cut that short.
+
+    Args:
+        recorded: The cell.
+        stated: The value.
+        trust: How near to the node its source is.
+    """
     if recorded == stated or not stated:
         return True
     return trust is Trust.AGGREGATOR and recorded.startswith(f"{stated}.")

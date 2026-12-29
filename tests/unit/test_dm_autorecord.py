@@ -102,7 +102,7 @@ def test_what_keeps_a_reply_out_of_the_row(
 
 def test_a_cell_recorded_from_a_later_time_keeps_its_value() -> None:
     row = _row(bootloader_version="2.6.1")
-    known = {"firmware_version": (Known(_THEN + timedelta(seconds=1), Trust.AGGREGATOR),)}
+    known = {"firmware_version": (Known(_THEN + timedelta(hours=1), Trust.AGGREGATOR),)}
 
     decision = decide(row, _reply(), (), now=_NOW, known=known)
 

@@ -261,6 +261,7 @@ FORBIDDEN_IMPORTS: Final[tuple[tuple[str, tuple[str, ...]], ...]] = (
             *(name for name in _REMOTE_CLI_FORBIDDEN if name != "meshprovision.status"),
         ),
     ),
+    ("learn/agreed.py", ("meshtastic", "httpx", "meshprovision.cli", "meshprovision.config")),
     ("learn/journal.py", ("meshtastic", "httpx", "meshprovision.cli", "meshprovision.config")),
     ("cli/dm_inputs.py", (*_CLI_COMMANDS, *_REMOTE_CLI_FORBIDDEN)),
     ("cli/todo.py", _REMOTE_CLI_FORBIDDEN),

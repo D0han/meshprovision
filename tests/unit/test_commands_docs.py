@@ -100,6 +100,7 @@ _JSON_KEY_WRITERS: dict[str, tuple[str, ...]] = {
         "network/render_keycheck.py",
     ),
     "## `mesh health`": (
+        "db/schema.py",
         "learn/decide.py",
         "health/render.py",
         "health/drift.py",
@@ -279,7 +280,13 @@ _DM_INPUTS = DmInputs(
 
 def test_every_reason_for_not_recording_a_reply_is_documented() -> None:
     section = _between(_DOCS, "#### What a reply changes in the database", "**To switch it off**")
-    of_websites = {Skip.DIRECT_IS_NEWER, Skip.NOT_DATED}
+    of_websites = {
+        Skip.DIRECT_IS_NEWER,
+        Skip.NOT_DATED,
+        Skip.MODEL_IS_RECORDED,
+        Skip.CHANGED_SINCE,
+        Skip.DATABASE_OPEN,
+    }
 
     assert set(re.findall(r"`(\w+)`(?=[^|\n]*\| )", section)) >= {
         skip.value for skip in set(Skip) - of_websites

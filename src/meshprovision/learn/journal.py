@@ -52,6 +52,7 @@ __all__ = [
     "Entry",
     "EntryKind",
     "append_entries",
+    "cell_date",
     "database_name",
     "known_by_column",
     "open_differences",
@@ -208,6 +209,21 @@ def known_by_column(entries: Iterable[Entry], node: str) -> dict[str, tuple[Know
             before = known.get(entry.column, ())
             known[entry.column] = (*before, Known(entry.observed_at, entry.trust))
     return known
+
+
+def cell_date(
+    entries: Iterable[Entry], node: str, column: str, updated: datetime | None
+) -> datetime | None:
+    """Return from when a cell is: its row's date, or what was recorded in it since.
+
+    Args:
+        entries: The lines of its database.
+        node: Its hex digits.
+        column: The column.
+        updated: The row's ``last_updated_ts``, which recording leaves alone.
+    """
+    known = known_by_column(entries, node).get(column, ())
+    return max((*(k.at for k in known), *(() if updated is None else (updated,))), default=None)
 
 
 def open_differences(entries: Iterable[Entry]) -> dict[tuple[str, str], Entry]:

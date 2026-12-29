@@ -52,14 +52,24 @@ These columns change without a question when mesh learns something newer:
 | From | By | Columns |
 |---|---|---|
 | The node's own answer to `ver` | `mesh dm ask --transmit`, `mesh dm listen`, `mesh dm import` | `firmware_version`, `build_env`, `bootloader_version`, each only when the reply states it; `lora_ota` follows from `build_env` |
-| loranet.pl | `mesh status`, `mesh health`, `mesh network relays` and `graph` | `firmware_version`, `hw_model`; `main_chipset` follows from the model |
+| loranet.pl | `mesh status`, `mesh health`, `mesh network relays` and `graph` | `firmware_version`; `hw_model` only into an empty cell; `main_chipset` follows from the model |
 | lorastats.pl | `mesh status`, `mesh health`, `mesh network` | `hw_model`, only into an empty cell, as it gives no time; `main_chipset` follows |
 
-Nothing else does, `last_updated_ts`, `notes`, names, role, region and keys included. A value you
-typed in one of these is replaced by a newer one. What a node said itself counts more than a website:
-a website never replaces it with something older. The rules are in [What the websites change in the
+Nothing else does, `last_updated_ts`, `notes`, names, role, region and keys included. A node's
+newer answer replaces a value you typed. What a node said itself counts more than a website: a website
+never replaces it with something older. The rules are in [What the websites change in the
 database](commands.md#what-the-websites-change-in-the-database). `mesh db learned` lists every
-change, and with `--differs` the names, roles and regions where a website says something else.
+change, and with `--differs` where a website says something else.
+
+**Your corrections stay.** mesh remembers at which value a website and a cell agreed. When you change
+the cell afterwards, the website does not undo that, however new its report, until it says something
+else than before. mesh cannot tell a correction you typed before any website and the cell agreed: a
+newer report replaces that version once. Correct it again and it stays.
+
+**A website's value is unproven.** loranet.pl passes on map reports that anybody can send under any node
+id. The one check is against the keys that `mesh network` stored: when the node was last heard with
+another key than the recorded one, nothing is taken (`wrong_key`). Without that data there is no
+check. A version by itself permits nothing: a person confirms each firmware command.
 
 The save is a usual one: under the write lock, with a backup, and refused
 when the file changed meanwhile or holds content mesh does not keep; the command that learned it goes
@@ -71,8 +81,10 @@ To keep mesh from doing it, use `--no-record` or `MESHPROVISION_NO_AUTO_RECORD=1
 NODE --dry-run` then shows what the newest reply would change, and without `--dry-run` writes it.
 A website's value is written by the next `mesh status` with `--record`.
 
-If you have the file open in LibreOffice while mesh does this, reload it (*File > Reload*)
-before you save there: LibreOffice would write its older copy over the recorded cells.
+While LibreOffice has the file open, a website's value is not written (`not recorded (open in
+LibreOffice)`), and the next run learns it again. A node's answer is written all the same: reload
+the file (*File > Reload*) before you save there: LibreOffice would write its older copy over the
+recorded cells.
 
 ## Keys sheet
 

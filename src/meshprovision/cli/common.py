@@ -1041,6 +1041,25 @@ class CliContext:
         """
         return known_bad_keys.load_known_bad_keys(db_path=self.settings.db_path)
 
+    @staticmethod
+    def libreoffice_lock_marker(path: Path) -> Path | None:
+        """Return the marker LibreOffice keeps next to ``path`` while it has it open.
+
+        Args:
+            path: The database path to check next to.
+
+        Returns:
+            ``None`` when there is no marker, or the path cannot be resolved.
+        """
+        from meshprovision.db.fs_primitives import resolve_path
+
+        try:
+            resolved = resolve_path(path)
+        except AtomicWriteError:
+            return None
+        lock_marker = resolved.parent / f".~lock.{resolved.name}#"
+        return lock_marker if lock_marker.exists() else None
+
     def _warn_if_libreoffice_lock_marker_present(self, path: Path) -> None:
         """Warn if LibreOffice's own lock-marker file is present next to ``path``.
 
@@ -1061,12 +1080,9 @@ class CliContext:
         """
         from meshprovision.db.fs_primitives import resolve_path
 
-        try:
+        lock_marker = self.libreoffice_lock_marker(path)
+        if lock_marker is not None:
             resolved = resolve_path(path)
-        except AtomicWriteError:
-            return
-        lock_marker = resolved.parent / f".~lock.{resolved.name}#"
-        if lock_marker.exists():
             self.warn(
                 f"{resolved} appears to be open in LibreOffice (found {lock_marker.name}). "
                 "If it has unsaved changes there, a save by mesh later in this run may be "

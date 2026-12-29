@@ -51,6 +51,7 @@ from meshprovision.fleet import Watch
 from meshprovision.fleet_firmware import report_firmware
 from meshprovision.health.store import HISTORY_DIRNAME, HistoryStore
 from meshprovision.learn.journal import (
+    cell_date,
     database_name,
     known_by_column,
     open_differences,
@@ -107,9 +108,10 @@ def _is_at_least(runs: str, version: str) -> bool:
     return compare_versions(runs, version) in (VersionOrder.EQUAL, VersionOrder.NEWER)
 
 
-def _on_record(record: NodeRecord) -> tuple[str, datetime | None]:
-    """Return the firmware version in a row, and when the row was last updated."""
-    return record.firmware_version, record.last_updated_ts
+def _on_record(record: NodeRecord, learned: Sequence[Entry]) -> tuple[str, datetime | None]:
+    """Return the firmware version in a row, and from when it is."""
+    at = cell_date(learned, record.node_id, "firmware_version", record.last_updated_ts)
+    return record.firmware_version, at
 
 
 @dataclass(frozen=True, slots=True)
@@ -353,6 +355,7 @@ class _Desk:
             gateway=gateways[0].node,
             gateway_record=gateways[0],
             public_keys=keys,
+            learned=self._learned,
             now=self._now,
         )
         plans = [
@@ -381,7 +384,7 @@ class _Desk:
         """
         if node not in self._runs:
             row = self._rows.get(node)
-            recorded, updated = ("", None) if row is None else _on_record(row)
+            recorded, updated = ("", None) if row is None else _on_record(row, self._learned)
             replies = self._of(NodeId.from_hex(node))
             self._runs[node] = running_version(replies, recorded, updated).version
         return self._runs[node]
@@ -394,7 +397,7 @@ class _Desk:
         """Return the image a node of the database would send."""
         if node not in self._holds:
             replies = self._of(NodeId.from_hex(node))
-            self._holds[node] = held_version(replies, *_on_record(self._rows[node]))
+            self._holds[node] = held_version(replies, *_on_record(self._rows[node], self._learned))
         return self._holds[node]
 
     def _transfers(self) -> Iterator[Todo]:

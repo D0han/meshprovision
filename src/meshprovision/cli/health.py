@@ -107,8 +107,8 @@ def health(
     NODE (one or more): those nodes in detail, including a check of what
     each uplinked as an MQTT gateway. Keeps a 30-day history per node in
     the cache directory, and like mesh status writes a newer firmware
-    version or hardware model from the sources to the node's row (not with
-    --no-record). Never writes to any device. A
+    version from the sources, or a hardware model where none is recorded, to
+    the node's row (not with --no-record). Never writes to any device. A
     node the stored mesh network key data hears on its firmware 2.8
     key-derived id gets a renumber hint below the Keys line (stored key
     data only; the exit code does not change). Exits 7 when a node's verdict

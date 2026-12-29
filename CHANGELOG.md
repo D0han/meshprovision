@@ -10,18 +10,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 
 - **Behaviour change: `mesh status`, `mesh health` and `mesh network` now write to the database.**
-  When loranet.pl or lorastats.pl has a newer firmware version or hardware model of a node than its
-  row, they record it and print a line `recorded: ...`; before, they only read the database. They make
-  no further request. A website never replaces what the node itself said later, and a value without a
-  time only fills an empty cell. Names, role and region are never written: one line says how many
-  nodes differ. A busy or broken database changes neither the report nor the exit code. `--json` has
-  the new keys `recorded`, `not_recorded` and `differs`; the others are as before. To keep these
-  commands read-only, for example in cron, use `--no-record` or `MESHPROVISION_NO_AUTO_RECORD=1`,
-  which switches off the recording of `mesh dm` too. See `docs/database.md`.
+  When loranet.pl or lorastats.pl has a newer firmware version of a node than its row, or a hardware
+  model where the row has none, they record it and print a line `recorded: ...`; before, they only
+  read the database. They make no further request. A website never replaces what the node itself
+  said later, and a value without a time only fills an empty cell. A cell you corrected stays as it
+  is until the website says something new, and another hardware model is only reported. Nothing is
+  written while LibreOffice has the file open. Names, role and region are never written: one line
+  says how many nodes differ. A busy or broken database changes neither the report nor the exit
+  code. `--json` has the new keys `recorded`, `not_recorded` and `differs`; the others are as
+  before. To keep these commands read-only, for example in cron, use `--no-record` or
+  `MESHPROVISION_NO_AUTO_RECORD=1`, which switches off the recording of `mesh dm` too. See
+  `docs/database.md`.
 - `mesh db learned` lists what mesh changed in the database by itself, from websites and from nodes'
   answers, with time and source; `--differs` lists where a website says something else and mesh does
-  not write it. `--since`, `--json`; offline and read-only. `mesh next` names a website's version or
-  model that was left out because the node answered later.
+  not write it. `--since`, `--json`; offline and read-only. `mesh next` names a website's
+  version that was left out because the node answered later.
 - **Behaviour change: the database follows what nodes answer.** A `ver` reply that `mesh dm ask
   --transmit`, `mesh dm listen` or `mesh dm import` stores now updates `firmware_version`,
   `build_env` and `bootloader_version` of the node's row by itself, without a question, and prints a

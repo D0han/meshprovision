@@ -26,6 +26,7 @@ from meshprovision.cli.help_format import (
     clean_help_text,
     help_requested,
 )
+from meshprovision.cli.main import cli
 
 pytestmark = pytest.mark.unit
 
@@ -288,3 +289,18 @@ def test_the_wheel_smoke_step_asks_every_command_for_its_help() -> None:
 
     missing = sorted(name for name in cli.commands if f"/bin/mesh {name} --help" not in text)
     assert missing == []
+
+
+@pytest.mark.parametrize(
+    "path",
+    ["status", "health", "network keys", "network relays", "network impact", "network graph"],
+)
+def test_a_command_that_records_what_websites_say_tells_so(path: str) -> None:
+    command: click.Command = cli
+    for name in path.split():
+        assert isinstance(command, click.Group)
+        command = command.commands[name]
+
+    text = " ".join((command.help or "").split())
+    assert "database" in text
+    assert "--no-record" in text

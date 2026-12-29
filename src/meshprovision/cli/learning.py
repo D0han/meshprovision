@@ -32,7 +32,16 @@ from meshprovision.dm.autorecord import known_from_replies
 from meshprovision.dm.store import REPLIES_DIRNAME, ReplyStore
 from meshprovision.errors import MeshprovisionError
 from meshprovision.health.keys import heard_with_other_key
-from meshprovision.learn.decide import Change, Held, Known, Skip, decide
+from meshprovision.learn.agreed import Agreed, read_agreed, remember_agreed
+from meshprovision.learn.decide import (
+    RECORDABLE,
+    Change,
+    Held,
+    Known,
+    Skip,
+    decide,
+    says_the_same,
+)
 from meshprovision.learn.journal import (
     Entry,
     EntryKind,
@@ -62,16 +71,29 @@ source_record_option: Final = click.option(
     "record",
     default=None,
     help=(
-        "Whether a newer firmware version or hardware model from the sources updates the node's "
-        "database row. It does by default; MESHPROVISION_NO_AUTO_RECORD=1 turns that off."
+        "Whether a newer firmware version from the sources, or a hardware model where none is "
+        "recorded, goes to the node's database row. It does by default; "
+        "MESHPROVISION_NO_AUTO_RECORD=1 turns that off."
     ),
 )
 """The shared option; the command receives ``None`` when neither is given."""
 
 _REPORTED: Final[frozenset[Skip]] = frozenset(
-    {Skip.DIRECT_IS_NEWER, Skip.NOT_DATED, Skip.WRONG_KEY}
+    {
+        Skip.DIRECT_IS_NEWER,
+        Skip.NOT_DATED,
+        Skip.WRONG_KEY,
+        Skip.MODEL_IS_RECORDED,
+        Skip.CHANGED_SINCE,
+    }
 )
 """Why a value is left out that is still worth a look; any other is simply out of date."""
+
+
+_KEPT_FROM: Final[Mapping[Skip, str]] = {
+    Skip.DATABASE_BUSY: "database busy",
+    Skip.DATABASE_OPEN: "open in LibreOffice",
+}
 
 
 @dataclass(frozen=True, slots=True)
@@ -199,8 +221,9 @@ class SourceLearner:
                 return Learned(Outcome(skip=Skip.NO_DATABASE))
             with self._ctx.open_database(refresh_copy=False, is_quiet=True) as db:
                 rows = {row.node: row for row in db.nodes.all()}
-        entries = read_entries(cache_dir, database_name(self._ctx.settings.db_path))
-        judge = _Judge(cache_dir, facts, entries, now)
+        database = database_name(self._ctx.settings.db_path)
+        judge = _Judge(cache_dir, database, facts, now)
+        judge.read_again()
         looked = judge.of(rows)
         if any(seen.judged.changes for seen in looked):
             # Rare, and it reads the stored keys and the database: only when it matters.
@@ -209,13 +232,15 @@ class SourceLearner:
 
         def again(db: DbSession) -> Sequence[Judged]:
             nonlocal looked
+            judge.read_again()  # another run may have recorded something meanwhile
             looked = judge.of({row.node: row for row in db.nodes.all()})
             return [seen.judged for seen in looked]
 
         first = [seen.judged for seen in looked]
-        outcome = record_observations(self._ctx, cache_dir, again, first=first)
+        outcome = record_observations(self._ctx, cache_dir, again, first=first, leave_if_open=True)
+        remember_agreed(cache_dir, database, _agreements(looked, outcome))
         differs = tuple(seen for seen in looked if seen.differs)
-        notes = _notes(looked, open_differences(entries), database_name(self._ctx.settings.db_path))
+        notes = _notes(looked, open_differences(judge.entries), database)
         append_entries(cache_dir, notes)
         is_new = any(note.kind is EntryKind.DIFFERS for note in notes)
         return Learned(outcome, differs, is_new)
@@ -232,8 +257,8 @@ class SourceLearner:
             print_changes(
                 self._ctx, "recorded", judged.row, after, judged.changes, facts=judged.facts
             )
-        if outcome.skip in (Skip.DATABASE_BUSY, Skip.DATABASE_ERROR):
-            why = "database busy" if outcome.skip is Skip.DATABASE_BUSY else outcome.why
+        if outcome.skip in (Skip.DATABASE_BUSY, Skip.DATABASE_OPEN, Skip.DATABASE_ERROR):
+            why = _KEPT_FROM.get(outcome.skip, outcome.why)
             self._ctx.warn(f"not recorded ({terminal_safe(why)})")
         if json_output or not learned.differs:
             return
@@ -249,17 +274,26 @@ class _Judge:
 
     Attributes:
         cache_dir: The cache directory, for the stored replies.
+        database: How the journal names the database.
         facts: What the sources said, by node.
-        entries: The journal of this database.
         now: The time, in Unix seconds.
+        entries: The journal of this database.
+        agreed: Where the sources and the database last agreed, by node and column.
         other_keys: When a node was last heard with a key that is not its own, by hex id.
     """
 
     cache_dir: Path
+    database: str
     facts: Mapping[NodeId, Observation]
-    entries: Sequence[Entry]
     now: float
+    entries: Sequence[Entry] = ()
+    agreed: Mapping[tuple[str, str], Agreed] = field(default_factory=dict)
     other_keys: Mapping[str, float] = field(default_factory=dict)
+
+    def read_again(self) -> None:
+        """Read what mesh noted, by this run or another."""
+        self.entries = read_entries(self.cache_dir, self.database)
+        self.agreed = read_agreed(self.cache_dir, self.database)
 
     def of(self, rows: Mapping[NodeId, NodeRecord]) -> list[_Seen]:
         """Judge the nodes that have a row and are not archived."""
@@ -271,6 +305,11 @@ class _Judge:
 
     def _one(self, row: NodeRecord, observation: Observation) -> _Seen:
         from_journal = known_by_column(self.entries, row.node_id)
+        agreed = {
+            column: found.value
+            for (node, column), found in self.agreed.items()
+            if node == row.node_id
+        }
         decision = decide(row, observation, now=self.now, known=from_journal)
         if decision.changes or decision.held:
             # The replies are many files: read only for a node that differs at all.
@@ -283,7 +322,7 @@ class _Judge:
                 )
                 for column in {*from_journal, *answers}
             }
-            decision = decide(row, observation, now=self.now, known=known)
+            decision = decide(row, observation, now=self.now, known=known, agreed=agreed)
         changes = decision.changes
         held = [found for found in decision.held if found.skip in _REPORTED]
         if changes and self._has_other_key(row):
@@ -303,6 +342,20 @@ class _Judge:
         heard = self.other_keys.get(row.node_id)
         updated = row.last_updated_ts
         return heard is not None and (updated is None or heard > updated.timestamp())
+
+
+def _agreements(looked: Sequence[_Seen], outcome: Outcome) -> dict[tuple[str, str], Agreed]:
+    """Return what the sources say and the rows have too, now that they were written."""
+    after = {row.node_id: row for _, row in outcome.written}
+    found: dict[tuple[str, str], Agreed] = {}
+    for seen in looked:
+        row = after.get(seen.judged.row.node_id, seen.judged.row)
+        cells = row.to_row()
+        for column, fact in seen.judged.facts.items():
+            if column in RECORDABLE and says_the_same(cells[column], fact.value, seen.judged.trust):
+                at = fact.at if fact.is_dated else None
+                found[row.node_id, column] = Agreed(fact.value, at)
+    return found
 
 
 def _split(found: Held | Change) -> tuple[Change, Skip | None]:

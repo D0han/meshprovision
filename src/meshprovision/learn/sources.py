@@ -14,10 +14,11 @@ Pure: no I/O and no clock.
 
 from __future__ import annotations
 
+import dataclasses
 import re
 from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Final
 
 from meshprovision.datasources.base import SOURCE_LORANET
@@ -91,11 +92,14 @@ def newest_facts(observations: Iterable[NodeObservation], *, now: float) -> Obse
         observations: The observations of one node.
         now: The time, in Unix seconds; what is dated after it does not count.
     """
+    clock = datetime.fromtimestamp(now, tz=UTC)
     best: dict[str, Fact] = {}
     for observation in observations:
-        for column, fact in facts_of(observation).items():
-            if is_future(fact.at, now):
+        for column, stated in facts_of(observation).items():
+            if is_future(stated.at, now):
                 continue
+            # A clock a little ahead must not make a value newer than what the node says next.
+            fact = dataclasses.replace(stated, at=min(stated.at, clock))
             other = best.get(column)
             if other is None or (fact.is_dated, fact.at) > (other.is_dated, other.at):
                 best[column] = fact

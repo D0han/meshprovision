@@ -457,6 +457,7 @@ def _renamed(long_name: str = "Beta") -> dict[NodeId, NodeHistory]:
         pytest.param({"management": ManagementMode.OBSERVED}, 0, id="observed"),
         pytest.param({"archived_at": _UPDATED}, 0, id="archived"),
         pytest.param({"firmware_version": ""}, 0, id="never-filled"),
+        pytest.param({"last_updated_ts": None}, 0, id="filled-by-a-website"),
         pytest.param({}, 1, id="filled"),
     ],
 )

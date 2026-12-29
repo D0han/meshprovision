@@ -268,7 +268,8 @@ def _recorded_identity(node: MergedNode) -> RecordedIdentity | None:
     record = node.record
     if record is None or not node.in_active_database or node.management != "template":
         return None
-    if not record.firmware_version:
+    # A website may have filled the version of a row that no device run ever updated.
+    if not record.firmware_version or record.last_updated_ts is None:
         return None
     return RecordedIdentity(
         short_name=record.short_name,

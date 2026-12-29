@@ -15,6 +15,8 @@ from meshprovision.db.schema import ManagementMode
 from meshprovision.dm.parse import DmCommand
 from meshprovision.dm.store import REPLIES_DIRNAME, ReplyStore
 from meshprovision.errors import ExitCode
+from meshprovision.learn.decide import Trust
+from meshprovision.learn.journal import Entry, EntryKind, append_entries, database_name
 from meshprovision.nodeid import NodeId
 from tests.e2e.conftest import invoke
 from tests.e2e.test_e2e_dm_seed import (
@@ -185,6 +187,33 @@ def test_the_answers_of_both_nodes_count_in_the_plan_and_before_the_question(
     assert said in dry.stdout
     assert said in asked.stderr
     assert ("downgrade" in _flat(dry)) is (code == "image_older")
+
+
+@pytest.mark.usefixtures("newer_target")
+def test_a_version_a_website_gave_after_the_last_answer_counts(
+    run: Run, env: dict[str, str]
+) -> None:
+    """TARGET answered with an old version once, and loranet had a newer one since."""
+    _told(env, "deadbe01", 30, _holds(_B))
+    _told(env, "deadbe02", 5 * 60, _ver(_A))
+    assert "image_older" not in run(_daemon(), mode="--dry-run", typed=None).stdout
+    now = datetime.now(tz=UTC)
+    entry = Entry(
+        EntryKind.RECORDED,
+        now,
+        database_name(Path(env["MESHPROVISION_DB_PATH"])),
+        "deadbe02",
+        "Old mill",
+        "firmware_version",
+        _A,
+        _C,
+        "loranet",
+        Trust.AGGREGATOR,
+        now - timedelta(hours=1),
+    )
+    assert append_entries(_cache(env), [entry])
+
+    assert "image_older" in run(_daemon(), mode="--dry-run", typed=None).stdout
 
 
 def test_an_unknown_version_names_the_command_that_records_it(

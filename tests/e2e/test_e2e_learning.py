@@ -21,6 +21,8 @@ from meshprovision.db.nodes import NodeRecord
 from meshprovision.db.schema import KeyType, ManagementMode, ref_for
 from meshprovision.dm.parse import DmCommand
 from meshprovision.dm.store import REPLIES_DIRNAME, ReplyStore
+from meshprovision.learn.decide import Trust
+from meshprovision.learn.journal import Entry, EntryKind, append_entries, database_name
 from meshprovision.nodeid import NodeId
 from tests.e2e.conftest import db_fingerprint, invoke
 from tests.unit.conftest import add_ods_sheet
@@ -87,6 +89,24 @@ def run(
             return invoke(runner, ["--no-cache", *argv], {**env, **(more or {})})
 
     return _run
+
+
+def _note(env: dict[str, str], path: Path, version: str, at: datetime) -> None:
+    """Note in the journal that a website's version was recorded."""
+    entry = Entry(
+        EntryKind.RECORDED,
+        datetime.now(tz=UTC),
+        database_name(path),
+        "deadbe01",
+        "Hilltop",
+        "firmware_version",
+        _OLD,
+        version,
+        "loranet",
+        Trust.AGGREGATOR,
+        at,
+    )
+    assert append_entries(Path(env["MESHPROVISION_CACHE_DIR"]), [entry])
 
 
 def _row(path: Path, node: str = "deadbe01") -> NodeRecord:
@@ -290,6 +310,142 @@ def test_a_database_that_breaks_after_the_report_does_not_fail_the_command(
     assert result.exit_code == 0
     assert "Hill" in result.stdout
     assert "not recorded (" in result.stderr
+
+
+@pytest.mark.parametrize("report_age", [_HOUR, 60])
+def test_a_correction_stays_until_the_website_says_something_else(
+    run: Callable[..., Result],
+    seed: Callable[..., Path],
+    runner: CliRunner,
+    env: dict[str, str],
+    report_age: int,
+) -> None:
+    """The row and the website agreed first, so nothing was recorded that could tell."""
+    report = int(time.time()) - _HOUR
+    path = seed(firmware_version=_NEW, hw_model="RAK4631")
+    assert _recorded(run("status", said=_said(lastMapReport=report))) == []
+    seed(firmware_version="2.8.5.2612290000", hw_model="HELTEC_V3")
+    before = db_fingerprint(path)
+
+    again = _said(lastMapReport=report + _HOUR - report_age)
+    document = json.loads(run("status", "--json", said=again).stdout)
+
+    assert document["recorded"] == []
+    assert {entry["column"]: entry["reason"] for entry in document["differs"]} == {
+        "firmware_version": "changed_since",
+        "hw_model": "model_is_recorded",
+    }
+    assert db_fingerprint(path) == before
+    shown = invoke(runner, ["db", "learned", "--differs"], env).stderr
+    assert "was changed since" in shown
+    assert "never replaces a recorded model" in shown
+
+    news = _said(fwVersion="2.8.6.2612291000", lastMapReport=int(time.time()) - 30)
+    run("status", said=news)
+    assert _row(path).firmware_version == "2.8.6.2612291000"
+
+
+def test_a_correction_of_a_recorded_value_stays_with_a_newer_report(
+    run: Callable[..., Result], seed: Callable[..., Path]
+) -> None:
+    path = seed()
+    run("status")
+    assert _row(path).firmware_version == _NEW
+    seed(hw_model="")
+
+    run("status", said=_said(lastMapReport=int(time.time()) - 60))
+
+    assert (_row(path).firmware_version, _row(path).hw_model) == (_OLD, "")
+
+
+def test_the_hardware_drift_of_health_stays(
+    run: Callable[..., Result], seed: Callable[..., Path]
+) -> None:
+    path = seed(hw_model="HELTEC_V3")
+
+    for _ in range(2):
+        [node] = json.loads(run("health", "--json").stdout)["nodes"]
+        assert [drift["field"] for drift in node["drift"]] == ["hw_model"]
+    assert _row(path).hw_model == "HELTEC_V3"
+
+
+def test_a_file_open_in_libreoffice_is_left_alone(
+    run: Callable[..., Result], seed: Callable[..., Path]
+) -> None:
+    path = seed()
+    marker = path.parent / f".~lock.{path.name}#"
+    marker.write_text("")
+    before = db_fingerprint(path)
+
+    result = run("status")
+    document = json.loads(run("status", "--json").stdout)
+
+    assert result.exit_code == 0
+    assert result.stderr.count("not recorded (open in LibreOffice)") == 1
+    assert (document["recorded"], document["not_recorded"]) == ([], "database_open")
+    assert db_fingerprint(path) == before
+
+    marker.unlink()
+    run("status")
+    assert _row(path).firmware_version == _NEW
+
+
+def test_a_report_another_run_recorded_meanwhile_is_not_undone(
+    run: Callable[..., Result],
+    seed: Callable[..., Path],
+    env: dict[str, str],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    path = seed()
+    lock = ods.OdsDatabase.lock
+    newer = "2.8.5.2612290000"
+
+    def _recorded_meanwhile(self: ods.OdsDatabase, *, timeout: float | None = None) -> None:
+        monkeypatch.setattr(ods.OdsDatabase, "lock", lock)
+        seed(firmware_version=newer)
+        now = datetime.now(tz=UTC)
+        _note(env, path, newer, now - timedelta(minutes=5))
+        lock(self, timeout=timeout)
+
+    monkeypatch.setattr(ods.OdsDatabase, "lock", _recorded_meanwhile)
+
+    result = run("status")
+
+    assert result.exit_code == 0
+    assert not any("firmware" in line for line in _recorded(result))
+    assert _row(path).firmware_version == newer
+
+
+def test_a_website_clock_that_is_ahead_does_not_hold_back_the_node(
+    run: Callable[..., Result], seed: Callable[..., Path], runner: CliRunner, env: dict[str, str]
+) -> None:
+    path = seed()
+    run("status", said=_said(lastMapReport=int(time.time()) + 240))
+    assert _row(path).firmware_version == _NEW
+    ReplyStore(Path(env["MESHPROVISION_CACHE_DIR"]) / REPLIES_DIRNAME).add(
+        NodeId.from_hex("deadbe01"),
+        DmCommand.VER,
+        ("FW 2.8.5.2612290000 @b91ac37 rak4631-tiny-router",),
+    )
+
+    assert invoke(runner, ["dm", "record", "deadbe01"], env).exit_code == 0
+
+    assert _row(path).firmware_version == "2.8.5.2612290000"
+
+
+def test_an_imported_reply_is_not_older_than_a_later_recorded_version(
+    seed: Callable[..., Path], runner: CliRunner, env: dict[str, str], tmp_path: Path
+) -> None:
+    path = seed()
+    Path(env["MESHPROVISION_CACHE_DIR"]).mkdir(mode=0o700, parents=True, exist_ok=True)
+    _note(env, path, _NEW, datetime.now(tz=UTC) + timedelta(hours=1))
+    reply = tmp_path / "reply.txt"
+    reply.write_text("FW 2.8.5.2612290000 @b91ac37 rak4631-tiny-router")
+
+    assert invoke(runner, ["dm", "import", "deadbe01", "ver", str(reply)], env).exit_code == 0
+
+    row = _row(path)
+    assert (row.firmware_version, row.build_env) == (_OLD, "rak4631-tiny-router")
 
 
 def test_the_row_is_judged_again_under_the_lock(

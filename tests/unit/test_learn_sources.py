@@ -95,6 +95,12 @@ def test_an_empty_cell_is_no_difference() -> None:
     assert name_differences(_row(short_name="Mill"), said) != ()
 
 
+def test_a_time_a_little_ahead_counts_as_now() -> None:
+    ahead = _seen(firmware_version="2.8.4", last_map_report=_THEN + timedelta(minutes=4))
+
+    assert newest_facts([ahead], now=_NOW).facts["firmware_version"].at == _THEN
+
+
 def test_names_role_and_region_are_compared() -> None:
     said = newest_facts(
         [_seen(short_name="Hill", long_name="Hill 2", role="CLIENT", region="EU_868")], now=_NOW

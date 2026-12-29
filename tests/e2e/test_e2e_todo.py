@@ -30,6 +30,8 @@ from meshprovision.dm.store import REPLIES_DIRNAME, ReplyStore
 from meshprovision.errors import ExitCode
 from meshprovision.health.history import NodeHistory
 from meshprovision.health.store import HISTORY_DIRNAME, HistoryStore
+from meshprovision.learn.decide import Trust
+from meshprovision.learn.journal import Entry, EntryKind, append_entries, database_name
 from meshprovision.nodeid import NodeId
 from meshprovision.remote.dm_plan import AirtimeCharge
 from meshprovision.remote.plan_types import InstallNote, SeedNote
@@ -252,6 +254,32 @@ def test_a_node_behind_leads_to_a_dry_run_of_the_transfer(page: Show, fleet: Fle
     assert shown.commands == [f"mesh dm seed deadbe01 deadbe02 {_VIA}"]
     assert shown.items[0]["kind"] == "firmware"
     assert (shown.items[0]["node_id"], shown.items[0]["target_id"]) == ("deadbe01", "deadbe02")
+
+
+def test_a_version_a_website_gave_after_the_last_answer_counts(
+    page: Show, fleet: Fleet, answer: Answer, env: dict[str, str], cache: Path
+) -> None:
+    """The sender answered with an old version once, and loranet had a newer one since."""
+    fleet(first={"last_updated_ts": _NOW - timedelta(days=9)})
+    answer("deadbe01", 5, f"FW {_OLD} @b91ac37 rak4631-tiny-router", command=DmCommand.VER)
+    seed = f"mesh dm seed deadbe01 deadbe02 {_VIA}"
+    assert seed not in page().commands
+    entry = Entry(
+        EntryKind.RECORDED,
+        _NOW,
+        database_name(Path(env["MESHPROVISION_DB_PATH"])),
+        "deadbe01",
+        "Hilltop",
+        "firmware_version",
+        _OLD,
+        _NEW,
+        "loranet",
+        Trust.AGGREGATOR,
+        _NOW - timedelta(hours=1),
+    )
+    assert append_entries(cache, [entry])
+
+    assert seed in page().commands
 
 
 def test_a_sender_that_lists_the_receiver_is_preferred(

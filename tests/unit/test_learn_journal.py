@@ -5,7 +5,7 @@ from __future__ import annotations
 import dataclasses
 import json
 import stat
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Final
 
@@ -20,6 +20,7 @@ from meshprovision.learn.journal import (
     Entry,
     EntryKind,
     append_entries,
+    cell_date,
     known_by_column,
     open_differences,
     read_entries,
@@ -150,6 +151,19 @@ def test_only_recorded_lines_say_what_a_cell_goes_by() -> None:
     assert known_by_column([_ENTRY, _DIFFERS, other], "deadbe01") == {
         "firmware_version": (Known(_THEN, Trust.AGGREGATOR),)
     }
+
+
+@pytest.mark.parametrize(
+    ("updated", "expected"),
+    [(None, _THEN), (_THEN - timedelta(days=1), _THEN), (_THEN + timedelta(days=1), None)],
+)
+def test_a_cell_is_from_when_it_was_last_recorded(
+    updated: datetime | None, expected: datetime | None
+) -> None:
+    found = cell_date([_ENTRY], "deadbe01", "firmware_version", updated)
+
+    assert found == (expected or updated)
+    assert cell_date([], "deadbe01", "firmware_version", updated) == updated
 
 
 @pytest.mark.parametrize("kind", [EntryKind.AGREES, EntryKind.RECORDED])

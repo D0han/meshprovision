@@ -566,8 +566,8 @@ def status(
 
     Queries loranet.pl and lorastats.pl (through the shared HTTP cache)
     and merges the results with each node's database record. A newer
-    firmware version or hardware model they give is written to the node's
-    row, one line for each (see mesh db learned); --no-record leaves the
+    firmware version they give, or a hardware model where none is recorded,
+    is written to the node's row, one line for each (see mesh db learned); --no-record leaves the
     database alone. Needs MESHPROVISION_CONTACT for
     lorastats.pl; exits 7 when a node is offline, or stale and watched as
     critical, or a source failed (see --no-fail-on-offline); a node watched

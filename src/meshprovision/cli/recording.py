@@ -109,6 +109,7 @@ def record_observations(
     *,
     first: Sequence[Judged] | None = None,
     discard_extra_content: bool = False,
+    leave_if_open: bool = False,
 ) -> Outcome:
     """Write what may be written, in one save. An interrupt goes on to the caller.
 
@@ -119,6 +120,8 @@ def record_observations(
             under the lock.
         first: What it says of rows the command has read already; saves the first look.
         discard_extra_content: Whether to save over content mesh does not keep.
+        leave_if_open: Whether to write nothing while LibreOffice has the file open, for
+            what the next run learns again.
 
     Returns:
         What was written, or why nothing could be.
@@ -134,6 +137,8 @@ def record_observations(
                 first = judge(db)
         if not any(found.changes for found in first):
             return Outcome()
+        if leave_if_open and ctx.libreoffice_lock_marker(ctx.settings.db_path) is not None:
+            return Outcome(skip=Skip.DATABASE_OPEN)
         with ctx.open_database(
             for_write=True,
             discard_extra_content=discard_extra_content,

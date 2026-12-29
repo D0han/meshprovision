@@ -10,11 +10,14 @@ from pathlib import Path
 import pytest
 
 from meshprovision.crypto.redact import fingerprint
+from meshprovision.datasources.loranet import LoranetSource
+from meshprovision.datasources.models import NodeObservation
 from meshprovision.db import ods_write
 from meshprovision.db.keys import KeyRecord
 from meshprovision.db.nodes import NodeRecord
 from meshprovision.db.schema import KeyType, ref_for
 from meshprovision.health.history import DAY_SECONDS
+from meshprovision.network import report as report_module
 from meshprovision.network.keys import (
     FindingKind,
     FleetKey,
@@ -214,3 +217,26 @@ def test_an_id_left_behind_was_heard_with_our_key_in_no_region_after_the_move() 
     assert left(before, region("DE", heard(ours, ends + 1))) == {}
     assert left(region("DE", heard(ours, ends + 1)), before) == {}
     assert left(region("PL", heard(other, ends))) == {}
+
+
+def test_our_nodes_come_from_the_same_dump_and_are_not_among_the_named_ones(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    asked: list[frozenset[NodeId]] = []
+
+    def _fetch(_: LoranetSource, ids: frozenset[NodeId]) -> dict[NodeId, NodeObservation]:
+        asked.append(ids)
+        now = datetime.now(tz=UTC)
+        return {n: NodeObservation(node_id=n, source="loranet", observed_at=now) for n in ids}
+
+    monkeypatch.setattr(LoranetSource, "fetch_nodes", _fetch)
+    relay = RegionReport(
+        "A", NOW, _scan(), resolutions={0x61: Resolution(0x61, Confidence.HIGH, "c0ffee61")}
+    )
+    ours = FleetNode("deadbe01", "Hill", FleetKey("deadbe01", None))
+
+    view = report_module._loranet(object(), (relay,), (ours,), neighbors=False)  # type: ignore[arg-type]
+
+    assert asked == [{NodeId.from_hex("c0ffee61"), NodeId.from_hex("deadbe01")}]
+    assert list(view.nodes) == ["c0ffee61"]
+    assert [found.node_id.hex for found in view.ours] == ["deadbe01"]

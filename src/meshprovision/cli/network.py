@@ -63,9 +63,9 @@ def network() -> None:
     Each view looks at the lorastats regions our nodes were last found in
     (at most 4; run `mesh status` once to learn them) or the ones given
     with --region, and keeps a 30-day store of each region's traffic in
-    the cache directory. A newer firmware version or hardware model that a
-    view got of one of our nodes updates its database row (not with
-    --no-record). Never writes to any device.
+    the cache directory. A newer firmware version that a view got of one
+    of our nodes, or its hardware model where none is recorded, goes to its
+    database row (not with --no-record). Never writes to any device.
     """
 
 
@@ -242,6 +242,10 @@ def keys(
     them and judges each key over all of them (a clone with copies in
     two regions, a key change seen in one region and then the next).
 
+    Writes to the database the hardware model lorastats gives for one of
+    our nodes, where none is recorded (not with --no-record; see mesh db
+    learned).
+
     Args:
         ctx: The shared CLI context.
         days: The window, from ``--days``.
@@ -310,6 +314,10 @@ def relays(
     utilization) from loranet's node dump. Shares are of receptions at
     gateways, by last hop.
 
+    Writes to the database a newer firmware version that a source gives for
+    one of our nodes, or its hardware model where none is recorded (not with
+    --no-record; see mesh db learned).
+
     Args:
         ctx: The shared CLI context.
         days: The window, from ``--days``.
@@ -371,6 +379,10 @@ def impact(
     detail. Shares are of receptions at gateways, by last hop: who carries
     traffic now, not what breaks without it.
 
+    Writes to the database the hardware model lorastats gives for one of
+    our nodes, where none is recorded (not with --no-record; see mesh db
+    learned).
+
     Args:
         ctx: The shared CLI context.
         nodes: Nodes to detail; empty means our nodes' summary.
@@ -422,6 +434,10 @@ def graph(
     claim; --json includes every edge with its evidence. loranet's
     neighbour lists are added as edges of their own, and only what they
     change in the inferred measures is reported, apart.
+
+    Writes to the database a newer firmware version that a source gives for
+    one of our nodes, or its hardware model where none is recorded (not with
+    --no-record; see mesh db learned).
 
     Args:
         ctx: The shared CLI context.

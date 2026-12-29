@@ -40,6 +40,7 @@ from meshprovision.db.locking import is_lock_available
 from meshprovision.dm.ask import Peer
 from meshprovision.dm.parse import DmCommand
 from meshprovision.errors import ExitCode, SettingsError
+from meshprovision.learn.journal import database_name, read_entries
 from meshprovision.provisioning.connection import Transport
 from meshprovision.remote.dm_plan import plan_dm
 from meshprovision.remote.dm_render import dm_plan_to_json, render_dm_text
@@ -283,13 +284,15 @@ def run_command(
         receiver = None if seed_target is None else db.nodes.find(seed_target)
         public_keys = db.keys.public_key_map()
         rows = tuple(db.nodes.all())
+    cache_dir = ctx.trusted_cache_dir(create=False)
     inputs = command_inputs(
-        ctx.trusted_cache_dir(create=False),
+        cache_dir,
         lora,
         Asking(command, node_id, target_record, seed_target, receiver),
         gateway=gateway,
         gateway_record=gateway_record,
         public_keys=public_keys,
+        learned=read_entries(cache_dir, database_name(ctx.settings.db_path)),
         now=time.time(),
     )
     plan = plan_dm(inputs)

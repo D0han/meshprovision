@@ -26,6 +26,7 @@ from meshprovision.dm.parse import DmCommand
 from meshprovision.dm.seeds import active_seeds
 from meshprovision.dm.store import REPLIES_DIRNAME, ReplyStore, until
 from meshprovision.health.store import HISTORY_DIRNAME, HistoryStore
+from meshprovision.learn.journal import cell_date
 from meshprovision.remote.dm_plan import DmInputs
 
 if TYPE_CHECKING:
@@ -36,6 +37,7 @@ if TYPE_CHECKING:
     from meshprovision.config.template_sections import LoraSection
     from meshprovision.db.nodes import NodeRecord
     from meshprovision.dm.store import StoredReply
+    from meshprovision.learn.journal import Entry
     from meshprovision.nodeid import NodeId
     from meshprovision.remote.plan_types import InstallFacts, KnownVersion, SeedFacts
 
@@ -71,6 +73,7 @@ def command_inputs(
     gateway: NodeId,
     gateway_record: NodeRecord | None,
     public_keys: Mapping[str, bytes],
+    learned: Sequence[Entry],
     now: float,
 ) -> DmInputs:
     """Read what the plan of one command goes by. Nothing is created or changed.
@@ -82,6 +85,7 @@ def command_inputs(
         gateway: The node whose radio would send it.
         gateway_record: That node's row, ``None`` without one.
         public_keys: The public keys of the Keys sheet, by ref.
+        learned: The journal of what mesh recorded in this database by itself.
         now: The time, in Unix seconds.
     """
     node, record = asking.node, asking.record
@@ -97,12 +101,14 @@ def command_inputs(
         build_env="" if record is None else record.build_env,
         journal=read_journal(cache_dir),
         now=now,
-        seed=_seed(cache_dir, asking, now),
-        install=_install(cache_dir, asking, now),
+        seed=_seed(cache_dir, asking, learned, now),
+        install=_install(cache_dir, asking, learned, now),
     )
 
 
-def _seed(cache_dir: Path, asking: Asking, now: float) -> SeedFacts | None:
+def _seed(
+    cache_dir: Path, asking: Asking, learned: Sequence[Entry], now: float
+) -> SeedFacts | None:
     target = asking.seed_target
     if target is None:
         return None
@@ -111,23 +117,31 @@ def _seed(cache_dir: Path, asking: Asking, now: float) -> SeedFacts | None:
         asking.receiver,
         active_seeds(cache_dir),
         last_directs(cache_dir, asking.node, now=now),
-        holds=_version(held_version, cache_dir, asking.node, asking.record, now),
-        runs=_version(running_version, cache_dir, target, asking.receiver, now),
+        holds=_version(held_version, cache_dir, asking.node, asking.record, learned, now),
+        runs=_version(running_version, cache_dir, target, asking.receiver, learned, now),
     )
 
 
-def _install(cache_dir: Path, asking: Asking, now: float) -> InstallFacts | None:
+def _install(
+    cache_dir: Path, asking: Asking, learned: Sequence[Entry], now: float
+) -> InstallFacts | None:
     if asking.command is not DmCommand.INSTALL:
         return None
-    runs = _version(running_version, cache_dir, asking.node, asking.record, now)
+    runs = _version(running_version, cache_dir, asking.node, asking.record, learned, now)
     return dataclasses.replace(install_facts(cache_dir, asking.node), runs=runs)
 
 
 def _version(
-    read: _Reader, cache_dir: Path, node: NodeId, record: NodeRecord | None, now: float
+    read: _Reader,
+    cache_dir: Path,
+    node: NodeId,
+    record: NodeRecord | None,
+    learned: Sequence[Entry],
+    now: float,
 ) -> KnownVersion:
     """Read a version of a node from its row and its stored replies."""
     replies = until(ReplyStore(cache_dir / REPLIES_DIRNAME).of_node(node).replies, now)
     if record is None:
         return read(replies, "", None)
-    return read(replies, record.firmware_version, record.last_updated_ts)
+    at = cell_date(learned, record.node_id, "firmware_version", record.last_updated_ts)
+    return read(replies, record.firmware_version, at)
