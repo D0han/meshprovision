@@ -11,6 +11,7 @@ from [loranet.pl](https://loranet.pl) and [lorastats.pl](https://lorastats.pl).
 
 | I want to | Command | Recipe |
 |---|---|---|
+| know what to do now | `mesh next` | [What do I do now?](docs/cookbook.md#what-do-i-do-now) |
 | set mesh up | `mesh init` | [First-time setup](docs/cookbook.md#first-time-setup) |
 | make a node an admin of the others | `mesh admin bootstrap` | [Register an admin node](docs/cookbook.md#register-an-admin-node) |
 | set up a new node | `mesh provision --dry-run`, then without it | [Provision a new node](docs/cookbook.md#provision-a-new-node) |
@@ -23,7 +24,8 @@ from [loranet.pl](https://loranet.pl) and [lorastats.pl](https://lorastats.pl).
 | undo a mistake in the database | `mesh db backup --list`, `mesh db restore` | [Back up, restore, forget](docs/cookbook.md#back-up-restore-forget) |
 
 New here? Follow [Install](#install), then [Quick start](#quick-start). Most
-commands end with `Next:` and the command that usually follows.
+commands end with `Next:` and the command that usually follows, and `mesh next`
+lists what is open over the whole setup.
 
 ## Status and limitations
 
@@ -154,6 +156,7 @@ Everything is a subcommand of one console script, `mesh`.
 
 | Command | What it does |
 |---|---|
+| `mesh next` | What to do now, the most urgent first, each with its command: setup, running transfers, images that wait, critical nodes, firmware, fleets, admin keys. By what is stored; offline, and changes nothing. |
 | `mesh init` | Create whatever first-run setup (`.env`, template, database) is still missing. |
 | `mesh provision` | Provision a connected device from the template: connects, diffs, writes. |
 | `mesh adopt` | Inventory an already-configured device — strictly read-only toward it. |
@@ -169,9 +172,10 @@ Everything is a subcommand of one console script, `mesh`.
 | `mesh dm` | Replies of a node on the nightly fork to admin commands you sent it from the phone app: `import` (store one, `--record` its version and build), `show`, `fixture` (a copy without ids and known names); and `ask --dry-run`: what sending such a command would cost the relays, and whether it would be allowed. These are offline. `listen` connects to a gateway node and stores the replies it receives. `ask --transmit` sends one such command over the gateway's radio and waits for the reply; `--record` works there too. `seed` makes a node send the firmware image it holds to a neighbour over LoRa for hours to days, after you typed the receiver's name; `seed-stop` ends that, `seed-status` shows what was started, and `progress` how far it is and how long it still takes. `install` makes a node install the image it received, and reboot, after you typed its name. Only `ask`, `seed`, `seed-stop` and `install` send, and only with `--transmit`. |
 | `mesh template` | `validate` the template file and the fleets beside it — no database or device needed. |
 
-The five commands you'll actually type most often:
+The six commands you'll actually type most often:
 
 ```bash
+mesh next                                       # what to do now, by what is stored
 mesh db verify                                  # sanity-check the database
 mesh provision --dry-run --port /dev/ttyUSB0    # preview a plan, write nothing
 mesh provision --port /dev/ttyUSB0              # provision for real; asks first
