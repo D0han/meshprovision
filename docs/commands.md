@@ -101,7 +101,7 @@ received a whole firmware image:
 $ mesh dm ask deadbe01 ota --gateway deadbe0a --host 192.0.2.10 --transmit
 ...
 Next:
-  - deadbe01 holds all of 2.8.4.2612281054. In a minute (mesh keeps 60 s between two commands to one node), install it: it reboots and is gone for about a minute. mesh first asks you to type its short name:
+  - deadbe01 holds all of 2.8.4.2612281054. Wait 60 s, then install it. It reboots and is gone for about a minute. mesh first asks you to type its short name:
       mesh dm install deadbe01 --gateway deadbe0a --host 192.0.2.10 --transmit
 ```
 
@@ -126,7 +126,9 @@ Next:
   names the remedy itself. Two results with a non-zero exit code have one: a command
   of `mesh dm` that nobody answered, and `mesh db verify` when all it misses is
   the key of an admin label. `mesh status` and `mesh health` print theirs before
-  they exit `7`.
+  they exit `7`; a `mesh status` that exits `0` has none.
+- After `mesh dm seed`, `seed-stop` and `install` the commands to go on with are only in the
+  block. With `--json` or `--no-hints` the sentence about the answer names them.
 - STDOUT never has it, and with `--json` there is none at all. To switch it off, put
   `--no-hints` before the subcommand (`mesh --no-hints status`), or set
   `MESHPROVISION_NO_HINTS=1` in the environment or in `.env`. That also
@@ -3491,11 +3493,12 @@ For example, `mesh status --json` every half hour into a file, and the
 ```cron
 # m  h  dom mon dow  command
 */30 *  *   *   *    cd "$HOME/meshprovision" && .venv/bin/mesh status --json > "$HOME/mesh-status.json" || echo "mesh status exited $?"
-2,32 *  *   *   *    cd "$HOME/meshprovision" && COLUMNS=200 .venv/bin/mesh health >> "$HOME/mesh-health.log" || echo "mesh health exited $?"
+2,32 *  *   *   *    cd "$HOME/meshprovision" && COLUMNS=200 .venv/bin/mesh --no-hints health >> "$HOME/mesh-health.log" || echo "mesh health exited $?"
 ```
 
 Both write a report even when they exit `7`. STDERR is not redirected,
-so cron mails warnings and errors along with the exit line.
+so cron mails warnings and errors along with the exit line. `--no-hints` or
+`MESHPROVISION_NO_HINTS=1` keeps the [next steps](#next-steps-hints) out of that mail.
 
 ## Output encoding
 
