@@ -299,13 +299,9 @@ class _Desk:
         ]
         allowed = [plan for plan in plans if not plan.refusals]
         if allowed:
-            listed = [
-                plan
-                for plan in allowed
-                if all(note.code is not DmNoteCode.TARGET_NOT_LISTED for note in plan.notes)
-            ]
-            names = tuple(plan.gateway.removeprefix("!") for plan in listed or allowed)
-            return todo.Access(gateways=names)
+            codes = {note.code for plan in allowed for note in plan.notes}
+            names = tuple(plan.gateway.removeprefix("!") for plan in allowed)
+            return todo.Access(names, is_doubtful=DmNoteCode.TARGET_NOT_LISTED in codes)
         nearest = min(plans, key=lambda plan: len(plan.refusals))
         return todo.Access(blocked_by=tuple(finding.code.value for finding in nearest.refusals))
 
@@ -471,18 +467,33 @@ class _Desk:
             for node in nodes
             if node.behind is False and lora_ota_support(node.record.build_env) in _OTA_BUILDS
         ]
-        pairs = [
-            (source, target, self._access(DmCommand.SEED, source.node_id, target.node_id))
-            for target in targets
-            for source in sources
-            if source.build_env.strip() == target.build_env.strip()
-        ]
-        if not pairs or any(DmRefusalCode.SEED_ACTIVE in a.blocked_by for *_, a in pairs):
+        best = self._best_pair(sources, targets)
+        if best is None or DmRefusalCode.SEED_ACTIVE in best[2].blocked_by:
             return  # without the notes, or while a transfer runs, mesh starts none
-        source, target, access = min(pairs, key=lambda pair: len(pair[2].blocked_by))
+        source, target, access = best
         others = [record.node_id for record in targets if record is not target]
         versions = source.firmware_version, target.firmware_version
         yield todo.node_behind(source.node_id, target.node_id, versions, access, others=others)
+
+    def _best_pair(
+        self, sources: list[NodeRecord], targets: list[NodeRecord]
+    ) -> tuple[NodeRecord, NodeRecord, Access] | None:
+        """Return the first transfer mesh allows and nothing speaks against, else the nearest."""
+        found: list[tuple[NodeRecord, NodeRecord, Access]] = []
+        for source in sources:
+            build = source.build_env.strip()
+            fitting = [target for target in targets if target.build_env.strip() == build]
+            # A node that may not even be asked sends to nobody: one plan says why.
+            if fitting and not self._access(DmCommand.OTA, source.node_id).gateways:
+                fitting = fitting[:1]
+            for target in fitting:
+                access = self._access(DmCommand.SEED, source.node_id, target.node_id)
+                if access.gateways and not access.is_doubtful:
+                    return source, target, access
+                found.append((source, target, access))
+        return min(
+            found, key=lambda pair: (not pair[2].gateways, len(pair[2].blocked_by)), default=None
+        )
 
     def _unrecorded(self, record: NodeRecord) -> Iterator[Todo]:
         if lora_ota_support(record.build_env) is not None:

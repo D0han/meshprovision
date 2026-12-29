@@ -77,6 +77,18 @@ def cache(env: dict[str, str]) -> Path:
     return path
 
 
+def _keys(*node_ids: str) -> list[KeyRecord]:
+    return [
+        KeyRecord(
+            key_ref=ref_for(node_id, KeyType.ADMIN_PUBLIC),
+            owner_node_id=node_id,
+            key_type=KeyType.ADMIN_PUBLIC,
+            key_value=base64.b64encode(sha256(node_id.encode()).digest()).decode("ascii"),
+        )
+        for node_id in node_ids
+    ]
+
+
 @pytest.fixture
 def fleet(seed_db: Callable[..., Path]) -> Callable[..., Path]:
     """Two nodes with LoRaOTA, the second behind, and a gateway that is an admin of both."""
@@ -88,18 +100,7 @@ def fleet(seed_db: Callable[..., Path]) -> Callable[..., Path]:
             _node("deadbe02", "EX02", **{"firmware_version": _OLD, **(second or {})}),
             _node("deadbe0a", "GW0A", **third),
         ]
-        return seed_db(
-            nodes=rows,
-            keys=[
-                KeyRecord(
-                    key_ref=ref_for(node_id, KeyType.ADMIN_PUBLIC),
-                    owner_node_id=node_id,
-                    key_type=KeyType.ADMIN_PUBLIC,
-                    key_value=base64.b64encode(sha256(node_id.encode()).digest()).decode("ascii"),
-                )
-                for node_id in ("deadbe01", "deadbe02", "deadbe0a")
-            ],
-        )
+        return seed_db(nodes=rows, keys=_keys("deadbe01", "deadbe02", "deadbe0a"))
 
     return _seed
 
@@ -251,6 +252,27 @@ def test_a_node_behind_leads_to_a_dry_run_of_the_transfer(page: Show, fleet: Fle
     assert shown.commands == [f"mesh dm seed deadbe01 deadbe02 {_VIA}"]
     assert shown.items[0]["kind"] == "firmware"
     assert (shown.items[0]["node_id"], shown.items[0]["target_id"]) == ("deadbe01", "deadbe02")
+
+
+def test_a_sender_that_lists_the_receiver_is_preferred(
+    page: Show, seed_db: Fleet, answer: Answer
+) -> None:
+    newer = {"firmware_version": _NEW}
+    nodes = [
+        _node("deadbe01", "EX01", **newer),
+        _node("deadbe02", "EX02", firmware_version=_OLD),
+        _node("deadbe03", "EX03", **newer),
+        _node("deadbe0a", "GW0A", authorized_admin_keys=(), build_env="rak4631", **newer),
+    ]
+    seed_db(nodes=nodes, keys=_keys("deadbe01", "deadbe02", "deadbe03", "deadbe0a"))
+    lists = "DIR 1/1 n=1\n!deadbe{} EX 14.3 4m"
+    answer("deadbe01", 1, lists.format("03"), command=DmCommand.DIRECTS)
+    better = page()
+    answer("deadbe03", 1, lists.format("01"), command=DmCommand.DIRECTS)
+    neither = page()
+
+    assert better.commands == [f"mesh dm seed deadbe03 deadbe02 {_VIA}"]
+    assert neither.commands == [f"mesh dm seed deadbe01 deadbe02 {_VIA}"]
 
 
 def test_a_running_transfer_waits_until_it_is_time_to_ask(

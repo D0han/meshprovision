@@ -111,10 +111,12 @@ class Access:
     Attributes:
         gateways: The nodes through which mesh would allow it, by hex digits.
         blocked_by: Without any, the codes of the refusals that are in the way.
+        is_doubtful: Whether it is allowed, but the node's own list of neighbours lacks the target.
     """
 
     gateways: tuple[str, ...] = ()
     blocked_by: tuple[str, ...] = ()
+    is_doubtful: bool = False
 
 
 def in_order(items: Iterable[Todo]) -> tuple[Todo, ...]:
