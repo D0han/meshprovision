@@ -288,7 +288,7 @@ class SeedFacts:
 
 @dataclass(frozen=True, slots=True)
 class OtaReply:
-    """The newest stored answer of a node to ``!ota``.
+    """A stored answer of a node that says what image it holds: to ``!ota``, or to ``!ver``.
 
     Attributes:
         id: Its id in the reply store.
@@ -331,11 +331,14 @@ class InstallFacts:
         reply: The node's newest stored answer to ``!ota``, or ``None``.
         notes: The installs asked for lately, or ``None`` when that cannot be read.
         confirmed_id: The id of the answer a person was shown and confirmed, ``""`` before.
+        later: The newest answer to ``!ver`` stored after ``reply`` that names an image too, or
+            ``None``.
     """
 
     reply: OtaReply | None
     notes: tuple[InstallNote, ...] | None
     confirmed_id: str = ""
+    later: OtaReply | None = None
 
 
 @dataclass(frozen=True, slots=True)

@@ -65,6 +65,7 @@ class InstallLog:
         self._cache_dir = cache_dir
         self._node = inputs.destination.label
         self._note: InstallNote | None = None
+        self._replaced: tuple[InstallNote, ...] = ()
         self._settled = False
         self.what = f"the note of the install ({cache_dir / INSTALLS_FILENAME})"
 
@@ -91,6 +92,7 @@ class InstallLog:
         notes = read_installs(self._cache_dir)
         if notes is None:
             return False
+        self._replaced = tuple(note for note in notes if note.node == self._node)
         self._note = InstallNote(self._node, now)
         return write_installs(self._cache_dir, with_install(notes, self._note))
 
@@ -98,6 +100,8 @@ class InstallLog:
         self, ctx: CliContext, *, handed_over: bool, answer: Answer | None, timeout: float
     ) -> None:
         """Take the note back if the command never left the gateway, once; warn when that fails.
+
+        The one it replaced comes back then: it still says which ``!ota`` answers are too old.
 
         An interrupt can cut this off, and then it is called again.
 
@@ -123,8 +127,10 @@ class InstallLog:
                 notes = read_installs(self._cache_dir)
                 if notes is None:
                     return False
+                if self._note not in notes:
+                    return True  # nothing of ours is there
                 kept = tuple(note for note in notes if note != self._note)
-                return kept == notes or write_installs(self._cache_dir, kept)
+                return write_installs(self._cache_dir, (*kept, *self._replaced))
         except (OSError, DbError):
             return False
 

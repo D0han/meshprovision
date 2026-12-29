@@ -48,31 +48,44 @@ def ago(seconds: float) -> str:
 
 def _reply_finding(node: str, ask: str, facts: InstallFacts, now: float) -> Finding | None:
     """Refuse without a recent answer to ``!ota`` that says a complete copy waits."""
-    reply = facts.reply
+    reply, later = facts.reply, facts.later
+    contradicts = later is not None and later.state != _READY
+    ahead = [r for r in (reply, later if contradicts else None) if r and r.stored_at > now]
     if reply is None:
         why = f"no answer of {node} to !ota is stored"
     elif facts.confirmed_id and reply.id != facts.confirmed_id:
         why = f"{node} answered !ota again since you were shown its answer"
-    elif reply.stored_at > now:
-        why = f"the last stored answer of {node} to !ota is dated in the future"
+    elif ahead:
+        # Asking again does not help: this one stays the newest until its date has passed.
+        why = (
+            f"the last stored answer of {node} is dated in the future (was the clock set back?): "
+            f"delete dm/replies/{ahead[0].id}.json in the cache directory first"
+        )
+    elif any(note.node == node and note.asked_at >= reply.stored_at for note in facts.notes or ()):
+        why = f"{node} was asked to install since its last stored answer to !ota"
     elif now - reply.stored_at > OTA_REPLY_SECONDS:
         why = (
             f"the last stored answer of {node} to !ota came {ago(now - reply.stored_at)}, and "
             f"mesh goes by one of the last {OTA_REPLY_SECONDS // _MINUTE} minutes only"
         )
+    elif contradicts and later is not None:
+        return _state_finding(node, ask, later, asked="!ver")
     else:
-        return _state_finding(node, ask, reply)
+        return _state_finding(node, ask, reply, asked="!ota")
     message = f"{why}, so whether an image waits to be installed is unknown; {ask}."
     return Finding(DmRefusalCode.NO_FRESH_OTA_REPLY, message)
 
 
-def _state_finding(node: str, ask: str, reply: OtaReply) -> Finding | None:
+def _state_finding(node: str, ask: str, reply: OtaReply, *, asked: str) -> Finding | None:
     if reply.state == _READY and 0 < reply.total == reply.done:
         return None
     if not reply.state:
-        why = f"mesh cannot read a state in the last answer of {node} to !ota"
+        why = f"mesh cannot read a state in the last answer of {node} to {asked}"
     elif reply.state != _READY:
-        why = f"{node} says {reply.state} for {reply.version}, so no image waits to be installed"
+        why = (
+            f"{node} says {reply.state} for {reply.version} in its last answer to {asked}, so no "
+            "image waits to be installed"
+        )
     else:
         why = f"{node} holds only {reply.done} of the {reply.total} parts of {reply.version}"
     message = f"{why}. If that has changed since, {ask}."

@@ -14,8 +14,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `docs/commands.md`, Installing a received image). **The node reboots**, and a failed
   install may need a site visit: a documented, narrow exception to "firmware updates
   are a site visit". It is refused unless NODE's newest stored answer to `!ota` is at most an
-  hour old and says `ready` with every part there, and for 10 minutes after the
-  last install on NODE. It shows that answer in full and asks you to type NODE's short name
+  hour old, was stored after the last install on NODE, and says `ready` with every
+  part there, and for 10 minutes after that install. It shows that answer in full and asks you to type NODE's short name
   at a terminal, before anything is opened; no option, variable or pipe answers that. mesh does
   not check the result: ask for `ver` after a minute. `--dry-run` works too. Not yet
   tried on a real node with mesh. An older mesh counts these stored replies as unusable.

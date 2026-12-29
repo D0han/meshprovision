@@ -2863,8 +2863,8 @@ cases you can delete the file once an hour has passed since the last command.
 | `build_mismatch` | `seed`: the recorded builds of NODE and TARGET differ. An image fits one build only. |
 | `same_version` | `seed`: both nodes run the same recorded version, so mesh takes it that there is nothing to send. It cannot see whether NODE holds a newer image than it runs, and refuses then too. |
 | `seed_active` | `seed`: a transfer started earlier is not known to be over, from this node or another, or the notes cannot be read. |
-| `no_fresh_ota_reply` | `install`: no answer of NODE to `!ota` is stored, the newest one is over 60 minutes old or dated in the future, or another one came after you confirmed. |
-| `not_ready_to_install` | `install`: NODE's newest stored `!ota` answer does not say `ready` with every part there (`277/277`), or mesh cannot read it. |
+| `no_fresh_ota_reply` | `install`: no answer of NODE to `!ota` is stored, the newest one is over 60 minutes old, from before the last install mesh sent to NODE, or dated in the future (the refusal names the file to delete), or another one came after you confirmed. |
+| `not_ready_to_install` | `install`: NODE's newest stored `!ota` answer does not say `ready` with every part there (`277/277`), or mesh cannot read it, or a later stored `!ver` answer names another state, such as `installed`. |
 | `install_recent` | `install`: NODE was asked to install under 10 minutes ago, or the notes of that cannot be read. |
 | `region_not_modelled` | The template's region is not `EU_868`. |
 | `preset_not_modelled` | The template runs no modem preset, or one the model lacks. |
@@ -3163,7 +3163,9 @@ person names.
 
 **What it needs.** NODE's answer to `!ota`, stored in the last 60 minutes by `ask`,
 `listen` or `import`. The newest one counts. It must say `ready`, with every part
-there (`OTA ready ... 277/277`). `installed` means that nothing waits. When it is
+there (`OTA ready ... 277/277`). `installed` means that nothing waits. An answer
+from before the last `mesh dm install` on NODE does not count, since that may have used the
+image up, nor does one that a later `!ver` answer contradicts. When it is
 missing, old or says something else, the command is refused, and the refusal names the
 `mesh dm ask` that gets a new one. mesh cannot tell how old a pasted answer is, so do
 not `import` an old one for this. The other rules are those of [Planning a
@@ -3181,7 +3183,8 @@ before the command goes out, nothing is sent.
 
 **Afterwards.** The command is charged and sent as [`ask`](#sending-a-command) does it:
 once, after the same checks of the gateway. An answer that begins with `OK installing` means
-only that NODE has begun; any other text is shown, and mesh says that it does not know
+only that NODE has begun, and only the beginning is looked at, so read the text
+itself (`OK installing failed` would count too); any other text is shown, and mesh says that it does not know
 what it means. **mesh does not connect again and does not check the result.** Wait about a
 minute, then ask for `ver`: the answer names the version that runs, and `--record`
 writes it to the database, which `install` itself never changes. `--json` has the
@@ -3192,7 +3195,7 @@ without an answer. The exit code is `0` for any answer, so a script has to read
 **The note.** mesh notes when it asked in `dm/installs.json` in the cache directory, before the
 command goes out, and refuses another install on NODE for 10 minutes
 (`install_recent`), also when no answer came. The note is taken back when the
-command was certainly not sent. An install sent from the phone app is not noted.
+command was certainly not sent, and an earlier one comes back. An install sent from the phone app is not noted.
 
 One node on a desk was updated by `!install` sent by hand: it answered in a second and was
 back about 30 s later, with the same id and key. `mesh dm install` itself was not

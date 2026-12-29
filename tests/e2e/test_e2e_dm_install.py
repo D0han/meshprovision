@@ -305,6 +305,23 @@ def test_a_second_install_within_ten_minutes_is_refused(
 
 
 @pytest.mark.usefixtures("terminal")
+def test_the_answer_an_install_relied_on_does_not_allow_a_second_one(
+    install: Install, env: dict[str, str]
+) -> None:
+    _told(env, minutes=40)
+    note = InstallNote("!deadbe01", time.time() - 11 * 60)
+    write_installs(_cache(env), (note,))
+    daemon = _daemon(_reply(_OK))
+
+    result = install(daemon, "--json")
+
+    assert _codes(_document(result)) == ["no_fresh_ota_reply"]
+    assert (daemon.received, read_installs(_cache(env))) == ([], (note,))
+    _told(env, minutes=2)
+    assert install(_daemon(_reply(_OK))).exit_code == ExitCode.OK
+
+
+@pytest.mark.usefixtures("terminal")
 def test_ten_minutes_later_and_for_another_node_it_goes_on(
     install: Install, env: dict[str, str]
 ) -> None:
@@ -336,9 +353,10 @@ def test_any_other_answer_claims_nothing_and_keeps_the_note(
 
 
 @pytest.mark.usefixtures("terminal")
-def test_a_command_the_gateway_did_not_send_leaves_no_note(
+def test_a_command_the_gateway_did_not_send_brings_the_earlier_note_back(
     install: Install, env: dict[str, str]
 ) -> None:
+    """Else an answer from before that install would count again."""
     _told(env)
     before = InstallNote("!deadbe01", time.time() - 3600)
     write_installs(_cache(env), (before,))
@@ -350,7 +368,7 @@ def test_a_command_the_gateway_did_not_send_leaves_no_note(
     assert "did not send !install" in _flat(result)
     assert "is not known" not in _flat(result)
     assert len(_journal(env)) == 1
-    assert read_installs(_cache(env)) == ()
+    assert read_installs(_cache(env)) == (before,)
 
 
 @pytest.mark.usefixtures("terminal")
@@ -437,7 +455,7 @@ def test_an_install_another_run_noted_while_connecting_counts(
 
     result = install(daemon, "--json")
 
-    assert _codes(_document(result)) == ["install_recent"]
+    assert _codes(_document(result)) == ["no_fresh_ota_reply", "install_recent"]
     assert _packets(daemon) == []
 
 

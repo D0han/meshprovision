@@ -5,8 +5,9 @@
     {"version": 1, "installs": [{"node_id": "deadbe01", "asked_at": 1798460639.1}]}
 
 ``mesh dm install`` writes the note before it sends, under the lock of the airtime journal, so
-that a second run does not send another one while the node reboots. A note says what was asked,
-not what the node did. One that no longer matters is dropped with the next write.
+that a second run does not send another one while the node reboots, and so that an answer to
+``!ota`` from before it no longer counts. A note says what was asked, not what the node did. One
+older than any answer that could count is dropped with the next write.
 
 A file that is there but cannot be read is not an empty one: :func:`read_installs` returns
 ``None``, and the plan refuses.
@@ -21,9 +22,9 @@ from typing import Final
 from meshprovision.datasources.json_store import read_json, write_json
 from meshprovision.dm.parse import parse_reply
 from meshprovision.dm.seeds import _label, _time, last_ota_reply
-from meshprovision.dm.store import REPLIES_DIRNAME, ReplyStore
+from meshprovision.dm.store import REPLIES_DIRNAME, ReplyStore, StoredReply
 from meshprovision.nodeid import NodeId
-from meshprovision.remote.dm_install import INSTALL_GAP_SECONDS
+from meshprovision.remote.dm_install import OTA_REPLY_SECONDS
 from meshprovision.remote.plan_types import InstallFacts, InstallNote, OtaReply
 
 __all__ = [
@@ -40,6 +41,7 @@ INSTALLS_FILENAME: Final[str] = "dm/installs.json"
 INSTALLS_VERSION: Final[int] = 1
 """On-disk schema version. A file of any other version is not read."""
 
+_VER_PARSER: Final[str] = "ver/1"
 _WHAT: Final[str] = "install notes"
 _MAX_BYTES: Final[int] = 256 * 1024
 
@@ -101,7 +103,7 @@ def with_install(notes: Sequence[InstallNote], new: InstallNote) -> tuple[Instal
     kept = (
         note
         for note in notes
-        if note.node != new.node and new.asked_at - note.asked_at < INSTALL_GAP_SECONDS
+        if note.node != new.node and new.asked_at - note.asked_at <= OTA_REPLY_SECONDS
     )
     return (*kept, new)
 
@@ -114,15 +116,32 @@ def install_facts(cache_dir: Path, node: NodeId) -> InstallFacts:
         node: The node to install on.
 
     Returns:
-        Its newest stored answer to ``!ota``, also one of a form mesh cannot read, and the
-        notes.
+        Its newest stored answer to ``!ota``, also one of a form mesh cannot read, the notes,
+        and what a later answer to ``!ver`` says of the image.
     """
-    stored = last_ota_reply(ReplyStore(cache_dir / REPLIES_DIRNAME), node)
+    store = ReplyStore(cache_dir / REPLIES_DIRNAME)
+    stored = last_ota_reply(store, node)
     notes = read_installs(cache_dir)
     if stored is None:
         return InstallFacts(None, notes)
+    return InstallFacts(_image(stored), notes, later=_later_ver(store, stored))
+
+
+def _later_ver(store: ReplyStore, ota: StoredReply) -> OtaReply | None:
+    """Return the newest answer to ``!ver`` after ``ota`` that names an image, if any."""
+    for reply in reversed(store.of_node(ota.node).replies):
+        if reply.id == ota.id:
+            return None
+        parsed = parse_reply(reply.command, reply.parts)
+        if parsed.parser == _VER_PARSER and "ota_state" in parsed.fields:
+            return _image(reply)
+    return None
+
+
+def _image(stored: StoredReply) -> OtaReply:
+    """Read what an answer says of the image the node holds."""
     fields = parse_reply(stored.command, stored.parts).fields
-    reply = OtaReply(
+    return OtaReply(
         id=stored.id,
         stored_at=stored.stored_at.timestamp(),
         parts=stored.parts,
@@ -131,7 +150,6 @@ def install_facts(cache_dir: Path, node: NodeId) -> InstallFacts:
         done=int(str(fields.get("ota_done", 0))),
         total=int(str(fields.get("ota_total", 0))),
     )
-    return InstallFacts(reply, notes)
 
 
 def _note(entry: object) -> InstallNote | None:

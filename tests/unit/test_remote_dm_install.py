@@ -49,9 +49,10 @@ def _install(
     reply: OtaReply | None = None,
     notes: tuple[InstallNote, ...] | None = (),
     confirmed_id: str = "",
+    later: OtaReply | None = None,
     **overrides: Any,
 ) -> DmPlan:
-    facts = InstallFacts(reply, notes, confirmed_id)
+    facts = InstallFacts(reply, notes, confirmed_id, later)
     return plan_dm(_inputs(**{"command": DmCommand.INSTALL, "install": facts, **overrides}))
 
 
@@ -88,8 +89,14 @@ def test_the_note_says_what_an_install_does_and_risks() -> None:
         ({"reply": _copy(), "build_env": "rak4631"}, ["no_lora_ota"]),
         ({"reply": _copy(), "build_env": ""}, ["no_lora_ota"]),
         ({"reply": _copy(), "notes": None}, ["install_recent"]),
-        ({"reply": _copy(), "notes": (InstallNote(NODE, NOW - 1),)}, ["install_recent"]),
-        ({"reply": _copy(), "notes": (InstallNote(NODE, NOW + 9_000),)}, ["install_recent"]),
+        (
+            {"reply": _copy(), "notes": (InstallNote(NODE, NOW - 1),)},
+            ["no_fresh_ota_reply", "install_recent"],
+        ),
+        (
+            {"reply": _copy(), "notes": (InstallNote(NODE, NOW + 9_000),)},
+            ["no_fresh_ota_reply", "install_recent"],
+        ),
         (
             {"reply": _copy(), "notes": (InstallNote(NODE, NOW - INSTALL_GAP_SECONDS + 1),)},
             ["install_recent"],
@@ -97,7 +104,7 @@ def test_the_note_says_what_an_install_does_and_risks() -> None:
         ({"reply": _copy(), "notes": (InstallNote(NODE, NOW - INSTALL_GAP_SECONDS),)}, []),
         (
             {"reply": _copy(), "notes": (InstallNote(NODE, NOW - 9_000), InstallNote(NODE, NOW))},
-            ["install_recent"],
+            ["no_fresh_ota_reply", "install_recent"],
         ),
         ({"reply": _copy(), "notes": (InstallNote(OTHER, NOW - 1),)}, []),
         ({"reply": _copy(), "gateway": _gateway(label=NODE)}, ["gateway_is_destination"]),
@@ -121,6 +128,46 @@ def test_a_refused_reply_names_the_command_that_gets_a_new_one(reply: OtaReply |
     ask = "`mesh dm ask deadbe01 ota --gateway deadbe0a --transmit`"
     assert ask in plan.refusals[0].message
     assert "install_reboots" not in _notes(plan)  # there is nothing to install
+
+
+@pytest.mark.parametrize(
+    ("asked", "codes"), [(-1, []), (0, ["no_fresh_ota_reply"]), (1, ["no_fresh_ota_reply"])]
+)
+def test_an_answer_counts_only_after_the_last_install(asked: float, codes: list[str]) -> None:
+    """The copy it speaks of may be installed by now, or gone."""
+    reply = _copy(stored_at=NOW - 2400)
+    plan = _install(reply=reply, notes=(InstallNote(NODE, reply.stored_at + asked),))
+
+    assert _refusals(plan) == codes
+    if codes:
+        assert "asked to install since" in plan.refusals[0].message
+        assert "`mesh dm ask deadbe01 ota" in plan.refusals[0].message
+
+
+def test_an_install_on_another_node_leaves_the_answer_valid() -> None:
+    assert _refusals(_install(reply=_copy(), notes=(InstallNote(OTHER, NOW - 60),))) == []
+
+
+@pytest.mark.parametrize(
+    ("state", "codes"), [("installed", ["not_ready_to_install"]), ("ready", [])]
+)
+def test_a_later_ver_answer_may_contradict_it(state: str, codes: list[str]) -> None:
+    plan = _install(reply=_copy(), later=_copy(id="later", stored_at=NOW - 60, state=state))
+
+    assert _refusals(plan) == codes
+    assert ("install_reboots" in _notes(plan)) is not codes
+    if codes:
+        assert "!ver" in plan.refusals[0].message
+
+
+@pytest.mark.parametrize("which", ["reply", "later"])
+def test_an_answer_from_the_future_names_the_file_to_delete(which: str) -> None:
+    """Asking again does not help: it stays the newest until the clock passes its date."""
+    ahead = _copy(id="deadbe01-ahead", stored_at=NOW + 9_000, state="installed")
+    plan = _install(**{"reply": _copy(), which: ahead})
+
+    assert _refusals(plan) == ["no_fresh_ota_reply"]
+    assert "delete dm/replies/deadbe01-ahead.json" in plan.refusals[0].message
 
 
 def test_the_waits_are_an_hour_and_ten_minutes() -> None:
