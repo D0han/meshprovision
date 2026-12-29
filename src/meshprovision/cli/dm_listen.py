@@ -111,6 +111,7 @@ class _Listener:
         cache_dir: Path,
         gateway: NodeId,
         known: Mapping[int, NodeId],
+        keys: Mapping[int, bytes],
         since: float,
     ) -> None:
         """Start with nothing received.
@@ -121,6 +122,7 @@ class _Listener:
             cache_dir: The cache directory, where replies go.
             gateway: The node connected to.
             known: The nodes in the database, by number.
+            keys: The public keys recorded for them, by number.
             since: When listening began, in epoch seconds.
         """
         self._ctx = ctx
@@ -129,6 +131,7 @@ class _Listener:
         self._store = ReplyStore(cache_dir / REPLIES_DIRNAME)
         self._gateway = gateway
         self._known = known
+        self._keys = keys
         self._since = since
         self._collector = ReplyCollector()
         self._ignored: Counter[IgnoreReason] = Counter()
@@ -215,7 +218,13 @@ class _Listener:
         if message is None:
             return False
         packet = received_packet(message)
-        reason = ignore_reason(packet, gateway=self._gateway, known=self._known, since=self._since)
+        reason = ignore_reason(
+            packet,
+            gateway=self._gateway,
+            known=self._known,
+            keys=self._keys,
+            since=self._since,
+        )
         if reason is None and packet.text is not None:
             self._collector.add(self._known[packet.sender], packet.text, now=time.monotonic())
         elif reason is not None:
@@ -365,7 +374,14 @@ def dm_listen(
             was received (exit code 130).
     """
     with ctx.open_database() as db:
-        known = {int(record.node): record.node for record in db.nodes.all()}
+        records = db.nodes.all()
+        known = {int(record.node): record.node for record in records}
+        public_keys = db.keys.public_key_map()
+        keys = {
+            int(record.node): public_keys[record.public_key_ref]
+            for record in records
+            if record.public_key_ref in public_keys
+        }
     cache_dir = ctx.trusted_cache_dir(create=True)
     backend = resolve_backend(
         ctx,
@@ -386,6 +402,7 @@ def dm_listen(
             cache_dir=cache_dir,
             gateway=gateway,
             known=known,
+            keys=keys,
             since=time.time(),
         )
         with connected_with_progress(ctx, backend) as iface:

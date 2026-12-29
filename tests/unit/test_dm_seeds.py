@@ -241,3 +241,58 @@ def test_a_command_with_an_answer_did_leave_the_gateway() -> None:
     )
 
     assert (before, answer.never_left) == (True, False)
+
+
+_BUSY_NOTE = dataclasses.replace(_NOTE, state="busy", confirmed=False)
+
+
+@pytest.mark.parametrize(
+    ("command", "text", "state"),
+    [
+        (DmCommand.OTA, "OTA none\n!seed duty 2.0%", "busy"),
+        (None, "OTA none\n!seed duty 2.0%", "busy"),
+        (DmCommand.OTA, f"{_HEAD}seed !deadbe09 failed 5/277", "busy"),
+        (DmCommand.OTA, f"{_HEAD}seed !deadbe09 sending 5/277", None),
+        (DmCommand.OTA, f"{_HEAD}seed !deadbe09 starting 0/277", None),
+        (DmCommand.OTA, f"{_HEAD}node receiving", None),
+        (DmCommand.OTA, f"{_HEAD}node verifying", None),
+        (DmCommand.OTA, f"{_HEAD}node installing", None),
+        (DmCommand.OTA, f"{_HEAD}node ready", "busy"),
+        (DmCommand.OTA, f"{_HEAD}something new", None),
+        (DmCommand.OTA, "a form not known", None),
+        (DmCommand.HELP, "x", None),
+        (DmCommand.SEED, "BUSY (another transfer or seed running, see !ota)", None),
+        (None, "OTA seed !deadbe02 verified 277/277", "verified"),
+        (None, "OTA seed !deadbe09 verified 277/277", None),
+    ],
+)
+def test_the_note_of_a_busy_node_ends_once_it_says_that_nothing_runs(
+    tmp_path: Path, command: DmCommand | None, text: str, state: str | None
+) -> None:
+    stored = _store(tmp_path, _AT + 60).add(_NODE, command, [text])
+
+    assert end_state(_BUSY_NOTE, stored) == state
+    if state == "busy":
+        assert end_state(_NOTE, stored) is None  # any other note waits for its own end
+
+
+_STARTED = "OK seeding !deadbe02 at 2% airtime; result follows. !ota shows progress"
+_FAILED = "OTA seed !deadbe02 failed 5/277"
+
+
+@pytest.mark.parametrize(
+    ("parts", "state"),
+    [
+        ([_FAILED, _STARTED], None),  # of the transfer before
+        ([_FAILED, "ALREADY seeding !deadbe02"], None),
+        ([_STARTED, _FAILED], "failed"),
+        ([_FAILED, _STARTED, "OTA seed !deadbe02 no-image 0/277"], "no-image"),
+        ([_FAILED], "failed"),
+    ],
+)
+def test_a_result_before_the_answer_to_seed_is_of_an_earlier_transfer(
+    tmp_path: Path, parts: list[str], state: str | None
+) -> None:
+    stored = _store(tmp_path, _AT + 60).add(_NODE, DmCommand.SEED, parts)
+
+    assert end_state(_NOTE, stored) == state

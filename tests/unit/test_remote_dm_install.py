@@ -50,9 +50,10 @@ def _install(
     notes: tuple[InstallNote, ...] | None = (),
     confirmed_id: str = "",
     later: OtaReply | None = None,
+    declined: str = "",
     **overrides: Any,
 ) -> DmPlan:
-    facts = InstallFacts(reply, notes, confirmed_id, later)
+    facts = InstallFacts(reply, notes, confirmed_id, later, declined)
     return plan_dm(_inputs(**{"command": DmCommand.INSTALL, "install": facts, **overrides}))
 
 
@@ -194,3 +195,14 @@ def test_the_facts_of_an_install_do_not_touch_another_command() -> None:
     inputs = _inputs(install=InstallFacts(None, None))
 
     assert _refusals(plan_dm(dataclasses.replace(inputs, command=DmCommand.OTA))) == []
+
+
+@pytest.mark.parametrize("declined", ["not_ready", "already_installed"])
+def test_a_ready_copy_the_node_has_denied_since_is_not_installed(declined: str) -> None:
+    plan = _install(reply=_copy(), declined=declined)
+
+    assert _refusals(plan) == ["no_fresh_ota_reply"]
+    assert "install_reboots" not in _notes(plan)
+    said = _message(plan, "no_fresh_ota_reply")
+    assert "declined to install since its last stored answer to !ota" in said
+    assert "ota --gateway" in said

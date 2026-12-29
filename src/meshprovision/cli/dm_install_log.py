@@ -42,6 +42,7 @@ _DECLINED: Final[Mapping[ActAnswer, str]] = {
     ActAnswer.ALREADY_INSTALLED: "it already runs the image it holds. There is nothing to do",
     ActAnswer.NOT_READY: "the image it holds is incomplete or not verified",
     ActAnswer.BUSY: "it is busy with a transfer or an install",
+    ActAnswer.NOT_SUPPORTED: "its firmware has no LoRa updates for itself, or they are not running",
 }
 """Why a node that declined ``!install`` installs nothing, by its answer."""
 
@@ -177,7 +178,7 @@ def _report_declined(
 ) -> None:
     """Say why the node installs nothing."""
     done = result is ActAnswer.ALREADY_INSTALLED
-    look = "ver" if done else "ota"
+    look = "ver" if done or result is ActAnswer.NOT_SUPPORTED else "ota"
     then = f" To see more: `mesh dm ask {ids[0]} {look} --gateway {ids[1]} --transmit`."
     say = ctx.info if done else ctx.warn
     say(f"{node} installs nothing: {_DECLINED[result]}.{'' if hinted else then}")

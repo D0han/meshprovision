@@ -33,6 +33,7 @@ def text_packet(
     port: int = portnums_pb2.PortNum.TEXT_MESSAGE_APP,
     age: int | None = 0,
     packet_id: int | None = None,
+    key: bytes = b"",
 ) -> mesh_pb2.MeshPacket:
     """Build a received packet, by default a private text to the gateway.
 
@@ -44,8 +45,9 @@ def text_packet(
         port: Its port number.
         age: How many seconds ago it was received; ``None`` for no receive time.
         packet_id: Its id; by default one no other packet has.
+        key: The key it was encrypted with, as the gateway says.
     """
-    packet = mesh_pb2.MeshPacket(to=to, pki_encrypted=pki)
+    packet = mesh_pb2.MeshPacket(to=to, pki_encrypted=pki, public_key=key)
     packet.id = next(_packet_ids) if packet_id is None else packet_id
     setattr(packet, "from", sender)
     packet.decoded.portnum = port  # type: ignore[assignment]

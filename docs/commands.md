@@ -2706,13 +2706,14 @@ fork's source, each under an id:
 | `directs/1` | `neighbors` (each `node_id`, `short_name`, `snr`, `age` as written, such as `12h`, or `null` where the node writes `?`), `neighbor_count` (as the node states it), `pages`, `pages_received`, and `complete`: every page is there, with as many neighbours as stated. When the page headings end in a word such as `clk?`, `header_tokens` lists it as written, each different one once; what it means is documented nowhere |
 | `help/1` | `commands`, without their arguments |
 | `seed/1` | `answer` (as `result` in [the table of answers](#sending-a-firmware-image-to-a-neighbour)) and, where the answer has them, `seed_target`, `seed_airtime_percent` and the flags of `ota/1` |
-| `seed-stop/1` | `answer`: `ok` or `none_running` |
+| `seed-stop/1` | `answer`: `ok`, `none_running` or `not_supported` |
 | `install/1` | `answer` (as `result` in [the table of answers](#installing-a-received-image)) |
 | `seed-result/1` | What a node writes by itself when a transfer has ended, so after any command or none: `seed_target`, `seed_state`, `seed_done`, `seed_total` |
 
 The first four were captured on version `2.8.4.2612262108`, all but `help/1` also on
-`2.8.4.2612281054`. The words of `ota/1` and the other four are complete by the fork's source at
-commit `dc1a0f4`; not each was seen from a node. A field the reply does not have is
+`2.8.4.2612281054`. The states of an image in `ota/1` and the answers of the other four are complete by the fork's
+source at commit `dc1a0f4`; not each was seen from a node. The names of the states of a transfer
+are not in the part of the source that was read, so a node may use another one. A field the reply does not have is
 missing. A line of any other form is listed under `unparsed`, never guessed at,
 and a reply of an unknown format has `parser` `null` and all its lines there.
 That is a normal result with exit code `0`; the text is stored all the same.
@@ -2793,8 +2794,9 @@ A packet is stored when it is a text message, PKI-encrypted, to the gateway,
 from a node in the database (an archived one too), and received since the
 command was started. Every other one is only counted, under the first of these reasons that
 applies: not text (or not readable by the gateway), not PKI-encrypted, not to
-the gateway, not from a database node, without a receive time, received before
-listening began. With `mesh -v`, a line on STDERR names the sender and the
+the gateway, not from a database node, encrypted with another key than the recorded one,
+without a receive time, received before listening began. A node without a recorded key is not
+judged by its key. With `mesh -v`, a line on STDERR names the sender and the
 reason of each; its text is never printed. After connecting, the gateway may
 replay the positions and telemetry it holds, so many packets that are not text
 are normal.
@@ -2874,12 +2876,12 @@ captured, with 48 B a packet for everything but the text:
 | `directs` | 3 | 151 B | 3 |
 | `seed` | 1 | 207 B | 1 |
 | `seed-stop` | 1 | 207 B | 1 |
-| `install` | 1 | 41 B | 1 |
+| `install` | 1 | 61 B | 1 |
 
 They come from `*-tiny-router*` builds of two versions, `2.8.4.2612262108` and
-`2.8.4.2612281054`. No answer to `!seed` was `2.8.4.2612281054`. The answers to `!seed` and `!seed stop` are shorter than charged, but
+`2.8.4.2612281054`. The answers to `!seed` and `!seed stop` are shorter than charged, but
 the result of a transfer may come right after one, so those are charged as the longest text a
-packet holds. For `install` only the answer of a node that did install was captured.
+packet holds. `install` is charged as the longest answer in the fork's source.
 `directs` answers in pages, as many as the node's direct neighbours need: two
 came for eight neighbours, the first with six. The node decides how many, and
 the relays pay for each, so three are always charged, also when fewer come: a
@@ -2922,7 +2924,7 @@ cases you can delete the file once an hour has passed since the last command.
 | `build_mismatch` | `seed`: the recorded builds of NODE and TARGET differ. An image fits one build only. |
 | `same_version` | `seed`: both nodes run the same recorded version, so mesh takes it that there is nothing to send. It cannot see whether NODE holds a newer image than it runs, and refuses then too. |
 | `seed_active` | `seed`: a transfer started earlier is not known to be over, from this node or another, or the notes cannot be read. |
-| `no_fresh_ota_reply` | `install`: no answer of NODE to `!ota` is stored, the newest one is over 60 minutes old, from before the last install mesh sent to NODE, or dated in the future (the refusal names the file to delete), or another one came after you confirmed. |
+| `no_fresh_ota_reply` | `install`: no answer of NODE to `!ota` is stored, the newest one is over 60 minutes old, from before the last install mesh sent to NODE or before NODE answered `NOT READY` or `ALREADY installed` to one, or dated in the future (the refusal names the file to delete), or another one came after you confirmed. |
 | `not_ready_to_install` | `install`: NODE's newest stored `!ota` answer does not say `ready` with every part there (`277/277`), or mesh cannot read it, or a later stored `!ver` answer names another state, such as `installed`. |
 | `install_recent` | `install`: NODE was asked to install under 10 minutes ago, or the notes of that cannot be read. |
 | `region_not_modelled` | The template's region is not `EU_868`. |
@@ -3161,14 +3163,18 @@ build: use the hub's own page or the phone app.
 | NODE answers | `result` | What mesh does |
 |---|---|---|
 | `OK seeding !deadbe02 at 2% airtime; result follows. !ota shows progress` | `ok` | Marks the note as confirmed. |
-| `ALREADY seeding !deadbe02` | `already` | The same transfer runs already. No error: the note is written, or renewed, and marked as confirmed. |
+| `ALREADY seeding !deadbe02` | `already` | The same transfer runs already. No error: the note is written, or renewed, and marked as confirmed. Its result goes to the node that started it, if that was done with `!seed`: ask for `ota` to see how it ends. |
 | `NO IMAGE to seed (needs a ready or installed one, see !ota)` | `no_image` | Takes the note back. |
-| `BUSY (another transfer or seed running, see !ota)` | `busy` | Takes the note back. NODE sends, receives, checks or installs another image. |
+| `BUSY (another transfer or seed running, see !ota)` | `busy` | Keeps the note: NODE sends, receives, checks or installs another image, so mesh starts no transfer before an `!ota` answer of NODE shows that none runs. |
 | `NOT DIRECT !deadbe02 (see !directs)` | `not_direct` | Takes the note back. TARGET must be a direct neighbour of NODE. |
 | `BAD ID !deadbe02` | `bad_id` | Takes the note back. |
+| `NO PACKAGE #2 (see !ota for #n, or a unique sha8 prefix)` | `no_image` | Takes the note back. Only a hub answers so. |
+| `LoRaOTA not running`, `LoRaOTA not supported on this build` (also to `seed-stop`) | `not_supported` | `seed`: takes the note back. `seed-stop`: removes the note. NODE sends no image. |
 | `OK seed stopped` (`seed-stop`) | `ok` | Removes the note. |
 | `NO seed running` (`seed-stop`) | `none_running` | Removes the note. |
 | anything else, or an answer that names another TARGET | `unknown` | Says that it does not know what that means; the note stays. |
+
+An `OK` answer may have flags before `at 2% airtime`, and another share; it is read as `ok` too.
 
 Without an answer `result` is `null`. When the gateway itself
 reports that it did not send the command, mesh says that. `--json` has the keys
@@ -3192,11 +3198,12 @@ it from the phone app into `mesh dm import NODE seed -`. The states:
 directory before the command goes out. While the note stands, every other
 `seed` is refused (`seed_active`), from whichever node. It ends when a later
 stored `!ota` answer of NODE names a state for TARGET in which it is over, and that version;
-when NODE's result is stored; or when `seed-stop` is answered with `OK seed stopped` or `NO seed
-running`. An answer that names another version may
+when NODE's result is stored; or when `seed-stop` is answered with `OK seed stopped`, `NO seed
+running` or that NODE has no LoRa updates. The note of a NODE that was busy ends with the first later `!ota`
+answer that shows no transfer. An answer that names another version may
 show the line of an earlier transfer, so it ends nothing: if NODE holds another
 version than the database records, only `seed-stop` clears the note. The end is
-written to the note, so it stays known when mesh deletes old replies. When the command was certainly not sent, or NODE declined it, the note is taken back;
+written to the note, so it stays known when mesh deletes old replies. When the command was certainly not sent, or NODE declined it for another reason than `busy`, the note is taken back;
 when nobody can tell, it stays. If it can no longer be cleared, because the
 node is gone or answers in another form, delete the file.
 
@@ -3274,6 +3281,7 @@ once, after the same checks of the gateway. `--json` has the keys of `ask --tran
 | `ALREADY installed (running this image)` | `already_installed` | Nothing to do. Ask for `ver` to record what it runs. |
 | `NOT READY (image incomplete or unverified, see !ota)` | `not_ready` | Nothing is installed. Ask for `ota`. |
 | `BUSY (transfer or seed running, see !ota)` | `busy` | Nothing is installed. |
+| `LoRaOTA not running`, `LoRaOTA not supported on this build`, `NOT HERE: a LoRaOTA hub only stores packages for other boards` | `not_supported` | Nothing is installed, and NODE cannot do it by itself. |
 | anything else | `unknown` | mesh says that it does not know what that means. |
 
 Without an answer it is `null`. The exit code is `0` for any answer, so a script has to read

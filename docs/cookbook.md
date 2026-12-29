@@ -507,7 +507,8 @@ The sender answers at once, and works on alone from then on:
 
 `ALREADY seeding !deadbe02` means that this transfer runs already: nothing is wrong. After
 `NOT DIRECT`, `NO IMAGE` or `BUSY` nothing was started, and mesh says what to ask next. For
-`NOT DIRECT`: the receiver must be in the sender's `directs` list.
+`NOT DIRECT`: the receiver must be in the sender's `directs` list. After `BUSY` mesh starts no
+transfer until the sender's answer to `ota` shows that none runs.
 
 ### 3. Watch it
 

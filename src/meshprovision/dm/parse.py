@@ -10,9 +10,9 @@ A line is read only when the whole of it has the known form. Every other
 line is returned as it came, in :attr:`ParsedReply.unparsed`: text nobody
 has seen before is a normal result, never an error and never a guess.
 
-The words of ``ota/1`` and of the answers about transfers and installs (their lines are in
-:mod:`meshprovision.dm.seed_lines`) are complete by the source of the fork, so they include
-some that no node was seen to send.
+The states of an image in ``ota/1`` and the answers about transfers and installs (their lines
+are in :mod:`meshprovision.dm.seed_lines`) are complete by the source of the fork, so they
+include some that no node was seen to send. The states of a transfer were not in that source.
 
 Pure: the standard library, that module and :mod:`meshprovision.firmware` only.
 """
@@ -391,8 +391,8 @@ def parse_reply(command: DmCommand | None, parts: Sequence[str]) -> ParsedReply:
         read = recogniser.read(lines)
         if read is not None:
             fields, unparsed = read
-            # Commands mesh does not know answer "BAD ID" too.
-            is_vague = fields.get("answer") == ActAnswer.BAD_ID
+            # Other commands answer these too.
+            is_vague = fields.get("answer") in (ActAnswer.BAD_ID, ActAnswer.NOT_SUPPORTED)
             if (command is None and is_vague) or (
                 unparsed and None in (command, recogniser.command)
             ):

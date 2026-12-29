@@ -63,6 +63,11 @@ def _reply_finding(node: str, ask: str, facts: InstallFacts, now: float) -> Find
         )
     elif any(note.node == node and note.asked_at >= reply.stored_at for note in facts.notes or ()):
         why = f"{node} was asked to install since its last stored answer to !ota"
+    elif facts.declined:
+        why = (
+            f"{node} declined to install since its last stored answer to !ota "
+            f"({facts.declined.replace('_', ' ')})"
+        )
     elif now - reply.stored_at > OTA_REPLY_SECONDS:
         why = (
             f"the last stored answer of {node} to !ota came {ago(now - reply.stored_at)}, and "

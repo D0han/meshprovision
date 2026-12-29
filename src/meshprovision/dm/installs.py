@@ -20,7 +20,8 @@ from pathlib import Path
 from typing import Final
 
 from meshprovision.datasources.json_store import read_json, write_json
-from meshprovision.dm.parse import parse_reply
+from meshprovision.dm.parse import DmCommand, parse_reply
+from meshprovision.dm.seed_lines import ActAnswer
 from meshprovision.dm.seeds import _label, _time, last_ota_reply
 from meshprovision.dm.store import REPLIES_DIRNAME, ReplyStore, StoredReply
 from meshprovision.nodeid import NodeId
@@ -43,6 +44,10 @@ INSTALLS_VERSION: Final[int] = 1
 """On-disk schema version. A file of any other version is not read."""
 
 _WHAT: Final[str] = "install notes"
+_INSTALL_PARSER_PREFIX: Final[str] = f"{DmCommand.INSTALL}/"
+_NO_IMAGE_WAITS: Final[frozenset[str]] = frozenset(
+    {ActAnswer.NOT_READY, ActAnswer.ALREADY_INSTALLED}
+)
 _MAX_BYTES: Final[int] = 256 * 1024
 
 
@@ -117,14 +122,19 @@ def install_facts(cache_dir: Path, node: NodeId) -> InstallFacts:
 
     Returns:
         Its newest stored answer to ``!ota``, also one of a form mesh cannot read, the notes,
-        and what a later answer to ``!ver`` says of the image.
+        and what later answers to ``!ver`` and ``!install`` say of the image.
     """
     store = ReplyStore(cache_dir / REPLIES_DIRNAME)
     stored = last_ota_reply(store, node)
     notes = read_installs(cache_dir)
     if stored is None:
         return InstallFacts(None, notes)
-    return InstallFacts(_image(stored), notes, later=_later_ver(store, stored))
+    return InstallFacts(
+        _image(stored),
+        notes,
+        later=_later_ver(store, stored),
+        declined=_later_refusal(store, stored),
+    )
 
 
 def is_installed(cache_dir: Path, node: NodeId, version: str, *, since: float) -> bool:
@@ -163,6 +173,19 @@ def _later_ver(store: ReplyStore, ota: StoredReply) -> OtaReply | None:
         if "ota_state" in parse_reply(reply.command, reply.parts).fields:
             return _image(reply)
     return None
+
+
+def _later_refusal(store: ReplyStore, ota: StoredReply) -> str:
+    """Return the last answer after ``ota`` by which the node has no image to install."""
+    for reply in reversed(store.of_node(ota.node).replies):
+        if reply.id == ota.id:
+            break
+        parsed = parse_reply(reply.command, reply.parts)
+        answer = str(parsed.fields.get("answer", ""))
+        is_install = (parsed.parser or "").startswith(_INSTALL_PARSER_PREFIX)
+        if is_install and answer in _NO_IMAGE_WAITS:
+            return answer
+    return ""
 
 
 def _image(stored: StoredReply) -> OtaReply:

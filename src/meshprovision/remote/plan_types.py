@@ -264,7 +264,8 @@ class SeedNote:
         finished_at: When mesh stored the answer that says the transfer is over, in Unix
             seconds, or ``None``.
         state: The state it ended in, as the sending node names it; ``""`` while it is not
-            over, and in notes of an older mesh, which knew only ``verified``.
+            over, and in notes of an older mesh, which knew only ``verified``. ``busy``
+            already before that when the node declined because of another image.
     """
 
     node: str
@@ -341,12 +342,15 @@ class InstallFacts:
         confirmed_id: The id of the answer a person was shown and confirmed, ``""`` before.
         later: The newest answer to ``!ver`` stored after ``reply`` that names an image too, or
             ``None``.
+        declined: ``not_ready`` or ``already_installed`` when the node last answered so to an
+            ``!install`` after ``reply``, else ``""``.
     """
 
     reply: OtaReply | None
     notes: tuple[InstallNote, ...] | None
     confirmed_id: str = ""
     later: OtaReply | None = None
+    declined: str = ""
 
 
 @dataclass(frozen=True, slots=True)

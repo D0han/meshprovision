@@ -35,6 +35,7 @@ from meshprovision.cli.next_steps import print_next
 from meshprovision.cli.transport import TransportOptions, transport_options
 from meshprovision.dm.installs import is_installed
 from meshprovision.dm.parse import DmCommand, parse_reply
+from meshprovision.dm.seed_lines import SeedState
 from meshprovision.dm.seeds import SEEDS_FILENAME, last_ota_reply, read_seeds, with_finishes
 from meshprovision.dm.store import REPLIES_DIRNAME, ReplyStore
 from meshprovision.errors import CacheError
@@ -278,7 +279,9 @@ def dm_seed_status(ctx: CliContext, *, json_output: bool) -> None:
     for row in rows:
         _print_seed(ctx, *row)
     ctx.require_report_written()
-    running = [(n.node, n.target) for n, _ in rows if n.finished_at is None]
+    active = [n for n, _ in rows if n.finished_at is None]
+    running = [(n.node, n.target) for n in active if n.state != SeedState.BUSY]
+    busy = [n.node.removeprefix("!") for n in active if n.state == SeedState.BUSY]
     pairs = [(node.removeprefix("!"), target.removeprefix("!")) for node, target in running]
     over = [
         target.hex
@@ -289,7 +292,7 @@ def dm_seed_status(ctx: CliContext, *, json_output: bool) -> None:
             cache_dir, target := NodeId.parse(n.target), n.version, since=n.finished_at
         )
     ]
-    print_next(ctx, after_seed_status(pairs, over))
+    print_next(ctx, after_seed_status(pairs, over, busy))
 
 
 def _utc(time: float) -> datetime:
@@ -301,6 +304,11 @@ def _print_seed(ctx: CliContext, note: SeedNote, last: StoredReply | None) -> No
     if note.finished_at is not None:
         ended = "finished: verified" if note.received else f"over, not finished: {note.state}"
         state = f"{ended} in the reply stored {_utc(note.finished_at):{_TIME}} UTC"
+    elif note.state == SeedState.BUSY:
+        state = (
+            f"{note.node} answered that it was busy, so another transfer may be running; not known "
+            "to be over"
+        )
     elif note.confirmed:
         state = f"{note.node} answered that it sends; not known to be over"
     else:

@@ -1,10 +1,12 @@
 """The lines a node writes about image transfers: progress, results and answers to commands.
 
-Read from the source of the fork (its modules for the text commands and for LoRaOTA), and seen
-in captured replies. Only a whole line of a known form with a known state counts; anything
-else is left to the caller as text. A build can add a mode suffix and flags to a line about a
-transfer. They are read by their shape, whatever the words are: a word with a share of airtime
-and a repeat count, then flags. A suffix of any other shape is kept as text, ``seed_suffix``.
+The answers are read from the source of the fork, its modules for the text commands and for
+LoRaOTA. The names of the states of a transfer are not in those files: some were seen in
+captured replies, the others were only described. Only a whole line of a known form with a known
+state counts; anything else is left to the caller as text. A build can add a mode suffix and
+flags to a line about a transfer. They are read by their shape, whatever the words are: a word
+with a share of airtime and a repeat count, then flags. A suffix of any other shape is kept as
+text, ``seed_suffix``.
 
 Pure: the standard library only.
 """
@@ -74,6 +76,7 @@ class ActAnswer(StrEnum):
     NONE_RUNNING = "none_running"
     ALREADY_INSTALLED = "already_installed"
     NOT_READY = "not_ready"
+    NOT_SUPPORTED = "not_supported"
     UNKNOWN = "unknown"
 
 
@@ -95,6 +98,9 @@ _STARTED_RE: Final[re.Pattern[str]] = re.compile(
 )
 _ALREADY_RE: Final[re.Pattern[str]] = re.compile(rf"ALREADY seeding {_ID}{_SUFFIX}")
 _NOT_DIRECT_RE: Final[re.Pattern[str]] = re.compile(rf"NOT DIRECT {_ID} \(see !directs\)")
+_NO_PACKAGE_RE: Final[re.Pattern[str]] = re.compile(
+    r"NO PACKAGE [^ ]{0,11} \(see !ota for #n, or a unique sha8 prefix\)"
+)
 _BAD_ID_RE: Final[re.Pattern[str]] = re.compile(rf"BAD ID(?: (?:{_ID}|.{{1,200}}))?")
 
 ID_LINES: Final[tuple[re.Pattern[str], ...]] = (
@@ -114,15 +120,25 @@ _SEED_ANSWERS: Final[tuple[tuple[re.Pattern[str], ActAnswer], ...]] = (
     (_NOT_DIRECT_RE, ActAnswer.NOT_DIRECT),
     (_BAD_ID_RE, ActAnswer.BAD_ID),
 )
+_NOT_SUPPORTED: Final[Mapping[str, ActAnswer]] = {
+    "LoRaOTA not running": ActAnswer.NOT_SUPPORTED,
+    "LoRaOTA not supported on this build": ActAnswer.NOT_SUPPORTED,
+}
+"""What a node without the updater answers to each of the commands."""
+
 _SEED_TEXTS: Final[Mapping[str, ActAnswer]] = {
+    **_NOT_SUPPORTED,
     "NO IMAGE to seed (needs a ready or installed one, see !ota)": ActAnswer.NO_IMAGE,
     "BUSY (another transfer or seed running, see !ota)": ActAnswer.BUSY,
 }
 _STOP_TEXTS: Final[Mapping[str, ActAnswer]] = {
+    **_NOT_SUPPORTED,
     "OK seed stopped": ActAnswer.OK,
     "NO seed running": ActAnswer.NONE_RUNNING,
 }
 _INSTALL_TEXTS: Final[Mapping[str, ActAnswer]] = {
+    **_NOT_SUPPORTED,
+    "NOT HERE: a LoRaOTA hub only stores packages for other boards": ActAnswer.NOT_SUPPORTED,
     "OK installing, rebooting in a few seconds": ActAnswer.OK,
     "ALREADY installed (running this image)": ActAnswer.ALREADY_INSTALLED,
     "NOT READY (image incomplete or unverified, see !ota)": ActAnswer.NOT_READY,
@@ -221,6 +237,8 @@ def read_seed_answer(line: str) -> _Fields | None:
             # Before the airtime stand flags only.
             read = _flags(suffix) if suffix and groups.get("percent") else _suffix_fields(suffix)
             return {"answer": answer.value, **named, **read}
+    if _NO_PACKAGE_RE.fullmatch(line):
+        return {"answer": ActAnswer.NO_IMAGE.value}
     return _read_text(line, _SEED_TEXTS)
 
 

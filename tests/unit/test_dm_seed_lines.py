@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import pytest
 
-from meshprovision.dm.answers import act_answer
+from meshprovision.dm.answers import ACT_COMMANDS, act_answer
 from meshprovision.dm.parse import DmCommand, parse_reply
 from meshprovision.dm.seed_lines import SeedResult, SeedState, seed_results
 
@@ -35,6 +35,23 @@ _ANSWERS = [
         None,
     ),
     (DmCommand.INSTALL, "BUSY (transfer or seed running, see !ota)", "busy", None),
+    (
+        DmCommand.SEED,
+        "NO PACKAGE #2 (see !ota for #n, or a unique sha8 prefix)",
+        "no_image",
+        None,
+    ),
+    (
+        DmCommand.INSTALL,
+        "NOT HERE: a LoRaOTA hub only stores packages for other boards",
+        "not_supported",
+        None,
+    ),
+    *(
+        (command, text, "not_supported", None)
+        for command in ACT_COMMANDS
+        for text in ("LoRaOTA not running", "LoRaOTA not supported on this build")
+    ),
 ]
 
 
@@ -57,10 +74,10 @@ def test_every_answer_of_the_firmware(
 def test_an_answer_nobody_asked_mesh_for_is_known_by_its_words(
     command: DmCommand, text: str, answer: str, target: str | None
 ) -> None:
-    """Except ``BAD ID``, which other commands answer too."""
+    """Except the ones other commands answer too."""
     parsed = parse_reply(None, [text])
 
-    assert parsed.parser == (None if answer == "bad_id" else f"{command}/1")
+    assert parsed.parser == (None if answer in ("bad_id", "not_supported") else f"{command}/1")
 
 
 @pytest.mark.parametrize(
@@ -76,7 +93,7 @@ def test_an_answer_nobody_asked_mesh_for_is_known_by_its_words(
         (DmCommand.SEED, [_STARTED, _SEED_BUSY]),  # not for us to choose between
         (DmCommand.SEED, ["NO seed running"]),
         (DmCommand.SEED, ["NO IMAGE"]),
-        (DmCommand.SEED, ["LoRaOTA not running"]),
+        (DmCommand.SEED, ["LoRaOTA not running today"]),
         (DmCommand.SEED, [_RESULT]),
         (DmCommand.SEED_STOP, [_STARTED]),
         (DmCommand.SEED_STOP, ["NO seed running yet, starting"]),

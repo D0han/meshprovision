@@ -12,6 +12,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING
 
+from meshprovision.cli.dm_seed_log import STOPPED
 from meshprovision.cli.next_steps import (
     command_again,
     is_verbose,
@@ -23,7 +24,7 @@ from meshprovision.dm.answers import ACT_COMMANDS, act_answer
 from meshprovision.dm.ask import MAX_RETRANSMIT
 from meshprovision.dm.installs import install_facts, is_installed
 from meshprovision.dm.parse import SEED_RESULT_PARSER, DmCommand, device_facts, parse_reply
-from meshprovision.dm.seed_lines import ActAnswer, seed_results
+from meshprovision.dm.seed_lines import seed_results
 from meshprovision.dm.seeds import active_seeds, read_seeds
 from meshprovision.hints_dm import (
     LATER,
@@ -196,8 +197,7 @@ def next_after_answer(
             when=when,
         )
     elif command is DmCommand.SEED_STOP:
-        ended = said in (ActAnswer.OK, ActAnswer.NONE_RUNNING)
-        hints = after_seed_stop(node, route, confirmed=ended, when=when)
+        hints = after_seed_stop(node, route, confirmed=said in STOPPED, when=when)
     elif command is DmCommand.INSTALL:
         hints = after_install(node, route, answer=said, when=when)
     elif command is DmCommand.DIRECTS:

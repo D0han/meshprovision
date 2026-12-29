@@ -408,6 +408,9 @@ def after_seed(
     if answer is ActAnswer.NO_IMAGE:
         text = f"{node} holds no image that it can send on. {when} ask what it holds:"
         return (Hint(text, route.sends("ask", node, "ota")),)
+    if answer is ActAnswer.NOT_SUPPORTED:
+        text = f"{node} has no LoRa updates, or they are not running. {when} ask what it runs:"
+        return (Hint(text, route.sends("ask", node, "ver", record=True)),)
     if answer is ActAnswer.BUSY:
         text = f"{node} sends, receives or installs another image. {when} ask it which:"
         end = Hint("If it sends one you no longer want, end that:", route.sends("seed-stop", node))
@@ -446,9 +449,8 @@ def after_seed_stop(
 _ENDS: Final[Mapping[SeedState, str]] = {
     SeedState.FAILED: "failed",
     SeedState.ABORTED: "was broken off",
-    SeedState.TIMEOUT: "ended because no answer came from the receiving node any more",
-    SeedState.REFUSED: "was refused, for example because none of the receiving node's admin keys "
-    "signed the image",
+    SeedState.TIMEOUT: "timed out",
+    SeedState.REFUSED: "was refused",
     SeedState.NO_IMAGE: "ended because the sending node holds no image that it can send on",
     SeedState.STOPPED: "was stopped",
     SeedState.BUSY: "did not start because a node was busy with another image",
@@ -517,6 +519,9 @@ def after_install(
             else f"{node} is busy with a transfer or an install"
         )
         return (Hint(f"{why}. {when} ask what it holds:", route.sends("ask", node, "ota")),)
+    if answer is ActAnswer.NOT_SUPPORTED:
+        text = f"{node} cannot install an image by itself. {when} record what it runs:"
+        return (Hint(text, route.sends("ask", node, "ver", record=True)),)
     if answer is ActAnswer.ALREADY_INSTALLED:
         text = f"{node} runs that image already: nothing to install. {when} record what it runs:"
         return (Hint(text, route.sends("ask", node, "ver", record=True)),)
@@ -530,13 +535,14 @@ def after_install(
 
 
 def after_seed_status(
-    active: Sequence[tuple[str, str]], finished: Sequence[str]
+    active: Sequence[tuple[str, str]], finished: Sequence[str], busy: Sequence[str] = ()
 ) -> tuple[Hint, ...]:
     """Return what follows the transfers noted.
 
     Args:
         active: The sending and receiving node of each that is not known to be over.
         finished: The receiving node of each that is.
+        busy: The nodes that were too busy to start one, until they say that nothing runs.
     """
     route = Route()
     hints = [
@@ -544,6 +550,10 @@ def after_seed_status(
         for node, target in active[:1]
     ]
     hints += [Hint("To end it:", route.plans("seed-stop", node)) for node, _ in active[:1]]
+    hints += [
+        Hint(f"Ask {node} whether a transfer still runs:", route.plans("ask", node, "ota"))
+        for node in busy[:1]
+    ]
     hints += [
         Hint(
             f"{target} got the whole image. If it is not installed yet, see whether you may ask "

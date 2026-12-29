@@ -631,6 +631,13 @@ def test_an_answer_to_install_can_be_imported_but_ask_does_not_offer_it(
         ("ALREADY installed (running this image)", "already_installed", "nothing to do", "ver"),
         ("NOT READY (image incomplete or unverified, see !ota)", "not_ready", "incomplete", "ota"),
         ("BUSY (transfer or seed running, see !ota)", "busy", "is busy", "ota"),
+        ("LoRaOTA not running", "not_supported", "no LoRa updates", "ver"),
+        (
+            "NOT HERE: a LoRaOTA hub only stores packages for other boards",
+            "not_supported",
+            "no LoRa updates",
+            "ver",
+        ),
     ],
 )
 def test_a_node_that_declines_is_told_as_such_and_leaves_no_note(

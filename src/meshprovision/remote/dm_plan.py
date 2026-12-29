@@ -135,7 +135,7 @@ COMMAND_REPLIES: Final[Mapping[DmCommand, CommandReply]] = MappingProxyType(
         DmCommand.DIRECTS: _reply(151, packets=3, max_packets=3),
         DmCommand.SEED: _reply(MAX_REPLY_BYTES - MESSAGE_FRAMING_BYTES),
         DmCommand.SEED_STOP: _reply(MAX_REPLY_BYTES - MESSAGE_FRAMING_BYTES),
-        DmCommand.INSTALL: _reply(41),
+        DmCommand.INSTALL: _reply(61),
     }
 )
 """What each command's answer is charged as. ``directs`` lists the direct neighbours in pages,
@@ -144,6 +144,7 @@ is known only afterwards and a charge is never lowered, so the most assumed are 
 as the larger one; of any beyond those, some are charged afterwards
 (:func:`extra_pages`). The answers to ``seed`` and ``seed-stop`` are at most about 80 B, but the
 result of a transfer may come right after one, so each is charged as the largest packet there is.
+The answer to ``install`` is charged as the longest one in the fork's source.
 [measured: the texts of real answers over the air from *-tiny-router*
 builds, versions 2.8.4.2612262108 and 2.8.4.2612281054; the largest seen of each. policy: three
 pages at most, an assumption: the full page captured held six neighbours, so a node with more

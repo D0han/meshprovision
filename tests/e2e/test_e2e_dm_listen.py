@@ -5,6 +5,7 @@ Every method of the library that leads to a mesh packet raises in all of these t
 
 from __future__ import annotations
 
+import base64
 import json
 import os
 import re
@@ -21,7 +22,9 @@ from meshtastic.node import Node
 from meshtastic.protobuf import mesh_pb2, portnums_pb2
 
 from meshprovision.cli import dm_listen
+from meshprovision.db.keys import KeyRecord
 from meshprovision.db.nodes import NodeRecord
+from meshprovision.db.schema import KeyType, ref_for
 from meshprovision.dm.seeds import read_seeds, write_seeds
 from meshprovision.errors import ExitCode
 from meshprovision.remote.plan_types import SeedNote
@@ -487,6 +490,38 @@ def test_the_result_of_a_transfer_is_stored_ends_its_note_and_leads_on(
     assert (stored["command"], stored["parts"]) == (None, [text])
     [after] = read_seeds(cache) or ()
     assert after.state == state
+
+
+@pytest.mark.parametrize(("sent_with", "counts"), [(b"k" * 32, True), (b"x" * 32, False)])
+def test_a_result_under_another_key_than_the_recorded_one_ends_nothing(
+    listen: Callable[..., Result],
+    env: dict[str, str],
+    seed_db: Callable[..., Path],
+    sent_with: bytes,
+    counts: bool,
+) -> None:
+    key = KeyRecord(
+        key_ref=ref_for("deadbe01", KeyType.ADMIN_PUBLIC),
+        owner_node_id="deadbe01",
+        key_type=KeyType.ADMIN_PUBLIC,
+        key_value=base64.b64encode(b"k" * 32).decode("ascii"),
+    )
+    seed_db(
+        nodes=[NodeRecord(node_id="deadbe01"), NodeRecord(node_id="deadbe02")],
+        keys=[key],
+    )
+    cache = Path(env["MESHPROVISION_CACHE_DIR"])
+    note = SeedNote("!deadbe01", "!deadbe02", time.time() - 7200, "2.8.4.2612262108", True)
+    assert write_seeds(cache, (note,))
+    text = "OTA seed !deadbe02 verified 277/277"
+
+    result = listen(FakeDaemon(packets=lambda: [text_packet(text, key=sent_with)]))
+
+    assert result.exit_code == ExitCode.OK, result.stderr
+    [after] = read_seeds(cache) or ()
+    assert (after.state == "verified", "ended: verified" in result.stderr) == (counts, counts)
+    assert ("encrypted with another key" in result.stderr) is not counts
+    assert len(_stored(env)) == counts
 
 
 def test_a_receiving_gateway_is_not_to_be_asked_through_itself(

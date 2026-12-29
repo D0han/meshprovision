@@ -32,6 +32,7 @@ def _listener(cache_dir: Path, packets: PacketLog, lines: list[str]) -> dm_liste
         cache_dir=cache_dir,
         gateway=NodeId.from_hex("deadbe0a"),
         known={int(_NODE): _NODE, int(_OTHER): _OTHER},
+        keys={},
         since=time.time(),
     )
 

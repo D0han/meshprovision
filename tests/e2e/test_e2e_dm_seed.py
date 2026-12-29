@@ -12,6 +12,7 @@ import json
 import signal
 import time
 from collections.abc import Callable
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -704,7 +705,7 @@ def test_a_finished_transfer_stays_finished_without_the_reply(
     elif way == "ask":
         run(_daemon(_reply(_VERIFIED)), command=("ask", "deadbe01", "ota"), typed=None)
     else:
-        daemon = FakeDaemon(packets=lambda: [text_packet(_VERIFIED)])
+        daemon = FakeDaemon(packets=lambda: [text_packet(_VERIFIED, key=_TARGET_KEY)])
         run(daemon, "--for", "1s", command=("listen",), typed=None, mode=None)
     [stored] = _stored(env)
     _forget_replies(env)
@@ -849,7 +850,9 @@ def test_the_status_of_a_transfer_that_failed_claims_no_image(
 
 _DECLINED = [
     ("NO IMAGE to seed (needs a ready or installed one, see !ota)", "no_image", "ota"),
-    ("BUSY (another transfer or seed running, see !ota)", "busy", "ota"),
+    ("NO PACKAGE  (see !ota for #n, or a unique sha8 prefix)", "no_image", "ota"),
+    ("LoRaOTA not running", "not_supported", "ver"),
+    ("LoRaOTA not supported on this build", "not_supported", "ver"),
     ("NOT DIRECT !deadbe02 (see !directs)", "not_direct", "directs"),
     ("BAD ID !deadbe02", "bad_id", "directs"),
 ]
@@ -869,7 +872,10 @@ def test_a_node_that_declines_leaves_no_note_and_is_no_success(
     assert "did not start it" in _flat(said)
     assert "answered OK" not in _flat(said)
     first = next_commands(said.stderr)[0]
-    assert first == (f"mesh dm ask deadbe01 {ask} --gateway deadbe0a --host 192.0.2.1 --transmit")
+    record = " --record" if ask == "ver" else ""
+    assert first == (
+        f"mesh dm ask deadbe01 {ask} --gateway deadbe0a --host 192.0.2.1 --transmit{record}"
+    )
     assert _document(document)["result"] == result
     assert f"`mesh dm ask deadbe01 {ask} " in _flat(document)
     assert _seeds(env) == ()
@@ -882,9 +888,72 @@ def test_a_node_that_declines_brings_the_earlier_note_back(run: Run, env: dict[s
     )
     write_seeds(_cache(env), (ended,))
 
-    run(_daemon(_reply(_DECLINED[1][0])))
+    run(_daemon(_reply(_DECLINED[0][0])))
 
     assert _seeds(env) == (ended,)
+
+
+_BUSY = "BUSY (another transfer or seed running, see !ota)"
+
+
+@pytest.mark.usefixtures("terminal")
+def test_a_busy_node_keeps_the_note_until_it_says_that_nothing_runs(
+    run: Run, env: dict[str, str], runner: CliRunner
+) -> None:
+    ended = SeedNote(
+        "!deadbe01", "!deadbe02", time.time() - 7200, _VERSION, True, time.time() - 60, "timeout"
+    )
+    write_seeds(_cache(env), (ended,))
+
+    said = run(_daemon(_reply(_BUSY)))
+
+    assert said.exit_code == ExitCode.OK, said.stderr
+    assert "did not start it: it is busy" in _flat(said)
+    assert "no other transfer" in _flat(said)
+    assert "notes no transfer" not in _flat(said)
+    assert next_commands(said.stderr)[0].startswith("mesh dm ask deadbe01 ota ")
+    [note] = _seeds(env) or ()
+    assert (note.state, note.confirmed, note.finished_at) == ("busy", False, None)
+    assert active_seeds(_cache(env)) == (note,)
+    status = _status(runner, env)
+    assert "answered that it was busy" in _flat(status)
+    assert next_commands(status.stderr) == [
+        "mesh dm ask deadbe01 ota --gateway <GATEWAY> --dry-run"
+    ]
+
+    later = datetime.now(tz=UTC) + timedelta(minutes=2)
+    ReplyStore(_cache(env) / REPLIES_DIRNAME, clock=lambda: later).add(
+        NodeId.from_hex("deadbe01"), DmCommand.OTA, ["OTA none\n!seed duty 2.0%"]
+    )
+
+    assert active_seeds(_cache(env)) == ()
+    assert "over, not finished: busy" in _flat(_status(runner, env))
+
+
+def test_a_noted_busy_node_holds_the_next_transfer_back_and_is_not_blamed(
+    run: Run, env: dict[str, str]
+) -> None:
+    note = SeedNote("!deadbe0a", "!deadbe02", time.time() - 600, _VERSION, state="busy")
+    write_seeds(_cache(env), (note,))
+
+    result = run(FakeDaemon(), typed=None, mode="--dry-run")
+
+    assert result.exit_code != ExitCode.OK
+    assert "answered that it was busy" in result.stdout
+    assert "shows no transfer" in result.stdout
+
+
+@pytest.mark.parametrize("text", ["LoRaOTA not running", "LoRaOTA not supported on this build"])
+def test_a_node_without_the_updater_sends_nothing_so_a_stop_clears_the_note(
+    run: Run, env: dict[str, str], text: str
+) -> None:
+    _write_note(env)
+
+    result = run(_daemon(_reply(text)), "--json", command=_STOP, typed=None)
+
+    assert _document(result)["result"] == "not_supported"
+    assert "is not known" not in _flat(result)
+    assert _seeds(env) == ()
 
 
 @pytest.mark.usefixtures("terminal")
@@ -894,6 +963,8 @@ def test_a_transfer_that_runs_already_is_noted_and_no_error(run: Run, env: dict[
     assert result.exit_code == ExitCode.OK, result.stderr
     assert _document(result)["result"] == "already"
     assert "the same transfer" in _flat(result)
+    assert "goes to the node that started it" in _flat(result)
+    assert "writes to the gateway" not in _flat(result)
     assert "is not known" not in _flat(result)
     [note] = _seeds(env) or ()
     assert note.confirmed

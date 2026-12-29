@@ -31,9 +31,12 @@ DECLINED: Final[frozenset[ActAnswer]] = frozenset(
         ActAnswer.BAD_ID,
         ActAnswer.ALREADY_INSTALLED,
         ActAnswer.NOT_READY,
+        ActAnswer.NOT_SUPPORTED,
     }
 )
-"""The answers of a node that did not do what was asked, so nothing of it is noted."""
+"""The answers of a node that did not do what was asked.
+
+Nothing of it is noted then, but for a node too busy to send: another transfer may be running."""
 
 
 def act_answer(command: DmCommand, parts: Sequence[str], *, target: str = "") -> ActAnswer | None:

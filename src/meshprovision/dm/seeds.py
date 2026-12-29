@@ -21,6 +21,8 @@
 ``mesh dm seed-stop`` removes it once the node answers ``OK seed stopped`` or
 ``NO seed running``. A transfer also counts as over when a later stored answer to ``!ota``
 names a state in which it ended, or the node wrote its result by itself (:func:`end_state`).
+The ``state`` of a note that is not over is ``busy`` when the node answered so: it does not
+send this image, but may send or receive another, until an answer to ``!ota`` shows none.
 That is written to the note too, as the store keeps only the newest replies. mesh sees
 nothing of a transfer itself: a note says what was asked, not what the node does.
 
@@ -38,7 +40,8 @@ from pathlib import Path
 from typing import Final
 
 from meshprovision.datasources.json_store import read_json, write_json
-from meshprovision.dm.parse import SEED_RESULT_PARSER, DmCommand, parse_reply
+from meshprovision.dm.answers import STARTED, act_answer
+from meshprovision.dm.parse import SEED_RESULT_PARSER, DmCommand, ParsedReply, parse_reply
 from meshprovision.dm.seed_lines import ENDED_STATES, SeedState, seed_results
 from meshprovision.dm.store import REPLIES_DIRNAME, ReplyStore, StoredReply
 from meshprovision.errors import NodeIdError
@@ -66,6 +69,9 @@ _WHAT: Final[str] = "transfer notes"
 _MAX_BYTES: Final[int] = 256 * 1024
 _RESULT_ENDS: Final[frozenset[SeedState]] = ENDED_STATES | {SeedState.SENT}
 """A node writes a result only when it is done, also when the receiver did not confirm."""
+
+_IN_USE: Final[frozenset[str]] = frozenset({"receiving", "verifying", "installing"})
+"""What a node says it does with an image while it cannot send one."""
 
 _OTA_PARSER_PREFIX: Final[str] = f"{DmCommand.OTA}/"
 
@@ -186,14 +192,18 @@ def end_state(note: SeedNote, reply: StoredReply) -> SeedState | None:
         The state in a reply of the sending node, stored after it was asked: in the result it
         wrote by itself for that target, or in an answer to ``!ota`` that also names the
         version noted. One that names another version may show the line of an earlier transfer.
-        ``None`` for any other reply, and while the transfer goes on.
+        ``busy`` for the note of a node that was busy, once an answer to ``!ota`` shows no
+        transfer any more. ``None`` for any other reply, and while the transfer goes on.
     """
     if reply.node.display != note.node or reply.stored_at.timestamp() <= note.asked_at:
         return None
-    for result in reversed(seed_results(reply.parts)):
+    for result in reversed(seed_results(_since_start(reply))):
         if result.target == note.target and result.state in _RESULT_ENDS:
             return result.state
-    fields = parse_reply(reply.command, reply.parts).fields
+    parsed = parse_reply(reply.command, reply.parts)
+    fields = parsed.fields
+    if note.state == SeedState.BUSY:
+        return SeedState.BUSY if _is_free(parsed) else None
     state = fields.get("seed_state")
     if (
         state not in ENDED_STATES
@@ -202,6 +212,24 @@ def end_state(note: SeedNote, reply: StoredReply) -> SeedState | None:
     ):
         return None
     return SeedState(str(state))
+
+
+def _since_start(reply: StoredReply) -> Sequence[str]:
+    """Leave out what came before the answer that a transfer runs: it is of an earlier one."""
+    if reply.command is DmCommand.SEED:
+        for index, part in enumerate(reply.parts):
+            if act_answer(DmCommand.SEED, [part]) in STARTED:
+                return reply.parts[index:]
+    return reply.parts
+
+
+def _is_free(parsed: ParsedReply) -> bool:
+    """Whether an answer to ``!ota``, read to its last line, shows no transfer that runs."""
+    if not (parsed.parser or "").startswith(_OTA_PARSER_PREFIX) or parsed.unparsed:
+        return False
+    state = parsed.fields.get("seed_state", SeedState.IDLE)
+    is_sending = state != SeedState.IDLE and state not in ENDED_STATES
+    return not is_sending and parsed.fields.get("node_phase") not in _IN_USE
 
 
 def last_ota_reply(store: ReplyStore, node: NodeId) -> StoredReply | None:

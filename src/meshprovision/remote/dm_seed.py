@@ -117,6 +117,15 @@ def _transfer_findings(
     elif notes:
         note = next((n for n in notes if n.node == node), notes[0])
         sender = note.node.removeprefix("!")
+        if note.state == "busy":
+            message = (
+                f"{note.node} was asked {_ago(note, now)} to send an image and answered that it "
+                "was busy, so another transfer may be running, and mesh allows one at a time. "
+                "That is over for mesh once a stored answer to "
+                f"`mesh dm ask {sender} ota --gateway GW --transmit` shows no transfer. If the "
+                f"node is gone for good, delete {_NOTES_FILE}."
+            )
+            return (Finding(DmRefusalCode.SEED_ACTIVE, message),)
         message = (
             f"{note.node} was asked to send the image it holds to {note.target} "
             f"{_ago(note, now)}, and mesh allows one transfer at a time. It is over for "

@@ -22,14 +22,22 @@ _NODE = NodeId.from_hex("deadbe01")
 _OTHER = NodeId.from_hex("deadbe02")
 _GATEWAY = NodeId.from_hex("deadbe0a")
 _SINCE = 1_800_000_000.9
+_KEY = b"k" * 32
 _REPLY = ReceivedPacket(
-    sender=int(_NODE), to=int(_GATEWAY), rx_time=1_800_000_005, pki_encrypted=True, text="!ver"
+    sender=int(_NODE),
+    to=int(_GATEWAY),
+    rx_time=1_800_000_005,
+    pki_encrypted=True,
+    text="!ver",
+    public_key=_KEY,
 )
 
 
 def _reason(**changes: object) -> IgnoreReason | None:
     packet = dataclasses.replace(_REPLY, **changes)  # type: ignore[arg-type]
-    return ignore_reason(packet, gateway=_GATEWAY, known={int(_NODE)}, since=_SINCE)
+    return ignore_reason(
+        packet, gateway=_GATEWAY, known={int(_NODE)}, keys={int(_NODE): _KEY}, since=_SINCE
+    )
 
 
 def test_a_private_text_from_a_database_node_to_the_gateway_is_a_reply() -> None:
@@ -45,6 +53,8 @@ def test_a_private_text_from_a_database_node_to_the_gateway_is_a_reply() -> None
         ({"to": 0xFFFFFFFF}, IgnoreReason.NOT_TO_GATEWAY),
         ({"to": int(_NODE)}, IgnoreReason.NOT_TO_GATEWAY),
         ({"sender": int(_OTHER)}, IgnoreReason.NOT_IN_DATABASE),
+        ({"public_key": b"x" * 32}, IgnoreReason.WRONG_KEY),
+        ({"public_key": b""}, IgnoreReason.WRONG_KEY),
         ({"rx_time": 1_799_999_999}, IgnoreReason.TOO_OLD),
         ({"rx_time": 0}, IgnoreReason.NO_TIME),
         # The first reason that applies is the one counted.
@@ -53,6 +63,14 @@ def test_a_private_text_from_a_database_node_to_the_gateway_is_a_reply() -> None
 )
 def test_every_other_packet_has_a_reason(changes: dict[str, object], reason: IgnoreReason) -> None:
     assert _reason(**changes) is reason
+
+
+def test_a_node_without_a_recorded_key_is_not_judged_by_it() -> None:
+    packet = dataclasses.replace(_REPLY, public_key=b"")
+
+    reason = ignore_reason(packet, gateway=_GATEWAY, known={int(_NODE)}, keys={}, since=_SINCE)
+
+    assert reason is None
 
 
 def test_the_second_listening_began_in_still_counts() -> None:

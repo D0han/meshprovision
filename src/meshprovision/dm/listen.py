@@ -3,7 +3,8 @@
 ``mesh dm listen`` sees everything the gateway hands to a client: positions,
 telemetry, channel chat, and texts that waited in the gateway's queue. Only a
 private text that a node in the database sent to the gateway since listening
-began is a reply; :func:`ignore_reason` says why any other packet is not.
+began, encrypted with the key recorded for that node, if there is one, is a
+reply; :func:`ignore_reason` says why any other packet is not.
 
 A reply may come as several messages and nothing in them says how many, so
 :class:`ReplyCollector` takes what one node sends until it is quiet for
@@ -14,7 +15,7 @@ Pure: no I/O and no clock; the caller passes the time.
 
 from __future__ import annotations
 
-from collections.abc import Container
+from collections.abc import Container, Mapping
 from dataclasses import dataclass, field
 from enum import StrEnum
 from typing import Final
@@ -48,6 +49,7 @@ class IgnoreReason(StrEnum):
     NOT_PKI = "not PKI-encrypted"
     NOT_TO_GATEWAY = "not to the gateway"
     NOT_IN_DATABASE = "not from a database node"
+    WRONG_KEY = "encrypted with another key than the recorded one"
     TOO_OLD = "received before listening began"
     NO_TIME = "without a receive time"
 
@@ -65,7 +67,7 @@ class ReceivedPacket:
         text: Its text; ``None`` when it is no text message or the gateway
             could not decrypt it.
         public_key: The key it was encrypted with, as the gateway says; empty
-            when it says none. Only ``mesh dm ask`` looks at it.
+            when it says none.
         packet_id: The id its sender gave it; ``0`` for none. Only ``mesh dm ask``
             looks at it.
     """
@@ -80,7 +82,12 @@ class ReceivedPacket:
 
 
 def ignore_reason(
-    packet: ReceivedPacket, *, gateway: NodeId, known: Container[int], since: float
+    packet: ReceivedPacket,
+    *,
+    gateway: NodeId,
+    known: Container[int],
+    keys: Mapping[int, bytes],
+    since: float,
 ) -> IgnoreReason | None:
     """Say why a packet is not a reply.
 
@@ -88,6 +95,7 @@ def ignore_reason(
         packet: The packet.
         gateway: The node connected to.
         known: The numbers of the nodes in the database.
+        keys: The public key recorded for each of them that has one, by number.
         since: When listening began, in epoch seconds. ``rx_time`` has whole
             seconds, so all of that second counts as after it.
 
@@ -102,6 +110,8 @@ def ignore_reason(
         return IgnoreReason.NOT_TO_GATEWAY
     if packet.sender not in known:
         return IgnoreReason.NOT_IN_DATABASE
+    if packet.public_key != keys.get(packet.sender, packet.public_key):
+        return IgnoreReason.WRONG_KEY
     if not packet.rx_time:
         return IgnoreReason.NO_TIME
     if packet.rx_time < int(since):

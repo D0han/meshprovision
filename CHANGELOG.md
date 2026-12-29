@@ -11,14 +11,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - `mesh dm seed`, `seed-stop` and `install` know what the node answers, by the fork's source:
   `result` in `--json` is `ok`, `already`, `no_image`, `busy`, `not_direct`, `bad_id`,
-  `none_running`, `already_installed`, `not_ready` or `unknown` (see `docs/commands.md`). Only
-  the exact `OK ...` text counts as started, stopped or installing. When the node declines,
-  mesh says why, notes nothing and names what to ask next. The message a node sends by itself
+  `none_running`, `already_installed`, `not_ready`, `not_supported` or `unknown` (see `docs/commands.md`). Only
+  the `OK ...` text of the firmware, with flags or without, counts as started, stopped or
+  installing. When the node declines, mesh says why, notes nothing and names what to ask next. Only
+  after `BUSY` does the note stay, until an `!ota` answer shows that no transfer runs. An
+  install is refused after `NOT READY` or `ALREADY installed` until a new `!ota` answer. The message a node sends by itself
   when a transfer has ended is recognised, by `mesh dm listen` too, and ends the transfer's
   note, as does a failed state in an answer to `!ota`. `mesh dm import` takes the answers to
   `seed`, `seed-stop` and `install`, and `seed-status --json` has the `state` a transfer ended in.
   A mode suffix and flags that a build adds to the lines about a transfer are read too, and a
-  transfer at another share of airtime than the usual 2 % is reported as such.
+  transfer at another share of airtime than the usual 2 % is reported as such. In JSON, the fields
+  `node_ready`, `seed_percent` and `seed_times` are gone: `node_phase`, `seed_airtime_percent` and
+  `seed_repeat` replace them.
+- `mesh dm listen` ignores a message encrypted with another key than the one recorded for its
+  sender, as `mesh dm ask` does, and counts it under that reason.
 - A [cookbook](docs/cookbook.md): the usual jobs step by step, from first setup to a
   firmware update over LoRa, with real output. The README starts with "Which command do
   I use?". A test checks that every command shown there exists.

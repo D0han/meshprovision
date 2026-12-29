@@ -162,6 +162,29 @@ def test_a_ver_answer_from_before_it_does_not_count(tmp_path: Path) -> None:
     assert install_facts(tmp_path, NODE).later is None
 
 
+_NOT_READY = "NOT READY (image incomplete or unverified, see !ota)"
+
+
+@pytest.mark.parametrize("command", [DmCommand.INSTALL, None])
+@pytest.mark.parametrize(
+    ("text", "at", "declined"),
+    [
+        (_NOT_READY, 3000, "not_ready"),
+        ("ALREADY installed (running this image)", 3000, "already_installed"),
+        ("BUSY (transfer or seed running, see !ota)", 3000, ""),  # says nothing of the image
+        ("OK installing, rebooting in a few seconds", 3000, ""),
+        (_NOT_READY, 1000, ""),
+    ],
+)
+def test_an_install_declined_after_the_ota_answer_is_a_fact(
+    tmp_path: Path, command: DmCommand | None, text: str, at: int, declined: str
+) -> None:
+    _store(tmp_path, READY, at=2000)
+    _store(tmp_path, text, at=at, command=command)
+
+    assert install_facts(tmp_path, NODE).declined == declined
+
+
 def test_without_a_reply(tmp_path: Path) -> None:
     assert install_facts(tmp_path, NODE).reply is None
     assert list(tmp_path.iterdir()) == []
