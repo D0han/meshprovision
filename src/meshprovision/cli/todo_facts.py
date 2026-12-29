@@ -37,11 +37,13 @@ from meshprovision.dm.installs import (
     is_installed,
     read_installs,
 )
+from meshprovision.dm.known_versions import held_version, running_version
 from meshprovision.dm.parse import DmCommand, device_facts, parse_reply
 from meshprovision.dm.progress import node_progress, transfer_of
 from meshprovision.dm.seed_lines import ENDED_STATES, ActAnswer, SeedState
 from meshprovision.dm.seeds import read_seeds, with_finishes
 from meshprovision.dm.store import REPLIES_DIRNAME, ReplyStore, until
+from meshprovision.dm.versions import VersionOrder, compare_versions
 from meshprovision.errors import MeshprovisionError, SettingsError
 from meshprovision.firmware import fork_build_number
 from meshprovision.fleet import Watch
@@ -57,6 +59,8 @@ from meshprovision.status.fleets import FleetScope
 from meshprovision.status.merge import Availability, Thresholds, classify_age, node_thresholds
 
 if TYPE_CHECKING:
+    from datetime import datetime
+
     from meshprovision.cli.common import CliContext
     from meshprovision.config.fleets import Fleets
     from meshprovision.config.template import TemplateConfig
@@ -82,10 +86,12 @@ _INSTALL_SAID = {
 
 def _is_at_least(runs: str, version: str) -> bool:
     """Whether a node that runs one version has nothing to gain from another."""
-    mine, other = fork_build_number(runs), fork_build_number(version)
-    if mine is None or other is None:
-        return bool(version) and runs == version
-    return mine >= other
+    return compare_versions(runs, version) in (VersionOrder.EQUAL, VersionOrder.NEWER)
+
+
+def _on_record(record: NodeRecord) -> tuple[str, datetime | None]:
+    """Return the firmware version in a row, and when the row was last updated."""
+    return record.firmware_version, record.last_updated_ts
 
 
 @dataclass(frozen=True, slots=True)
@@ -249,6 +255,7 @@ class _Desk:
         self._has_contact = has_contact
         self._rows = {record.node_id: record for record in book.records}
         self._runs: dict[str, str] = {}
+        self._holds: dict[str, str] = {}
         rules = {} if fleets is None else fleets.rules
         self._scope = FleetScope(
             defined=frozenset(rules), watch={name: rule.watch for name, rule in rules.items()}
@@ -351,22 +358,18 @@ class _Desk:
         time when it was written.
         """
         if node not in self._runs:
-            self._runs[node] = self._newest_version(node)
+            row = self._rows.get(node)
+            recorded, updated = ("", None) if row is None else _on_record(row)
+            replies = self._of(NodeId.from_hex(node))
+            self._runs[node] = running_version(replies, recorded, updated).version
         return self._runs[node]
 
-    def _newest_version(self, node: str) -> str:
-        row = self._rows.get(node)
-        updated = None if row is None else row.last_updated_ts
-        for reply in reversed(self._of(NodeId.from_hex(node))):
-            if updated is not None and reply.stored_at <= updated:
-                break
-            fields = parse_reply(reply.command, reply.parts).fields
-            said = fields.get("firmware_version")
-            if said is None and fields.get("ota_state") == "installed":
-                said = fields.get("ota_version")
-            if said:
-                return str(said)
-        return "" if row is None else row.firmware_version
+    def _has_nothing_newer(self, source: NodeRecord, target: str) -> bool:
+        """Whether the image a node would send is known to be no newer than what another runs."""
+        node = source.node_id
+        if node not in self._holds:
+            self._holds[node] = held_version(self._of(source.node), *_on_record(source)).version
+        return _is_at_least(self._version_of(target), self._holds[node])
 
     def _transfers(self) -> Iterator[Todo]:
         notes = read_seeds(self._cache_dir)
@@ -429,7 +432,8 @@ class _Desk:
         sends, runs = self._version_of(node), self._version_of(target)
         if note.state not in ENDED_STATES or None in map(fork_build_number, (sends, runs)):
             return todo.transfer_unclear(node, target, note.state)
-        if _is_at_least(runs, sends):
+        sender = self._rows.get(node)
+        if _is_at_least(runs, sends) or (sender and self._has_nothing_newer(sender, target)):
             return None
         access = self._access(DmCommand.SEED, node, target)
         # Another transfer that runs has an item; and with one version recorded for both, what
@@ -586,7 +590,12 @@ class _Desk:
         found: list[tuple[NodeRecord, NodeRecord, Access]] = []
         for source in sources:
             build = source.build_env.strip()
-            fitting = [target for target in targets if target.build_env.strip() == build]
+            fitting = [
+                target
+                for target in targets
+                if target.build_env.strip() == build
+                and not self._has_nothing_newer(source, target.node_id)
+            ]
             # A node that may not even be asked sends to nobody: one plan says why.
             if fitting and not self._access(DmCommand.OTA, source.node_id).gateways:
                 fitting = fitting[:1]

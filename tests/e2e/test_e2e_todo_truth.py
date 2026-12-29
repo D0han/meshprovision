@@ -145,6 +145,27 @@ def test_two_nodes_with_one_version_on_record_are_not_told_to_send(
     assert page().items == []
 
 
+@pytest.mark.parametrize("failed_before", [False, True])
+@pytest.mark.parametrize(("version", "is_named"), [(_OLD, False), (_NEW, True)])
+def test_a_sender_that_holds_nothing_newer_is_not_named(
+    page: Show,
+    fleet: Fleet,
+    cache: Path,
+    answer: Answer,
+    failed_before: bool,
+    version: str,
+    is_named: bool,
+) -> None:
+    """It runs a newer version than the receiver, but `mesh dm seed` would warn of its image."""
+    fleet()
+    if failed_before:
+        _note(cache, 90, finished_at=_ago(80), state="failed")
+    answer("deadbe01", 5, f"OTA ready {version} 277/277 seed")
+
+    named = [f"mesh dm seed deadbe01 deadbe02 {_VIA}"]
+    assert _seeds(page()) == (named if is_named else [])
+
+
 @pytest.mark.parametrize("hours", [0.5, 5])
 def test_an_older_image_than_what_runs_is_not_to_be_installed(
     page: Show, fleet: Fleet, answer: Answer, hours: float
