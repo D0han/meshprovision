@@ -14,7 +14,7 @@ except numbers, also with a unit; and the first word after an id is one
 whatever it looks like. That loses words such as ``snr``: too much replaced
 is the side to err on. Only a line about a transfer whose whole form is known
 (``seed !ID verified 277/277``, ``ALREADY seeding !ID``) keeps its words: it holds no name.
-A suffix that mesh ignores in such a line is replaced like any other text.
+The words of a mode suffix in such a line are replaced like any other text.
 
 In a line without an id such a name stays, as does anything else a person
 wrote: the result must be read before it is shared. There a known name of

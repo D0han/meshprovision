@@ -2702,10 +2702,10 @@ fork's source, each under an id:
 | Parser | Fields |
 |---|---|
 | `ver/1` | `firmware_version`, `commit`, `build_env`, `bootloader_version`, `bootloader_address`, `softdevice_fwid`, `softdevice_version`, `uptime_minutes`, `reset_reason` (as the node words it) and the `ota_` fields below |
-| `ota/1` | `ota_state` (`none`, `rx`: receiving, `verify`: checking, `ready`: a received image waits to be installed, `failed` or `installed`), `ota_version`, `ota_done` and `ota_total` (the two numbers of `277/277`), `ota_seedable` (whether the line ends in `seed`: the node can send that image on), `seed_duty_percent`. `OTA none` alone gives only the state. `node_phase`, unless the node is idle: `receiving`, `verifying`, `ready`, `failed` or `installing`. On a node that sends or sent an image: `seed_target` (the receiver's id), `seed_state` (see [the states](#sending-a-firmware-image-to-a-neighbour)), `seed_done` and `seed_total`; a trailing suffix that mesh ignores may follow. After an interruption: `resumes_seed`, `resumes_nodeinfo`, `resumes_rx`, `keys_restored` (counts) |
+| `ota/1` | `ota_state` (`none`, `rx`: receiving, `verify`: checking, `ready`: a received image waits to be installed, `failed` or `installed`), `ota_version`, `ota_done` and `ota_total` (the two numbers of `277/277`), `ota_seedable` (whether the line ends in `seed`: the node can send that image on), `seed_duty_percent`. `OTA none` alone gives only the state. `node_phase`, unless the node is idle: `receiving`, `verifying`, `ready`, `failed` or `installing`. On a node that sends or sent an image: `seed_target` (the receiver's id), `seed_state` (see [the states](#sending-a-firmware-image-to-a-neighbour)), `seed_done` and `seed_total`. A build can add a mode suffix and flags to the lines about a transfer; mesh reads them and reports them as `seed_mode`, `seed_airtime_percent`, `seed_repeat` and `seed_flags` (a list), or as `seed_suffix`, the text, in another form. What they mean is not documented by the firmware's help. After an interruption: `resumes_seed`, `resumes_nodeinfo`, `resumes_rx`, `keys_restored` (counts) |
 | `directs/1` | `neighbors` (each `node_id`, `short_name`, `snr`, `age` as written, such as `12h`, or `null` where the node writes `?`), `neighbor_count` (as the node states it), `pages`, `pages_received`, and `complete`: every page is there, with as many neighbours as stated. When the page headings end in a word such as `clk?`, `header_tokens` lists it as written, each different one once; what it means is documented nowhere |
 | `help/1` | `commands`, without their arguments |
-| `seed/1` | `answer` (as `result` in [the table of answers](#sending-a-firmware-image-to-a-neighbour)) and, where the answer names a node, `seed_target` |
+| `seed/1` | `answer` (as `result` in [the table of answers](#sending-a-firmware-image-to-a-neighbour)) and, where the answer has them, `seed_target`, `seed_airtime_percent` and the flags of `ota/1` |
 | `seed-stop/1` | `answer`: `ok` or `none_running` |
 | `install/1` | `answer` (as `result` in [the table of answers](#installing-a-received-image)) |
 | `seed-result/1` | What a node writes by itself when a transfer has ended, so after any command or none: `seed_target`, `seed_state`, `seed_done`, `seed_total` |
@@ -2745,7 +2745,7 @@ in the database, archived nodes included, become `N01`, `N02` and so on. So
 does every word in a line with a node id, whether or not mesh knows the
 format, except numbers, also with a unit (`14.3`, `2d`): a neighbour's name
 goes, and so do words such as `snr`. Only the lines about a transfer that mesh knows
-keep their words, without a suffix that it ignores. Text of 40 or more characters that looks
+keep their words, but not those of a mode suffix. Text of 40 or more characters that looks
 like a key (base64 or hex) becomes `[key]`. **Read the result before you share
 it**: in a line without an id, a name the database does not have stays, as
 does one of only digits; so may places, messages, and keys that are shorter or
@@ -3203,7 +3203,8 @@ node is gone or answers in another form, delete the file.
 `mesh dm seed-status` prints each note with its time (UTC), whether the node
 confirmed it, whether and in which state it ended, and the last stored
 `!ota` answer of the sender, marked when it is from before the transfer. It is offline and shows only what mesh noted:
-nothing of a transfer started from the phone app, nor what a node does now.
+nothing of a transfer started from the phone app, nor what a node does now. When that answer
+says that the transfer sends at another share of airtime than the usual 2 %, a line says so.
 `--json` prints `seeds`, each with `node_id`, `target_id`, `asked_at`, `version`, `confirmed`,
 `finished_at`, `state` (in which it ended) and `last_ota` (an entry as in `mesh dm show`), the
 last three or `null`. A

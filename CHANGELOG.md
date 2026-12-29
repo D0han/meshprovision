@@ -17,6 +17,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   when a transfer has ended is recognised, by `mesh dm listen` too, and ends the transfer's
   note, as does a failed state in an answer to `!ota`. `mesh dm import` takes the answers to
   `seed`, `seed-stop` and `install`, and `seed-status --json` has the `state` a transfer ended in.
+  A mode suffix and flags that a build adds to the lines about a transfer are read too, and a
+  transfer at another share of airtime than the usual 2 % is reported as such.
 - A [cookbook](docs/cookbook.md): the usual jobs step by step, from first setup to a
   firmware update over LoRa, with real output. The README starts with "Which command do
   I use?". A test checks that every command shown there exists.

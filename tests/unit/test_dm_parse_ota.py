@@ -71,7 +71,6 @@ def test_a_node_ready_to_install() -> None:
         f"seed !deadbe02 sending 274/277 {'x' * 5000}",
         f"seed !deadbe02 sending {'9' * 5000}/277",
         "seed !deadbe02 verified 278/277",
-        "seed !deadbe02 verified 277/277 suffix",
         "seed !deadbe02 paused 3/277",
         "OTA seed !deadbe02 verified 277/277",
         "OTA none at all",
@@ -157,12 +156,6 @@ def test_a_transfer_that_sent_nothing_may_have_no_parts(state: str) -> None:
     fields = parse_reply(DmCommand.OTA, [f"seed !deadbe02 {state} 0/0"]).fields
 
     assert (fields["seed_state"], fields["seed_total"]) == (state, 0)
-
-
-def test_a_suffix_of_a_running_transfer_is_ignored_and_names_no_field() -> None:
-    plain = parse_reply(DmCommand.OTA, [f"{_COPY}\nseed !deadbe02 sending 5/277"])
-
-    assert parse_reply(DmCommand.OTA, [f"{_COPY}\nseed !deadbe02 sending 5/277 zz 1%"]) == plain
 
 
 def test_two_transfers_in_one_reply_are_not_chosen_between() -> None:

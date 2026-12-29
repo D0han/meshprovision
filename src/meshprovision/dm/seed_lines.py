@@ -2,8 +2,9 @@
 
 Read from the source of the fork (its modules for the text commands and for LoRaOTA), and seen
 in captured replies. Only a whole line of a known form with a known state counts; anything
-else is left to the caller as text. A trailing suffix after the count of a running transfer,
-or before the airtime in the answer that confirms one, is ignored: it is never a field.
+else is left to the caller as text. A build can add a mode suffix and flags to a line about a
+transfer. They are read by their shape, whatever the words are: a word with a share of airtime
+and a repeat count, then flags. A suffix of any other shape is kept as text, ``seed_suffix``.
 
 Pure: the standard library only.
 """
@@ -79,15 +80,20 @@ class ActAnswer(StrEnum):
 _ID: Final[str] = r"!(?P<id>[0-9a-f]{8})"
 _STATE: Final[str] = rf"(?P<state>{'|'.join(SeedState)})"
 _COUNT: Final[str] = r"(?P<done>[0-9]{1,6})/(?P<total>[0-9]{1,6})"
-_SUFFIX: Final[str] = r"(?: (?P<suffix>\S.{0,63}))?"
+_SUFFIX: Final[str] = r"(?: (?P<suffix>\S.{0,199}))?"
+_PERCENT: Final[str] = r"(?P<percent>[0-9]{1,3}(?:\.[0-9]{1,2})?)%"
+_MODE_RE: Final[re.Pattern[str]] = re.compile(
+    rf"(?P<mode>[a-z]+) {_PERCENT}(?: x(?P<repeat>[0-9]{{1,3}}))?(?: (?P<rest>.+))?"
+)
+_FLAG_WORD_RE: Final[re.Pattern[str]] = re.compile(r"[a-z]+")
 
 _TRANSFER_RE: Final[re.Pattern[str]] = re.compile(rf"seed {_ID} {_STATE} {_COUNT}{_SUFFIX}")
-_RESULT_RE: Final[re.Pattern[str]] = re.compile(rf"OTA seed {_ID} {_STATE} {_COUNT}")
+_RESULT_RE: Final[re.Pattern[str]] = re.compile(rf"OTA seed {_ID} {_STATE} {_COUNT}{_SUFFIX}")
 _STARTED_RE: Final[re.Pattern[str]] = re.compile(
-    rf"OK seeding {_ID}{_SUFFIX} at [0-9]{{1,3}}(?:\.[0-9])?% airtime; result follows\. "
+    rf"OK seeding {_ID}{_SUFFIX} at {_PERCENT} airtime; result follows\. "
     r"!ota shows progress"
 )
-_ALREADY_RE: Final[re.Pattern[str]] = re.compile(rf"ALREADY seeding {_ID}")
+_ALREADY_RE: Final[re.Pattern[str]] = re.compile(rf"ALREADY seeding {_ID}{_SUFFIX}")
 _NOT_DIRECT_RE: Final[re.Pattern[str]] = re.compile(rf"NOT DIRECT {_ID} \(see !directs\)")
 _BAD_ID_RE: Final[re.Pattern[str]] = re.compile(rf"BAD ID(?: (?:{_ID}|.{{1,200}}))?")
 
@@ -100,7 +106,7 @@ ID_LINES: Final[tuple[re.Pattern[str], ...]] = (
     _BAD_ID_RE,
 )
 """Every form with a node's id. Its group ``id`` holds the digits; the group ``suffix``, where
-there is one, holds text of no known meaning; the rest are words of the firmware."""
+there is one, holds the mode and flags; the rest are words of the firmware."""
 
 _SEED_ANSWERS: Final[tuple[tuple[re.Pattern[str], ActAnswer], ...]] = (
     (_STARTED_RE, ActAnswer.OK),
@@ -126,6 +132,34 @@ _INSTALL_TEXTS: Final[Mapping[str, ActAnswer]] = {
 _Fields = dict[str, object]
 
 
+def _flags(text: str) -> _Fields:
+    """Read words that each are a flag; ``not WORD yet`` is a single one."""
+    words = text.split(" ")
+    if not all(map(_FLAG_WORD_RE.fullmatch, words)):
+        return {"seed_suffix": text}
+    flags: list[str] = []
+    while words:
+        size = 3 if words[0] == "not" and words[2:3] == ["yet"] else 1
+        flags.append(" ".join(words[:size]))
+        words = words[size:]
+    return {"seed_flags": flags}
+
+
+def _suffix_fields(suffix: str | None) -> _Fields:
+    """Read the mode, its share of airtime, its repeat count and the flags, as far as given."""
+    if not suffix:
+        return {}
+    match = _MODE_RE.fullmatch(suffix)
+    if match is None:
+        return _flags(suffix)
+    rest = _flags(match["rest"]) if match["rest"] else {}
+    if "seed_suffix" in rest:
+        return {"seed_suffix": suffix}
+    repeat: _Fields = {} if match["repeat"] is None else {"seed_repeat": int(match["repeat"])}
+    percent = float(match["percent"])
+    return {"seed_mode": match["mode"], "seed_airtime_percent": percent, **repeat, **rest}
+
+
 def _progress(match: re.Match[str] | None) -> _Fields | None:
     if match is None:
         return None
@@ -137,6 +171,7 @@ def _progress(match: re.Match[str] | None) -> _Fields | None:
         "seed_state": state.value,
         "seed_done": done,
         "seed_total": total,
+        **_suffix_fields(match["suffix"]),
     }
 
 
@@ -147,13 +182,11 @@ def read_transfer(line: str) -> _Fields | None:
         line: The line.
 
     Returns:
-        ``seed_target``, ``seed_state``, ``seed_done`` and ``seed_total``; ``None`` for any
-        other line.
+        ``seed_target``, ``seed_state``, ``seed_done`` and ``seed_total``, and as far as the
+        line has them ``seed_mode``, ``seed_airtime_percent``, ``seed_repeat`` and
+        ``seed_flags``, or ``seed_suffix``; ``None`` for any other line.
     """
-    match = _TRANSFER_RE.fullmatch(line)
-    if match is not None and match["suffix"] and SeedState(match["state"]) not in _RUNNING:
-        return None
-    return _progress(match)
+    return _progress(_TRANSFER_RE.fullmatch(line))
 
 
 def read_seed_result(line: str) -> _Fields | None:
@@ -175,13 +208,19 @@ def read_seed_answer(line: str) -> _Fields | None:
         line: The line.
 
     Returns:
-        ``answer`` (an :class:`ActAnswer`) and, if the answer names a node, ``seed_target``;
-        ``None`` for any other line.
+        ``answer`` (an :class:`ActAnswer`) and, if the answer has them, ``seed_target``,
+        ``seed_airtime_percent`` and what a suffix says; ``None`` for any other line.
     """
     for pattern, answer in _SEED_ANSWERS:
         if (match := pattern.fullmatch(line)) is not None:
             named: _Fields = {"seed_target": match["id"]} if match["id"] else {}
-            return {"answer": answer.value, **named}
+            groups = match.groupdict()
+            if groups.get("percent"):
+                named["seed_airtime_percent"] = float(groups["percent"])
+            suffix = groups.get("suffix")
+            # Before the airtime stand flags only.
+            read = _flags(suffix) if suffix and groups.get("percent") else _suffix_fields(suffix)
+            return {"answer": answer.value, **named, **read}
     return _read_text(line, _SEED_TEXTS)
 
 

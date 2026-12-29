@@ -34,11 +34,11 @@ from meshprovision.cli.help_format import MeshCommand, examples
 from meshprovision.cli.next_steps import print_next
 from meshprovision.cli.transport import TransportOptions, transport_options
 from meshprovision.dm.installs import is_installed
-from meshprovision.dm.parse import DmCommand
+from meshprovision.dm.parse import DmCommand, parse_reply
 from meshprovision.dm.seeds import SEEDS_FILENAME, last_ota_reply, read_seeds, with_finishes
 from meshprovision.dm.store import REPLIES_DIRNAME, ReplyStore
 from meshprovision.errors import CacheError
-from meshprovision.hints_dm import after_seed_status
+from meshprovision.hints_dm import after_seed_status, airtime_text
 from meshprovision.nodeid import NodeId
 from meshprovision.provisioning.connection import Transport
 
@@ -318,6 +318,9 @@ def _print_seed(ctx: CliContext, note: SeedNote, last: StoredReply | None) -> No
         f"{', from before this transfer' if older else ''}:"
     )
     _print_parts(ctx, last.parts)
+    share = airtime_text(parse_reply(last.command, last.parts).fields)
+    if share and not older and note.finished_at is None:
+        ctx.info(f"  {share}")
 
 
 def _seed_json(note: SeedNote, last: StoredReply | None) -> dict[str, object]:

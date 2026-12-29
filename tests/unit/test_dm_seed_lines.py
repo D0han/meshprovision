@@ -44,7 +44,9 @@ def test_every_answer_of_the_firmware(
 ) -> None:
     parsed = parse_reply(command, [text])
 
-    named = {} if target is None else {"seed_target": target}
+    named: dict[str, object] = {} if target is None else {"seed_target": target}
+    if text == _STARTED:
+        named["seed_airtime_percent"] = 2.0
     assert (parsed.parser, parsed.unparsed) == (f"{command}/1", ())
     assert parsed.fields == {"answer": answer, **named}
     assert act_answer(command, [text], target="!deadbe02") == answer
@@ -121,7 +123,6 @@ def test_a_result_is_known_after_any_command(command: DmCommand | None, state: S
         "OTA seed !deadbe02 verified 278/277",
         "OTA seed !deadbe02 verified 0/0",
         "OTA seed deadbe02 verified 277/277",
-        f"{_RESULT} more",
         f"so {_RESULT}",
     ],
 )

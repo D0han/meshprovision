@@ -1141,3 +1141,39 @@ def test_an_unreadable_status_is_an_error_not_an_empty_one(
     assert result.exit_code == ExitCode.DATASOURCE
     assert result.stdout == ""
     assert JOURNAL_FILENAME not in result.stderr
+
+
+@pytest.mark.parametrize(("percent", "told"), [("12", True), ("2", False)])
+def test_the_status_and_show_tell_an_unusual_share_of_the_channel(
+    runner: CliRunner, env: dict[str, str], percent: str, told: bool
+) -> None:
+    _write_note(env)
+    text = (
+        f"OTA installed {_VERSION} 277/277 seed\nseed !deadbe02 sending 5/277 zigzag {percent}% x3"
+    )
+    ReplyStore(_cache(env) / REPLIES_DIRNAME).add(
+        NodeId.from_hex("deadbe01"), DmCommand.OTA, [text]
+    )
+
+    status = _status(runner, env)
+    shown = invoke(runner, ["dm", "show", "deadbe01"], env)
+
+    assert ("It sends at 12 % airtime, not the usual 2 %" in _flat(status)) is told
+    assert f"seed_airtime_percent: {percent}.0" in shown.stderr
+    assert "seed_repeat: 3" in shown.stderr
+    assert "not read" not in shown.stderr
+
+
+@pytest.mark.parametrize("over", [True, False])
+def test_the_status_tells_no_share_of_a_transfer_that_is_over_or_another(
+    runner: CliRunner, env: dict[str, str], over: bool
+) -> None:
+    note = SeedNote("!deadbe01", "!deadbe02", time.time() + (-60 if over else 60), _VERSION)
+    ended = dataclasses.replace(note, finished_at=time.time() - 1, state="timeout")
+    write_seeds(_cache(env), (ended if over else note,))
+    text = f"OTA installed {_VERSION} 277/277 seed\nseed !deadbe02 sending 5/277 zigzag 12% x3"
+    ReplyStore(_cache(env) / REPLIES_DIRNAME).add(
+        NodeId.from_hex("deadbe01"), DmCommand.OTA, [text]
+    )
+
+    assert "airtime, not the usual" not in _flat(_status(runner, env))

@@ -39,6 +39,7 @@ __all__ = [
     "after_show",
     "after_silence",
     "after_ver",
+    "airtime_text",
     "remaining_text",
 ]
 
@@ -55,6 +56,10 @@ DFU_REPORT: Final[str] = (
 )
 """How a package gets on the first node: what a user reported, no more."""
 
+_USUAL_AIRTIME: Final[float] = 2.0
+"""The share of the time, in percent, at which a node answers that it sends after ``!seed ID``."""
+
+_RUNNING: Final[tuple[str, ...]] = ("starting", "sending", "sent")
 _HOUR: Final[int] = 3600
 _MINUTE: Final[int] = 60
 _DAY: Final[int] = 24 * _HOUR
@@ -105,6 +110,25 @@ def remaining_text(done: int, total: int, elapsed: float | None) -> str:
     if left >= _HOUR:
         return f", about {left / _HOUR:.0f} h more at the rate so far"
     return f", about {max(1, round(left / _MINUTE))} min more at the rate so far"
+
+
+def airtime_text(fields: Mapping[str, object]) -> str:
+    """Say what share of the time a running transfer sends, if that is not the usual one.
+
+    Args:
+        fields: The parsed fields of an answer about it.
+
+    Returns:
+        A sentence, ``""`` for the usual share and where the answer names none.
+    """
+    share = float(str(fields.get("seed_airtime_percent", _USUAL_AIRTIME)))
+    if fields.get("seed_state") not in _RUNNING or share == _USUAL_AIRTIME:
+        return ""
+    rest = "more" if share > _USUAL_AIRTIME else "less"
+    return (
+        f"It sends at {share:g} % airtime, not the usual {_USUAL_AIRTIME:g} %, so it takes {rest} "
+        "of the shared channel."
+    )
 
 
 def after_inspect(nodes: Sequence[str]) -> tuple[Hint, ...]:
@@ -282,13 +306,15 @@ def after_ota(
             )
         )
     sending = state.fields.get("seed_state")
-    if sending in ("starting", "sending", "sent"):
+    if sending in _RUNNING:
         sent, parts = state.number("seed_done"), state.number("seed_total")
         left = "" if old else remaining_text(sent, parts, state.elapsed)
+        said = "" if old else airtime_text(state.fields)
+        share = f"{said} " if said else ""
         hints.append(
             Hint(
-                f"{node} {'had' if old else 'has'} sent {sent} of {parts} parts{old}{left}. Ask "
-                f"again{'' if old else ' then, not sooner than needed'}:",
+                f"{node} {'had' if old else 'has'} sent {sent} of {parts} parts{old}{left}. "
+                f"{share}Ask again{'' if old else ' then, not sooner than needed'}:",
                 again("ask", node, "ota"),
             )
         )

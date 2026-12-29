@@ -188,7 +188,7 @@ def _without_names(fields: dict[str, object]) -> dict[str, object]:
         (" seed !4e5f6071 verified 277/277", "seed !deadbe02 verified 277/277"),
         # Not a line mesh knows, so any word of it may be a name.
         ("seed !4e5f6071 ZOE 277/277", "N01 !deadbe02 N02 277/277"),
-        # A suffix mesh ignores is no word of a known line: it does not leave this computer.
+        # The words of a mode suffix do not leave this computer.
         ("seed !4e5f6071 sending 274/277 ZOE 9%", "seed !deadbe02 sending 274/277 N01 9%"),
         ("ALREADY seeding !4e5f6071", "ALREADY seeding !deadbe02"),
         ("NOT DIRECT !4e5f6071 (see !directs)", "NOT DIRECT !deadbe02 (see !directs)"),
