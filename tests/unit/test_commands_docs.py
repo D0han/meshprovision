@@ -20,6 +20,7 @@ from meshprovision.dm.ask import (
     QUIET_SECONDS,
     Outcome,
 )
+from meshprovision.dm.autorecord import Skip
 from meshprovision.dm.estimate import (
     GAP_SECONDS,
     MIN_PARTS,
@@ -267,13 +268,19 @@ _DM_INPUTS = DmInputs(
 )
 
 
+def test_every_reason_for_not_recording_a_reply_is_documented() -> None:
+    section = _between(_DOCS, "#### What a reply changes in the database", "**To switch it off**")
+
+    assert set(re.findall(r"`(\w+)`(?=[^|\n]*\| )", section)) >= {skip.value for skip in Skip}
+
+
 def test_every_dm_ask_option_has_a_row() -> None:
     ask = cli.commands["dm"].commands["ask"]  # type: ignore[attr-defined]
     transport = {
         name
         for param in cli.commands["dm"].commands["listen"].params  # type: ignore[attr-defined]
         for name in param.opts
-    } - {"--gateway"}
+    } - {"--gateway", "--record"}
     rows = re.findall(r"^\| `(--[\w-]+)`", _ask_section(), flags=re.MULTILINE)
 
     assert sorted(rows) == sorted(

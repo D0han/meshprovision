@@ -416,7 +416,7 @@ nightly fork can also be asked over the radio, through your gateway (what that n
 
 ```bash
 mesh dm ask deadbe01 ver --gateway deadbe0a --host 192.0.2.10 --dry-run
-mesh dm ask deadbe01 ver --gateway deadbe0a --host 192.0.2.10 --transmit --record
+mesh dm ask deadbe01 ver --gateway deadbe0a --host 192.0.2.10 --transmit
 ```
 
 ```text
@@ -424,15 +424,21 @@ mesh dm ask deadbe01 ver --gateway deadbe0a --host 192.0.2.10 --transmit --recor
 ...
     FW 2.8.4.2612281054 @b91ac37 seeed_solar-tiny-router-gps
 ...
-  firmware_version: 2.8.4.2612262108 -> 2.8.4.2612281054
-Record this on !deadbe01? [y/N]: y
-Recorded firmware_version on !deadbe01.
+recorded: Hilltop firmware 2.8.4.2612262108 -> 2.8.4.2612281054
+```
+
+The answer goes to the node's row by itself. `--no-record` leaves the database alone; `mesh dm
+record` writes the stored answer later:
+
+```bash
+mesh dm record deadbe01 --dry-run
+mesh dm record deadbe01
 ```
 
 Asked in the phone app instead? Save the answer to a file and import it:
 
 ```bash
-mesh dm import deadbe01 ver reply.txt --record
+mesh dm import deadbe01 ver reply.txt
 ```
 
 ## Update over LoRa
@@ -477,14 +483,14 @@ Active nodes that list this key: 2 of 3
 
 The receiving node must be in that list, or it will not accept the image. mesh does not
 flash: put the package on the first node with a DFU tool, after reading [what is known
-about Bluetooth updates](troubleshooting.md#general). Then record what both nodes run:
+about Bluetooth updates](troubleshooting.md#general). Then ask both nodes what they run, which updates the database:
 
 ```bash
-mesh dm ask deadbe01 ver --gateway deadbe0a --host 192.0.2.10 --transmit --record
+mesh dm ask deadbe01 ver --gateway deadbe0a --host 192.0.2.10 --transmit
 ```
 
 ```bash
-mesh dm ask deadbe02 ver --gateway deadbe0a --host 192.0.2.10 --transmit --record
+mesh dm ask deadbe02 ver --gateway deadbe0a --host 192.0.2.10 --transmit
 ```
 
 Wait 60 s, then ask the sender what it holds:
@@ -679,7 +685,7 @@ do, `NOT READY` that the image is not complete: ask for `ota` again.) After anot
 ask what runs now:
 
 ```bash
-mesh dm ask deadbe02 ver --gateway deadbe0a --host 192.0.2.10 --transmit --record
+mesh dm ask deadbe02 ver --gateway deadbe0a --host 192.0.2.10 --transmit
 mesh fleet firmware
 ```
 
@@ -755,7 +761,7 @@ No command takes that back: clear the `archived_at` cell of its row in the `Node
 | `Cannot parse node id: 'Hilltop'` | Use the id, not the name. The message names the closest node; `mesh db list` shows them all. |
 | `There is no config/fleets.yaml` | A fleet needs that file: [create it](#organise-nodes-in-fleets), or leave out `--fleet`. |
 | `too_soon` from a `mesh dm` command | Less than 60 s since the last command to that node: wait, then run it again. |
-| `target_no_lora_ota` or `build_mismatch` from `mesh dm seed` | Record what both nodes run with `mesh dm ask`, `ver` and `--record`; they need the same build. |
+| `target_no_lora_ota` or `build_mismatch` from `mesh dm seed` | Ask both nodes `ver` with `mesh dm ask`, which records what they run; they need the same build. |
 | `Multiple serial candidates found` | Add `--port` with one of the ports it lists. |
 | `was recorded by mesh adopt and is not yet under template management` | Look at `mesh provision --enroll --dry-run`, then run it without `--dry-run`. |
 | `mesh status` exits `7` | A node was not heard, or a source failed: `mesh health` says which and why. |

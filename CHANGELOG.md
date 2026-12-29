@@ -9,6 +9,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **Behaviour change: the database follows what nodes answer.** A `ver` reply that `mesh dm ask
+  --transmit`, `mesh dm listen` or `mesh dm import` stores now updates `firmware_version`,
+  `build_env` and `bootloader_version` of the node's row by itself, without a question, and prints a
+  line `recorded: ...` for each change. Before, that took `--record` and a confirmation. A reply is left
+  out, and mesh says why, when it is not surely the node's own, cannot be read in full, is older than
+  the row or another reply, or is dated in the future. A busy or broken database is no error: the reply
+  is stored, and the new offline `mesh dm record NODE` (with `--dry-run`) writes it later. To switch it
+  off use `--no-record` or `MESHPROVISION_NO_AUTO_RECORD=1`. `--record` and `--yes` are still accepted;
+  `import --record` no longer exits `3`, `4` or `5` when the row cannot be written, so a script that needs
+  to know reads the new key `not_recorded` in `--json` or runs `mesh dm record`. `mesh next` names that
+  command for a stored reply that differs from its row. See `docs/database.md`.
 - `mesh next` lists what to do now over the whole setup, the most urgent first, each with why and
   the command to copy: setup files that are missing or do not load, running and ended transfers,
   images that wait to be installed, critical nodes not heard lately, nodes behind, nodes in no fleet
@@ -107,11 +118,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   before sending and up to three further ones afterwards; mesh waits until all have come
   or none has for 20 s, at most 60 s past the deadline, and names the missing
   ones. All but `help` were tried on a real gateway.
-- `mesh dm ask NODE ver --transmit --record`: also write the firmware version,
-  build and bootloader version of the reply to the node's row, as `mesh dm import
-  --record` does, after showing the changes and asking (`--yes` skips that). A
-  run that could not finish this stops before it sends. Both commands now also
-  show the LoRaOTA support that follows from a new build.
 - `mesh dm listen --gateway NODE [--for 10m]`: connect to a node of yours,
   normally with `--host`, and store the replies other nodes send to it (see
   `docs/commands.md`, Listening for replies). Only private, PKI-encrypted texts
@@ -137,9 +143,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   reads their formats, for `!ota` also every state of an image and the lines about a
   transfer to or from another node (a plain `sending 5/277` was not read before), and for `!directs` both forms seen, and
   always keeps the raw text; a line or a reply it does not know is shown as such, not guessed at and no error.
-  `import --record` writes the firmware version, build and bootloader version
-  of a recognised `ver` reply to the node's row, after asking. `fixture`
-  writes a copy with node ids and known names replaced, to read before
+  `fixture` writes a copy with node ids and known names replaced, to read before
   sharing. Offline: mesh sends and receives no message.
 - `mesh ota inspect FILE`: check a signed LoRaOTA seed package (the
   `...-ota-seed.zip` of the nightly fork's site) before spending airtime on

@@ -145,10 +145,20 @@ Part of the meshprovision docs — see the [README](../README.md).
   the node that gets it runs now, by what is stored. Often the two nodes are the wrong way
   round: the first one sends. If a version in the warning is wrong or old, or it says that the
   sources disagree, ask the nodes again: `mesh dm ask NODE ota --gateway GW --transmit` for the
-  image, `mesh dm ask TARGET ver --gateway GW --transmit --record` for what runs. If mesh refuses
+  image, `mesh dm ask TARGET ver --gateway GW --transmit` for what runs. If mesh refuses
   the second one, as for a node that is only observed, record an answer from the phone app:
-  `mesh dm import TARGET ver FILE --record`. If you do want the older version, type the
+  `mesh dm import TARGET ver FILE`. If you do want the older version, type the
   name: it is only a warning. See [An older image](commands.md#an-older-image).
+- `not recorded (database busy)` after `mesh dm ask`, `listen` or `import`? Another `mesh` command
+  held the database when the reply came. The reply is stored: run `mesh dm record NODE` when the
+  other command is done. The same goes for a message about [content mesh does not
+  keep](commands.md#content-mesh-does-not-keep), once that is out of the file, and for an open
+  LibreOffice that saved the file meanwhile.
+- `not recorded (it came under another key ...)`, or `mesh -v dm listen` ignores a reply as
+  `encrypted with another key than the recorded one`? The key in the database is not the one the
+  node uses now, or somebody else sent the message, so its row stays as it is. If the node got a new
+  key, connect to it and run `mesh adopt`, or `mesh provision` for a node under the template.
+  Without any recorded key (`no key shows that ... sent it`) you decide: `mesh dm record NODE`.
 - `mesh dm progress` shows no estimate? It needs two answers of the same node to `ota` about the
   same transfer, some time apart, and says what is missing. Ask once, wait as long as it
   suggests, and ask again: `mesh dm ask NODE ota --gateway GW --transmit`. After a stop, a

@@ -168,14 +168,14 @@ the second line says how old its newest facts are.
 | 2 | `transfer` | A transfer started with `mesh dm seed` runs (ask when it is time to, until then `mesh dm progress`), its sender was busy, or it ended and the receiver neither answered since nor runs that version or a newer one. A transfer you stopped is not listed |
 | 3 | `install` | A node of yours said that a whole image waits that is newer than what it runs, or was asked to install one and has not said what it runs since |
 | 4 | `critical` | A node watched as [`critical`](#watch-levels) was last heard longer ago than `mesh status` allows it, or the image it received failed its check |
-| 5 | `firmware` | A node is behind the newest nightly fork version in the database and one with the same build could send it, or a node named a build with LoRaOTA that is not recorded. One transfer at a time |
+| 5 | `firmware` | A node is behind the newest nightly fork version in the database and one with the same build could send it, or a node's newest `ver` reply states something else than its row (`mesh dm record`). One transfer at a time |
 | 6 | `fleet` | Nodes without a fleet and a watch level: your own when `fleets.yaml` has a fleet for them, observed ones always |
 | 7 | `admin_key` | An admin label of the template has no key |
 
 - **Commands of `mesh dm` are planned first**, by [the same rules](#planning-a-command) as the
   command itself, with every node of the database that has a key as the gateway. One that may send
   it is filled in; for several it is `<GATEWAY>` and the text names them. Which of them is
-  connected mesh cannot know. The `--dry-run` form is named, except to record what a node runs.
+  connected mesh cannot know. The `--dry-run` form is named.
 - **What would be refused now is not named.** The text then gives the reasons, as in the table of
   refusals, and the command shows what is stored instead. Other rules can still refuse later.
 - **What a node runs** is what its row says, or its own answer to `ver` or `ota` if that is newer than
@@ -2717,11 +2717,10 @@ recorded key signed it) and `nodes` (the active nodes that list the key, each `n
 
 ```bash
 mesh dm ask deadbe01 ver --gateway deadbe0a --dry-run   # an estimate; sends nothing
-mesh dm ask deadbe01 ver --gateway deadbe0a --host 192.0.2.10 --transmit  # sends it
-mesh dm ask deadbe01 ver --gateway deadbe0a --host 192.0.2.10 --transmit --record  # and updates the row
-mesh dm import deadbe01 ver reply.txt
+mesh dm ask deadbe01 ver --gateway deadbe0a --host 192.0.2.10 --transmit  # sends it, updates the row
+mesh dm import deadbe01 ver reply.txt                # updates the row too
 mesh dm import deadbe01 directs -                    # paste, then Ctrl-D
-mesh dm import deadbe01 ver reply.txt --record       # also update the node's row
+mesh dm record deadbe01 --dry-run                    # what its last ver reply changes in the row
 mesh dm show deadbe01
 mesh dm fixture deadbe01-20261228T200000Z --out ver.json
 mesh dm listen --gateway deadbe0a --host 192.0.2.10  # receive replies; sends nothing
@@ -2764,8 +2763,9 @@ database), `COMMAND` is `ver`, `help`, `ota`, `directs`, `seed`, `seed-stop` or 
 with or without its `!`, and `FILE` holds the text, or is `-` for STDIN. Put the messages of one
 reply in one file, in any order, and leave out what the app adds, such as
 names and times. At most 16 KiB. With `--json` it prints `id`, `node_id`,
-`command`, `parsed`, `recorded` (the facts `--record` found, else `null`),
-`changed` (the columns it changed) and `discarded_extra_content`.
+`command`, `parsed`, `recorded` (the facts of a `ver` reply, when the row has them now, else
+`null`), `changed` (the columns that changed), `not_recorded` (why not; see [What a reply changes in
+the database](#what-a-reply-changes-in-the-database)) and `discarded_extra_content`.
 
 **What mesh reads out of it.** The formats are documented nowhere and may
 change with any build, so mesh knows only those that were captured or read in the
@@ -2792,15 +2792,55 @@ That is a normal result with exit code `0`; the text is stored all the same.
 Two replies to the same command in one file are not read either, as mesh cannot
 tell which one holds.
 
-**`--record`** also writes `firmware_version`, `build_env` and
-`bootloader_version` to the node's row, for a `ver` reply that `ver/1` read. It
-shows what changes, with the `lora_ota` that follows from a new build, and asks
-first (`-y` skips the question; needed when the text comes from STDIN). A fact the reply does not state leaves its cell as it
-is, and no other cell changes, `last_updated_ts` included. The reply is stored
-before the database is opened, so it is kept also when recording fails. If the
-format is not known, nothing is recorded, STDERR says so and `recorded` is
-`null`; the exit code is `0`. mesh cannot tell how old a pasted reply is: an old
-one puts old facts in the row.
+#### What a reply changes in the database
+
+A `ver` reply states what a node runs, so `ask --transmit`, `listen` and `import` write its
+`firmware_version`, `build_env` and `bootloader_version` to the node's row as soon as the reply is
+stored, without asking. STDERR has a line for each cell that changes, with the `lora_ota` that
+follows from a new build, and none when the row had it all:
+
+```text
+recorded: Hilltop firmware 2.8.4.2612262108 -> 2.8.4.2612281054
+recorded: Hilltop firmware 2.8.4.2612281054 -> 2.8.4.2612262108 (older than before)
+```
+
+The second one is a node that went back to an older version: it says so itself, so that is recorded
+too. `(only observed)` after the name marks a node mesh does not manage. A fact the reply does not
+state leaves its cell as it is, and no key, name or other cell changes, `last_updated_ts` included.
+
+A reply is left out, with a line `not recorded (...)` that says why, when:
+
+| `not_recorded` | The reason |
+|---|---|
+| `not_read` | It is no `ver` reply that `ver/1` reads. |
+| `partly_read` | mesh cannot read every line of it. `mesh dm record NODE` takes the lines it can read. |
+| `not_in_database`, `archived` | The node has no row, or an archived one. |
+| `wrong_key` | It came under another key than the one recorded for the node. (`ask` and `listen` do not even store a reply whose key is wrong when it comes in.) |
+| `no_key` | `listen` only: the node has no recorded key, so nothing shows that it sent the reply. If you trust it, run `mesh dm record NODE`. |
+| `future_dated` | It is dated in the future, so the clock was or is wrong. |
+| `not_newest` | A newer reply that states these facts is stored. |
+| `row_is_newer` | The row's `last_updated_ts` is not older than the reply: `mesh provision` or `mesh adopt` read the node since. |
+| `no_database`, `database_busy`, `database_error` | There is no database, another `mesh` command kept it locked for 5 s, or it cannot be read or saved, for example because it holds [content mesh does not keep](#content-mesh-does-not-keep). |
+| `turned_off` | You turned recording off; no line is printed for that. |
+
+None of these changes the exit code: the reply is stored. `--json` of `ask` and `import` has the
+reason as `not_recorded`, else `null`, and STDERR has no line when the row had the same facts anyway.
+mesh cannot tell how old a pasted reply is: an old one puts old facts in the row, so import a reply
+when you get it, or with `--no-record`.
+
+**To switch it off**, give `--no-record`, or set `MESHPROVISION_NO_AUTO_RECORD=1` in the environment
+or in `.env`; `--record` turns it on for one run then. `--record` and `--yes` from older scripts are
+still accepted; nothing is asked any more.
+
+**`record NODE`** does the same later, offline, from the newest stored reply of NODE that states
+these facts: after `--no-record`, or when the database was busy. **`--dry-run`** prints the lines as
+`would record: ...` and writes nothing. `--discard-extra-content` is that of the other commands that
+[write the database](#content-mesh-does-not-keep). `--json` prints `id` (the reply's), `node_id`,
+`dry_run`, `stated` (what the reply states), `changed` (the columns that differ) and
+`discarded_extra_content`. What it cannot do is an error here, with the exit codes below.
+
+An `ota` reply names no build. When it comes from a node whose row has none, STDERR has a `note:`
+that the node has LoRaOTA; nothing is written.
 
 **`show NODE`** prints the stored replies of a node, the oldest first: the id,
 the text as it came (control characters escaped) and what mesh reads out of it
@@ -2834,11 +2874,11 @@ the newest 50 of a node and 1000 in all. They stay under the id you gave;
 |---|---|
 | `0` | Stored, shown or written, whether or not the format is known; `ask --dry-run`: allowed; `ask`, `seed`, `seed-stop` or `install` with `--transmit`: a reply came; `listen`: ran to its end, also without a reply |
 | `1` | The result could not be written to STDERR or STDOUT |
-| `2` | `FILE` cannot be read, or is empty or too long; no reply has that `ID`; `--out` exists or cannot be created; the cache directory is not safe to use; a usage error, such as `--record` for another command than `ver`, or with `ask` without `--transmit`; `ask` without exactly one of `--dry-run` and `--transmit`, or with `--transmit` on a system without file locks, before anything is read, or with a template that is not valid |
-| `3` | The reply could not be stored (`listen` stops then; `ask` prints the reply first); `seed-status`: the notes cannot be read; with `--record`, the node is not in the database |
-| `4` | `--record`, `fixture`, `ask` or `listen`: the database is missing, locked or cannot be read or written |
-| `5` | `--record`: the node is archived, or nobody can answer the question (`ask` then sends nothing); `seed` or `install` with `--transmit`: no terminal to confirm on; `ask`, `seed`, `seed-stop`, `install`: a rule refuses the command (the report is printed first), the gateway cannot be reached, the connection was lost or made again before or while the command was sent, or no reply came; `listen`: the gateway cannot be reached, is another node than `--gateway`, or the connection was down for a minute (what was received is stored) |
-| `130` | You declined to record; the reply is stored. `seed` or `install`: the name typed was not the one asked for; nothing was sent. `listen` and `--transmit`: stopped by Ctrl-C, SIGTERM or SIGHUP; what was received is stored |
+| `2` | `FILE` cannot be read, or is empty or too long; no reply has that `ID`; `--out` exists or cannot be created; the cache directory is not safe to use; a usage error, such as `--record` for another command than `ver`, or with `ask` without `--transmit`; `record`: no stored reply states what NODE runs, or its row was updated later; `ask` without exactly one of `--dry-run` and `--transmit`, or with `--transmit` on a system without file locks, before anything is read, or with a template that is not valid |
+| `3` | The reply could not be stored (`listen` stops then; `ask` prints the reply first); `seed-status`: the notes cannot be read; `record`: the node is not in the database |
+| `4` | `record`, `fixture`, `ask` or `listen`: the database is missing or cannot be read (`ask` and `listen`: when they start); `record`: it is locked or cannot be written |
+| `5` | `record`: the node is archived; `seed` or `install` with `--transmit`: no terminal to confirm on; `ask`, `seed`, `seed-stop`, `install`: a rule refuses the command (the report is printed first), the gateway cannot be reached, the connection was lost or made again before or while the command was sent, or no reply came; `listen`: the gateway cannot be reached, is another node than `--gateway`, or the connection was down for a minute (what was received is stored) |
+| `130` | `seed` or `install`: the name typed was not the one asked for; nothing was sent. `listen` and `--transmit`: stopped by Ctrl-C, SIGTERM or SIGHUP; what was received is stored |
 
 ### Listening for replies
 
@@ -2858,6 +2898,7 @@ other means.
 |---|---|
 | `--gateway` NODE | Required. The node to connect to, which the replies are sent to. When another node answers, the run stops with exit code `5`. |
 | `--for` TIME | How long to listen: a whole number with `s`, `m` or `h`, at most `1h` (default `10m`). Counts from when the connection is up. |
+| `--record` / `--no-record` | Whether a `ver` reply updates the node's row. On by default (see [What a reply changes in the database](#what-a-reply-changes-in-the-database)). |
 
 The transport options are those of [`mesh provision`](#mesh-provision),
 normally `--host` to a meshtasticd.
@@ -2885,7 +2926,9 @@ any private text from a database node, as a reply of unknown format if it is
 none. The store keeps the newest 50 of a node, so a person who writes a lot
 there pushes out its older replies, those stored with `import` included. Each stored reply gets a line on STDERR with the
 node, the parser that knew it, the time and its id, and the run ends with a
-summary. The database is only read.
+summary. What a `ver` reply states [updates the node's row](#what-a-reply-changes-in-the-database).
+The database is locked for that one save only, not while mesh listens, and one that is busy or
+broken does not end the run.
 
 **Before you use it:**
 
@@ -2927,9 +2970,9 @@ needed; otherwise it stops with exit code `2` before anything is read.
 | `--gateway` NODE | Required. The database node whose radio sends the command. Checks that the asked node's recorded admin keys include its key. With `--transmit`, mesh connects to it, and refuses another one. |
 | `--dry-run` | Estimate only; nothing is opened and nothing is sent. |
 | `--transmit` | Send the command over the radio, once, and wait for the reply. |
-| `--record` | With `--transmit`, for `ver` only: also write what the reply states to NODE's row (see [Recording the reply](#recording-the-reply)). |
-| `--yes`, `-y` | With `--record`: write it without asking. |
-| `--discard-extra-content` | With `--record`: save even though the database holds content mesh does not keep (see [Content mesh does not keep](#content-mesh-does-not-keep)). |
+| `--record` / `--no-record` | With `--transmit`, for `ver`: whether the reply updates NODE's row. On by default (see [Recording the reply](#recording-the-reply)). |
+| `--yes`, `-y` | No effect; accepted for older scripts. |
+| `--discard-extra-content` | Save what the reply states even though the database holds content mesh does not keep (see [Content mesh does not keep](#content-mesh-does-not-keep)). |
 | `--json` | Emit JSON instead of text. |
 
 The transport options, used with `--transmit` only, are those of
@@ -3080,7 +3123,7 @@ What happens, in this order:
    says how many pages it has: mesh stops as soon as all are there, and while one
    is missing it waits until no new page has come for 20 s, but ends at most 60 s
    past the deadline, however many pages the node announces. Then it stores the reply, for `mesh dm show`, disconnects, and
-   prints it. With `--record` it then [updates NODE's row](#recording-the-reply).
+   prints it. A `ver` reply then [updates NODE's row](#recording-the-reply).
 
 These refusals come after connecting, in addition to the ones above. Exit code
 `5`, nothing sent and nothing charged:
@@ -3116,8 +3159,9 @@ to the fork, may change with any build, and one mesh does not know is no error.
 | `parts` | The raw text of each message. |
 | `missing_pages` | For `directs`, the numbers of the pages that did not come, `[]` when all did; `null` when the reply is not one with pages. |
 | `parsed` | As in `mesh dm show`, or `null` without a reply. |
-| `recorded` | With `--record`, the facts the reply states, else `null`; also `null` when recording failed or was declined. |
-| `changed` | The columns `--record` changed. |
+| `recorded` | The facts a `ver` reply states, when NODE's row has them now, else `null`. |
+| `changed` | The columns that changed. |
+| `not_recorded` | Why a `ver` reply was not recorded (see [the reasons](#what-a-reply-changes-in-the-database)), else `null`. |
 | `discarded_extra_content` | What `--discard-extra-content` let the save delete (`places`, `backup`), or `null`. |
 
 Exit code `0` when a reply came, whether or not mesh knows its format, and also
@@ -3129,22 +3173,14 @@ cannot be stored, it is printed all the same, with exit code `3`.
 
 #### Recording the reply
 
-With `--record`, a `ver` reply that `ver/1` read is also written to NODE's row,
-the way `mesh dm import --record` does it (see [above](#mesh-dm)):
-`firmware_version`, `build_env` and `bootloader_version`, and with the build the
-derived `lora_ota`. No key, name or other cell changes. STDERR shows each
-change, and mesh asks before it writes, unless `--yes` is given. Only a reply
-that counts (from NODE, under its recorded key) is used; if mesh does not know its
-format, nothing is written, STDERR says so and the exit code is `0`.
+A `ver` reply updates NODE's row as described under [What a reply changes in the
+database](#what-a-reply-changes-in-the-database). Only a reply that counts (from NODE, under its
+recorded key) is used. The database is locked only once the reply is there. If another `mesh` command
+holds it just then, or it cannot be saved, the reply is printed and stored all the same, the exit code
+is that of the reply, and STDERR says `not recorded (database busy); run mesh dm record NODE`. Do not
+ask again: that command needs no radio.
 
-What can be known before is checked before sending: `--record` without
-`--transmit` or for another command is a usage error (exit code `2`), a run in
-which nobody can answer the question needs `--yes` (`5`), and a database with
-content mesh does not keep needs `--discard-extra-content` (`4`). The database is
-locked only once the reply is there, so another `mesh` command may hold it just
-then: exit code `4`. Then, and when you decline (`130`), the reply is printed and
-stored all the same; do not ask again, but paste it into `mesh dm import NODE ver -
---record --yes`.
+`--record` without `--transmit` or for another command is a usage error (exit code `2`).
 
 **Before you use it:**
 
@@ -3330,7 +3366,7 @@ and TARGET's name still has to be typed. The versions come from what is stored; 
 
 So look at the ages: an old answer may no longer be true. Two builds of the nightly fork are
 compared by the time at the end of the version, any others by the first three numbers. When a
-version is missing or that does not tell, mesh says so and how to get it. For TARGET that is `mesh dm import TARGET ver FILE --record`, from an
+version is missing or that does not tell, mesh says so and how to get it. For TARGET that is `mesh dm import TARGET ver FILE`, from an
 answer you got in the phone app, or `mesh adopt`: `mesh dm ask` is refused while no fork version
 is recorded. When both are the same it says that there
 is nothing to gain.
@@ -3405,7 +3441,7 @@ The exit code is `0`, also when nothing is known. Notes that cannot be read are 
 mesh dm ask deadbe02 ota --gateway deadbe0a --host 192.0.2.10 --transmit   # does it say ready?
 mesh dm install deadbe02 --gateway deadbe0a --dry-run                      # is it allowed?
 mesh dm install deadbe02 --gateway deadbe0a --host 192.0.2.10 --transmit   # asks, then sends
-mesh dm ask deadbe02 ver --gateway deadbe0a --host 192.0.2.10 --transmit --record  # a minute later
+mesh dm ask deadbe02 ver --gateway deadbe0a --host 192.0.2.10 --transmit   # a minute later
 ```
 
 > **Warning: this replaces the firmware of a node and reboots it.** NODE cannot
@@ -3463,7 +3499,7 @@ once, after the same checks of the gateway. `--json` has the keys of `ask --tran
 Without an answer it is `null`. The exit code is `0` for any answer, so a script has to read
 `result`. **mesh does not connect again and does not check the result.** After `OK
 installing`, wait about a minute, then ask for `ver`: the answer names the version that runs,
-and `--record` writes it to the database, which `install` itself never changes.
+and mesh writes it to the database, which `install` itself never changes.
 
 **The note.** mesh notes when it asked in `dm/installs.json` in the cache directory, before the
 command goes out, and refuses another install on NODE for 10 minutes
@@ -3743,7 +3779,7 @@ document, in ASCII. A UTF-8 STDOUT is unaffected.
 (From `meshprovision.errors.ExitCode`.)
 
 Answering no when `mesh provision`, `mesh adopt`, `mesh db forget`, `mesh
-db renumber`, `mesh db restore`, `mesh fleet add`, `mesh fleet set`, `mesh dm import --record` or `mesh dm ask --record` asks to confirm prints `Aborted.` and
+db renumber`, `mesh db restore`, `mesh fleet add` or `mesh fleet set` asks to confirm prints `Aborted.` and
 exits 130 as well, with nothing changed in the database.
 
 Exit code 130 (`INTERRUPTED`) also covers SIGTERM (`kill`) and SIGHUP (a
@@ -3774,7 +3810,7 @@ itself — both share exit code 4, since the message text is the intended
 disambiguation channel between them, not the exit code.
 
 Exit code 3 (`DATASOURCE`) also covers a node id that is not in the
-database for `mesh db forget`, `mesh db renumber`, `mesh fleet set` and `mesh dm import --record` (`NodeNotFoundError`),
+database for `mesh db forget`, `mesh db renumber`, `mesh fleet set` and `mesh dm record` (`NodeNotFoundError`),
 not exit code 4: the database was read fine, the node is not in it.
 
 Exit code 5 (`PROVISIONING`) also covers `NonInteractiveError`: a run
