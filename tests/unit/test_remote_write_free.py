@@ -277,6 +277,7 @@ _IMPORTERS: Final[dict[str, tuple[str, ...]]] = {
     "dm/airtime.py": ("dm_plan",),
     "dm/ask.py": ("plan_types",),
     "dm/installs.py": ("dm_install", "plan_types"),
+    "dm/directs.py": ("plan_types",),
     "dm/seeds.py": ("plan_types",),
 }
 """Who imports the package, and which of its modules; a new importer is deliberate."""

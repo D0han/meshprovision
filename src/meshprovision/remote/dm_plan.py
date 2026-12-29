@@ -189,6 +189,7 @@ DM_NOTE_ORDER: Final[tuple[NoteCode | DmNoteCode, ...]] = (
     DmNoteCode.ANSWER_NOT_SEEN,
     DmNoteCode.PAGE_COUNT_UNKNOWN,
     DmNoteCode.SEED_AIRTIME,
+    DmNoteCode.TARGET_NOT_LISTED,
     DmNoteCode.TARGET_IS_GATEWAY,
     DmNoteCode.INSTALL_REBOOTS,
     NoteCode.LARGEST_REPLIES_OVER_SHARE,

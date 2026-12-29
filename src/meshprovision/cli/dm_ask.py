@@ -44,6 +44,7 @@ from meshprovision.cli.transport import TransportOptions, transport_options
 from meshprovision.db.locking import is_lock_available
 from meshprovision.dm.airtime import read_journal
 from meshprovision.dm.ask import Peer
+from meshprovision.dm.directs import last_directs
 from meshprovision.dm.installs import install_facts
 from meshprovision.dm.parse import DmCommand
 from meshprovision.dm.seeds import active_seeds
@@ -338,7 +339,9 @@ def run_command(
         seed=(
             None
             if seed_target is None
-            else seed_facts(seed_target, receiver, active_seeds(cache_dir))
+            else seed_facts(
+                seed_target, receiver, active_seeds(cache_dir), last_directs(cache_dir, node_id)
+            )
         ),
         install=install_facts(cache_dir, node_id) if command is DmCommand.INSTALL else None,
     )

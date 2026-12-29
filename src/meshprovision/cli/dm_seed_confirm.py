@@ -32,7 +32,7 @@ _SHOWN: Final[tuple[DmNoteCode, ...]] = (
     DmNoteCode.TARGET_IS_GATEWAY,
     DmNoteCode.INSTALL_REBOOTS,
 )
-"""The notes of the plan to read before answering."""
+"""The notes of the plan to read before answering, besides the one that is a warning."""
 
 
 def _has_terminal(ctx: CliContext) -> bool:
@@ -129,7 +129,9 @@ def _require_terminal(ctx: CliContext, question: str, why: str) -> None:
 
 def _print_notes(ctx: CliContext, plan: DmPlan) -> None:
     for note in plan.notes:
-        if note.code in _SHOWN:
+        if note.code is DmNoteCode.TARGET_NOT_LISTED:
+            ctx.warn(note.message)
+        elif note.code in _SHOWN:
             ctx.info(f"  {note.message}")
 
 

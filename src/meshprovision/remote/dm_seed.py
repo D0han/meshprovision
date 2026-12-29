@@ -17,6 +17,7 @@ from meshprovision.lora_ota import LoraOta, lora_ota_support
 from meshprovision.remote.budget import HOUR_SECONDS
 from meshprovision.remote.plan_types import (
     Destination,
+    DirectsList,
     DmNoteCode,
     DmRefusalCode,
     Finding,
@@ -25,7 +26,13 @@ from meshprovision.remote.plan_types import (
     SeedTarget,
 )
 
-__all__ = ["SEED_DUTY_PERCENT", "SEED_SECONDS_PER_HOUR", "record_hint", "seed_findings"]
+__all__ = [
+    "DIRECTS_MAX_AGE_SECONDS",
+    "SEED_DUTY_PERCENT",
+    "SEED_SECONDS_PER_HOUR",
+    "record_hint",
+    "seed_findings",
+]
 
 SEED_DUTY_PERCENT: Final[int] = 2
 """The share of the time a sending node transmits. [measured: ``!seed duty 2.0%`` in answers to
@@ -33,6 +40,10 @@ SEED_DUTY_PERCENT: Final[int] = 2
 
 SEED_SECONDS_PER_HOUR: Final[int] = HOUR_SECONDS * SEED_DUTY_PERCENT // 100
 """The same in seconds of an hour (72). [derived]"""
+
+DIRECTS_MAX_AGE_SECONDS: Final[int] = 24 * HOUR_SECONDS
+"""How old a list of neighbours may be to warn by it. [source: the fork, ``DIRECTS_MAX_AGE_SECS``;
+a node not heard for that long is no direct neighbour any more]"""
 
 _NOTES_FILE: Final[str] = "dm/seeds.json in the cache directory"
 _MINUTE: Final[int] = 60
@@ -100,8 +111,8 @@ def _pair_findings(sender: Destination, build_env: str, target: SeedTarget) -> l
     return findings
 
 
-def _ago(note: SeedNote, now: float) -> str:
-    minutes = int(max(0.0, now - note.asked_at)) // _MINUTE
+def _ago(then: float, now: float) -> str:
+    minutes = int(max(0.0, now - then)) // _MINUTE
     return f"{minutes} min ago" if minutes < _MINUTE else f"{minutes // _MINUTE} h ago"
 
 
@@ -119,16 +130,16 @@ def _transfer_findings(
         sender = note.node.removeprefix("!")
         if note.state == "busy":
             message = (
-                f"{note.node} was asked {_ago(note, now)} to send an image and answered that it "
-                "was busy, so another transfer may be running, and mesh allows one at a time. "
-                "That is over for mesh once a stored answer to "
+                f"{note.node} was asked {_ago(note.asked_at, now)} to send an image and answered "
+                "that it was busy, so another transfer may be running, and mesh allows one at a "
+                "time. That is over for mesh once a stored answer to "
                 f"`mesh dm ask {sender} ota --gateway GW --transmit` shows no transfer. If the "
                 f"node is gone for good, delete {_NOTES_FILE}."
             )
             return (Finding(DmRefusalCode.SEED_ACTIVE, message),)
         message = (
             f"{note.node} was asked to send the image it holds to {note.target} "
-            f"{_ago(note, now)}, and mesh allows one transfer at a time. It is over for "
+            f"{_ago(note.asked_at, now)}, and mesh allows one transfer at a time. It is over for "
             "mesh once a stored answer to "
             f"`mesh dm ask {sender} ota --gateway GW --transmit` says verified, or names another "
             f"end, for {note.version or 'the version noted'}, once {note.node} wrote its result "
@@ -168,6 +179,28 @@ def _exception_notes(node: str, gateway: str, target: str) -> list[Finding]:
     return findings
 
 
+def _directs_findings(
+    node: str, gateway: str, target: str, directs: DirectsList | None, now: float
+) -> tuple[Finding, ...]:
+    """Warn when the node's own list of neighbours does not have the target.
+
+    No refusal: the list can be out of date, and the node has the last word.
+    """
+    if directs is None or target in directs.nodes:
+        return ()
+    if now - directs.stored_at > DIRECTS_MAX_AGE_SECONDS:
+        return ()
+    ids = node.removeprefix("!"), gateway.removeprefix("!")
+    message = (
+        f"{target} is not in the list of direct neighbours of {node}, stored "
+        f"{_ago(directs.stored_at, now)}. A node refuses (NOT DIRECT) to send an image to one "
+        "that is not its direct neighbour. The list can be out of date, so mesh does not refuse "
+        f"it. To get a new one: `mesh dm ask {ids[0]} directs --gateway {ids[1]} --transmit`, "
+        "with the options that reach the gateway."
+    )
+    return (Finding(DmNoteCode.TARGET_NOT_LISTED, message),)
+
+
 def seed_findings(
     sender: Destination, build_env: str, gateway: str, facts: SeedFacts, now: float
 ) -> tuple[Finding, ...]:
@@ -193,4 +226,5 @@ def seed_findings(
         *(_pair_findings(sender, build_env, target) if sender.found else ()),
         *transfers,
         *_exception_notes(sender.label, gateway, target.label),
+        *_directs_findings(sender.label, gateway, target.label, facts.directs, now),
     )

@@ -292,6 +292,7 @@ def test_notes_are_in_report_order() -> None:
 
     others = {
         DmNoteCode.SEED_AIRTIME,
+        DmNoteCode.TARGET_NOT_LISTED,
         DmNoteCode.TARGET_IS_GATEWAY,
         DmNoteCode.INSTALL_REBOOTS,
     }

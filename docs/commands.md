@@ -2951,6 +2951,7 @@ cases you can delete the file once an hour has passed since the last command.
 | `answer_not_seen` | NODE's build is not a `*-tiny-router*` one, or not recorded: no other was seen to answer yet. |
 | `page_count_unknown` | `directs`: how many pages will come is not known. |
 | `seed_airtime` | `seed`, always: what the transfer costs beyond the command, and how to end it. |
+| `target_not_listed` | `seed`: NODE's newest stored answer to `directs` is at most 24 h old, has all its neighbours, and TARGET is not one of them. NODE refuses such a TARGET (`NOT DIRECT`). The list can be out of date, so mesh only warns, also before the question of `--transmit`, and names the command that gets a new one. Without such an answer it says nothing. |
 | `target_is_gateway` | `seed`: TARGET is the gateway itself. Allowed, but it is busy receiving while it serves mesh. |
 | `install_reboots` | `install`, when a complete copy waits: its version, and what installing it does and risks. |
 | `largest_replies_over_share` | It fits, but would not with the largest answer assumed. |

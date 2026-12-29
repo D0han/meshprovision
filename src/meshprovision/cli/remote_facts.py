@@ -15,6 +15,7 @@ from meshprovision.db.schema import ManagementMode
 from meshprovision.remote.plan_types import (
     AirUtilReading,
     Destination,
+    DirectsList,
     Gateway,
     SeedFacts,
     SeedNote,
@@ -78,11 +79,17 @@ def gateway_facts(
 
 
 def seed_facts(
-    node: NodeId, record: NodeRecord | None, notes: tuple[SeedNote, ...] | None
+    node: NodeId,
+    record: NodeRecord | None,
+    notes: tuple[SeedNote, ...] | None,
+    directs: DirectsList | None,
 ) -> SeedFacts:
-    """Return what is known of the node to receive an image, with the transfers noted."""
+    """Return what is known of the node to receive an image.
+
+    With the transfers noted, and the neighbours the sending node last listed.
+    """
     if record is None:
-        return SeedFacts(SeedTarget(label=node.display, found=False), notes)
+        return SeedFacts(SeedTarget(label=node.display, found=False), notes, directs)
     target = SeedTarget(
         label=node.display,
         found=True,
@@ -90,4 +97,4 @@ def seed_facts(
         firmware=record.firmware_version,
         build_env=record.build_env,
     )
-    return SeedFacts(target, notes)
+    return SeedFacts(target, notes, directs)

@@ -15,6 +15,7 @@ from meshprovision.remote.dm_seed import SEED_DUTY_PERCENT, SEED_SECONDS_PER_HOU
 from meshprovision.remote.ledger import command_ledger
 from meshprovision.remote.plan_types import (
     AirUtilReading,
+    DirectsList,
     SeedFacts,
     SeedNote,
     SeedTarget,
@@ -54,9 +55,10 @@ def _seed(
     *,
     target: SeedTarget | None = None,
     notes: tuple[SeedNote, ...] | None = (),
+    directs: DirectsList | None = None,
     **overrides: Any,
 ) -> DmPlan:
-    facts = SeedFacts(target or _target(), notes)
+    facts = SeedFacts(target or _target(), notes, directs)
     return plan_dm(_inputs(**{"command": DmCommand.SEED, "seed": facts, **overrides}))
 
 
@@ -167,6 +169,39 @@ def test_the_airtime_exception_is_stated() -> None:
     for phrase in ("2 %", "72 s per hour", "twice", "exception", "hours to days", "direct neighbo"):
         assert phrase in message
     assert "`mesh dm seed-stop deadbe01 --gateway deadbe0a" in message
+
+
+_DAY = 24 * 3600
+
+
+@pytest.mark.parametrize(
+    ("directs", "warns"),
+    [
+        (None, False),
+        (DirectsList(NOW - 60, frozenset({"!deadbe03"})), True),
+        (DirectsList(NOW - 60, frozenset()), True),
+        (DirectsList(NOW - 60, frozenset({"!deadbe03", TARGET})), False),
+        (DirectsList(NOW - _DAY, frozenset({"!deadbe03"})), True),
+        (DirectsList(NOW - _DAY - 1, frozenset({"!deadbe03"})), False),
+    ],
+)
+def test_a_target_the_sender_did_not_list_is_a_warning_and_never_a_refusal(
+    directs: DirectsList | None, warns: bool
+) -> None:
+    plan = _seed(directs=directs)
+
+    assert _refusals(plan) == []
+    assert ("target_not_listed" in _notes(plan)) is warns
+
+
+def test_the_warning_names_the_age_of_the_list_and_how_to_get_a_new_one() -> None:
+    old = DirectsList(NOW - 7_300, frozenset())
+
+    message = _message(_seed(directs=old), "target_not_listed")
+
+    assert f"{TARGET} is not in the list of direct neighbours of {NODE}, stored 2 h ago" in message
+    assert "NOT DIRECT" in message
+    assert "`mesh dm ask deadbe01 directs --gateway deadbe0a --transmit`" in message
 
 
 def test_a_gateway_as_target_is_allowed_with_a_warning() -> None:

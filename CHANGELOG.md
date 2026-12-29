@@ -9,6 +9,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- `mesh dm seed` warns when the sending node's own list of direct neighbours, at most 24 h old,
+  does not have the receiver, as the node then refuses (`NOT DIRECT`). It is a note
+  (`target_not_listed`), not a refusal, in `--dry-run` and before the question.
 - `mesh dm seed`, `seed-stop` and `install` know what the node answers, by the fork's source:
   `result` in `--json` is `ok`, `already`, `no_image`, `busy`, `not_direct`, `bad_id`,
   `none_running`, `already_installed`, `not_ready`, `not_supported` or `unknown` (see `docs/commands.md`). Only

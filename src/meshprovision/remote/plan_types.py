@@ -17,6 +17,7 @@ from meshprovision.remote.ledger import Ledger
 __all__ = [
     "AirUtilReading",
     "Destination",
+    "DirectsList",
     "DmLiveRefusalCode",
     "DmNoteCode",
     "DmRefusalCode",
@@ -156,6 +157,7 @@ class DmNoteCode(StrEnum):
     ANSWER_NOT_SEEN = "answer_not_seen"
     PAGE_COUNT_UNKNOWN = "page_count_unknown"
     SEED_AIRTIME = "seed_airtime"
+    TARGET_NOT_LISTED = "target_not_listed"
     TARGET_IS_GATEWAY = "target_is_gateway"
     INSTALL_REBOOTS = "install_reboots"
 
@@ -283,16 +285,31 @@ class SeedNote:
 
 
 @dataclass(frozen=True, slots=True)
+class DirectsList:
+    """The direct neighbours a node last listed, in an answer that had them all.
+
+    Attributes:
+        stored_at: When it was stored, in Unix seconds.
+        nodes: Their ``!hex`` labels.
+    """
+
+    stored_at: float
+    nodes: frozenset[str]
+
+
+@dataclass(frozen=True, slots=True)
 class SeedFacts:
     """What the plan of ``!seed`` needs besides the facts of every command.
 
     Attributes:
         target: The node that is to receive the image.
         notes: The transfers not known to be over, or ``None`` when that cannot be read.
+        directs: The neighbours the sending node last listed, ``None`` when that is unknown.
     """
 
     target: SeedTarget
     notes: tuple[SeedNote, ...] | None
+    directs: DirectsList | None = None
 
 
 @dataclass(frozen=True, slots=True)
