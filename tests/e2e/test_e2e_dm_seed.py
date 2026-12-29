@@ -510,7 +510,21 @@ def test_a_command_the_gateway_did_not_send_leaves_no_note(run: Run, env: dict[s
     assert len(_journal(env)) == 1
     assert _seeds(env) == ()
     assert "the gateway reports that it did not send !seed !deadbe02" in _flat(result).lower()
+    assert "!deadbe01 does not know of it" in _flat(result)
     assert "is not known" not in _flat(result)
+
+
+@pytest.mark.usefixtures("terminal")
+def test_an_unacknowledged_command_may_have_arrived(run: Run, env: dict[str, str]) -> None:
+    """The gateway sent it, and heard nothing back."""
+    unheard = mesh_pb2.Routing.Error.MAX_RETRANSMIT
+
+    result = run(_daemon(lambda packet: _routing(packet, unheard, sender=_GATEWAY)))
+
+    assert result.exit_code == ExitCode.PROVISIONING
+    assert "did not send" not in _flat(result)
+    assert "is not known" in _flat(result)
+    assert len(_seeds(env) or ()) == 1
 
 
 def test_a_stop_the_gateway_did_not_send_is_told_as_such(run: Run, env: dict[str, str]) -> None:
@@ -525,6 +539,7 @@ def test_a_stop_the_gateway_did_not_send_is_told_as_such(run: Run, env: dict[str
 
     assert result.exit_code == ExitCode.PROVISIONING
     assert "the gateway reports that it did not send !seed stop" in _flat(result).lower()
+    assert "goes on if it was sending" in _flat(result)
     assert "is not known" not in _flat(result)
     assert _seeds(env) == (note,)
 
@@ -714,7 +729,27 @@ def test_a_reply_that_finishes_nothing_leaves_the_note(
     assert not (_cache(env) / f"{JOURNAL_FILENAME}.lock").exists()  # nothing to write
 
 
-@pytest.mark.parametrize("damage", ["write", "lock"])
+def test_only_the_first_reply_finishes_a_transfer_and_only_that_of_its_node(
+    env: dict[str, str], runner: CliRunner, tmp_path: Path
+) -> None:
+    now = time.time()
+    done = SeedNote("!deadbe01", "!deadbe02", now - 7200, _VERSION, finished_at=now - 3600)
+    running = SeedNote("!deadbe0a", "!deadbe02", now - 7200, _VERSION)
+    write_seeds(_cache(env), (done, running))
+    pasted = tmp_path / "ota.txt"
+    pasted.write_text(_VERIFIED)
+
+    invoke(runner, ["dm", "import", "deadbe01", "ota", str(pasted)], env)
+    again = _seeds(env)
+    invoke(runner, ["dm", "import", "deadbe0a", "ota", str(pasted)], env)
+    first, second = _seeds(env) or ()
+
+    assert again == (done, running)
+    assert first == done
+    assert second.finished_at is not None
+
+
+@pytest.mark.parametrize("damage", ["write", "lock", "file"])
 def test_a_finish_that_cannot_be_noted_is_a_warning(
     env: dict[str, str],
     runner: CliRunner,
@@ -725,6 +760,9 @@ def test_a_finish_that_cannot_be_noted_is_a_warning(
     note = _write_note(env)
     if damage == "write":
         monkeypatch.setattr("meshprovision.cli.dm_seed_log.write_seeds", lambda *_: False)
+    elif damage == "file":  # between the look without the lock and the one with it
+        looks = iter([(note,), None])
+        monkeypatch.setattr("meshprovision.cli.dm_seed_log.read_seeds", lambda _: next(looks))
     else:
 
         def _locked(*_: object, **__: object) -> None:
