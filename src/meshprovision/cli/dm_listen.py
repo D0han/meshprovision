@@ -13,7 +13,8 @@ raising, ``tests/e2e/test_e2e_dm_listen.py``.
 
 What a reply to ``!ver`` states about the firmware updates the node's database row
 (:mod:`meshprovision.cli.dm_record`). The database is locked for that one save, not while
-listening, and a database that cannot be written ends nothing: the reply is stored.
+listening, and a database that cannot be written ends nothing: the reply is stored. Since that
+save can wait for another run of mesh, every reply at hand is stored before one is recorded.
 
 The packets come from :func:`~meshprovision.provisioning.fromradio_capture.
 collect_packets`, not the library's pubsub. The text of an ignored packet is
@@ -38,7 +39,13 @@ from meshprovision.cli.common import (
     pass_cli,
 )
 from meshprovision.cli.dm_next import next_after_listen
-from meshprovision.cli.dm_record import RecordMode, record_mode, record_option, record_reply
+from meshprovision.cli.dm_record import (
+    RecordMode,
+    record_mode,
+    record_option,
+    record_reply,
+    say_interrupted,
+)
 from meshprovision.cli.dm_seed_log import note_finish
 from meshprovision.cli.help_format import MeshCommand, examples
 from meshprovision.cli.signals import terminate_as_interrupt
@@ -52,7 +59,7 @@ from meshprovision.dm.listen import IgnoreReason, ReceivedPacket, ReplyCollector
 from meshprovision.dm.parse import parse_reply
 from meshprovision.dm.seed_lines import seed_results
 from meshprovision.dm.store import REPLIES_DIRNAME, ReplyStore
-from meshprovision.errors import ConnectionFailedError, DetectionError
+from meshprovision.errors import CacheError, ConnectionFailedError, DetectionError
 from meshprovision.nodeid import NodeId
 from meshprovision.provisioning.connection import Transport
 from meshprovision.provisioning.fromradio_capture import (
@@ -144,6 +151,9 @@ class _Listener:
         self._collector = ReplyCollector()
         self._ignored: Counter[IgnoreReason] = Counter()
         self._stored: list[StoredReply] = []
+        self._unrecorded: list[StoredReply] = []
+        self._is_recording_stopped = False
+        self._missed = 0
         self._handshakes: int | None = None
 
     def run(self, iface: MeshInterface, seconds: float) -> None:
@@ -169,10 +179,28 @@ class _Listener:
                     hint="Its service may have stopped, or another program connected to it.",
                 )
             self._take(timeout=min(_POLL_SECONDS, end - now))
-            self._save_due()
+            try:
+                self._save_due()
+            except CacheError:
+                self._record_stored()
+                raise
+            self._record_stored()
 
     def finish(self) -> None:
-        """Store what is still open and print the summary.
+        """Store what is still open, print the summary, then update the database.
+
+        Raises:
+            CacheError: If a reply cannot be stored; those before it are recorded.
+            KeyboardInterrupt: If interrupted meanwhile; what is left is named.
+        """
+        try:
+            self.store_rest()
+            self._summarize()
+        finally:
+            self._record_stored()
+
+    def store_rest(self) -> None:
+        """Store what is still open, also after an interrupt of this or :meth:`run`.
 
         Looks at no more than :data:`~meshprovision.provisioning.
         fromradio_capture.MAX_PACKETS` waiting packets, so a sender that never
@@ -181,15 +209,17 @@ class _Listener:
         Raises:
             CacheError: If a reply cannot be stored.
         """
-        missed = 0
         for _ in range(MAX_PACKETS):
             if not self._take(timeout=0):
                 break
             self._save_due()
         else:
-            missed = self._packets.waiting
+            self._missed = self._packets.waiting
         for node in self._collector.waiting():
             self._save(node)
+
+    def _summarize(self) -> None:
+        """Say what was stored, and what may be missing."""
         total = self._ignored.total()
         counts = ", ".join(
             f"{self._ignored[reason]} {reason}" for reason in IgnoreReason if self._ignored[reason]
@@ -203,7 +233,7 @@ class _Listener:
                 "may be connected to it, or it restarted. Replies may have gone to that program, "
                 "so replies may be missing here."
             )
-        missed += self._packets.dropped
+        missed = self._missed + self._packets.dropped
         if missed:
             self._ctx.warn(
                 f"{missed} packet(s) came faster than they could be read and "
@@ -254,6 +284,7 @@ class _Listener:
         stored = self._store.add(node, None, parts)
         self._collector.close(node)
         self._stored.append(stored)
+        self._unrecorded.append(stored)
         note_finish(self._ctx, self._cache_dir, stored)
         parser = parse_reply(None, parts).parser or "format not known"
         self._ctx.success(
@@ -265,8 +296,27 @@ class _Listener:
                 f"  Its transfer to {result.target} ended: {result.state}, "
                 f"{result.done} of {result.total} parts confirmed."
             )
-        key = self._keys.get(int(node), b"")
-        record_reply(self._ctx, self._cache_dir, stored, self._record, sender_key=key)
+
+    def _record_stored(self) -> None:
+        """Write to the database what the replies stored since the last call state.
+
+        After an interrupt the rest is only named: nobody who stopped it waits again.
+
+        Raises:
+            KeyboardInterrupt: If interrupted, once everything left is named.
+        """
+        while self._unrecorded:
+            stored = self._unrecorded.pop(0)
+            if self._is_recording_stopped:
+                say_interrupted(self._ctx, stored, self._record)
+                continue
+            key = self._keys.get(int(stored.node), b"")
+            try:
+                record_reply(self._ctx, self._cache_dir, stored, self._record, sender_key=key)
+            except KeyboardInterrupt:  # record_reply named its own reply
+                self._is_recording_stopped = True
+                self._record_stored()
+                raise
 
 
 def received_packet(message: mesh_pb2.MeshPacket) -> ReceivedPacket:
@@ -426,6 +476,7 @@ def dm_listen(
             ctx.info(f"Listening on {gateway.display} for {seconds} s; nothing is sent.")
             try:
                 listener.run(iface, seconds)
+                listener.store_rest()
             except (KeyboardInterrupt, ConnectionFailedError):
                 listener.finish()
                 raise

@@ -381,7 +381,12 @@ def test_without_a_database_a_reply_is_stored(
 
 
 @pytest.mark.parametrize(
-    "argv", [("ota", "-", "--record"), ("ver", "-", "--no-record", "--discard-extra-content")]
+    "argv",
+    [
+        ("ota", "-", "--record"),
+        ("ota", "-", "--discard-extra-content"),
+        ("ver", "-", "--no-record", "--discard-extra-content"),
+    ],
 )
 def test_options_that_do_not_apply_are_refused_before_anything(
     mesh: Callable[..., Result], env: dict[str, str], argv: tuple[str, ...]

@@ -434,6 +434,51 @@ def test_an_answer_with_an_unknown_build_is_to_be_recorded(
     assert "mesh dm record" not in newer_row.text
 
 
+def test_an_answer_older_than_the_database_is_not_called_the_newer_one(
+    page: Show, fleet: Fleet, answer: Answer
+) -> None:
+    """Somebody typed a newer version by hand after the node answered."""
+    fleet(second={"firmware_version": "2.8.9.2612290000", "build_env": "rak4631"})
+    answer("deadbe02", 5, *_VER, command=DmCommand.VER)
+
+    shown = page()
+
+    assert shown.commands == ["mesh dm record deadbe02 --dry-run"]
+    text = shown.items[0]["text"]
+    assert "answered 5 h ago" in text
+    assert "the database has the newer 2.8.9.2612290000" in text
+
+
+@pytest.mark.parametrize(
+    ("has_key", "command", "more", "said"),
+    [
+        (False, None, (), "nothing proves that deadbe02 sent it"),
+        (True, None, (), None),
+        (False, DmCommand.VER, (), None),
+        (True, DmCommand.VER, ("BAT 87%",), "mesh cannot read all of it"),
+    ],
+)
+def test_why_an_answer_was_not_recorded_is_said(
+    page: Show,
+    seed_db: Callable[..., Path],
+    answer: Answer,
+    has_key: bool,
+    command: DmCommand | None,
+    more: tuple[str, ...],
+    said: str | None,
+) -> None:
+    second = _node("deadbe02", "EX02", build_env="", firmware_version=_OLD)
+    seed_db(nodes=[second], keys=_keys("deadbe02") if has_key else [])
+    answer("deadbe02", 3, *_VER, *more, command=command)
+
+    [item] = [item for item in page().items if "mesh dm record" in (item["command"] or "")]
+
+    is_plain = said is None
+    assert item["command"] == "mesh dm record deadbe02" + ("" if is_plain else " --dry-run")
+    for text in ("nothing proves that deadbe02 sent it", "mesh cannot read all of it"):
+        assert (text in item["text"]) == (text == said)
+
+
 def test_what_the_budget_refuses_now_is_not_named(
     page: Show, fleet: Fleet, cache: Path, answer: Answer
 ) -> None:

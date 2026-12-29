@@ -39,7 +39,14 @@ from meshprovision.cli.db_discard import (
 from meshprovision.cli.help_format import MeshCommand, examples
 from meshprovision.db.fleets import require_active_node
 from meshprovision.db.schema import ManagementMode
-from meshprovision.dm.autorecord import Change, Decision, Skip, decide, latest_facts_reply
+from meshprovision.dm.autorecord import (
+    Change,
+    Decision,
+    Skip,
+    decide,
+    is_unproven,
+    latest_facts_reply,
+)
 from meshprovision.dm.parse import DmCommand, device_facts, parse_reply
 from meshprovision.dm.store import REPLIES_DIRNAME, ReplyStore
 from meshprovision.errors import DatabaseLockedError, DmReplyError, MeshprovisionError
@@ -61,6 +68,7 @@ __all__ = [
     "record_mode",
     "record_option",
     "record_reply",
+    "say_interrupted",
 ]
 
 _LOCK_SECONDS: Final[float] = 5.0
@@ -175,7 +183,8 @@ def record_reply(
     """Write what a reply just stored states to its node's row, and say what changed.
 
     What keeps it from being written, a locked or broken database included, is said and is no
-    error. Nothing is said when the row has it all already.
+    error. Nothing is said when the row has it all already. An interrupt goes on to the caller,
+    once it is said how to record the reply later.
 
     Args:
         ctx: The shared CLI context.
@@ -184,6 +193,9 @@ def record_reply(
         mode: Whether and how.
         sender_key: The key it came under, ``b""`` when none is known; ``None`` for a reply
             that the operator says is the node's.
+
+    Raises:
+        KeyboardInterrupt: On Ctrl-C, or on a signal that counts as one.
     """
     parsed = parse_reply(reply.command, reply.parts)
     if not mode.is_on:
@@ -229,12 +241,30 @@ def record_reply(
                 skip = decision.skip or Skip.NOT_IN_DATABASE
                 return _not_recorded(ctx, name, reply.node, skip)
             after = _save(db, row, decision)
+    except KeyboardInterrupt:
+        say_interrupted(ctx, reply, mode)
+        raise
     except DatabaseLockedError:
         return _not_recorded(ctx, name, reply.node, Skip.DATABASE_BUSY)
     except (MeshprovisionError, OSError, ValueError) as exc:
         return _not_recorded(ctx, name, reply.node, Skip.DATABASE_ERROR, str(exc))
     _print_changes(ctx, "recorded", row, after, decision.changes)
     return Recorded(decision.facts, tuple(c.column for c in decision.changes), db.discarded)
+
+
+def say_interrupted(ctx: CliContext, reply: StoredReply, mode: RecordMode) -> None:
+    """Say how to record a stored reply when an interrupt came before that was surely done.
+
+    Args:
+        ctx: The shared CLI context.
+        reply: The reply; nothing is said of one that states no such facts.
+        mode: Whether it was to be recorded at all.
+    """
+    if mode.is_on and device_facts(parse_reply(reply.command, reply.parts)):
+        ctx.warn(
+            f"interrupted: the answer of {reply.node.display} is stored but may not be recorded; "
+            f"run `mesh dm record {reply.node.hex}`"
+        )
 
 
 def _has_database(ctx: CliContext) -> bool:
@@ -280,6 +310,14 @@ def _note_unknown_build(ctx: CliContext, node: NodeId) -> None:
                 f"note: {_name(row, node)} has LoRaOTA, as this reply shows, but no build is "
                 "recorded for it. A reply to ver records that."
             )
+
+
+def _print_doubts(ctx: CliContext, name: str, reply: StoredReply, recorded_key: bytes) -> None:
+    """Say why such a reply is not recorded without a request, if so."""
+    if is_unproven(reply, recorded_key):
+        ctx.warn(f"Nothing proves that {name} sent it: the node has no recorded key ({reply.id}).")
+    if parse_reply(reply.command, reply.parts).unparsed:
+        ctx.warn(f"mesh cannot read all of it; the lines it cannot read are left out ({reply.id}).")
 
 
 def _print_changes(
@@ -352,19 +390,22 @@ def dm_record(
         NodeArchivedError: If it is archived (exit code 5).
         DbError: If the database cannot be read or written (exit code 4).
     """
-    now = time.time()
     store = ReplyStore(ctx.trusted_cache_dir(create=False) / REPLIES_DIRNAME)
-    replies = store.of_node(node_id).replies
-    reply = latest_facts_reply(replies, now=now)
-    if reply is None:
-        raise DmReplyError(
-            f"No stored reply of {node_id.display} states what it runs.",
-            hint=f"`mesh dm import {node_id.hex} ver FILE` stores one you got in the phone app.",
-        )
     with ctx.open_database(
         for_write=not dry_run, discard_extra_content=discard_extra_content and not dry_run
     ) as db:
         row = require_active_node(db.nodes, node_id)
+        now = time.time()
+        replies = store.of_node(node_id).replies
+        reply = latest_facts_reply(replies, now=now)
+        if reply is None:
+            raise DmReplyError(
+                f"No stored reply of {node_id.display} states what it runs.",
+                hint=(
+                    f"`mesh dm import {node_id.hex} ver FILE` stores one you got in the phone app."
+                ),
+            )
+        key = db.keys.public_key_map().get(row.public_key_ref, b"")
         decision = decide(row, reply, replies, now=now, allow_partly_read=True)
         if decision.changes and decision.skip is not None:
             why = _WHY[decision.skip].format(name=_name(row, node_id))
@@ -374,7 +415,9 @@ def dm_record(
         else:
             after = _save(db, row, decision)
     _print_changes(ctx, "would record" if dry_run else "recorded", row, after, decision.changes)
-    if not decision.changes:
+    if decision.changes:
+        _print_doubts(ctx, _name(row, node_id), reply, key)
+    else:
         ctx.info(f"The database already has what {_name(row, node_id)} answered ({reply.id}).")
     if json_output:
         echo_json(

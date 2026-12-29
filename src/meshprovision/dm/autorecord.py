@@ -25,7 +25,7 @@ from meshprovision.dm.versions import VersionOrder, compare_versions
 if TYPE_CHECKING:
     from meshprovision.dm.store import StoredReply
 
-__all__ = ["Change", "Decision", "Row", "Skip", "decide", "latest_facts_reply"]
+__all__ = ["Change", "Decision", "Row", "Skip", "decide", "is_unproven", "latest_facts_reply"]
 
 
 class Row(Protocol):
@@ -118,6 +118,20 @@ def latest_facts_reply(replies: Sequence[StoredReply], *, now: float) -> StoredR
         ),
         None,
     )
+
+
+def is_unproven(reply: StoredReply, recorded_key: bytes) -> bool:
+    """Whether nothing shows that a stored reply came from the node it is stored under.
+
+    So it is for a reply that ``mesh dm listen`` received (it names no command) from a node
+    without a recorded key. The key a reply came under is not stored with it, so one that came
+    before the recorded key was entered or replaced cannot be told apart.
+
+    Args:
+        reply: The stored reply.
+        recorded_key: The node's key in the database, ``b""`` when it has none.
+    """
+    return reply.command is None and not recorded_key
 
 
 def decide(

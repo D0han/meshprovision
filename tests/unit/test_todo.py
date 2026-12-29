@@ -44,7 +44,11 @@ def _items(access: Access) -> list[Todo]:
         todo.critical_image_failed(_A, 60.0),
         todo.node_behind(_A, _B, ("2.8.5", "2.8.4"), access, others=["deadbe03"]),
         todo.image_no_update(_A, _B, ("2.8.5", "2.8.4"), "2.8.3", 9e5, access),
-        todo.answer_not_recorded(_A, [("firmware_version", "2.8.5"), ("build_env", "x")]),
+        todo.answer_not_recorded(_A, 60.0, [("firmware_version", "2.8.5"), ("build_env", "x")]),
+        todo.answer_not_recorded(_A, 60.0, [("firmware_version", "2.8.3")], newer="2.8.4"),
+        todo.answer_not_recorded(
+            _A, 60.0, [("build_env", "x")], is_unproven=True, is_partly_read=True
+        ),
         todo.fleet_gap([_A, _B], ["hilltops", "town"]),
         todo.watch_gap([_A]),
         todo.admin_keys_missing(["ADMIN1", "ADMIN2"]),
@@ -74,10 +78,10 @@ def test_a_radio_command_is_named_only_where_a_gateway_may_send_it(access: Acces
 
 
 def test_a_stored_answer_is_recorded_without_the_radio() -> None:
-    item = todo.answer_not_recorded(_A, [("firmware_version", "2.8.5"), ("build_env", "x")])
+    item = todo.answer_not_recorded(_A, 60.0, [("firmware_version", "2.8.5"), ("build_env", "x")])
 
     assert item.command == "mesh dm record deadbe01"
-    assert item.text.startswith("deadbe01 answered firmware_version 2.8.5, build_env x, and")
+    assert item.text.startswith("deadbe01 answered 1 min ago: firmware_version 2.8.5, build_env x.")
     assert not [item for item in _items(_ONE) if "--transmit" in item.command]
 
 

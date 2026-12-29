@@ -39,7 +39,7 @@ from meshprovision.cli.common import (
     node_id_callback,
     pass_cli,
 )
-from meshprovision.cli.db_discard import discard_extra_content_option
+from meshprovision.cli.db_discard import DISCARD_FLAG, discard_extra_content_option
 from meshprovision.cli.dm_next import next_after_import, next_after_show
 from meshprovision.cli.dm_record import record_mode, record_option, record_reply
 from meshprovision.cli.dm_seed_log import note_finish
@@ -236,15 +236,16 @@ def dm_import(
         json_output: Whether to emit JSON, from ``--json``.
 
     Raises:
-        click.UsageError: If ``--record`` is given for another command than
-            ver, or ``--discard-extra-content`` when nothing is recorded.
+        click.UsageError: If ``--record`` or ``--discard-extra-content`` is
+            given for another command than ver, or the second when nothing
+            is recorded.
         DmReplyError: If the text cannot be read, is empty or is too long
             (exit code 2).
         CacheError: If it cannot be stored (exit code 3).
     """
     del yes
     asked = DmCommand(command)
-    _require_record_use(asked, record)
+    _require_record_use(asked, record, discard_extra_content=discard_extra_content)
     mode = record_mode(ctx, record, discard_extra_content=discard_extra_content)
     text = _read_reply(file)
     stored = _store(ctx, create=True).add(node_id, asked, [text])
@@ -274,14 +275,19 @@ def dm_import(
     )
 
 
-def _require_record_use(command: DmCommand, record: bool | None) -> None:
-    """Refuse ``--record`` for another command than ver.
+def _require_record_use(
+    command: DmCommand, record: bool | None, *, discard_extra_content: bool
+) -> None:
+    """Refuse ``--record`` and ``--discard-extra-content`` for another command than ver.
 
     Raises:
         click.UsageError: If so.
     """
-    if record and command is not DmCommand.VER:
-        raise click.UsageError("--record needs a reply to ver: no other states these facts.")
+    if command is DmCommand.VER:
+        return
+    for name, is_given in (("--record", record), (DISCARD_FLAG, discard_extra_content)):
+        if is_given:
+            raise click.UsageError(f"{name} needs a reply to ver: no other states these facts.")
 
 
 @dm.command(

@@ -187,6 +187,7 @@ def test_nothing_else_than_a_known_reply_of_that_node_is_recorded(
             ("--transmit", "--no-record", "--discard-extra-content"),
             "only applies when the reply is recorded",
         ),
+        ("ota", ("--transmit", "--discard-extra-content"), "needs a reply to ver"),
     ],
 )
 def test_record_where_it_cannot_work_is_a_usage_error(

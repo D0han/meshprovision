@@ -646,19 +646,46 @@ def image_no_update(
     return _asks(item, access, "ask", source, "ota", instead=mesh_line("dm", "show", source))
 
 
-def answer_not_recorded(node: str, stated: Sequence[tuple[str, str]]) -> Todo:
+def answer_not_recorded(
+    node: str,
+    ago: float,
+    stated: Sequence[tuple[str, str]],
+    *,
+    newer: str = "",
+    is_unproven: bool = False,
+    is_partly_read: bool = False,
+) -> Todo:
     """Say that a node answered something else about its firmware than the database has.
+
+    Writing the answer there is advised only when nothing speaks against it; otherwise that is
+    said, and the command named only shows what it would change.
 
     Args:
         node: Its hex digits.
+        ago: How long ago it answered, in seconds.
         stated: The columns that differ, each with what it answered.
+        newer: The recorded firmware version, when it is newer than the one answered.
+        is_unproven: Whether nothing shows that the node sent the answer.
+        is_partly_read: Whether mesh cannot read all of the answer.
     """
     said = named([f"{column} {value}" for column, value in stated])
-    text = (
-        f"{node} answered {said}, and the database has something else. Write the answer there, "
-        "without the radio; --dry-run shows it first:"
+    against = [
+        *([f"the database has the newer {newer}"] if newer else []),
+        *([f"nothing proves that {node} sent it (no key is recorded)"] if is_unproven else []),
+        *(["mesh cannot read all of it"] if is_partly_read else []),
+    ]
+    text = f"{node} answered {span_text(ago)} ago: {said}. "
+    if not against:
+        text += (
+            "The database has something else. Write the answer there, without the radio; "
+            "--dry-run shows it first:"
+        )
+        return Todo(Kind.FIRMWARE, text, mesh_line("dm", "record", node), node)
+    text += (
+        f"That is not in the database, but {', and '.join(against)}. Look at what it would "
+        "change, and leave out --dry-run only if the answer is right:"
     )
-    return Todo(Kind.FIRMWARE, text, mesh_line("dm", "record", node), node)
+    return Todo(Kind.FIRMWARE, text, mesh_line("dm", "record", node, "--dry-run"), node)
 
 
 # Fleets and admin keys

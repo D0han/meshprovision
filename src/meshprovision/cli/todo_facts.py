@@ -31,7 +31,7 @@ from meshprovision.db.fleet_select import select_fleets
 from meshprovision.db.schema import ManagementMode
 from meshprovision.db.verify import DbProblemKind, ProblemSeverity, verify_database
 from meshprovision.dm.airtime import JOURNAL_FILENAME, read_journal
-from meshprovision.dm.autorecord import decide, latest_facts_reply
+from meshprovision.dm.autorecord import decide, is_unproven, latest_facts_reply
 from meshprovision.dm.installs import (
     INSTALLS_FILENAME,
     install_facts,
@@ -652,8 +652,14 @@ class _Desk:
             return
         decision = decide(record, reply, replies, now=self._now, allow_partly_read=True)
         if decision.changes and decision.skip is None:
+            key = self._book.public_keys.get(record.public_key_ref, b"")
             yield todo.answer_not_recorded(
-                record.node_id, [(change.column, change.after) for change in decision.changes]
+                record.node_id,
+                self._now - reply.stored_at.timestamp(),
+                [(change.column, change.after) for change in decision.changes],
+                newer=next((change.before for change in decision.changes if change.is_older), ""),
+                is_unproven=is_unproven(reply, key),
+                is_partly_read=bool(parse_reply(reply.command, reply.parts).unparsed),
             )
 
     def _gaps(self) -> Iterator[Todo]:

@@ -204,7 +204,7 @@ def dm_ask(
     Raises:
         click.UsageError: If ``--record`` is given without ``--transmit`` or
             for another command than ver, or ``--discard-extra-content``
-            when nothing is recorded.
+            for another command or when nothing is recorded.
         SettingsError: Without exactly one of ``--dry-run`` and ``--transmit``,
             or with ``--transmit`` on a system without file locks (exit code 2),
             before anything is read.
@@ -219,7 +219,7 @@ def dm_ask(
     asked = DmCommand(command)
     require_mode(dry_run=dry_run, transmit=transmit)
     del yes
-    _require_record_use(asked, record)
+    _require_record_use(asked, record, discard_extra_content=discard_extra_content)
     if record and not transmit:
         raise click.UsageError("--record needs --transmit: without it there is no reply.")
     mode = record_mode(ctx, record, discard_extra_content=discard_extra_content)
