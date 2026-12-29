@@ -425,14 +425,13 @@ def test_an_answer_with_an_unknown_build_is_to_be_recorded(
 ) -> None:
     fleet(second={"build_env": "", "firmware_version": _NEW})
     answer("deadbe02", 3, *_VER, command=DmCommand.VER)
-    asks = page()
-    fleet(second={"build_env": "", "firmware_version": ""})
-    refused = page()
+    shown = page()
+    fleet(second={"build_env": "", "last_updated_ts": _NOW - timedelta(hours=2)})
+    newer_row = page()
 
-    assert asks.commands == ["mesh dm ask deadbe02 ver --gateway deadbe0a --transmit --record"]
-    # Without a version mesh refuses to ask, as it does not know that the node answers.
-    assert refused.commands == ["mesh dm import deadbe02 ver <FILE> --record"]
-    assert refused.items[0]["blocked_by"] == ["not_a_fork_build"]
+    assert shown.commands == ["mesh dm record deadbe02"]
+    assert "build_env" in shown.items[0]["text"]
+    assert "mesh dm record" not in newer_row.text
 
 
 def test_what_the_budget_refuses_now_is_not_named(

@@ -31,6 +31,7 @@ from meshprovision.db.fleet_select import select_fleets
 from meshprovision.db.schema import ManagementMode
 from meshprovision.db.verify import DbProblemKind, ProblemSeverity, verify_database
 from meshprovision.dm.airtime import JOURNAL_FILENAME, read_journal
+from meshprovision.dm.autorecord import decide, latest_facts_reply
 from meshprovision.dm.installs import (
     INSTALLS_FILENAME,
     install_facts,
@@ -38,7 +39,7 @@ from meshprovision.dm.installs import (
     read_installs,
 )
 from meshprovision.dm.known_versions import held_version, running_version
-from meshprovision.dm.parse import DmCommand, device_facts, parse_reply
+from meshprovision.dm.parse import DmCommand, parse_reply
 from meshprovision.dm.progress import node_progress, transfer_of
 from meshprovision.dm.seed_lines import ENDED_STATES, ActAnswer, SeedState
 from meshprovision.dm.seeds import read_seeds, with_finishes
@@ -645,15 +646,15 @@ class _Desk:
         )
 
     def _unrecorded(self, record: NodeRecord) -> Iterator[Todo]:
-        if lora_ota_support(record.build_env) is not None:
+        replies = self._of(record.node)
+        reply = latest_facts_reply(replies, now=self._now)
+        if reply is None:
             return
-        for reply in reversed(self._of(record.node)):
-            build = device_facts(parse_reply(reply.command, reply.parts)).get("build_env", "")
-            if build:
-                if lora_ota_support(build) in _OTA_BUILDS:
-                    access = self._access(DmCommand.VER, record.node_id)
-                    yield todo.ota_not_recorded(record.node_id, build, access)
-                return
+        decision = decide(record, reply, replies, now=self._now, allow_partly_read=True)
+        if decision.changes and decision.skip is None:
+            yield todo.answer_not_recorded(
+                record.node_id, [(change.column, change.after) for change in decision.changes]
+            )
 
     def _gaps(self) -> Iterator[Todo]:
         """Nodes nobody sorted yet, unless they are grouped by nothing at all."""

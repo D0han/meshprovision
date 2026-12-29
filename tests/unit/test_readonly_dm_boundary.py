@@ -1,7 +1,7 @@
 """Only ``cli/dm_transmit.py`` sends; the rest of ``mesh dm`` names no way to a radio.
 
-``import --record`` writes the database, so unlike ``mesh remote`` the module may name the
-database's write API; what it must not name is any way to a radio or the network.
+``cli/dm_record.py`` alone writes the database, from replies that are stored. No module of
+``mesh dm`` but the sending ones may name a way to a radio or the network.
 This is about the module's own names and imports: the health store it reads loads the
 meshtastic library in turn, as for every ``mesh`` command.
 """
@@ -38,6 +38,7 @@ CLI_INSTALL: Final[Path] = _PACKAGE / "cli" / "dm_install.py"
 CLI_INSTALL_LOG: Final[Path] = _PACKAGE / "cli" / "dm_install_log.py"
 CLI_TRANSMIT: Final[Path] = _PACKAGE / "cli" / "dm_transmit.py"
 CLI_PROGRESS: Final[Path] = _PACKAGE / "cli" / "dm_progress.py"
+CLI_RECORD: Final[Path] = _PACKAGE / "cli" / "dm_record.py"
 CLI_DM_NEXT: Final[Path] = _PACKAGE / "cli" / "dm_next.py"
 CLI_NEXT_STEPS: Final[Path] = _PACKAGE / "cli" / "next_steps.py"
 CLI_INPUTS: Final[Path] = _PACKAGE / "cli" / "dm_inputs.py"
@@ -70,10 +71,11 @@ _ALLOWED_IMPORTS: Final[tuple[str, ...]] = (
     "meshprovision.cli.common",
     "meshprovision.cli.db_discard",
     "meshprovision.cli.dm_next",  # names no transport either, see below
+    "meshprovision.cli.dm_record",  # the same; the only one to write the database
     "meshprovision.cli.dm_seed_log",  # names no transport either, see below
     "meshprovision.cli.help_format",
     "meshprovision.cli.streams",
-    "meshprovision.db.fleets",
+    "meshprovision.dm.autorecord",
     "meshprovision.dm.anonymise",
     "meshprovision.dm.parse",
     "meshprovision.dm.store",
@@ -112,6 +114,7 @@ def test_ask_seed_and_install_themselves_only_declare_the_transport_options(path
         CLI_SEED_LOG,
         CLI_INSTALL_LOG,
         CLI_PROGRESS,
+        CLI_RECORD,
         CLI_DM_NEXT,
         CLI_NEXT_STEPS,
         CLI_INPUTS,
@@ -210,3 +213,19 @@ def test_ask_opens_the_database_read_only() -> None:
         and node.func.attr == "open_database"
     ]
     assert [(call.args, call.keywords) for call in calls] == [([], [])]
+
+
+def test_only_the_recording_module_opens_the_database_to_write() -> None:
+    writers = [
+        path.name
+        for path in sorted((_PACKAGE / "cli").glob("dm*.py"))
+        if "for_write"
+        in {
+            keyword.arg
+            for node in ast.walk(_tree(path))
+            if isinstance(node, ast.Call)
+            for keyword in node.keywords
+        }
+        or {"upsert", "save"} & _identifiers(_tree(path))
+    ]
+    assert writers == ["dm_record.py"]

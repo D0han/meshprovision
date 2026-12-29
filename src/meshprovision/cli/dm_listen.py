@@ -11,6 +11,10 @@ all for the link alone. Checked in ``tests/unit/test_library_send_paths.py``,
 ``tests/unit/test_receive_only_dm_listen.py`` and, with every sending method
 raising, ``tests/e2e/test_e2e_dm_listen.py``.
 
+What a reply to ``!ver`` states about the firmware updates the node's database row
+(:mod:`meshprovision.cli.dm_record`). The database is locked for that one save, not while
+listening, and a database that cannot be written ends nothing: the reply is stored.
+
 The packets come from :func:`~meshprovision.provisioning.fromradio_capture.
 collect_packets`, not the library's pubsub. The text of an ignored packet is
 neither logged nor printed.
@@ -34,6 +38,7 @@ from meshprovision.cli.common import (
     pass_cli,
 )
 from meshprovision.cli.dm_next import next_after_listen
+from meshprovision.cli.dm_record import RecordMode, record_mode, record_option, record_reply
 from meshprovision.cli.dm_seed_log import note_finish
 from meshprovision.cli.help_format import MeshCommand, examples
 from meshprovision.cli.signals import terminate_as_interrupt
@@ -113,6 +118,7 @@ class _Listener:
         known: Mapping[int, NodeId],
         keys: Mapping[int, bytes],
         since: float,
+        record: RecordMode,
     ) -> None:
         """Start with nothing received.
 
@@ -124,6 +130,7 @@ class _Listener:
             known: The nodes in the database, by number.
             keys: The public keys recorded for them, by number.
             since: When listening began, in epoch seconds.
+            record: Whether replies update the database.
         """
         self._ctx = ctx
         self._packets = packets
@@ -133,6 +140,7 @@ class _Listener:
         self._known = known
         self._keys = keys
         self._since = since
+        self._record = record
         self._collector = ReplyCollector()
         self._ignored: Counter[IgnoreReason] = Counter()
         self._stored: list[StoredReply] = []
@@ -257,6 +265,8 @@ class _Listener:
                 f"  Its transfer to {result.target} ended: {result.state}, "
                 f"{result.done} of {result.total} parts confirmed."
             )
+        key = self._keys.get(int(node), b"")
+        record_reply(self._ctx, self._cache_dir, stored, self._record, sender_key=key)
 
 
 def received_packet(message: mesh_pb2.MeshPacket) -> ReceivedPacket:
@@ -324,6 +334,7 @@ def _require_gateway(iface: MeshInterface, gateway: NodeId) -> None:
     metavar="TIME",
     help="How long to listen, such as 90s, 10m or 1h (the most).",
 )
+@record_option
 @transport_options
 @pass_cli
 @handle_cli_errors
@@ -332,6 +343,7 @@ def dm_listen(
     *,
     gateway: NodeId,
     seconds: int,
+    record: bool | None,
     port: str | None,
     ble_address: str | None,
     ble_scan: bool,
@@ -347,7 +359,8 @@ def dm_listen(
     show; also the result a node sends by itself when a transfer started with
     mesh dm seed has ended. Messages of one node less than 20 s apart are
     stored as one reply. Every other packet is counted and left alone;
-    mesh -v dm listen names the reason for each.
+    mesh -v dm listen names the reason for each. What a ver reply states about
+    the firmware updates the node's database row, unless --no-record is given.
 
     What the gateway hands to mesh it does not hand to the phone app as well,
     and connecting over TCP may disconnect another program from it.
@@ -357,6 +370,8 @@ def dm_listen(
             cli.common.pass_cli`.
         gateway: The node to connect to, from ``--gateway``.
         seconds: How long to listen, from ``--for``.
+        record: Whether to write what a reply states to the database, from
+            ``--record``/``--no-record``; ``None`` to go by the setting.
         port: Serial port, from ``--port``.
         ble_address: BLE address, from ``--ble-address``.
         ble_scan: Whether to scan for BLE devices, from ``--ble-scan``.
@@ -404,6 +419,7 @@ def dm_listen(
             known=known,
             keys=keys,
             since=time.time(),
+            record=record_mode(ctx, record),
         )
         with connected_with_progress(ctx, backend) as iface:
             _require_gateway(iface, gateway)

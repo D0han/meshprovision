@@ -10,6 +10,7 @@ from typing import TYPE_CHECKING
 import pytest
 
 from meshprovision.cli import dm_listen
+from meshprovision.cli.dm_record import RecordMode
 from meshprovision.dm.store import REPLIES_DIRNAME, ReplyStore
 from meshprovision.nodeid import NodeId
 from meshprovision.provisioning.fromradio_capture import PacketLog
@@ -34,6 +35,7 @@ def _listener(cache_dir: Path, packets: PacketLog, lines: list[str]) -> dm_liste
         known={int(_NODE): _NODE, int(_OTHER): _OTHER},
         keys={},
         since=time.time(),
+        record=RecordMode(),
     )
 
 

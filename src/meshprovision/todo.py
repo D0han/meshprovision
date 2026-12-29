@@ -27,7 +27,6 @@ from meshprovision.dm.seed_lines import SeedState
 from meshprovision.hints import (
     FLEET,
     GATEWAY,
-    Slot,
     StaleNode,
     after_db_verify,
     after_stale,
@@ -64,7 +63,6 @@ __all__ = [
     "node_behind",
     "not_loaded",
     "notes_unreadable",
-    "ota_not_recorded",
     "shown",
     "transfer_over",
     "transfer_running",
@@ -163,7 +161,7 @@ def shown(items: Sequence[Todo], *, show_all: bool) -> tuple[tuple[Todo, ...], i
     return listed, len(items) - len(listed)
 
 
-def _asks(item: Todo, access: Access, *words: str, instead: str, transmit: bool = False) -> Todo:
+def _asks(item: Todo, access: Access, *words: str, instead: str) -> Todo:
     """Give an item its radio command, or the one to run instead where that is refused.
 
     Args:
@@ -171,7 +169,6 @@ def _asks(item: Todo, access: Access, *words: str, instead: str, transmit: bool 
         access: What the plan of the command came to.
         *words: The ``mesh dm`` subcommand and its arguments.
         instead: A command line mesh does not refuse.
-        transmit: Name the command that sends and records, not its dry run.
     """
     text = item.text.removesuffix(":")
     if not access.gateways:
@@ -186,7 +183,7 @@ def _asks(item: Todo, access: Access, *words: str, instead: str, transmit: bool 
         )
     only = len(access.gateways) == 1
     route = Route(access.gateways[0] if only else GATEWAY)
-    command = route.sends(*words, record=True) if transmit else route.plans(*words)
+    command = route.plans(*words)
     choice = "" if only else f" (gateway: {named(access.gateways)})"
     return Todo(item.kind, f"{text}{choice}:", command, item.node, item.target)
 
@@ -649,29 +646,19 @@ def image_no_update(
     return _asks(item, access, "ask", source, "ota", instead=mesh_line("dm", "show", source))
 
 
-def ota_not_recorded(node: str, build: str, access: Access) -> Todo:
-    """Say that a node stated a build with LoRaOTA that the database does not have.
+def answer_not_recorded(node: str, stated: Sequence[tuple[str, str]]) -> Todo:
+    """Say that a node answered something else about its firmware than the database has.
 
     Args:
         node: Its hex digits.
-        build: The build it stated.
-        access: Whether it may be asked for ``ver``.
+        stated: The columns that differ, each with what it answered.
     """
+    said = named([f"{column} {value}" for column, value in stated])
     text = (
-        f"{node} answered that it runs {build}, which takes updates over LoRa, but the database "
-        "has no build for it."
+        f"{node} answered {said}, and the database has something else. Write the answer there, "
+        "without the radio; --dry-run shows it first:"
     )
-    if not access.gateways:
-        why = ", ".join(code.replace("_", " ") for code in access.blocked_by)
-        text += (
-            f" mesh would refuse to ask it again ({why}). Put its answer to !ver from the phone "
-            "app in a file, and record that:"
-        )
-        command = mesh_line("dm", "import", node, "ver", Slot("<FILE>"), "--record")
-        return Todo(Kind.FIRMWARE, text, command, node, blocked_by=access.blocked_by)
-    text += " Ask again and record it; add --host ADDRESS if the gateway is not on USB:"
-    item = Todo(Kind.FIRMWARE, text, "", node)
-    return _asks(item, access, "ask", node, "ver", instead="", transmit=True)
+    return Todo(Kind.FIRMWARE, text, mesh_line("dm", "record", node), node)
 
 
 # Fleets and admin keys

@@ -26,10 +26,10 @@ from meshprovision.cli.db_discard import discard_extra_content_option
 from meshprovision.cli.dm import _CommandType, _json_option, _require_record_use, _yes_option
 from meshprovision.cli.dm_inputs import Asking, command_inputs
 from meshprovision.cli.dm_next import Asked, next_after_dry_run
+from meshprovision.cli.dm_record import RecordMode, record_mode, record_option
 from meshprovision.cli.dm_seed_confirm import confirm_install, confirm_seed
 from meshprovision.cli.dm_transmit import (
     AskRequest,
-    RecordOptions,
     not_sent_json,
     transmit_command,
 )
@@ -39,7 +39,7 @@ from meshprovision.cli.transport import TransportOptions, transport_options
 from meshprovision.db.locking import is_lock_available
 from meshprovision.dm.ask import Peer
 from meshprovision.dm.parse import DmCommand
-from meshprovision.errors import ExitCode, NonInteractiveError, SettingsError
+from meshprovision.errors import ExitCode, SettingsError
 from meshprovision.provisioning.connection import Transport
 from meshprovision.remote.dm_plan import plan_dm
 from meshprovision.remote.dm_render import dm_plan_to_json, render_dm_text
@@ -117,31 +117,12 @@ def require_mode(*, dry_run: bool, transmit: bool, command: str = "ask") -> None
         )
 
 
-def _require_recordable(ctx: CliContext, *, transmit: bool, yes: bool) -> None:
-    """Refuse a ``--record`` that could not finish, before any airtime is spent on it.
-
-    Raises:
-        click.UsageError: Without ``--transmit``: there is no reply to record then.
-        NonInteractiveError: If nobody could answer its question.
-    """
-    if not transmit:
-        raise click.UsageError("--record needs --transmit: without it there is no reply.")
-    if (ctx.non_interactive or ctx.stderr_closed) and not yes:
-        raise NonInteractiveError(
-            "--record asks before it writes to the database, and nobody can answer here. "
-            "Nothing was sent.",
-            prompt="Record this?",
-            hint="Pass --yes to record without asking.",
-        )
-
-
 @click.command(
     name="ask",
     cls=MeshCommand,
     epilog=examples(
         "mesh dm ask deadbe01 ver --gateway deadbe0a --dry-run",
-        "mesh dm ask deadbe01 ver --gateway deadbe0a --host 192.0.2.10 \\",
-        "    --transmit --record",
+        "mesh dm ask deadbe01 ver --gateway deadbe0a --host 192.0.2.10 --transmit",
         "mesh dm ask deadbe01 ota --gateway deadbe0a --host 192.0.2.10 --transmit",
     ),
     context_settings=CONTEXT_SETTINGS,
@@ -153,15 +134,7 @@ def _require_recordable(ctx: CliContext, *, transmit: bool, yes: bool) -> None:
 @gateway_option
 @dry_run_option
 @transmit_option
-@click.option(
-    "--record",
-    is_flag=True,
-    default=False,
-    help=(
-        "With --transmit, for ver: also write the firmware version, build and bootloader "
-        "version that the reply states to NODE's row in the database, after asking."
-    ),
-)
+@record_option
 @_yes_option
 @discard_extra_content_option
 @_json_option
@@ -176,7 +149,7 @@ def dm_ask(
     gateway: NodeId,
     dry_run: bool,
     transmit: bool,
-    record: bool,
+    record: bool | None,
     yes: bool,
     discard_extra_content: bool,
     json_output: bool,
@@ -201,8 +174,8 @@ def dm_ask(
     you share with others: it connects to the gateway, normally with --host,
     checks it, sends the command once, and stores and prints the reply.
     Connecting over TCP may disconnect another program, such as the phone
-    app, from the gateway. With --record, what a ver reply states about the
-    firmware is then written to NODE's row, after asking.
+    app, from the gateway. What a ver reply states about the firmware then
+    updates NODE's database row, unless --no-record is given.
 
     Exit code 5 when a rule refuses the command, or no reply came.
 
@@ -214,8 +187,9 @@ def dm_ask(
         gateway: The node whose radio sends it, from ``--gateway``.
         dry_run: Estimate only, from ``--dry-run``.
         transmit: Send it, from ``--transmit``.
-        record: Write what the reply states to the database, from ``--record``.
-        yes: Whether to assume yes to the confirmation, from ``-y``/``--yes``.
+        record: Whether to write what the reply states to the database, from
+            ``--record``/``--no-record``; ``None`` to go by the setting.
+        yes: Ignored, from ``-y``/``--yes``.
         discard_extra_content: Whether to save over content mesh does not
             keep, from ``--discard-extra-content``.
         json_output: Whether to emit JSON, from ``--json``.
@@ -229,12 +203,8 @@ def dm_ask(
 
     Raises:
         click.UsageError: If ``--record`` is given without ``--transmit`` or
-            for another command than ver, or an option of it without it.
-        NonInteractiveError: With ``--record``, if nobody could answer its
-            question (exit code 5), before anything is read.
-        DbIntegrityError: With ``--record``, if saving the database would
-            delete content mesh does not keep (exit code 4); nothing is sent.
-        click.Abort: If the operator declines to record; the reply is kept.
+            for another command than ver, or ``--discard-extra-content``
+            when nothing is recorded.
         SettingsError: Without exactly one of ``--dry-run`` and ``--transmit``,
             or with ``--transmit`` on a system without file locks (exit code 2),
             before anything is read.
@@ -248,9 +218,11 @@ def dm_ask(
     """
     asked = DmCommand(command)
     require_mode(dry_run=dry_run, transmit=transmit)
-    _require_record_use(asked, record=record, needs_record=yes or discard_extra_content)
-    if record:
-        _require_recordable(ctx, transmit=transmit, yes=yes)
+    del yes
+    _require_record_use(asked, record)
+    if record and not transmit:
+        raise click.UsageError("--record needs --transmit: without it there is no reply.")
+    mode = record_mode(ctx, record, discard_extra_content=discard_extra_content)
     run_command(
         ctx,
         asked,
@@ -267,7 +239,7 @@ def dm_ask(
             ble_scan_timeout=ble_scan_timeout,
         ),
         json_output=json_output,
-        record=RecordOptions(yes, discard_extra_content) if record else None,
+        record=mode,
     )
 
 
@@ -280,7 +252,7 @@ def run_command(
     transmit: bool,
     options: TransportOptions,
     json_output: bool,
-    record: RecordOptions | None = None,
+    record: RecordMode | None = None,
     seed_target: NodeId | None = None,
 ) -> None:
     """Plan a command and print the plan, or send it when nothing refuses it.
@@ -297,7 +269,8 @@ def run_command(
         transmit: Send it, instead of printing the plan only.
         options: How to reach the gateway.
         json_output: Whether to emit JSON.
-        record: Also write what the reply states to the database; ``None`` not to.
+        record: How to write what the reply states to the database; ``None`` for a command
+            whose reply states nothing for it.
         seed_target: For ``seed``, the node that is to receive the image.
 
     Raises:
@@ -305,8 +278,6 @@ def run_command(
     """
     lora = ctx.load_template().lora
     with ctx.open_database() as db:
-        if record is not None and not record.discard_extra_content:
-            db.db.refuse_if_save_would_delete_content()
         target_record = db.nodes.find(node_id)
         gateway_record = db.nodes.find(gateway)
         receiver = None if seed_target is None else db.nodes.find(seed_target)

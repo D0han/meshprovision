@@ -94,7 +94,7 @@ def record_hint(node: str) -> str:
         The end of a sentence.
     """
     return (
-        f"record it first with `mesh dm import {node.removeprefix('!')} ver FILE --record`, from "
+        f"record it first with `mesh dm import {node.removeprefix('!')} ver FILE`, from "
         "an answer you got in the phone app, or with `mesh adopt`"
     )
 

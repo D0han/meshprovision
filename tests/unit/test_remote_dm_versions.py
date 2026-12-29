@@ -123,7 +123,7 @@ def test_what_is_missing_is_named_with_the_command_to_learn_it() -> None:
     assert f"what {TARGET} runs is not known" in runs
     for message in (runs, short):
         assert "mesh dm ask" not in message  # refused without a fork version on record
-        assert "`mesh dm import deadbe02 ver FILE --record`" in message
+        assert "`mesh dm import deadbe02 ver FILE`" in message
         assert "`mesh adopt`" in message
     assert "as its answer to !ota, 1 min ago, says failed" in holds
     assert holds.endswith(

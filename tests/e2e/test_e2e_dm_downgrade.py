@@ -197,7 +197,7 @@ def test_an_unknown_version_names_the_command_that_records_it(
     assert result.exit_code == ExitCode.OK
     assert (
         "  image_age_unknown: mesh cannot tell whether this is a downgrade: what !deadbe02 runs is "
-        "not known; record it first with `mesh dm import deadbe02 ver FILE --record`, from an "
+        "not known; record it first with `mesh dm import deadbe02 ver FILE`, from an "
         "answer you got in the phone app, or with `mesh adopt`."
     ) in result.stdout
 
@@ -290,7 +290,7 @@ def test_the_way_named_to_record_a_version_works(
     seed_nodes(firmware_version="", management=management)
     file = tmp_path / "reply.txt"
     file.write_text(_ver(_C), encoding="utf-8")
-    words = ["dm", "import", "deadbe02", "ver", str(file), "--record", "--yes"]
+    words = ["dm", "import", "deadbe02", "ver", str(file)]
 
     result = invoke(runner, words, env)
 

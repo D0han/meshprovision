@@ -51,6 +51,7 @@ CLI_COMMAND_MODULES: Final[frozenset[str]] = frozenset(
         "dm_install",
         "dm_listen",
         "dm_progress",
+        "dm_record",
         "dm_seed",
         "fleet",
         "fleet_firmware",
@@ -247,6 +248,7 @@ FORBIDDEN_IMPORTS: Final[tuple[tuple[str, tuple[str, ...]], ...]] = (
         for name in ("directs", "progress")
     ),
     ("cli/dm_progress.py", _REMOTE_CLI_FORBIDDEN),
+    ("cli/dm_record.py", (*_WAYS_OUT, "meshprovision.provisioning", "meshprovision.cli.dm")),
     ("cli/dm_inputs.py", (*_CLI_COMMANDS, *_REMOTE_CLI_FORBIDDEN)),
     ("cli/todo.py", _REMOTE_CLI_FORBIDDEN),
     ("cli/todo_facts.py", (*_CLI_COMMANDS, *_TODO_FACTS_FORBIDDEN)),
@@ -382,6 +384,15 @@ STDLIB_PLUS: Final[tuple[tuple[str, tuple[str, ...]], ...]] = (
     ("dm/answers.py", ("meshprovision.dm.parse", "meshprovision.dm.seed_lines")),
     ("dm/listen.py", ("meshprovision.nodeid",)),
     ("dm/versions.py", ("meshprovision.firmware",)),
+    (
+        "dm/autorecord.py",
+        (
+            "meshprovision.dm.parse",
+            "meshprovision.dm.store",
+            "meshprovision.dm.versions",
+            "datetime",
+        ),
+    ),
     (
         "dm/known_versions.py",
         (

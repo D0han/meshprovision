@@ -169,7 +169,8 @@ def ask(
         fingerprint = db_fingerprint(database)
         argv = [*before, "dm", "ask", "deadbe01", command, "--gateway", "deadbe0a"]
         argv += ["--host", "192.0.2.1", "--transmit", *options]
-        result = invoke(runner, argv, env)
+        # test_e2e_dm_ask_record.py has what a reply changes in the database.
+        result = invoke(runner, argv, {**env, "MESHPROVISION_NO_AUTO_RECORD": "1"})
         assert db_fingerprint(database) == fingerprint
         for key in (_GATEWAY_KEY, _TARGET_KEY, _OTHER_KEY):
             for shown in (base64.b64encode(key).decode(), key.hex(), "\\004\\005\\006\\007"):

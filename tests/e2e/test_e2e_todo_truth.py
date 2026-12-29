@@ -139,11 +139,11 @@ def test_a_row_written_after_the_answer_counts_more(
 def test_two_nodes_with_one_version_on_record_are_not_told_to_send(
     page: Show, fleet: Fleet, answer: Answer
 ) -> None:
-    """One said that it runs a newer version, but mesh goes by the rows and would refuse."""
+    """One said that it runs a newer version, but its row does not have that yet."""
     fleet(second={"firmware_version": _NEW})
     answer("deadbe01", 1, *_VER_NEWEST, command=DmCommand.VER)
 
-    assert page().items == []
+    assert page().commands == ["mesh dm record deadbe01"]
 
 
 @pytest.mark.parametrize("failed_before", [False, True])

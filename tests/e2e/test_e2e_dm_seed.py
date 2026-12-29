@@ -822,7 +822,8 @@ def test_a_pasted_result_ends_the_noted_transfer(
 
     assert "read as seed-result/1" in result.stderr
     assert next_commands(result.stderr) == [
-        "mesh dm ask deadbe02 ota --gateway <GATEWAY> --dry-run"
+        "mesh dm ask deadbe02 ota --gateway <GATEWAY> --dry-run",
+        "mesh dm ask deadbe02 ver --gateway <GATEWAY> --dry-run",
     ]
     [note] = _seeds(env) or ()
     assert (note.state, note.received) == ("verified", True)
@@ -872,10 +873,7 @@ def test_a_node_that_declines_leaves_no_note_and_is_no_success(
     assert "did not start it" in _flat(said)
     assert "answered OK" not in _flat(said)
     first = next_commands(said.stderr)[0]
-    record = " --record" if ask == "ver" else ""
-    assert first == (
-        f"mesh dm ask deadbe01 {ask} --gateway deadbe0a --host 192.0.2.1 --transmit{record}"
-    )
+    assert first == (f"mesh dm ask deadbe01 {ask} --gateway deadbe0a --host 192.0.2.1 --transmit")
     assert _document(document)["result"] == result
     assert f"`mesh dm ask deadbe01 {ask} " in _flat(document)
     assert _seeds(env) == ()

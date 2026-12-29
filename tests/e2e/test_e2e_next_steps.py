@@ -109,16 +109,16 @@ def test_a_ver_answer_that_differs_leads_to_record_and_one_that_was_recorded_doe
     run: Callable[..., Result],  # noqa: F811
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    env["MESHPROVISION_NO_AUTO_RECORD"] = "1"
     first = _ask(run, _daemon(*(_reply(part) for part in _VER)), "ver")
 
-    record = f"mesh dm ask deadbe01 ver {_VIA} --transmit --record"
     ota = f"mesh dm ask deadbe01 ota {_VIA} --transmit"
-    assert next_commands(first.stderr) == [record, ota]
+    assert next_commands(first.stderr) == ["mesh dm record deadbe01", ota]
 
     # As if the 60 s between two commands were over.
     (Path(env["MESHPROVISION_CACHE_DIR"]) / JOURNAL_FILENAME).unlink()
     _daemon(*(_reply(part) for part in _VER)).install(monkeypatch)
-    argv = [*record.split()[1:], "--yes"]
+    argv = ["dm", "ask", "deadbe01", "ver", *_VIA.split(), "--transmit", "--record"]
     second = invoke(runner, argv, env)
 
     assert second.exit_code == ExitCode.OK, second.stderr
@@ -319,7 +319,7 @@ def test_a_receiving_gateway_is_not_asked_through_itself(
     ]
 
 
-def test_a_node_without_a_recorded_build_is_not_asked_for_ota(
+def test_a_build_that_was_just_recorded_leads_to_ota_and_an_unrecorded_one_does_not(
     runner: CliRunner,
     env: dict[str, str],
     seed_db: Callable[..., Path],
@@ -329,9 +329,13 @@ def test_a_node_without_a_recorded_build_is_not_asked_for_ota(
     _daemon(*(_reply(part) for part in _VER)).install(monkeypatch)
     argv = ["dm", "ask", "deadbe01", "ver", *_VIA.split(), "--transmit"]
 
-    result = invoke(runner, argv, env)
+    left_out = invoke(runner, [*argv, "--no-record"], env)
+    (Path(env["MESHPROVISION_CACHE_DIR"]) / JOURNAL_FILENAME).unlink()
+    _daemon(*(_reply(part) for part in _VER)).install(monkeypatch)
+    recorded = invoke(runner, argv, env)
 
-    assert next_commands(result.stderr) == [f"mesh {' '.join(argv)} --record"]
+    assert next_commands(left_out.stderr) == ["mesh dm record deadbe01"]
+    assert next_commands(recorded.stderr) == [f"mesh dm ask deadbe01 ota {_VIA} --transmit"]
 
 
 def test_an_imported_ota_answer_does_not_lead_to_record(

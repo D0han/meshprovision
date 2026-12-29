@@ -280,7 +280,7 @@ def test_init_leaves_its_list_out_with_json_and_when_told_to(
     assert "Next steps:" not in _init("quiet", "--no-hints").stderr
 
 
-def test_an_imported_ver_answer_leads_to_record_once(
+def test_an_imported_ver_answer_leads_to_record_only_when_that_was_turned_off(
     runner: CliRunner, env: dict[str, str], seed_db: Callable[..., Path], tmp_path: Path
 ) -> None:
     seed_db(nodes=[_node()])
@@ -288,12 +288,10 @@ def test_an_imported_ver_answer_leads_to_record_once(
     pasted.write_text("\n\n".join(_VER), encoding="utf-8")
     argv = ["dm", "import", "deadbe01", "ver", str(pasted)]
 
-    first = invoke(runner, argv, env)
-    piped = invoke(runner, [*argv[:-1], "-"], env, input="\n\n".join(_VER))
-    recorded = invoke(runner, [*argv, "--record", "--yes"], env)
+    left_out = invoke(runner, [*argv, "--no-record"], env)
+    recorded = invoke(runner, argv, env)
 
-    assert next_commands(first.stderr) == [f"mesh dm import deadbe01 ver {pasted} --record"]
-    assert next_block(piped.stderr) == ""
+    assert next_commands(left_out.stderr) == ["mesh dm record deadbe01"]
     assert next_block(recorded.stderr) == ""
 
 

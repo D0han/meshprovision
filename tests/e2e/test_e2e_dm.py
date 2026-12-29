@@ -13,7 +13,7 @@ from typing import TYPE_CHECKING, Any
 
 import pytest
 
-from meshprovision.db import locking, ods
+from meshprovision.db import ods
 from meshprovision.db.nodes import NodeRecord
 from meshprovision.dm.store import MAX_REPLY_SIZE
 from meshprovision.errors import ExitCode
@@ -95,7 +95,7 @@ def test_import_from_a_file_then_show(
     path = tmp_path / "reply.txt"
     path.write_text(_reply("ver-1"), encoding="utf-8")
 
-    imported = mesh("import", "deadbe01", "ver", str(path), "--json")
+    imported = mesh("import", "deadbe01", "ver", str(path), "--json", "--no-record")
     shown = mesh("show", "!deadbe01", "--json")
 
     assert imported.exit_code == ExitCode.OK, imported.stderr
@@ -106,6 +106,7 @@ def test_import_from_a_file_then_show(
         "discarded_extra_content",
         "id",
         "node_id",
+        "not_recorded",
         "parsed",
         "recorded",
     ]
@@ -246,7 +247,7 @@ def test_a_cache_directory_others_can_write_is_refused(
     assert mesh("show", "deadbe01").exit_code == ExitCode.CONFIG
 
 
-# --- import --record --------------------------------------------------------------
+# --- import, and what it records --------------------------------------------------------------
 
 
 def test_record_writes_the_three_facts_and_nothing_else(
@@ -282,18 +283,25 @@ def test_what_a_reply_does_not_say_is_not_erased(
     assert _row(env).bootloader_version == "2.6.1"
 
 
-def test_the_lora_ota_that_follows_from_the_build_is_shown_with_the_changes(
+def test_every_change_is_one_line_and_a_step_back_is_flagged(
     mesh: Callable[..., Result], database: Path, env: dict[str, str]
 ) -> None:
-    argv = ("import", "deadbe01", "ver", "-", "--record", "--yes")
+    argv = ("import", "deadbe01", "ver", "-")
 
     first = mesh(*argv, stdin=_reply("ver-1"))
-    second = mesh(*argv, stdin=_reply("ver-1").replace("@b91ac37 seeed", "@b91ac37 other"))
+    second = mesh(*argv, stdin=_reply("ver-1").replace(_VERSION, "2.8.3.2611010000"))
 
-    assert "  lora_ota: (empty) -> node (follows from build_env)" in first.stderr.splitlines()
-    assert "build_env: " in second.stderr
-    assert "lora_ota" not in second.stderr  # still "node"
-    assert _row(env).to_row()["lora_ota"] == "node"
+    assert [line for line in first.stderr.splitlines() if line.startswith("recorded")] == [
+        f"recorded: Example Hill (only observed) firmware 2.8.3.2611010000 -> {_VERSION}",
+        f"recorded: Example Hill (only observed) build (empty) -> {_BUILD}",
+        "recorded: Example Hill (only observed) bootloader 2.6.1 -> 2.6.3",
+        "recorded: Example Hill (only observed) LoRaOTA (empty) -> node (follows from the build)",
+    ]
+    assert [line for line in second.stderr.splitlines() if line.startswith("recorded")] == [
+        f"recorded: Example Hill (only observed) firmware {_VERSION} -> 2.8.3.2611010000 "
+        "(older than before)"
+    ]
+    assert _row(env).firmware_version == "2.8.3.2611010000"
 
 
 def test_recording_what_is_already_there_writes_nothing(
@@ -311,20 +319,6 @@ def test_recording_what_is_already_there_writes_nothing(
     assert db_fingerprint(database) == before
 
 
-def test_without_yes_nothing_is_recorded_but_the_reply_is_stored(
-    mesh: Callable[..., Result], env: dict[str, str], database: Path
-) -> None:
-    before = db_fingerprint(database)
-
-    result = mesh("import", "deadbe01", "ver", "-", "--record", stdin=_reply("ver-1"))
-
-    assert result.exit_code == ExitCode.PROVISIONING
-    assert "2.8.3.2611010000 -> 2.8.4.2612262108" in result.stderr
-    assert "build_env: (empty) -> " in result.stderr
-    assert db_fingerprint(database) == before
-    assert len(list(_replies_dir(env).iterdir())) == 1
-
-
 def test_the_old_value_shown_before_recording_is_escaped(
     mesh: Callable[..., Result], seed_db: Callable[..., Path]
 ) -> None:
@@ -339,21 +333,6 @@ def test_the_old_value_shown_before_recording_is_escaped(
     assert not any(line.startswith("warning: forged") for line in result.stderr.splitlines())
 
 
-def test_a_declined_record_changes_nothing(
-    runner: CliRunner, env: dict[str, str], database: Path, tmp_path: Path
-) -> None:
-    before = db_fingerprint(database)
-    path = tmp_path / "reply.txt"
-    path.write_text(_reply("ver-1"), encoding="utf-8")
-
-    argv = ["--interactive", "dm", "import", "deadbe01", "ver", str(path), "--record"]
-    result = invoke(runner, argv, env, input="n\n")
-
-    assert result.exit_code == ExitCode.INTERRUPTED
-    assert "Record this on !deadbe01?" in result.stderr
-    assert db_fingerprint(database) == before
-
-
 def test_record_of_a_reply_that_is_not_recognised_records_nothing(
     mesh: Callable[..., Result], database: Path
 ) -> None:
@@ -365,29 +344,44 @@ def test_record_of_a_reply_that_is_not_recognised_records_nothing(
 
     assert result.exit_code == ExitCode.OK
     assert _document(result)["recorded"] is None
-    assert "Nothing recorded" in result.stderr
+    assert "not recorded (this is no ver reply in a format mesh knows)" in result.stderr
     assert db_fingerprint(database) == before
 
 
 @pytest.mark.parametrize(
-    ("node", "code"), [("cafe0001", ExitCode.DATASOURCE), ("deadbe02", ExitCode.PROVISIONING)]
+    ("node", "why", "code"),
+    [
+        ("cafe0001", "!cafe0001 is not in the database", "not_in_database"),
+        ("deadbe02", "!deadbe02 is archived", "archived"),
+    ],
 )
-def test_record_needs_an_active_row(
-    mesh: Callable[..., Result], database: Path, node: str, code: ExitCode
+def test_a_reply_without_an_active_row_is_stored_and_changes_nothing(
+    mesh: Callable[..., Result], database: Path, node: str, why: str, code: str
 ) -> None:
     before = db_fingerprint(database)
 
-    result = mesh("import", node, "ver", "-", "--record", "--yes", "--json", stdin=_reply("ver-1"))
+    result = mesh("import", node, "ver", "-", "--json", stdin=_reply("ver-1"))
 
-    assert result.exit_code == code
-    assert result.stdout == ""
-    assert "Stored as" in result.stderr
+    assert result.exit_code == ExitCode.OK, result.stderr
+    assert (_document(result)["recorded"], _document(result)["not_recorded"]) == (None, code)
+    assert f"not recorded ({why})" in result.stderr
     assert db_fingerprint(database) == before
 
 
+def test_without_a_database_a_reply_is_stored(
+    mesh: Callable[..., Result], env: dict[str, str]
+) -> None:
+    Path(env["MESHPROVISION_DB_PATH"]).unlink(missing_ok=True)
+
+    result = mesh("import", "deadbe01", "ver", "-", stdin=_reply("ver-1"))
+
+    assert result.exit_code == ExitCode.OK, result.stderr
+    assert "not recorded (there is no database)" in result.stderr
+    assert not Path(env["MESHPROVISION_DB_PATH"]).exists()
+
+
 @pytest.mark.parametrize(
-    "argv",
-    [("ota", "-", "--record"), ("ver", "-", "--yes"), ("ver", "-", "--discard-extra-content")],
+    "argv", [("ota", "-", "--record"), ("ver", "-", "--no-record", "--discard-extra-content")]
 )
 def test_options_that_do_not_apply_are_refused_before_anything(
     mesh: Callable[..., Result], env: dict[str, str], argv: tuple[str, ...]
@@ -411,44 +405,58 @@ def test_the_lock_is_taken_only_after_the_input_was_read(
             order.append("read")
         return real_open(self, *args, **kwargs)
 
-    def _lock(self: ods.OdsDatabase) -> None:
+    def _lock(self: ods.OdsDatabase, *, timeout: float | None = None) -> None:
         order.append("lock")
-        real_lock(self)
+        real_lock(self, timeout=timeout)
 
     monkeypatch.setattr(Path, "open", _open)
     monkeypatch.setattr(ods.OdsDatabase, "lock", _lock)
 
-    assert mesh("import", "deadbe01", "ver", str(path), "--record", "-y").exit_code == 0
+    assert mesh("import", "deadbe01", "ver", str(path)).exit_code == 0
     assert order == ["read", "lock"]
+    assert mesh("import", "deadbe01", "ver", str(path)).exit_code == 0
+    assert order == ["read", "lock", "read"]  # nothing changes, so nothing is locked
 
 
-def test_record_waits_for_another_writer(
-    mesh: Callable[..., Result],
-    env: dict[str, str],
-    database: Path,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    monkeypatch.setenv("MESHPROVISION_LOCK_TIMEOUT", "0")
-    env["MESHPROVISION_LOCK_TIMEOUT"] = "0"
-    with locking.exclusive_lock(database):
-        result = mesh("import", "deadbe01", "ver", "-", "--record", "-y", stdin=_reply("ver-1"))
-
-    assert result.exit_code == ExitCode.DB
-    assert _row(env).firmware_version == "2.8.3.2611010000"
-
-
-def test_record_discards_extra_content_only_with_the_flag(
+def test_extra_content_is_discarded_only_with_the_flag(
     mesh: Callable[..., Result], database: Path
 ) -> None:
     add_ods_sheet(database, "Inventory", [["antenna"]])
-    argv = ("import", "deadbe01", "ver", "-", "--record", "--yes", "--json")
+    argv = ("import", "deadbe01", "ver", "-", "--json")
 
-    refused = mesh(*argv, stdin=_reply("ver-1"))
+    kept = mesh(*argv, stdin=_reply("ver-1"))
     accepted = mesh(*argv, "--discard-extra-content", stdin=_reply("ver-1"))
 
-    assert refused.exit_code == ExitCode.DB
+    assert (kept.exit_code, _document(kept)["not_recorded"]) == (ExitCode.OK, "database_error")
     assert accepted.exit_code == ExitCode.OK, accepted.stderr
     assert Path(_document(accepted)["discarded_extra_content"]["backup"]).is_file()
+
+
+def test_a_reply_read_in_part_is_left_to_the_operator(
+    mesh: Callable[..., Result], env: dict[str, str], database: Path
+) -> None:
+    before = _row(env)
+
+    imported = mesh("import", "deadbe01", "ver", "-", stdin="!ver\n" + _reply("ver-1"))
+
+    assert _row(env) == before
+    assert (
+        "not recorded (mesh cannot read all of the reply); run `mesh dm record deadbe01`"
+        in imported.stderr
+    )
+    assert mesh("record", "deadbe01").exit_code == ExitCode.OK
+    assert _row(env).firmware_version == _VERSION
+
+
+def test_an_ota_reply_of_a_node_without_a_build_is_only_a_remark(
+    mesh: Callable[..., Result], database: Path
+) -> None:
+    before = db_fingerprint(database)
+
+    result = mesh("import", "deadbe01", "ota", "-", stdin="OTA none")
+
+    assert "note: Example Hill has LoRaOTA, as this reply shows, but no build" in result.stderr
+    assert db_fingerprint(database) == before
 
 
 # --- show -------------------------------------------------------------------------

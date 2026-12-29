@@ -217,19 +217,19 @@ def test_an_unknown_version_says_how_to_record_it_and_an_upstream_one_does_not()
     upstream = _message(_plan(destination=_dest(firmware="2.8.4.9634bd4")), "not_a_fork_build")
 
     assert "none recorded" in unknown
-    assert "`mesh dm import deadbe01 ver FILE --record`" in unknown
+    assert "`mesh dm import deadbe01 ver FILE`" in unknown
     assert "`mesh adopt`" in unknown
     assert "2.8.4.9634bd4" in upstream
-    assert "--record" not in upstream
+    assert "dm import" not in upstream
 
 
 def test_an_unknown_build_says_how_to_record_it_and_a_known_one_does_not() -> None:
     unknown = _message(_plan(command=DmCommand.OTA, build_env=""), "no_lora_ota")
     known = _message(_plan(command=DmCommand.OTA, build_env="rak4631"), "no_lora_ota")
 
-    assert "--record" in unknown
+    assert "dm import" in unknown
     assert "rak4631" in known
-    assert "--record" not in known
+    assert "dm import" not in known
 
 
 @pytest.mark.parametrize("command", [DmCommand.VER, DmCommand.HELP, DmCommand.DIRECTS])

@@ -73,15 +73,13 @@ class Route:
     gateway: str = GATEWAY
     reach: tuple[str, ...] = ()
 
-    def sends(self, *words: str, record: bool = False) -> str:
+    def sends(self, *words: str) -> str:
         """Return a ``mesh dm`` command line that sends a command.
 
         Args:
             *words: The subcommand and its arguments.
-            record: Whether to write what the answer states to the database.
         """
-        flags = ("--transmit", "--record") if record else ("--transmit",)
-        return mesh_line("dm", *words, "--gateway", self.gateway, *self.reach, *flags)
+        return mesh_line("dm", *words, "--gateway", self.gateway, *self.reach, "--transmit")
 
     def plans(self, *words: str) -> str:
         """Return a ``mesh dm`` command line that only says whether a command is allowed.
@@ -122,8 +120,8 @@ def after_inspect(nodes: Sequence[str]) -> tuple[Hint, ...]:
     return (
         Hint(DFU_REPORT),
         Hint(
-            f"Then confirm what that node runs, and record it:{known}",
-            route.sends("ask", NODE, "ver", record=True),
+            f"Then confirm what that node runs; its answer updates the database:{known}",
+            route.sends("ask", NODE, "ver"),
         ),
         Hint(
             "Then see whether it may send the image to a direct neighbour with the same build:",
@@ -133,14 +131,13 @@ def after_inspect(nodes: Sequence[str]) -> tuple[Hint, ...]:
 
 
 def after_dm_dry_run(
-    command: str, *, types_name_of: str, is_ver: bool, has_reach: bool, warning: str = ""
+    command: str, *, types_name_of: str, has_reach: bool, warning: str = ""
 ) -> tuple[Hint, ...]:
     """Return what follows an allowed dry run of a command.
 
     Args:
         command: The same command line with ``--transmit`` for ``--dry-run``.
         types_name_of: The node whose short name has to be typed first, ``""`` for none.
-        is_ver: Whether it asks for ``ver``.
         has_reach: Whether an option says how to reach the gateway.
         warning: What the plan warned of, a sentence, to be read before the command.
     """
@@ -150,11 +147,10 @@ def after_dm_dry_run(
         else "It is sent at once, without a question"
     )
     usb = "" if has_reach else "; add --host ADDRESS if the gateway is not on USB"
-    record = "; add --record to update the database from the answer" if is_ver else ""
     send = "Send it over the radio."
     if warning:
         send = f"{warning[0].upper()}{warning[1:]} If you want that, send it over the radio."
-    return (Hint(f"{send} {asks}{usb}{record}:", command),)
+    return (Hint(f"{send} {asks}{usb}:", command),)
 
 
 def after_ver(
@@ -180,9 +176,9 @@ def after_ver(
     """
     differs = [name for name, value in stated.items() if recorded.get(name, "") != value]
     record = Hint(
-        f"The database has another {named(differs)} for {node}. {when} ask again and record "
-        "the answer:",
-        route.sends("ask", node, "ver", record=True),
+        f"The database has another {named(differs)} for {node}. Write what it answered there, "
+        "without the radio:",
+        mesh_line("dm", "record", node),
     )
     why = (
         "says that it holds an image it does not run" if image_waits else "takes updates over LoRa"
@@ -333,8 +329,8 @@ def after_ota(
         hints.append(
             Hint(
                 f"{node} says it runs {installed}; the database has "
-                f"{recorded_version or 'no version'}. {when} record it:",
-                route.sends("ask", node, "ver", record=True),
+                f"{recorded_version or 'no version'}. {when} ask it, which updates the database:",
+                route.sends("ask", node, "ver"),
             )
         )
     return tuple(hints[:3])
@@ -411,7 +407,7 @@ def after_seed(
         return (Hint(text, route.sends("ask", node, "ota")),)
     if answer is ActAnswer.NOT_SUPPORTED:
         text = f"{node} has no LoRa updates, or they are not running. {when} ask what it runs:"
-        return (Hint(text, route.sends("ask", node, "ver", record=True)),)
+        return (Hint(text, route.sends("ask", node, "ver")),)
     if answer is ActAnswer.BUSY:
         text = f"{node} sends, receives or installs another image. {when} ask it which:"
         end = Hint("If it sends one you no longer want, end that:", route.sends("seed-stop", node))
@@ -490,7 +486,14 @@ def after_seed_result(
         if receiver_installed:
             return ()
         fields = OtaState({"seed_target": target}, target_is_gateway=target_is_gateway)
-        return (_receiver_hint(route, fields),)
+        return (
+            _receiver_hint(route, fields),
+            Hint(
+                f"A verified image does not run yet. Once it is installed, ask !{target} for ver "
+                "to refresh its recorded version:",
+                (Route() if target_is_gateway else route).plans("ask", target, "ver"),
+            ),
+        )
     ask = Hint(f"Or see whether you may ask {node} for more:", route.plans("ask", node, "ota"))
     if state in _ENDS:
         return (_retry_hint(node, target, route, state), ask)
@@ -521,18 +524,17 @@ def after_install(
         )
         return (Hint(f"{why}. {when} ask what it holds:", route.sends("ask", node, "ota")),)
     if answer is ActAnswer.NOT_SUPPORTED:
-        text = f"{node} cannot install an image by itself. {when} record what it runs:"
-        return (Hint(text, route.sends("ask", node, "ver", record=True)),)
+        text = f"{node} cannot install an image by itself. {when} ask what it runs:"
+        return (Hint(text, route.sends("ask", node, "ver")),)
     if answer is ActAnswer.ALREADY_INSTALLED:
-        text = f"{node} runs that image already: nothing to install. {when} record what it runs:"
-        return (Hint(text, route.sends("ask", node, "ver", record=True)),)
+        text = f"{node} runs that image already: nothing to install. {when} ask what it runs:"
+        return (Hint(text, route.sends("ask", node, "ver")),)
     text = (
-        f"Give {node} about a minute to install and reboot, then see what it runs and record it:"
+        f"Give {node} about a minute to install and reboot, then ask what it runs:"
         if answer is ActAnswer.OK
-        else f"Whether {node} installs the image is not known. In about a minute, see what it "
-        "runs and record it:"
+        else f"Whether {node} installs the image is not known. In about a minute, ask what it runs:"
     )
-    return (Hint(text, route.sends("ask", node, "ver", record=True)),)
+    return (Hint(text, route.sends("ask", node, "ver")),)
 
 
 def after_seed_status(
@@ -601,7 +603,7 @@ def after_progress(
 def after_import(
     node: str,
     *,
-    rerun_with_record: str,
+    is_left_out: bool,
     state: OtaState | None,
     has_pages: bool = False,
     result: tuple[Hint, ...] = (),
@@ -610,20 +612,18 @@ def after_import(
 
     Args:
         node: The node, as typed.
-        rerun_with_record: The same command line with ``--record``, for a ``ver`` answer that
-            was not recorded; else ``""``.
+        is_left_out: Whether it states what the node runs, and recording was turned off.
         state: What an answer to ``!ota`` says, else ``None``.
         has_pages: Whether it is a list of neighbours.
         result: What follows the result of a transfer in it, if there is one.
     """
     if result:
         return result
-    if rerun_with_record:
+    if is_left_out:
         return (
             Hint(
-                f"If {node} has a row in the database, write the firmware it states there "
-                "(this stores the answer once more):",
-                rerun_with_record,
+                f"If {node} has a row in the database, write the firmware it states there:",
+                mesh_line("dm", "record", node),
             ),
         )
     if state is not None:
@@ -774,7 +774,7 @@ def after_firmware(rows: Sequence[FirmwareRow], *, seed_active: bool) -> tuple[H
                 f"No build is recorded for {named([row.node for row in unknown])}, so whether it "
                 "takes updates over LoRa is unknown. Record it from an answer to !ver that you "
                 "got in the phone app:",
-                mesh_line("dm", "import", unknown[0].node, "ver", Slot("<FILE>"), "--record"),
+                mesh_line("dm", "import", unknown[0].node, "ver", Slot("<FILE>")),
             )
         )
     return tuple(hints)

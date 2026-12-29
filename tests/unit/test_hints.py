@@ -156,14 +156,14 @@ _CASES: dict[str, tuple[Callable[[], tuple[Hint, ...]], list[str]]] = {
         lambda: hints_dm.after_inspect(["deadbe01"]),
         [
             "",
-            "mesh dm ask <NODE> ver --gateway <GATEWAY> --transmit --record",
+            "mesh dm ask <NODE> ver --gateway <GATEWAY> --transmit",
             "mesh dm seed <NODE> <TARGET> --gateway <GATEWAY> --dry-run",
         ],
     ),
     "ver, all known": (_ver, [f"mesh dm ask deadbe01 ota {_VIA}"]),
     "ver, another version": (
         lambda: _ver(recorded={**_FACTS, "firmware_version": _OLD}, lora_ota=False),
-        [f"mesh dm ask deadbe01 ver {_VIA} --record"],
+        ["mesh dm record deadbe01"],
     ),
     "ver, no LoRaOTA": (lambda: _ver(lora_ota=False), []),
     "ota, ready": (
@@ -209,7 +209,7 @@ _CASES: dict[str, tuple[Callable[[], tuple[Hint, ...]], list[str]]] = {
     ),
     "ota, installed, not recorded": (
         lambda: hints_dm.after_ota("deadbe01", _ROUTE, OtaState(_ota("installed")), _OLD),
-        [f"mesh dm ask deadbe01 ver {_VIA} --record"],
+        [f"mesh dm ask deadbe01 ver {_VIA}"],
     ),
     "directs": (lambda: hints_dm.after_directs("deadbe01"), ["mesh dm show deadbe01"]),
     "seed": (
@@ -260,11 +260,14 @@ _CASES: dict[str, tuple[Callable[[], tuple[Hint, ...]], list[str]]] = {
     ),
     "result, verified": (
         lambda: _ended(SeedState.VERIFIED),
-        ["mesh dm ask deadbe02 ota --gateway deadbe0a --dry-run"],
+        [
+            "mesh dm ask deadbe02 ota --gateway deadbe0a --dry-run",
+            "mesh dm ask deadbe02 ver --gateway deadbe0a --dry-run",
+        ],
     ),
     "result, verified on the gateway": (
         lambda: _ended(SeedState.VERIFIED, target_is_gateway=True),
-        [f"mesh dm ask deadbe02 ota {_DRY}"],
+        [f"mesh dm ask deadbe02 ota {_DRY}", f"mesh dm ask deadbe02 ver {_DRY}"],
     ),
     "result, verified and installed there": (
         lambda: _ended(SeedState.VERIFIED, receiver_installed=True),
@@ -311,7 +314,7 @@ _CASES: dict[str, tuple[Callable[[], tuple[Hint, ...]], list[str]]] = {
     ),
     "install, already there": (
         lambda: hints_dm.after_install("deadbe01", _ROUTE, answer=ActAnswer.ALREADY_INSTALLED),
-        [f"mesh dm ask deadbe01 ver {_VIA} --record"],
+        [f"mesh dm ask deadbe01 ver {_VIA}"],
     ),
     "install, not ready": (
         lambda: hints_dm.after_install("deadbe01", _ROUTE, answer=ActAnswer.NOT_READY),
@@ -340,7 +343,7 @@ _CASES: dict[str, tuple[Callable[[], tuple[Hint, ...]], list[str]]] = {
     ),
     "install": (
         lambda: hints_dm.after_install("deadbe01", _ROUTE, answer=ActAnswer.OK),
-        [f"mesh dm ask deadbe01 ver {_VIA} --record"],
+        [f"mesh dm ask deadbe01 ver {_VIA}"],
     ),
     "seed-status, running": (
         lambda: hints_dm.after_seed_status([("deadbe01", "deadbe02")], []),
@@ -365,7 +368,10 @@ _CASES: dict[str, tuple[Callable[[], tuple[Hint, ...]], list[str]]] = {
     ),
     "progress, over": (
         lambda: hints_dm.after_progress("deadbe01", None, result=_ended(SeedState.VERIFIED)),
-        ["mesh dm ask deadbe02 ota --gateway deadbe0a --dry-run"],
+        [
+            "mesh dm ask deadbe02 ota --gateway deadbe0a --dry-run",
+            "mesh dm ask deadbe02 ver --gateway deadbe0a --dry-run",
+        ],
     ),
     "seed-status, over": (
         lambda: hints_dm.after_seed_status([], ["deadbe02"]),
@@ -397,7 +403,7 @@ _CASES: dict[str, tuple[Callable[[], tuple[Hint, ...]], list[str]]] = {
         ["mesh dm fixture x-1 --out <FILE>"],
     ),
     "imported list": (
-        lambda: hints_dm.after_import("deadbe01", rerun_with_record="", state=None, has_pages=True),
+        lambda: hints_dm.after_import("deadbe01", is_left_out=False, state=None, has_pages=True),
         ["mesh dm show deadbe01"],
     ),
     "listened": (
@@ -434,7 +440,7 @@ _CASES: dict[str, tuple[Callable[[], tuple[Hint, ...]], list[str]]] = {
         lambda: hints_dm.after_firmware(
             [_row("deadbe01", behind=True, build="")], seed_active=False
         ),
-        ["mesh dm import deadbe01 ver <FILE> --record"],
+        ["mesh dm import deadbe01 ver <FILE>"],
     ),
     "firmware, no LoRaOTA": (
         lambda: hints_dm.after_firmware(
@@ -483,15 +489,13 @@ def test_a_word_is_quoted_for_a_shell_and_a_slot_is_not() -> None:
 
 def test_a_dry_run_says_what_the_real_run_asks() -> None:
     def _text(**given: Any) -> str:
-        options = {"types_name_of": "", "is_ver": False, "has_reach": True, **given}
+        options = {"types_name_of": "", "has_reach": True, **given}
         [hint] = hints_dm.after_dm_dry_run("mesh x", **options)
         assert hint.command == "mesh x"
         return hint.text
 
     assert "without a question" in _text()
     assert "type the short name of !deadbe02" in _text(types_name_of="!deadbe02")
-    assert "--record" in _text(is_ver=True)
-    assert "--record" not in _text()
     assert "--host" in _text(has_reach=False)
     assert "--host" not in _text()
     warned = _text(warning="this is a downgrade: X.", types_name_of="!deadbe02")
@@ -579,10 +583,10 @@ def test_without_a_rate_the_hint_claims_none_and_names_an_hour() -> None:
     assert "12 of 277 parts of the image (4 %). Ask again in about 1 h:" in ask.text
 
 
-def test_the_retry_of_record_says_that_it_stores_the_answer_again() -> None:
-    [hint] = hints_dm.after_import("deadbe01", rerun_with_record="mesh x", state=None)
+def test_a_left_out_answer_is_recorded_without_storing_it_again() -> None:
+    [hint] = hints_dm.after_import("deadbe01", is_left_out=True, state=None)
 
-    assert "stores the answer once more" in hint.text
+    assert hint.command == "mesh dm record deadbe01"
 
 
 def test_a_node_that_does_not_count_the_receiver_as_a_neighbour_is_told_as_such() -> None:

@@ -124,7 +124,7 @@ def test_what_to_do_next_is_told_and_success_is_not_claimed(
     said = _flat(install(daemon))
 
     assert "about a minute" in said
-    ask = "mesh dm ask deadbe01 ver --gateway deadbe0a --host 192.0.2.1 --transmit --record"
+    ask = "mesh dm ask deadbe01 ver --gateway deadbe0a --host 192.0.2.1 --transmit"
     assert ask in said
     assert said.count("mesh dm ask deadbe01 ver") == 1
     assert "to install and reboot" in said
@@ -672,7 +672,7 @@ def test_without_the_block_the_sentence_names_what_to_ask(
 
     assert "Next:" not in said
     assert "`mesh dm ask deadbe01 ver --gateway deadbe0a --transmit`" in said
-    assert "--record" in said
+    assert "The database follows its answer." in said
 
 
 @pytest.mark.usefixtures("terminal")

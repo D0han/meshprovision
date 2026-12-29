@@ -1080,6 +1080,8 @@ class CliContext:
         for_write: bool = False,
         discard_extra_content: bool = False,
         refresh_copy: bool = True,
+        lock_timeout: float | None = None,
+        is_quiet: bool = False,
     ) -> DbSession:
         """Open (and load) the configured ODS database.
 
@@ -1123,6 +1125,10 @@ class CliContext:
                 :mod:`meshprovision.cli.db_discard`).
             refresh_copy: Whether a successful load refreshes the known-good
                 safety copy; false for ``mesh next``, which writes no file.
+            lock_timeout: How long to wait for the write lock, in seconds;
+                ``None`` for ``MESHPROVISION_LOCK_TIMEOUT``.
+            is_quiet: Leave out the warnings about the file's content, for a
+                look that another open of the same run follows or came before.
 
         Returns:
             A :class:`DbSession` bundling the open database and its two
@@ -1201,7 +1207,7 @@ class CliContext:
                     raise AtomicWriteError(
                         f"Failed to create directory {resolved.parent}: {exc}", path=str(path)
                     ) from exc
-            db.lock()
+            db.lock(timeout=lock_timeout)
             if for_write:
                 self._warn_if_libreoffice_lock_marker_present(path)
         try:
@@ -1224,7 +1230,7 @@ class CliContext:
             db.unlock()
             raise
 
-        for warning in db.warnings:
+        for warning in () if is_quiet else db.warnings:
             self.warn(warning.message())
         discarded = None
         if for_write:

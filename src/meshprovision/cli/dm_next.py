@@ -140,7 +140,6 @@ def next_after_dry_run(ctx: CliContext, plan: DmPlan, *, json_output: bool) -> N
     hints = after_dm_dry_run(
         command_again("--transmit"),
         types_name_of=typed.get(plan.command, ""),
-        is_ver=plan.command is DmCommand.VER,
         has_reach=bool(reach_options()),
         warning=older,
     )
@@ -165,6 +164,7 @@ def next_after_answer(
     answer: Answer,
     *,
     written: Mapping[str, str],
+    is_left_out: bool = False,
 ) -> None:
     """Say what to do after a command that was handed to the gateway.
 
@@ -174,7 +174,8 @@ def next_after_answer(
         asked: The nodes, and what the database had before.
         plan: The plan of the command.
         answer: What came; it is stored already.
-        written: The facts that ``--record`` wrote, if any.
+        written: The facts of the answer that the database has now, if any.
+        is_left_out: Whether the operator turned recording off.
     """
     route = Route(typed_node(asked.gateway), reach_options())
     node, when = typed_node(asked.node), _next_command_when(plan)
@@ -211,7 +212,16 @@ def next_after_answer(
         hints = after_directs(node)
     else:
         parsed = parse_reply(command, answer.parts)
-        hints = _after_facts(cache_dir, asked, parsed, known, node=node, route=route, when=when)
+        hints = _after_facts(
+            cache_dir,
+            asked,
+            parsed,
+            known,
+            node=node,
+            route=route,
+            when=when,
+            is_left_out=is_left_out,
+        )
         if "seed_state" not in parsed.fields or parsed.parser == SEED_RESULT_PARSER:
             result = _after_result(cache_dir, asked.node, answer.parts, node, route, asked.gateway)
             hints = (*result, *hints)[:3]
@@ -269,6 +279,7 @@ def _after_facts(
     node: str,
     route: Route,
     when: str,
+    is_left_out: bool,
 ) -> tuple[Hint, ...]:
     """What follows an answer to ``!ver`` or ``!ota``; none for one mesh cannot read."""
     if (parsed.parser or "").startswith(f"{DmCommand.OTA}/"):
@@ -281,7 +292,7 @@ def _after_facts(
         node,
         route,
         stated=stated,
-        recorded=known,
+        recorded=known if is_left_out else stated,
         lora_ota=lora_ota_support(known.get("build_env", "")) in (LoraOta.NODE, LoraOta.HUB),
         image_waits=parsed.fields.get("ota_state") == "ready",
         when=when,
@@ -293,8 +304,7 @@ def next_after_import(
     cache_dir: Path,
     reply: StoredReply,
     *,
-    recorded: bool,
-    from_stdin: bool,
+    is_left_out: bool,
     json_output: bool,
 ) -> None:
     """Say what to do with a pasted answer that was stored.
@@ -303,16 +313,14 @@ def next_after_import(
         ctx: The shared CLI context.
         cache_dir: The cache directory, once it passed the trust check.
         reply: The answer, as stored.
-        recorded: Whether ``--record`` was given.
-        from_stdin: Whether it was read from STDIN, which cannot be read again.
+        is_left_out: Whether it states what the node runs, and the operator turned recording off.
         json_output: Whether a JSON document was printed.
     """
     parsed = parse_reply(reply.command, reply.parts)
     is_ota = (parsed.parser or "").startswith(f"{DmCommand.OTA}/")
-    wants_record = bool(device_facts(parsed)) and not recorded and not from_stdin
     hints = after_import(
         typed_node(reply.node),
-        rerun_with_record=command_again("--record") if wants_record else "",
+        is_left_out=is_left_out,
         state=ota_state(cache_dir, reply.node, parsed.fields) if is_ota else None,
         has_pages=reply.command is DmCommand.DIRECTS and parsed.parser is not None,
         result=_after_result(cache_dir, reply.node, reply.parts, typed_node(reply.node), Route()),

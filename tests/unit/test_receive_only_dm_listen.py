@@ -57,6 +57,7 @@ _ALLOWED_IMPORTS: Final[tuple[str, ...]] = (
     "meshtastic.protobuf",
     "meshprovision.cli.common",
     "meshprovision.cli.dm_next",  # names no sender either, see below
+    "meshprovision.cli.dm_record",  # the same; writes the database, not the radio
     "meshprovision.cli.dm_seed_log",  # the same
     "meshprovision.cli.help_format",
     "meshprovision.cli.signals",
@@ -86,7 +87,7 @@ def test_the_packet_capture_names_no_sender() -> None:
     assert _identifiers(_tree(_CAPTURE)) & (mesh_senders() | {"_sendToRadio", "ToRadio"}) == set()
 
 
-@pytest.mark.parametrize("name", ["dm_seed_log.py", "dm_next.py", "next_steps.py"])
+@pytest.mark.parametrize("name", ["dm_seed_log.py", "dm_record.py", "dm_next.py", "next_steps.py"])
 def test_what_it_calls_when_a_reply_is_stored_names_no_sender(name: str) -> None:
     path = _PACKAGE / "cli" / name
 

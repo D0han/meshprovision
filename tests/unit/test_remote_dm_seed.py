@@ -137,7 +137,7 @@ def test_the_refusals_name_what_is_wrong() -> None:
     assert TINY in mismatch
     assert "rak4631-tiny-router" in mismatch
     assert f"the image {NODE} holds" in same
-    assert "`mesh dm import deadbe02 ver FILE --record`" in unknown
+    assert "`mesh dm import deadbe02 ver FILE`" in unknown
 
 
 @pytest.mark.parametrize(

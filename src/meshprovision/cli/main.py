@@ -44,6 +44,7 @@ from meshprovision.cli.dm_ask import dm_ask
 from meshprovision.cli.dm_install import dm_install
 from meshprovision.cli.dm_listen import dm_listen
 from meshprovision.cli.dm_progress import dm_progress
+from meshprovision.cli.dm_record import dm_record
 from meshprovision.cli.dm_seed import dm_seed, dm_seed_status, dm_seed_stop
 from meshprovision.cli.fleet import fleet
 from meshprovision.cli.health import health
@@ -304,6 +305,7 @@ dm.add_command(dm_seed)
 dm.add_command(dm_seed_stop)
 dm.add_command(dm_seed_status)
 dm.add_command(dm_progress)
+dm.add_command(dm_record)
 dm.add_command(dm_install)
 
 for command in (

@@ -163,8 +163,8 @@ def report_install(ctx: CliContext, plan: DmPlan, answer: Answer, *, hinted: boo
         ""
         if hinted
         else f" Wait about a minute, then see what it runs: `mesh dm ask {ids[0]} ver --gateway "
-        f"{ids[1]} --transmit`, with the options that reach the gateway. With --record too, the "
-        "database follows."
+        f"{ids[1]} --transmit`, with the options that reach the gateway. The database follows "
+        "its answer."
     )
     if result is ActAnswer.OK:
         ctx.info(

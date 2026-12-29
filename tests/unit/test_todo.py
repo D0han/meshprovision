@@ -44,7 +44,7 @@ def _items(access: Access) -> list[Todo]:
         todo.critical_image_failed(_A, 60.0),
         todo.node_behind(_A, _B, ("2.8.5", "2.8.4"), access, others=["deadbe03"]),
         todo.image_no_update(_A, _B, ("2.8.5", "2.8.4"), "2.8.3", 9e5, access),
-        todo.ota_not_recorded(_A, "x-tiny-router", access),
+        todo.answer_not_recorded(_A, [("firmware_version", "2.8.5"), ("build_env", "x")]),
         todo.fleet_gap([_A, _B], ["hilltops", "town"]),
         todo.watch_gap([_A]),
         todo.admin_keys_missing(["ADMIN1", "ADMIN2"]),
@@ -66,18 +66,19 @@ def test_a_radio_command_is_named_only_where_a_gateway_may_send_it(access: Acces
     assert bool(radio) == bool(access.gateways)
     for item in radio:
         assert item.blocked_by == ()
-        assert ("--dry-run" in item.command) != ("--transmit" in item.command)
+        assert "--dry-run" in item.command
         assert ("deadbe0a" in item.command) == (access is _ONE)
         if access is _TWO:
             assert "--gateway <GATEWAY>" in item.command
             assert "(gateway: deadbe0a, deadbe0b)" in item.text
 
 
-def test_only_recording_what_a_node_runs_names_the_command_that_sends() -> None:
-    sends = [item for item in _items(_ONE) if "--transmit" in item.command]
+def test_a_stored_answer_is_recorded_without_the_radio() -> None:
+    item = todo.answer_not_recorded(_A, [("firmware_version", "2.8.5"), ("build_env", "x")])
 
-    assert [item.kind for item in sends] == [Kind.FIRMWARE]
-    assert sends[0].command.endswith("--transmit --record")
+    assert item.command == "mesh dm record deadbe01"
+    assert item.text.startswith("deadbe01 answered firmware_version 2.8.5, build_env x, and")
+    assert not [item for item in _items(_ONE) if "--transmit" in item.command]
 
 
 def test_a_refused_command_leaves_its_codes_in_the_item() -> None:

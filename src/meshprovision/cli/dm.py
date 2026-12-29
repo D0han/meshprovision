@@ -11,12 +11,12 @@ and connect to no device. Those that can are in their own modules, which
 (:mod:`meshprovision.cli.dm_listen`), and ``ask``, ``seed``, ``seed-stop``
 and ``install`` plan a command and, with ``--transmit``, send it
 (:mod:`meshprovision.cli.dm_ask`, :mod:`meshprovision.cli.dm_seed`,
-:mod:`meshprovision.cli.dm_install`). ``import --record``
-and ``ask --record``, which uses the same code here, write to the database, the others
-only to the reply store in the cache directory (:mod:`meshprovision.dm.store`), the
-note of a transfer that a stored reply says is over (:mod:`meshprovision.dm.seeds`),
-and the file named (opening the database refreshes its known-good copy, as
-every command does).
+:mod:`meshprovision.cli.dm_install`). ``import`` also updates the node's database row
+from a reply to ``!ver``, through :mod:`meshprovision.cli.dm_record`. Otherwise these
+commands write only to the reply store in the cache directory
+(:mod:`meshprovision.dm.store`), the note of a transfer that a stored reply says is over
+(:mod:`meshprovision.dm.seeds`), and the file named (opening the database refreshes its
+known-good copy, as every command does).
 This module names no transport and no send API
 (``tests/unit/test_readonly_dm_boundary.py``).
 """
@@ -28,7 +28,7 @@ import difflib
 import os
 import sys
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, Final, NamedTuple
+from typing import TYPE_CHECKING, Any, Final
 
 import click
 
@@ -39,27 +39,23 @@ from meshprovision.cli.common import (
     node_id_callback,
     pass_cli,
 )
-from meshprovision.cli.db_discard import (
-    DISCARD_FLAG,
-    discard_extra_content_option,
-    discarded_json,
-)
+from meshprovision.cli.db_discard import discard_extra_content_option
 from meshprovision.cli.dm_next import next_after_import, next_after_show
+from meshprovision.cli.dm_record import record_mode, record_option, record_reply
 from meshprovision.cli.dm_seed_log import note_finish
 from meshprovision.cli.help_format import MeshGroup, examples
 from meshprovision.cli.streams import print_operator_line
-from meshprovision.db.fleets import require_active_node
 from meshprovision.dm.anonymise import anonymise
-from meshprovision.dm.parse import DmCommand, device_facts, parse_reply
+from meshprovision.dm.autorecord import Skip
+from meshprovision.dm.parse import DmCommand, parse_reply
 from meshprovision.dm.store import MAX_REPLY_SIZE, REPLIES_DIRNAME, ReplyStore
 from meshprovision.errors import DmReplyError
 from meshprovision.termsafe import json_dumps_safe, terminal_safe
 
 if TYPE_CHECKING:
-    from collections.abc import Mapping, Sequence
+    from collections.abc import Sequence
 
     from meshprovision.cli.common import CliContext
-    from meshprovision.cli.db_discard import DiscardedContent
     from meshprovision.dm.parse import ParsedReply
     from meshprovision.dm.store import StoredReply
     from meshprovision.nodeid import NodeId
@@ -88,7 +84,7 @@ _yes_option = click.option(
     "--yes",
     is_flag=True,
     default=False,
-    help="With --record: assume yes to the confirmation.",
+    help="Has no effect any more: nothing is asked. Kept for older scripts.",
 )
 
 
@@ -184,7 +180,7 @@ def _field_text(value: object) -> str:
 @dm.command(
     name="import",
     epilog=examples(
-        "mesh dm import deadbe01 ver reply.txt --record",
+        "mesh dm import deadbe01 ver reply.txt",
         "mesh dm import deadbe01 ota -",
     ),
 )
@@ -195,15 +191,7 @@ def _field_text(value: object) -> str:
     type=_CommandType([item.value for item in _IMPORTABLE], case_sensitive=False),
 )
 @click.argument("file", type=click.Path(path_type=Path, allow_dash=True))
-@click.option(
-    "--record",
-    is_flag=True,
-    default=False,
-    help=(
-        "Also write the firmware version, build and bootloader version that a ver reply "
-        "states to the node's row in the database."
-    ),
-)
+@record_option
 @_yes_option
 @discard_extra_content_option
 @_json_option
@@ -215,7 +203,7 @@ def dm_import(
     node_id: NodeId,
     command: str,
     file: Path,
-    record: bool,
+    record: bool | None,
     yes: bool,
     discard_extra_content: bool,
     json_output: bool,
@@ -228,6 +216,9 @@ def dm_import(
     If the reply came as several messages, put them all in FILE, in any
     order. Leave out what the app adds, such as names and times.
 
+    What a ver reply states about the firmware updates the node's database
+    row, when that is older. So import a reply when you got it, not later.
+
     Offline: it sends nothing. Text in a format mesh does not know is
     stored too, and is no error.
 
@@ -238,37 +229,32 @@ def dm_import(
         command: The command it answers.
         file: The file with its text, or ``-``.
         record: Whether to write the device facts to the database, from
-            ``--record``.
-        yes: Whether to assume yes to the confirmation, from ``-y``/``--yes``.
+            ``--record``/``--no-record``; ``None`` to go by the setting.
+        yes: Ignored, from ``-y``/``--yes``.
         discard_extra_content: Whether to save over content mesh does not
             keep, from ``--discard-extra-content``.
         json_output: Whether to emit JSON, from ``--json``.
 
     Raises:
         click.UsageError: If ``--record`` is given for another command than
-            ver, or an option of ``--record`` without it.
+            ver, or ``--discard-extra-content`` when nothing is recorded.
         DmReplyError: If the text cannot be read, is empty or is too long
             (exit code 2).
         CacheError: If it cannot be stored (exit code 3).
-        NodeNotFoundError: With ``--record``, if the node has no row (exit
-            code 3).
-        NodeArchivedError: With ``--record``, if it is archived (exit code 5).
-        click.Abort: If the operator declines the confirmation prompt.
     """
+    del yes
     asked = DmCommand(command)
-    _require_record_use(asked, record=record, needs_record=yes or discard_extra_content)
+    _require_record_use(asked, record)
+    mode = record_mode(ctx, record, discard_extra_content=discard_extra_content)
     text = _read_reply(file)
     stored = _store(ctx, create=True).add(node_id, asked, [text])
-    note_finish(ctx, ctx.trusted_cache_dir(create=True), stored)
+    cache_dir = ctx.trusted_cache_dir(create=True)
+    note_finish(ctx, cache_dir, stored)
     parsed = parse_reply(asked, stored.parts)
     ctx.success(f"Stored as {stored.id}.")
     _print_parsed(ctx, parsed)
 
-    recorded = _Recorded()
-    if record:
-        recorded = _record_reply(
-            ctx.with_assume_yes(yes), node_id, parsed, discard_extra_content=discard_extra_content
-        )
+    recorded = record_reply(ctx, cache_dir, stored, mode)
     if json_output:
         echo_json(
             {
@@ -281,92 +267,21 @@ def dm_import(
         )
     next_after_import(
         ctx,
-        ctx.trusted_cache_dir(create=False),
+        cache_dir,
         stored,
-        recorded=record,
-        from_stdin=str(file) == "-",
+        is_left_out=recorded.skip is Skip.TURNED_OFF,
         json_output=json_output,
     )
 
 
-class _Recorded(NamedTuple):
-    """What ``--record`` did.
-
-    Attributes:
-        facts: What the reply states, empty when nothing was recorded.
-        changed: The columns that changed.
-        discarded: What ``--discard-extra-content`` let go.
-    """
-
-    facts: Mapping[str, str] = {}
-    changed: tuple[str, ...] = ()
-    discarded: DiscardedContent | None = None
-
-    def to_json_dict(self) -> dict[str, object]:
-        """Render it for ``--json``."""
-        return {
-            "recorded": dict(self.facts) or None,
-            "changed": list(self.changed),
-            "discarded_extra_content": discarded_json(self.discarded),
-        }
-
-
-def _require_record_use(command: DmCommand, *, record: bool, needs_record: bool) -> None:
-    """Refuse ``--record`` for another command than ver, and its options without it.
+def _require_record_use(command: DmCommand, record: bool | None) -> None:
+    """Refuse ``--record`` for another command than ver.
 
     Raises:
         click.UsageError: If so.
     """
     if record and command is not DmCommand.VER:
         raise click.UsageError("--record needs a reply to ver: no other states these facts.")
-    if needs_record and not record:
-        raise click.UsageError(f"--yes and {DISCARD_FLAG} only apply with --record.")
-
-
-def _record_reply(
-    ctx: CliContext, node: NodeId, parsed: ParsedReply, *, discard_extra_content: bool
-) -> _Recorded:
-    """Write what a ver reply states to the node's row; warn when it is none mesh can read."""
-    facts = device_facts(parsed)
-    if not facts:
-        ctx.warn("Nothing recorded: this is no ver reply in a format mesh knows.")
-        return _Recorded()
-    changed, discarded = _record(ctx, node, facts, discard_extra_content=discard_extra_content)
-    return _Recorded(facts, changed, discarded)
-
-
-def _record(
-    ctx: CliContext, node: NodeId, facts: Mapping[str, str], *, discard_extra_content: bool
-) -> tuple[tuple[str, ...], DiscardedContent | None]:
-    """Write the facts a reply states to the node's row; its other cells stay.
-
-    Like ``mesh fleet set`` it leaves ``last_updated_ts`` alone: nobody read
-    the device's settings.
-
-    Returns:
-        The columns that changed, and what ``--discard-extra-content`` let go.
-    """
-    with ctx.open_database(for_write=True, discard_extra_content=discard_extra_content) as db:
-        before = require_active_node(db.nodes, node)
-        row = before.to_row()
-        changed = tuple(name for name, value in facts.items() if row[name] != value)
-        if not changed:
-            ctx.info(f"The database already has these facts of {node.display}.")
-            return (), db.discarded
-        for name in changed:
-            ctx.info(f"  {name}: {terminal_safe(row[name]) or '(empty)'} -> {facts[name]}")
-        after = before.with_updates(**facts)
-        if before.lora_ota is not after.lora_ota:
-            ctx.info(
-                f"  lora_ota: {before.lora_ota or '(empty)'} -> {after.lora_ota or '(empty)'} "
-                "(follows from build_env)"
-            )
-        if not ctx.confirm(f"Record this on {node.display}?", default=False):
-            raise click.Abort()
-        db.nodes.upsert(after, touch=False)
-        db.db.save()
-    ctx.success(f"Recorded {', '.join(changed)} on {node.display}.")
-    return changed, db.discarded
 
 
 @dm.command(

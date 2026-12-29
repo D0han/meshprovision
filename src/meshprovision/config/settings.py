@@ -102,6 +102,7 @@ ENV_FIELD_MAP: Final[Mapping[str, str]] = MappingProxyType(
         "MESHPROVISION_LORASTATS_REGIONS": "lorastats_regions",
         "MESHPROVISION_LOG_LEVEL": "log_level",
         "MESHPROVISION_NO_HINTS": "no_hints",
+        "MESHPROVISION_NO_AUTO_RECORD": "no_auto_record",
     }
 )
 """Maps every supported ``MESHPROVISION_*`` environment variable to the
@@ -303,6 +304,8 @@ class Settings(BaseModel):
             :func:`~meshprovision.cli.logging_setup.resolve_log_level`).
         no_hints: Whether commands leave out what to do next (see
             :mod:`meshprovision.cli.next_steps`).
+        no_auto_record: Whether ``mesh dm`` leaves the database alone when a
+            node answers what it runs (see :mod:`meshprovision.cli.dm_record`).
     """
 
     model_config = ConfigDict(
@@ -321,6 +324,7 @@ class Settings(BaseModel):
     lorastats_regions: tuple[str, ...] | None = None
     log_level: LogLevel = DEFAULT_LOG_LEVEL
     no_hints: bool = False
+    no_auto_record: bool = False
 
     @field_validator("db_path", "template_path", "cache_dir", mode="after")
     @classmethod
