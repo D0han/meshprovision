@@ -297,7 +297,12 @@ STDLIB_PLUS: Final[tuple[tuple[str, tuple[str, ...]], ...]] = (
     ("dm/listen.py", ("meshprovision.nodeid",)),
     (
         "dm/ask.py",
-        ("meshprovision.dm.listen", "meshprovision.nodeid", "meshprovision.remote.plan_types"),
+        (
+            "meshprovision.dm.listen",
+            "meshprovision.dm.parse",
+            "meshprovision.nodeid",
+            "meshprovision.remote.plan_types",
+        ),
     ),
     ("dm/anonymise.py", ("meshprovision.dm.parse", "meshprovision.nodeid")),
     ("remote/budget.py", ("meshprovision.lora_regions",)),

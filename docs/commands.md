@@ -2606,8 +2606,8 @@ mesh dm listen --gateway deadbe0a --host 192.0.2.10  # receive replies; sends no
 A node running the nightly fork answers admin commands sent to it as a private
 message: `!ver`, `!ota`, `!directs`, `!help`. These commands keep such answers
 and read them, estimate what asking would cost, and can ask. **Only `ask
---transmit` sends anything**, one `ver` or `help` at a time; only it and
-`listen` connect to a node.
+--transmit` sends anything**, one command at a time; only it and `listen` connect
+to a node.
 You can also ask in the phone app, from an account whose key is one of the
 node's admin keys, and paste what comes back.
 
@@ -2689,7 +2689,7 @@ the newest 50 of a node and 1000 in all. They stay under the id you gave;
 |---|---|
 | `0` | Stored, shown or written, whether or not the format is known; `ask --dry-run`: allowed; `ask --transmit`: a reply came; `listen`: ran to its end, also without a reply |
 | `1` | The result could not be written to STDERR or STDOUT |
-| `2` | `FILE` cannot be read, or is empty or too long; no reply has that `ID`; `--out` exists or cannot be created; the cache directory is not safe to use; a usage error, such as `--record` for another command than `ver`; `ask` without exactly one of `--dry-run` and `--transmit`, or with `--transmit` for `ota` or `directs` or on a system without file locks, before anything is read, or with a template that is not valid |
+| `2` | `FILE` cannot be read, or is empty or too long; no reply has that `ID`; `--out` exists or cannot be created; the cache directory is not safe to use; a usage error, such as `--record` for another command than `ver`; `ask` without exactly one of `--dry-run` and `--transmit`, or with `--transmit` on a system without file locks, before anything is read, or with a template that is not valid |
 | `3` | The reply could not be stored (`listen` stops then; `ask` prints the reply first); with `--record`, the node is not in the database |
 | `4` | `--record`, `fixture`, `ask` or `listen`: the database is missing, locked or cannot be read or written |
 | `5` | `--record`: the node is archived, or nobody can answer the question; `ask`: a rule refuses the command (the report is printed first), the gateway cannot be reached, the connection was lost or made again before or while the command was sent, or no reply came; `listen`: the gateway cannot be reached, is another node than `--gateway`, or the connection was down for a minute (what was received is stored) |
@@ -2779,7 +2779,7 @@ needed; otherwise it stops with exit code `2` before anything is read.
 |---|---|
 | `--gateway` NODE | Required. The database node whose radio sends the command. Checks that the asked node's recorded admin keys include its key. With `--transmit`, mesh connects to it, and refuses another one. |
 | `--dry-run` | Estimate only; nothing is opened and nothing is sent. |
-| `--transmit` | Send the command over the radio, once, and wait for the reply. Only `ver` and `help` so far; `ota` and `directs` stop with exit code `2`. |
+| `--transmit` | Send the command over the radio, once, and wait for the reply. |
 | `--json` | Emit JSON instead of text. |
 
 The transport options, used with `--transmit` only, are those of
@@ -2794,13 +2794,17 @@ captured, with 48 B a packet for everything but the text:
 |---|---|---|---|
 | `ver` | 1 | 176 B | 1 |
 | `help` | 1 | 109 B | 1 |
-| `ota` | 1 | 59 B | 1 |
-| `directs` | 2 | 151 B | 3 |
+| `ota` | 1 | 118 B | 1 |
+| `directs` | 3 | 151 B | 3 |
 
-They come from `*-tiny-router*` builds of one version, `2.8.4.2612262108`.
+They come from `*-tiny-router*` builds of two versions, `2.8.4.2612262108` and
+`2.8.4.2612281054`.
 `directs` answers in pages, as many as the node's direct neighbours need: two
-came for eight neighbours, the first with six. Three at most is an assumption: a
-node with more than about 18 neighbours would send more. The report also shows
+came for eight neighbours, the first with six. The node decides how many, and
+the relays pay for each, so three are always charged, also when fewer come: a
+charge is made before sending and never corrected. That three are enough is an
+assumption: a node with more than about 18 neighbours would send more, which
+`--transmit` then says and the journal does not hold. The report also shows
 the cost of the largest answer assumed, the last column in packets of 255 B. On `LONG_FAST` a `ver` costs each relay
 2.55 s. The deadline shown is for the first packet of the answer.
 
@@ -2888,13 +2892,17 @@ What happens, in this order:
    written, nothing is sent. Nor is anything sent when the connection was lost or
    made again since step 2, because another node may answer then: exit code `5`,
    and STDERR says whether the command was charged already.
-4. The gateway gets one text message, exactly `!ver` or `!help`, to be encrypted
+4. The gateway gets one text message, exactly `!ver`, `!help`, `!ota` or
+   `!directs`, to be encrypted
    to NODE's recorded key, with the gateway's own hop limit. **mesh never sends it
    a second time.** The gateway's firmware repeats a message nobody acknowledged
    by itself, which the estimate includes.
 5. mesh waits for the reply: at most the longest deadline of the estimate, and
-   once a part has come, until NODE has been quiet for 8 s. Then it stores the
-   reply, for `mesh dm show`, disconnects, and prints it.
+   once a part has come, until NODE has been quiet for 8 s. A `directs` reply
+   says how many pages it has: mesh stops as soon as all are there, and while one
+   is missing it waits until no new page has come for 20 s, also past the
+   deadline. Then it stores the reply, for `mesh dm show`, disconnects, and
+   prints it.
 
 These refusals come after connecting, in addition to the ones above. Exit code
 `5`, nothing sent and nothing charged:
@@ -2927,9 +2935,11 @@ to the fork, may change with any build, and one mesh does not know is no error.
 | `nak` | The name of that error, such as `PKI_FAILED` or `MAX_RETRANSMIT` (no acknowledgement), else `null`. It can be set with a reply too. Only the gateway's own errors, except `MAX_RETRANSMIT`, end the wait early. |
 | `reply_id` | The id of the stored reply, or `null`. |
 | `parts` | The raw text of each message. |
+| `missing_pages` | For `directs`, the numbers of the pages that did not come, `[]` when all did; `null` when the reply is not one with pages. |
 | `parsed` | As in `mesh dm show`, or `null` without a reply. |
 
-Exit code `0` when a reply came, whether or not mesh knows its format; `5` when
+Exit code `0` when a reply came, whether or not mesh knows its format, and also
+when pages of it are missing: STDERR names them, and what came is stored. `5` when
 the command was refused or no reply came. When the connection is lost before or
 while the command is sent, or on Ctrl-C, there is no document; STDERR says whether
 the command was charged, and whether it was sent or may have been. If the reply
@@ -2951,7 +2961,8 @@ cannot be stored, it is printed all the same, with exit code `3`.
 - "No reply" does not mean that NODE did nothing: the command, or only its
   answer, may have been lost. The recorded admin keys may also be out of date;
   a node ignores a sender it does not know as an admin.
-- Tested only against a stand-in for the gateway. That the gateway's firmware
+- One `ver` was sent and answered through a real gateway over TCP; `help`, `ota`
+  and `directs` were only tested against a stand-in. That the gateway's firmware
   refuses to send, and does not fall back to the channel's encryption, when it
   cannot encrypt to the recorded key was read in the source of firmware 2.8.4,
   not tried; the fork may differ.

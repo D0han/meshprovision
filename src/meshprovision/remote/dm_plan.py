@@ -110,16 +110,17 @@ COMMAND_REPLIES: Final[Mapping[DmCommand, CommandReply]] = MappingProxyType(
     {
         DmCommand.VER: _reply(176),
         DmCommand.HELP: _reply(109),
-        DmCommand.OTA: _reply(59),
-        DmCommand.DIRECTS: _reply(151, packets=2, max_packets=3),
+        DmCommand.OTA: _reply(118),
+        DmCommand.DIRECTS: _reply(151, packets=3, max_packets=3),
     }
 )
 """What each command's answer is charged as. ``directs`` lists the direct neighbours in pages,
-as many as it needs: two were captured, of 151 B and 59 B for eight neighbours, and each is
-charged as the larger. [measured: the texts of real answers over the air from *-tiny-router*
-builds, version 2.8.4.2612262108; the largest seen of each. policy: three pages at
-most, an assumption: the full page captured held six neighbours, so a node with more than
-about 18 would send a fourth]"""
+as many as it needs: two were captured, of 151 B and 59 B for eight neighbours. How many come
+is known only afterwards and a charge is never corrected, so the most assumed are charged, each
+as the larger one. [measured: the texts of real answers over the air from *-tiny-router*
+builds, versions 2.8.4.2612262108 and 2.8.4.2612281054; the largest seen of each. policy: three
+pages at most, an assumption: the full page captured held six neighbours, so a node with more
+than about 18 would send a fourth]"""
 
 DM_REFUSAL_ORDER: Final[tuple[RefusalCode | DmRefusalCode, ...]] = (
     RefusalCode.NOT_IN_DATABASE,
@@ -422,13 +423,13 @@ def _answer_notes(inputs: DmInputs, support: LoraOta | None) -> list[Finding]:
             )
         )
     reply = COMMAND_REPLIES[inputs.command]
-    if reply.max_packets > len(reply.reply_bytes):
+    if reply.max_packets > 1:
         findings.append(
             Finding(
                 DmNoteCode.PAGE_COUNT_UNKNOWN,
                 f"the answer has as many pages as {node} needs for its direct neighbours: "
-                f"{len(reply.reply_bytes)} are charged, and {reply.max_packets} assumed "
-                "for the largest answer; a node with many neighbours may send more.",
+                f"{len(reply.reply_bytes)} are charged, and a node with many neighbours may "
+                "send more.",
             )
         )
     return findings

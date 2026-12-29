@@ -10,7 +10,7 @@ the one module that connects and sends. This one names no send API and opens no 
 from __future__ import annotations
 
 import time
-from typing import TYPE_CHECKING, Final
+from typing import TYPE_CHECKING
 
 import click
 
@@ -40,19 +40,15 @@ if TYPE_CHECKING:
     from meshprovision.cli.common import CliContext
     from meshprovision.nodeid import NodeId
 
-__all__ = ["TRANSMITTABLE", "dm_ask"]
-
-TRANSMITTABLE: Final[frozenset[DmCommand]] = frozenset({DmCommand.VER, DmCommand.HELP})
-"""The commands ``--transmit`` sends; the others can only be planned so far."""
+__all__ = ["dm_ask"]
 
 
-def _require_mode(command: DmCommand, *, dry_run: bool, transmit: bool) -> None:
-    """Refuse anything but one of the two modes, and a command that cannot be sent yet.
+def _require_mode(*, dry_run: bool, transmit: bool) -> None:
+    """Refuse anything but one of the two modes, and sending where it is not safe.
 
     Raises:
-        SettingsError: If neither or both are given, or for ``--transmit`` with a command
-            outside :data:`TRANSMITTABLE`, or where two runs cannot be kept from
-            charging the airtime journal at the same time.
+        SettingsError: If neither or both are given, or for ``--transmit`` where two runs
+            cannot be kept from charging the airtime journal at the same time.
     """
     if dry_run and transmit:
         raise SettingsError("Give --dry-run or --transmit, not both.")
@@ -60,12 +56,6 @@ def _require_mode(command: DmCommand, *, dry_run: bool, transmit: bool) -> None:
         raise SettingsError(
             "mesh dm ask needs --dry-run or --transmit.",
             hint="--dry-run prints an estimate; --transmit sends the command over the radio.",
-        )
-    if transmit and command not in TRANSMITTABLE:
-        raise SettingsError(
-            f"--transmit is not available in this version for {command.value}, only for "
-            f"{' and '.join(sorted(TRANSMITTABLE, reverse=True))}.",
-            hint="Use --dry-run for the estimate, and send the command from the phone app.",
         )
     if transmit and not is_lock_available():
         raise SettingsError(
@@ -100,7 +90,7 @@ def _require_mode(command: DmCommand, *, dry_run: bool, transmit: bool) -> None:
     "--transmit",
     is_flag=True,
     default=False,
-    help="Send the command over the radio, once, and wait for the reply. Only ver and help.",
+    help="Send the command over the radio, once, and wait for the reply.",
 )
 @_json_option
 @transport_options
@@ -159,8 +149,8 @@ def dm_ask(
 
     Raises:
         SettingsError: Without exactly one of ``--dry-run`` and ``--transmit``,
-            or with ``--transmit`` for a command it does not send yet or on a
-            system without file locks (exit code 2), before anything is read.
+            or with ``--transmit`` on a system without file locks (exit code 2),
+            before anything is read.
         ConnectionFailedError: If the gateway cannot be reached, or the
             connection fails while the command is sent (exit code 5).
         CacheError: If the reply cannot be stored; it is printed first (exit
@@ -170,7 +160,7 @@ def dm_ask(
             reply came.
     """
     asked = DmCommand(command)
-    _require_mode(asked, dry_run=dry_run, transmit=transmit)
+    _require_mode(dry_run=dry_run, transmit=transmit)
     lora = ctx.load_template().lora
     with ctx.open_database() as db:
         record = db.nodes.find(node_id)

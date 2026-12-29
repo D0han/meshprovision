@@ -117,6 +117,9 @@ def _document(
         "nak": None if answer is None else answer.nak,
         "reply_id": None if stored is None else stored.id,
         "parts": list(parts),
+        "missing_pages": (
+            None if answer is None or answer.missing_pages is None else [*answer.missing_pages]
+        ),
         "parsed": parse_reply(plan.command, parts).to_json_dict() if parts else None,
     }
 
@@ -390,6 +393,7 @@ def _send_and_wait(
         target=request.target,
         sent_at=sent_at,
         deadline=time.monotonic() + wait,
+        command=request.inputs.command,
     )
     ctx.info(
         f"Sent {plan.text} to {plan.destination} through {plan.gateway}. "
@@ -508,6 +512,7 @@ def _report_answer(
     if answer.rejected:
         counts = ", ".join(f"{count} {reason}" for reason, count in answer.rejected.items())
         ctx.warn(f"Ignored text(s) from {plan.destination}: {counts}.")
+    _warn_of_pages(ctx, plan, answer)
     if json_output:
         echo_json(
             _document(plan, sent=True, outcome=answer.outcome, answer=answer, stored=run.stored)
@@ -517,6 +522,22 @@ def _report_answer(
         ctx.require_report_written()
     if run.failure is not None:
         raise run.failure
+
+
+def _warn_of_pages(ctx: CliContext, plan: DmPlan, answer: Answer) -> None:
+    """Say which pages did not come, and when the node has more than were charged."""
+    if answer.missing_pages is None:
+        return
+    if answer.missing_pages:
+        pages = ", ".join(map(str, answer.missing_pages))
+        ctx.warn(f"Page(s) {pages} of the reply did not come. What came is kept.")
+    total = parse_reply(plan.command, answer.parts).fields["pages"]
+    charged = len(plan.reply.reply_bytes)
+    if isinstance(total, int) and total > charged:
+        ctx.warn(
+            f"{plan.destination} answers in {total} pages, but {charged} were charged: the "
+            "relays paid more than the airtime journal says."
+        )
 
 
 def _print_answer(

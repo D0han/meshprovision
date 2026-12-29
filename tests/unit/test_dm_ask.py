@@ -7,6 +7,7 @@ import pytest
 from meshprovision.dm.ask import (
     CLOCK_TOLERANCE_SECONDS,
     MAX_RETRANSMIT,
+    PAGE_QUIET_SECONDS,
     QUIET_SECONDS,
     Answer,
     LiveGateway,
@@ -16,6 +17,7 @@ from meshprovision.dm.ask import (
     live_findings,
 )
 from meshprovision.dm.listen import GROUP_SIZE, ReceivedPacket
+from meshprovision.dm.parse import DmCommand
 from meshprovision.nodeid import NodeId
 
 pytestmark = pytest.mark.unit
@@ -158,3 +160,58 @@ def test_a_forged_packet_does_not_use_up_the_id_of_the_real_one() -> None:
 
     assert answer.parts == ["real"]
     assert answer.rejected == {Rejected.WRONG_KEY: 1}
+
+
+def _pages(command: DmCommand = DmCommand.DIRECTS) -> Answer:
+    return Answer(
+        gateway=_GATEWAY.node, target=_TARGET, sent_at=_SENT_AT, deadline=100.0, command=command
+    )
+
+
+def test_a_paged_reply_is_over_at_once_when_every_page_is_there_in_any_order() -> None:
+    answer = _pages()
+    answer.add(_packet("DIR 2/2 n=0"), now=10.0)
+    assert answer.missing_pages == (1,)
+    assert answer.remaining(now=10.0) == 20.0
+    answer.add(_packet("DIR 1/2 n=0"), now=16.0)
+
+    assert answer.missing_pages == ()
+    assert answer.remaining(now=16.0) == 0.0
+
+
+def test_a_missing_page_is_waited_for_also_past_the_deadline() -> None:
+    assert PAGE_QUIET_SECONDS == 20.0
+    answer = _pages()
+    answer.add(_packet("DIR 1/3 n=0"), now=95.0)
+    assert answer.remaining(now=100.0) == 15.0
+    answer.add(_packet("DIR 2/3 n=0"), now=110.0)
+
+    assert answer.remaining(now=129.0) == 1.0
+    assert answer.remaining(now=130.0) == 0.0
+    assert answer.missing_pages == (3,)
+    assert answer.outcome is Outcome.REPLY
+
+
+def test_other_texts_do_not_prolong_the_wait_for_a_page() -> None:
+    answer = _pages()
+    answer.add(_packet("DIR 1/2 n=0"), now=95.0)
+    for second in range(96, 115):
+        answer.add(_packet("hello"), now=float(second))
+
+    assert answer.remaining(now=115.0) == 0.0
+
+
+def test_without_a_page_directs_is_waited_for_like_any_reply() -> None:
+    answer = _pages()
+    answer.add(_packet("not a page"), now=10.0)
+
+    assert answer.missing_pages is None
+    assert answer.remaining(now=11.0) == 7.0
+
+
+def test_only_directs_has_pages() -> None:
+    answer = _pages(DmCommand.HELP)
+    answer.add(_packet("DIR 1/2 n=0"), now=10.0)
+
+    assert answer.missing_pages is None
+    assert answer.remaining(now=10.0) == 8.0

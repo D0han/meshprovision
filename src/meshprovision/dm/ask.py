@@ -19,6 +19,8 @@ from enum import StrEnum
 from typing import TYPE_CHECKING, Final
 
 from meshprovision.dm.listen import GROUP_SIZE
+from meshprovision.dm.listen import QUIET_SECONDS as LISTEN_QUIET_SECONDS
+from meshprovision.dm.parse import DmCommand, missing_pages, parse_reply
 from meshprovision.remote.plan_types import DmLiveRefusalCode, Finding
 
 if TYPE_CHECKING:
@@ -28,6 +30,7 @@ if TYPE_CHECKING:
 __all__ = [
     "CLOCK_TOLERANCE_SECONDS",
     "MAX_RETRANSMIT",
+    "PAGE_QUIET_SECONDS",
     "QUIET_SECONDS",
     "Answer",
     "LiveGateway",
@@ -38,9 +41,14 @@ __all__ = [
 ]
 
 QUIET_SECONDS: Final[float] = 8.0
-"""How long the node must send nothing for its reply to be complete, once some of it came.
+"""How long the node must send nothing for its reply to be complete, once some of it came."""
 
-The pages of a captured ``!directs`` reply came 6 s apart."""
+PAGE_QUIET_SECONDS: Final[float] = LISTEN_QUIET_SECONDS
+"""How long to wait for the next page of a ``!directs`` reply known to have more.
+
+The pages of a captured one came 6 s apart, over one link; over several, one page may take
+much longer than another. Waiting costs no airtime, asking again does. ``mesh dm listen``
+allows the same between the parts of one reply."""
 
 CLOCK_TOLERANCE_SECONDS: Final[int] = 2
 """How far before the command a reply may be dated.
@@ -158,7 +166,15 @@ def live_findings(live: LiveGateway, *, gateway: Peer, target: Peer) -> tuple[Fi
 class Answer:
     """The reply to one command, as it comes in."""
 
-    def __init__(self, *, gateway: NodeId, target: Peer, sent_at: float, deadline: float) -> None:
+    def __init__(
+        self,
+        *,
+        gateway: NodeId,
+        target: Peer,
+        sent_at: float,
+        deadline: float,
+        command: DmCommand | None = None,
+    ) -> None:
         """Start without any part.
 
         Args:
@@ -166,7 +182,11 @@ class Answer:
             target: The node asked, and its recorded key.
             sent_at: When the command was sent, in epoch seconds.
             deadline: When to stop waiting, by the clock given to the methods.
+            command: The command, as the reply to ``!directs`` says how many pages it has.
         """
+        self._command = command
+        self._last_page: float = 0.0
+        self.missing_pages: tuple[int, ...] | None = None
         self._gateway = gateway
         self._target = target
         self._earliest = int(sent_at) - CLOCK_TOLERANCE_SECONDS
@@ -203,6 +223,10 @@ class Answer:
             self._taken.add(packet.packet_id)
         self.parts.append(packet.text)
         self._last = now
+        if self._command is DmCommand.DIRECTS:
+            missing = missing_pages(parse_reply(self._command, self.parts))
+            if missing != self.missing_pages:
+                self.missing_pages, self._last_page = missing, now
 
     def _reject(self, packet: ReceivedPacket) -> Rejected | None:
         if not packet.pki_encrypted:
@@ -237,14 +261,19 @@ class Answer:
     def remaining(self, *, now: float) -> float:
         """Return for how many seconds more to wait, ``0`` when it is over.
 
+        The deadline is for the first part. A reply known to miss a page is waited for past
+        it, and one whose pages are all there is over at once.
+
         Args:
             now: The time.
         """
-        if self._refused or sum(map(len, self.parts)) >= GROUP_SIZE:
+        if self._refused or self.missing_pages == () or sum(map(len, self.parts)) >= GROUP_SIZE:
             return 0.0
         end = self._deadline
         if self._last is not None:
             end = min(end, self._last + QUIET_SECONDS)
+        if self.missing_pages:
+            end = max(end, self._last_page + PAGE_QUIET_SECONDS)
         return max(0.0, end - now)
 
     @property

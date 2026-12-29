@@ -22,14 +22,11 @@ def test_the_text_of_an_allowed_command() -> None:
     assert lines[3].startswith("Verdict: allowed offline")
     assert "Refused:" not in lines
     assert "Gateway: !deadbe0a, authorized, 5 transmissions if it is not answered" in lines
-    assert (
-        "Request: !directs, 54 B at most; answer: 2 packets of 199 B expected, 3 assumed at most"
-        in lines
-    )
+    assert "Request: !directs, 54 B at most; answer: up to 3 packets of 199 B charged" in lines
     assert "  1 link: 7.4 s / 7.4 s" in lines
     assert "  4 links: 53.8 s / 87.6 s" in lines
     assert (
-        "  each relay   4.13 s / 6.08 s (7.11 s / 10.46 s at the largest answer assumed)" in lines
+        "  each relay   5.88 s / 8.65 s (7.11 s / 10.46 s at the largest answer assumed)" in lines
     )
     assert "  last hour    0.00 s per relay, spent on earlier commands" in lines
 

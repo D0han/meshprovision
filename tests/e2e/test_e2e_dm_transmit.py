@@ -121,18 +121,23 @@ def _daemon(
 def _short_waits(monkeypatch: pytest.MonkeyPatch) -> None:
     """Close a reply after 0.3 s, and give up after 1 s; the real times are in unit tests."""
     monkeypatch.setattr("meshprovision.dm.ask.QUIET_SECONDS", 0.3)
+    monkeypatch.setattr("meshprovision.dm.ask.PAGE_QUIET_SECONDS", 0.6)
     monkeypatch.setattr("meshprovision.remote.dm_plan.deadline_seconds", lambda *_, **__: 1.0)
 
 
 @pytest.fixture
 def database(seed_db: Callable[..., Path]) -> Path:
+    return _seed(seed_db)
+
+
+def _seed(seed_db: Callable[..., Path], *, build_env: str = "rak4631-tiny-router") -> Path:
     return seed_db(
         nodes=[
             NodeRecord(
                 node_id="deadbe01",
                 management=ManagementMode.TEMPLATE,
                 firmware_version="2.8.4.2612262108",
-                build_env="rak4631-tiny-router",
+                build_env=build_env,
                 authorized_admin_keys=("deadbe0a_pub",),
             ),
             NodeRecord(
@@ -663,16 +668,100 @@ def test_the_loudest_logging_shows_no_key(ask: Callable[..., Result]) -> None:
     assert re.search(r"public_?key: \"", result.output, flags=re.IGNORECASE) is None
 
 
-@pytest.mark.parametrize("command", ["ota", "directs"])
-def test_the_other_commands_cannot_be_sent_yet(
-    ask: Callable[..., Result], env: dict[str, str], command: str
+@pytest.mark.parametrize(
+    ("command", "fixture", "charge"),
+    [("ver", "ver-1", 0.236), ("help", "help-1", 0.188), ("ota", "ota-1-ready", 0.193)],
+)
+def test_every_command_is_sent_once_as_its_own_text(
+    ask: Callable[..., Result], env: dict[str, str], command: str, fixture: str, charge: float
 ) -> None:
+    parts = json.loads((_REPLIES / f"{fixture}.json").read_text(encoding="utf-8"))["parts"]
+    daemon = _daemon(*map(_reply, parts))
+
+    result = ask(daemon, "--json", command=command)
+
+    assert result.exit_code == ExitCode.OK, result.stderr
+    [packet] = _packets(daemon)
+    assert packet.decoded.payload == f"!{command}".encode()
+    document = _document(result)
+    assert document["parsed"]["parser"] == f"{command}/1"
+    assert document["missing_pages"] is None
+    assert [d["parts"] for d in _stored(env)] == [parts]
+    assert [c["relay_seconds"] for c in _journal(env)] == [pytest.approx(charge, abs=0.001)]
+
+
+_DIRECTS: list[str] = json.loads((_REPLIES / "directs-1.json").read_text(encoding="utf-8"))["parts"]
+
+
+def test_directs_is_charged_for_three_pages_and_over_once_all_are_there(
+    ask: Callable[..., Result], env: dict[str, str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    for name in ("QUIET_SECONDS", "PAGE_QUIET_SECONDS"):
+        monkeypatch.setattr(f"meshprovision.dm.ask.{name}", 60.0)
+    monkeypatch.setattr("meshprovision.remote.dm_plan.deadline_seconds", lambda *_, **__: 60.0)
+    daemon = _daemon(*map(_reply, reversed(_DIRECTS)))
+    began = time.monotonic()
+
+    result = ask(daemon, "--json", command="directs")
+
+    assert time.monotonic() - began < 30
+    assert result.exit_code == ExitCode.OK, result.stderr
+    [packet] = _packets(daemon)
+    assert packet.decoded.payload == b"!directs"
+    document = _document(result)
+    assert document["requests"][0]["reply_bytes"] == [199, 199, 199]
+    assert document["parsed"]["fields"]["complete"] is True
+    assert document["missing_pages"] == []
+    [charge] = _journal(env)
+    assert charge["relay_seconds"] == pytest.approx(0.544, abs=0.001)
+    assert "did not come" not in result.stderr
+
+
+def test_a_missing_page_is_named_and_the_rest_is_kept(
+    ask: Callable[..., Result], env: dict[str, str]
+) -> None:
+    result = ask(_daemon(_reply(_DIRECTS[1])), command="directs")
+
+    assert result.exit_code == ExitCode.OK, result.stderr
+    assert "Page(s) 1 of the reply did not come" in " ".join(result.stderr.split())
+    assert [d["parts"] for d in _stored(env)] == [[_DIRECTS[1]]]
+
+
+def test_the_missing_pages_are_in_the_document(ask: Callable[..., Result]) -> None:
+    result = ask(_daemon(_reply("DIR 2/3 n=0")), "--json", command="directs")
+
+    assert _document(result)["missing_pages"] == [1, 3]
+    assert "Page(s) 1, 3 of the reply did not come" in " ".join(result.stderr.split())
+
+
+@pytest.mark.parametrize(("pages", "told"), [(3, False), (4, True)])
+def test_more_pages_than_charged_are_told(
+    ask: Callable[..., Result], pages: int, told: bool
+) -> None:
+    parts = [f"DIR {page}/{pages} n=0" for page in range(1, pages + 1)]
+
+    result = ask(_daemon(*map(_reply, parts)), command="directs")
+
+    flat = " ".join(result.stderr.split())
+    assert (f"answers in {pages} pages, but 3 were charged" in flat) is told
+
+
+@pytest.mark.parametrize(("build", "recorded"), [("rak4631", "no LoRaOTA"), ("", "unknown")])
+def test_ota_is_not_sent_to_a_build_without_it(
+    ask: Callable[..., Result],
+    env: dict[str, str],
+    seed_db: Callable[..., Path],
+    build: str,
+    recorded: str,
+) -> None:
+    _seed(seed_db, build_env=build)
     daemon = _daemon()
 
-    result = ask(daemon, command=command)
+    result = ask(daemon, "--json", command="ota")
 
-    assert result.exit_code == ExitCode.CONFIG
-    assert "not available in this version" in " ".join(result.stderr.split())
+    assert result.exit_code == ExitCode.PROVISIONING
+    assert _codes(_document(result)) == ["no_lora_ota"]
+    assert recorded in _document(result)["refusals"][0]["message"]
     assert daemon.received == []
     assert _journal(env) == []
 

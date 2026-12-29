@@ -118,7 +118,7 @@ def test_ask_checks_its_mode_before_anything_is_read() -> None:
     asked, guard = _function(CLI_ASK, "dm_ask").body[1:3]
 
     assert ast.unparse(asked) == "asked = DmCommand(command)"
-    assert ast.unparse(guard) == "_require_mode(asked, dry_run=dry_run, transmit=transmit)"
+    assert ast.unparse(guard) == "_require_mode(dry_run=dry_run, transmit=transmit)"
 
 
 def test_ask_opens_the_database_read_only() -> None:

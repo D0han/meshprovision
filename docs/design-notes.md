@@ -83,8 +83,8 @@ documented here rather than buried.
     (`mesh remote diff --dry-run`) or one admin command to a node of the
     nightly fork (`mesh dm ask --dry-run`), and sends nothing; there is no
     live remote read of a configuration and no remote write. The exception is
-    `mesh dm ask --transmit`: it sends one `!ver` or `!help`, which change
-    nothing, as an encrypted private message. All of it is in
+    `mesh dm ask --transmit`: it sends one `!ver`, `!help`, `!ota` or
+    `!directs`, which change nothing, as an encrypted private message. All of it is in
     `cli/dm_transmit.py`, the only module that sends one. Its docstrings cite the maintainer's research documents
     on remote admin (OPINION-REMOTE-ADMIN, COMPARE, T1 to T7, PRESETS-PL,
     SIM-REVIEW, REFINED, PLAN-REVIEW-59 and simulator runs such as "A1 run

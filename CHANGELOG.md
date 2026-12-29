@@ -9,7 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
-- `mesh dm ask NODE ver|help --gateway NODE --transmit`: send the command over
+- `mesh dm ask NODE ver|help|ota|directs --gateway NODE --transmit`: send the command over
   the gateway's radio and wait for the reply (see `docs/commands.md`, Sending a
   command). **This puts real packets on a shared radio channel.** After the
   offline rules, it connects to the gateway, normally with `--host`, and refuses
@@ -20,8 +20,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   is sent. Not available without POSIX file locks. The command is sent once,
   encrypted to NODE's recorded key, and never repeated by mesh. Only texts under
   that key count as the reply, which is stored for `mesh dm show`. Exit code 0
-  when a reply came, else 5. `ota` and `directs` can only be planned so far. Not
-  yet tried on a real gateway.
+  when a reply came, else 5. `directs` is answered in pages: three are charged,
+  mesh waits until all have come or none has for 20 s, and names the ones
+  missing. Only `ver` was tried on a real gateway so far.
 - `mesh dm listen --gateway NODE [--for 10m]`: connect to a node of yours,
   normally with `--host`, and store the replies other nodes send to it (see
   `docs/commands.md`, Listening for replies). Only private, PKI-encrypted texts
@@ -44,7 +45,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `mesh dm import`, `show` and `fixture`: keep the replies a node on the
   nightly fork gives to the admin commands `!ver`, `!ota`, `!directs` and
   `!help`, pasted from the phone app (see `docs/commands.md`, `mesh dm`). mesh
-  reads the four formats captured so far and always keeps the raw text; a line
+  reads the four formats captured so far, for `!ota` also the lines about a
+  transfer to or from another node, and always keeps the raw text; a line
   or a reply it does not know is shown as such, not guessed at and no error.
   `import --record` writes the firmware version, build and bootloader version
   of a recognised `ver` reply to the node's row, after asking. `fixture`

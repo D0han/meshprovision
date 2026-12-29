@@ -6,8 +6,10 @@ The airtime goldens were computed by a script that imports nothing from
 
 from __future__ import annotations
 
+import json
 import subprocess
 import sys
+from pathlib import Path
 from typing import Any
 
 import pytest
@@ -17,6 +19,7 @@ from meshprovision.remote.dm_plan import (
     COMMAND_REPLIES,
     DM_NOTE_ORDER,
     DM_REFUSAL_ORDER,
+    MESSAGE_FRAMING_BYTES,
     MIN_COMMAND_GAP_SECONDS,
     AirtimeCharge,
     DmInputs,
@@ -281,7 +284,7 @@ def test_notes_are_in_report_order() -> None:
         command=DmCommand.DIRECTS,
         build_env="",
         preset="LONG_MODERATE",
-        journal=(_charge(600, 16.0),),
+        journal=(_charge(600, 5.0),),
     )
 
     assert _notes(plan) == [code.value for code in DM_NOTE_ORDER]
@@ -294,12 +297,12 @@ def test_notes_are_in_report_order() -> None:
     ("preset", "command", "typical", "worst", "largest"),
     [
         ("SHORT_FAST", "ver", 0.236288, 0.236288, 0.259328),
-        ("SHORT_FAST", "directs", 0.381312, 0.381312, 0.667136),
+        ("SHORT_FAST", "directs", 0.544256, 0.544256, 0.667136),
         ("LONG_FAST", "ver", 2.551808, 3.752952, 2.797568),
-        ("LONG_FAST", "ota", 1.691648, 2.487912, 2.797568),
+        ("LONG_FAST", "ota", 2.142208, 3.150552, 2.797568),
         ("LONG_FAST", "help", 2.060288, 3.030072, 2.797568),
-        ("LONG_FAST", "directs", 4.134912, 6.081228, 7.110656),
-        ("LONG_MODERATE", "directs", 19.542672, 24.529224, 34.214592),
+        ("LONG_FAST", "directs", 5.881856, 8.650464, 7.110656),
+        ("LONG_MODERATE", "directs", 27.966144, 35.102048, 34.214592),
         ("LONG_SLOW", "ver", 25.378368, 29.22064, 27.79296),
     ],
 )
@@ -320,8 +323,18 @@ def test_how_many_packets_each_reply_is_charged_as() -> None:
         "ver": (1, 1),
         "ota": (1, 1),
         "help": (1, 1),
-        "directs": (2, 3),
+        "directs": (3, 3),
     }
+
+
+def test_no_captured_reply_is_longer_than_what_is_charged() -> None:
+    for path in (Path(__file__).parent / "dm_replies").glob("*.json"):
+        reply = json.loads(path.read_text(encoding="utf-8"))
+        charged = COMMAND_REPLIES[DmCommand(reply["command"])].reply_bytes
+
+        assert len(reply["parts"]) <= len(charged), path.name
+        longest = max(len(part.encode()) for part in reply["parts"])
+        assert longest + MESSAGE_FRAMING_BYTES <= max(charged), path.name
 
 
 def test_the_deadlines_cover_every_link_count_the_hop_limit_allows() -> None:

@@ -76,7 +76,9 @@ def render_dm_text(plan: DmPlan, *, heading: str | None = None) -> str:
     """
     reply = plan.reply
     packets = len(reply.reply_bytes)
-    at_most = f", {reply.max_packets} assumed at most" if reply.max_packets > packets else ""
+    answer = f"1 packet of {reply.reply_bytes[0]} B expected"
+    if packets > 1:
+        answer = f"up to {packets} packets of {max(reply.reply_bytes)} B charged"
     lines = [
         heading
         or f"Dry run of {plan.text} to {plan.destination}: nothing was sent and no radio was "
@@ -90,8 +92,7 @@ def render_dm_text(plan: DmPlan, *, heading: str | None = None) -> str:
         f"build {plan.build_env or 'not recorded'}",
         f"Gateway: {plan.gateway}, {plan.gateway_authorization.value.replace('_', ' ')}, "
         f"{plan.gateway_attempts} transmissions if it is not answered",
-        f"Request: {plan.text}, {REQUEST_BYTES} B at most; answer: {packets} "
-        f"packet{'' if packets == 1 else 's'} of {max(reply.reply_bytes)} B expected{at_most}",
+        f"Request: {plan.text}, {REQUEST_BYTES} B at most; answer: {answer}",
     ]
     if plan.estimate is None:
         lines.append("No airtime estimate: the region or the preset is outside the model.")
