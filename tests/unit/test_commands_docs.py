@@ -29,6 +29,7 @@ from meshprovision.remote.dm_plan import (
     COMMAND_REPLIES,
     DM_NOTE_ORDER,
     DM_REFUSAL_ORDER,
+    MAX_EXTRA_PAGES,
     MESSAGE_FRAMING_BYTES,
     DmInputs,
     plan_dm,
@@ -281,6 +282,9 @@ def test_what_transmit_adds_is_documented() -> None:
     assert f"quiet for {QUIET_SECONDS:.0f} s" in text
     assert f"no new page has come for {PAGE_QUIET_SECONDS:.0f} s" in text
     assert f"at most {PAGES_EXTRA_SECONDS:.0f} s past the deadline" in text
+    charged = len(COMMAND_REPLIES[DmCommand.DIRECTS].reply_bytes)
+    planning = " ".join(_ask_section().split())
+    assert f"at most {MAX_EXTRA_PAGES} more, so {charged + MAX_EXTRA_PAGES} in all" in planning
     assert f"up to {CLOCK_TOLERANCE_SECONDS} s before" in text
 
 

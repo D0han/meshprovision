@@ -2808,10 +2808,12 @@ came for eight neighbours, the first with six. The node decides how many, and
 the relays pay for each, so three are always charged, also when fewer come: a
 charge is made before sending and never lowered. That three are enough is an
 assumption: a node with more than about 18 neighbours would send more. Then
-`--transmit` adds a second charge for the others once the wait is over, and says
-so. It goes by the number of pages the node states, whether or not they came, may
-bring the hour over the 36 s, and holds back later commands. If it cannot be
-written, that is a warning and the reply is kept.
+`--transmit` adds a second charge once the wait is over, and says so: for the
+pages the node states, whether or not they came, but at most 3 more, so 6 in all.
+A node that states hundreds must not use up the hour for all others; if it
+really sends more than six, the relays paid more than the journal says. The second
+charge may bring the hour over the 36 s, and holds back later commands. If it
+cannot be written, that is a warning and the reply is kept.
 The longest text captured is not the longest possible: a node both sending and
 receiving an image may answer `ota` with more. The report also shows
 the cost of the largest answer assumed, the last column in packets of 255 B. On `LONG_FAST` a `ver` costs each relay

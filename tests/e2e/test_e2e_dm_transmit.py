@@ -763,7 +763,7 @@ _PAGE = 0.162944
 """What a page of 199 B costs a relay on SHORT_FAST, in seconds."""
 
 
-@pytest.mark.parametrize("pages", [3, 4, 9])
+@pytest.mark.parametrize("pages", [3, 4, 6, 9])
 def test_pages_beyond_the_three_charged_are_charged_afterwards(
     ask: Callable[..., Result], env: dict[str, str], pages: int
 ) -> None:
@@ -773,13 +773,26 @@ def test_pages_beyond_the_three_charged_are_charged_afterwards(
     first, *extra = _journal(env)
     assert first["relay_seconds"] == pytest.approx(0.544256, abs=5e-6)
     assert [c["relay_seconds"] for c in extra] == (
-        [pytest.approx((pages - 3) * _PAGE, abs=5e-6)] if pages > 3 else []
+        [pytest.approx(min(pages - 3, 3) * _PAGE, abs=5e-6)] if pages > 3 else []
     )
     assert all((c["node_id"], c["time"] >= first["time"]) == ("deadbe01", True) for c in extra)
     flat = " ".join(result.stderr.split())
     assert (f"answers in {pages} pages: {pages - 3} more than" in flat) is (pages > 3)
-    assert ("These are charged to the airtime journal now" in flat) is (pages > 3)
+    assert ("These are charged to the airtime journal now" in flat) is (3 < pages <= 6)
+    assert ("Only 3 of these are charged to the airtime journal now" in flat) is (pages > 6)
     assert "cannot be written" not in flat
+
+
+def test_a_node_stating_hundreds_of_pages_does_not_use_up_the_hour(
+    ask: Callable[..., Result], env: dict[str, str]
+) -> None:
+    result = ask(_daemon(_reply("DIR 7/999 n=0")), command="directs")
+
+    assert result.exit_code == ExitCode.OK, result.stderr
+    _, extra = _journal(env)
+    assert extra["relay_seconds"] == pytest.approx(3 * _PAGE, abs=5e-6)
+    flat = " ".join(result.stderr.split())
+    assert "answers in 999 pages: 996 more than the 3 charged before sending" in flat
 
 
 def test_a_failed_extra_charge_is_told_once_also_when_interrupted_later(
@@ -792,12 +805,12 @@ def test_a_failed_extra_charge_is_told_once_also_when_interrupted_later(
 
     def _break(_: mesh_pb2.MeshPacket) -> mesh_pb2.FromRadio:
         path.write_text("{")
-        return _reply("DIR 1/4 n=0")
+        return _reply("DIR 1/99 n=0")
 
     result = ask(_daemon(_break), "--json", command="directs")
 
     assert result.exit_code == ExitCode.INTERRUPTED
-    assert " ".join(result.stderr.split()).count("cannot be written, so") == 1
+    assert " ".join(result.stderr.split()).count("written, so 3 page(s) are missing") == 1
 
 
 def test_a_page_that_did_not_come_is_charged_too(

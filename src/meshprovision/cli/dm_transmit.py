@@ -12,7 +12,7 @@
 4. wait for the reply, store it, disconnect, and print it; with ``--record``, write what it
    states to the database, as ``mesh dm import --record`` does. The database is locked only
    then, not while waiting. When the node says that its reply has more pages than were
-   charged, a charge for the others is added to the journal first.
+   charged, a charge for some more is added to the journal first.
 
 There is no second attempt. The firmware repeats an unacknowledged packet by itself, which
 the estimate includes. The library keeps a packet only until it has written it. When the
@@ -62,6 +62,7 @@ from meshprovision.remote.dm_plan import (
     AirtimeCharge,
     DmInputs,
     DmPlan,
+    extra_pages,
     extra_pages_seconds,
     plan_dm,
     with_charge,
@@ -211,6 +212,7 @@ class _Run:
         """Charge the pages beyond the ones charged before sending, once; warn when it fails.
 
         The relays pay for every page the node sends, also for one that did not come here.
+        Its word for how many there are is taken only up to a fixed number of pages.
         An interrupt can cut this off after the write, and then it is called again: the
         charge is kept, so that a second one is not added.
         """
@@ -224,7 +226,7 @@ class _Run:
         written = _add_charge(cache_dir, self.extra)
         self.extra_written = written
         if not written:
-            missing = self.answer.pages - len(plan.reply.reply_bytes)
+            missing = extra_pages(plan, self.answer.pages)
             ctx.warn(
                 f"The airtime journal ({cache_dir / JOURNAL_FILENAME}) cannot be written, so "
                 f"{missing} page(s) are missing from it: the relays paid more than it says."
@@ -656,10 +658,12 @@ def _warn_of_pages(ctx: CliContext, plan: DmPlan, answer: Answer, run: _Run) -> 
         ctx.warn(f"Page(s) {pages} of the reply did not come. What came is kept.")
     if run.extra is not None:
         charged = len(plan.reply.reply_bytes)
-        done = " These are charged to the airtime journal now." if run.extra_written else ""
+        more, added = answer.pages - charged, extra_pages(plan, answer.pages)
+        which = "These" if added == more else f"Only {added} of these"
+        done = f" {which} are charged to the airtime journal now." if run.extra_written else ""
         ctx.warn(
-            f"{plan.destination} answers in {answer.pages} pages: {answer.pages - charged} more "
-            f"than the {charged} charged before sending.{done}"
+            f"{plan.destination} answers in {answer.pages} pages: {more} more than the "
+            f"{charged} charged before sending.{done}"
         )
 
 

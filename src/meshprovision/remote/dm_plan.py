@@ -74,6 +74,7 @@ __all__ = [
     "DmInputs",
     "DmPlan",
     "ReplyTiming",
+    "extra_pages",
     "extra_pages_seconds",
     "plan_dm",
     "seconds_since_command",
@@ -83,6 +84,11 @@ __all__ = [
 
 MIN_COMMAND_GAP_SECONDS: Final[int] = 60
 """The least time between two commands to one node. [policy]"""
+
+MAX_EXTRA_PAGES: Final[int] = 3
+"""How many pages beyond the ones charged before sending are charged afterwards at most.
+[policy: the node states how many it has, and one that states hundreds must not use up the
+hour of every other node]"""
 
 MESSAGE_FRAMING_BYTES: Final[int] = HEADER_BYTES + PKC_OVERHEAD_BYTES + 20
 """What a private message has on air besides its text (48): the header, the encryption, and
@@ -119,7 +125,8 @@ COMMAND_REPLIES: Final[Mapping[DmCommand, CommandReply]] = MappingProxyType(
 """What each command's answer is charged as. ``directs`` lists the direct neighbours in pages,
 as many as it needs: two were captured, of 151 B and 59 B for eight neighbours. How many come
 is known only afterwards and a charge is never lowered, so the most assumed are charged, each
-as the larger one; any beyond those are charged afterwards (:func:`extra_pages_seconds`).
+as the larger one; of any beyond those, some are charged afterwards
+(:func:`extra_pages`).
 [measured: the texts of real answers over the air from *-tiny-router*
 builds, versions 2.8.4.2612262108 and 2.8.4.2612281054; the largest seen of each. policy: three
 pages at most, an assumption: the full page captured held six neighbours, so a node with more
@@ -333,8 +340,21 @@ def with_charge(
     return (*kept, charge)
 
 
+def extra_pages(plan: DmPlan, pages: int) -> int:
+    """Return how many pages of an answer to charge on top of the ones charged before sending.
+
+    Args:
+        plan: The plan whose cost was charged.
+        pages: How many pages the node says its answer has.
+
+    Returns:
+        Their number, :data:`MAX_EXTRA_PAGES` at most.
+    """
+    return min(max(0, pages - len(plan.reply.reply_bytes)), MAX_EXTRA_PAGES)
+
+
 def extra_pages_seconds(plan: DmPlan, pages: int) -> float:
-    """Return what one relay pays for the pages of an answer beyond the ones charged.
+    """Return what one relay is charged for the :func:`extra_pages` of an answer.
 
     Args:
         plan: The plan whose cost was charged.
@@ -343,11 +363,10 @@ def extra_pages_seconds(plan: DmPlan, pages: int) -> float:
     Returns:
         Seconds of airtime, at the size and contention window the others were charged at.
     """
-    extra = pages - len(plan.reply.reply_bytes)
-    if extra <= 0 or plan.estimate is None:
+    if plan.estimate is None:
         return 0.0
     page = air_time_seconds(plan.estimate.preset, max(plan.reply.reply_bytes))
-    return extra * page * plan.estimate.ledger.spurious_factor
+    return extra_pages(plan, pages) * page * plan.estimate.ledger.spurious_factor
 
 
 def _record_hint(node: str) -> str:

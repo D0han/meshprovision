@@ -19,11 +19,13 @@ from meshprovision.remote.dm_plan import (
     COMMAND_REPLIES,
     DM_NOTE_ORDER,
     DM_REFUSAL_ORDER,
+    MAX_EXTRA_PAGES,
     MESSAGE_FRAMING_BYTES,
     MIN_COMMAND_GAP_SECONDS,
     AirtimeCharge,
     DmInputs,
     DmPlan,
+    extra_pages,
     extra_pages_seconds,
     plan_dm,
     seconds_since_command,
@@ -490,7 +492,15 @@ def test_a_page_beyond_the_charged_ones_costs_what_a_charged_one_does(preset: st
 
     assert [extra_pages_seconds(plan, pages) for pages in (0, 1, 3)] == [0.0, 0.0, 0.0]
     assert extra_pages_seconds(plan, 4) == pytest.approx(page, abs=5e-6)
-    assert extra_pages_seconds(plan, 9) == pytest.approx(6 * page, abs=5e-6)
+    assert extra_pages_seconds(plan, 6) == pytest.approx(3 * page, abs=5e-6)
+
+
+def test_a_node_stating_hundreds_of_pages_is_charged_for_three_more_at_most() -> None:
+    assert MAX_EXTRA_PAGES == 3
+    plan = _plan(command=DmCommand.DIRECTS)
+
+    assert [extra_pages(plan, pages) for pages in (0, 3, 4, 6, 7, 999)] == [0, 0, 1, 3, 3, 3]
+    assert extra_pages_seconds(plan, 999) == extra_pages_seconds(plan, 6)
 
 
 def test_without_an_estimate_no_page_has_a_cost() -> None:
