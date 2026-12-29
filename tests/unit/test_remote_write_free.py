@@ -266,6 +266,7 @@ def test_no_remote_module_does_io_or_reaches_names_dynamically(module: str) -> N
 
 _IMPORTERS: Final[dict[str, tuple[str, ...]]] = {
     "cli/dm_ask.py": ("dm_plan", "dm_render"),
+    "cli/dm_inputs.py": ("dm_plan",),
     "cli/dm_install_log.py": ("dm_plan", "plan_types"),
     "cli/dm_next.py": ("dm_install", "dm_plan", "plan_types"),
     "cli/dm_seed.py": ("plan_types",),

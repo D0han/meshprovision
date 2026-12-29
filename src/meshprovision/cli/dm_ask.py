@@ -24,6 +24,7 @@ from meshprovision.cli.common import (
 )
 from meshprovision.cli.db_discard import discard_extra_content_option
 from meshprovision.cli.dm import _CommandType, _json_option, _require_record_use, _yes_option
+from meshprovision.cli.dm_inputs import Asking, command_inputs
 from meshprovision.cli.dm_next import Asked, next_after_dry_run
 from meshprovision.cli.dm_seed_confirm import confirm_install, confirm_seed
 from meshprovision.cli.dm_transmit import (
@@ -34,24 +35,13 @@ from meshprovision.cli.dm_transmit import (
 )
 from meshprovision.cli.help_format import MeshCommand, examples
 from meshprovision.cli.known_nodes import print_missing_nodes
-from meshprovision.cli.remote_facts import (
-    air_util_tx,
-    destination_facts,
-    gateway_facts,
-    seed_facts,
-)
 from meshprovision.cli.transport import TransportOptions, transport_options
 from meshprovision.db.locking import is_lock_available
-from meshprovision.dm.airtime import read_journal
 from meshprovision.dm.ask import Peer
-from meshprovision.dm.directs import last_directs
-from meshprovision.dm.installs import install_facts
 from meshprovision.dm.parse import DmCommand
-from meshprovision.dm.seeds import active_seeds
 from meshprovision.errors import ExitCode, NonInteractiveError, SettingsError
-from meshprovision.health.store import HISTORY_DIRNAME, HistoryStore
 from meshprovision.provisioning.connection import Transport
-from meshprovision.remote.dm_plan import DmInputs, plan_dm
+from meshprovision.remote.dm_plan import plan_dm
 from meshprovision.remote.dm_render import dm_plan_to_json, render_dm_text
 
 if TYPE_CHECKING:
@@ -322,31 +312,14 @@ def run_command(
         receiver = None if seed_target is None else db.nodes.find(seed_target)
         public_keys = db.keys.public_key_map()
         rows = tuple(db.nodes.all())
-    cache_dir = ctx.trusted_cache_dir(create=False)
-    now = time.time()
-    reading = air_util_tx(HistoryStore(cache_dir / HISTORY_DIRNAME).load(node_id), now=now)
-    inputs = DmInputs(
-        destination=destination_facts(node_id, target_record, public_keys, reading),
-        gateway=gateway_facts(gateway, gateway_record, public_keys),
-        region=lora.region,
-        preset=lora.modem_preset if lora.use_preset else None,
-        hop_limit=lora.hop_limit,
-        override_duty_cycle=lora.override_duty_cycle,
-        command=command,
-        build_env="" if target_record is None else target_record.build_env,
-        journal=read_journal(cache_dir),
-        now=now,
-        seed=(
-            None
-            if seed_target is None
-            else seed_facts(
-                seed_target,
-                receiver,
-                active_seeds(cache_dir),
-                last_directs(cache_dir, node_id, now=now),
-            )
-        ),
-        install=install_facts(cache_dir, node_id) if command is DmCommand.INSTALL else None,
+    inputs = command_inputs(
+        ctx.trusted_cache_dir(create=False),
+        lora,
+        Asking(command, node_id, target_record, seed_target, receiver),
+        gateway=gateway,
+        gateway_record=gateway_record,
+        public_keys=public_keys,
+        now=time.time(),
     )
     plan = plan_dm(inputs)
     if transmit and not plan.refusals and target_record is not None and gateway_record is not None:

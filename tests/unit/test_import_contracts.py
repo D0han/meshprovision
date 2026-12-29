@@ -76,6 +76,7 @@ CLI_HELPER_MODULES: Final[frozenset[str]] = frozenset(
         "common",
         "db_discard",
         "db_renumber_list",
+        "dm_inputs",
         "dm_install_log",
         "dm_next",
         "dm_seed_confirm",
@@ -234,6 +235,7 @@ FORBIDDEN_IMPORTS: Final[tuple[tuple[str, tuple[str, ...]], ...]] = (
         for name in ("directs", "progress")
     ),
     ("cli/dm_progress.py", _REMOTE_CLI_FORBIDDEN),
+    ("cli/dm_inputs.py", (*_CLI_COMMANDS, *_REMOTE_CLI_FORBIDDEN)),
     (
         "dm/seeds.py",
         ("meshtastic", "httpx", "meshprovision.cli", "meshprovision.db", "meshprovision.config"),
