@@ -1,7 +1,9 @@
-"""``mesh network`` -- region-wide views from lorastats raw packets, strictly read-only.
+"""``mesh network`` -- region-wide views from lorastats raw packets.
 
-Like ``mesh health`` (see :mod:`meshprovision.cli.health`), this module
-MUST NOT reference ``OdsDatabase``, ``NodeRepository``, ``KeyRepository``,
+Read-only toward every device. What the sources said of our nodes' firmware and hardware may
+update their database rows, in :mod:`meshprovision.cli.learning` alone. Like ``mesh health`` (see
+:mod:`meshprovision.cli.health`), this module MUST NOT
+reference ``OdsDatabase``, ``NodeRepository``, ``KeyRepository``,
 ``atomic_writer``, ``known_good``, ``pending_keys``,
 :meth:`meshprovision.cli.common.CliContext.open_database`, or any
 ``save``/``replace``/``upsert``/``delete`` name; everything flows through
@@ -12,7 +14,7 @@ stores in the cache directory.
 
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from typing import TYPE_CHECKING, Final, TypeVar
 
 import click
@@ -25,7 +27,10 @@ from meshprovision.cli.common import (
     pass_cli,
 )
 from meshprovision.cli.help_format import MeshCommand, MeshGroup
+from meshprovision.cli.learning import SourceLearner, source_record_option
+from meshprovision.cli.next_steps import print_next
 from meshprovision.errors import ExitCode, SettingsError
+from meshprovision.hints import after_recorded
 from meshprovision.network import render, render_graph, render_impact
 from meshprovision.network.report import (
     DEFAULT_KEYS_DAYS,
@@ -53,12 +58,14 @@ MAX_RELAY_ROWS: Final[int] = 255
 
 @click.group(name="network", cls=MeshGroup, context_settings=CONTEXT_SETTINGS)
 def network() -> None:
-    """Region-wide views of the mesh from lorastats raw packets (read-only).
+    """Region-wide views of the mesh from lorastats raw packets.
 
     Each view looks at the lorastats regions our nodes were last found in
     (at most 4; run `mesh status` once to learn them) or the ones given
     with --region, and keeps a 30-day store of each region's traffic in
-    the cache directory. Never writes to the database or to any device.
+    the cache directory. A newer firmware version or hardware model that a
+    view got of one of our nodes updates its database row (not with
+    --no-record). Never writes to any device.
     """
 
 
@@ -109,12 +116,46 @@ def _common_options(default_days: int, *, region_help: str = _REGION_HELP) -> Ca
                     default=False,
                     help="Emit JSON instead of text.",
                 ),
+                source_record_option,
             )
         ):
             func = option(func)
         return func
 
     return decorate
+
+
+def _show(
+    ctx: CliContext,
+    report: NetworkReport,
+    *,
+    record: bool | None,
+    document: Mapping[str, object] | None,
+    show: Callable[[], None],
+) -> None:
+    """Record what the sources said of our nodes, and show the view.
+
+    Args:
+        ctx: The shared CLI context.
+        report: The view's data.
+        record: From ``--record``/``--no-record``.
+        document: The view's ``--json`` document, ``None`` for text.
+        show: Prints the view as text.
+    """
+    ours = {member.node for member in report.fleet}
+    listed = (found for region in report.regions for found in region.nodes)
+    from_loranet = () if report.loranet is None else report.loranet.ours
+    learner = SourceLearner(ctx, record)
+    learned = learner.learn(
+        (*(found for found in listed if found.node_id.hex in ours), *from_loranet)
+    )
+    if document is None:
+        show()
+    else:
+        echo_json_text(learned.add_to(document))
+    learner.say(learned, json_output=document is not None)
+    if learned.has_recorded:
+        print_next(ctx, after_recorded(), json_output=document is not None)
 
 
 def _collect(
@@ -189,6 +230,7 @@ def keys(
     no_fetch: bool,
     refresh: bool,
     json_output: bool,
+    record: bool | None,
 ) -> None:
     """Scan the public keys every node of the region advertises.
 
@@ -207,6 +249,8 @@ def keys(
         no_fetch: Ask nothing, from ``--no-fetch``.
         refresh: Fetch within the 15-minute interval, from ``--refresh``.
         json_output: Emit JSON, from ``--json``.
+        record: Whether our nodes' rows take over what the sources say, from
+            ``--record``/``--no-record``.
 
     Raises:
         SystemExit: 6 when a critical finding involves one of our nodes,
@@ -215,10 +259,13 @@ def keys(
     report = _collect(
         ctx, days=days, regions=regions, no_fetch=no_fetch, refresh=refresh, traffic=False
     )
-    if json_output:
-        echo_json_text(render.render_keys_json(report))
-    else:
-        render.render_keys_console(report, console=ctx.out)
+    _show(
+        ctx,
+        report,
+        record=record,
+        document=render.keys_to_json_dict(report) if json_output else None,
+        show=lambda: render.render_keys_console(report, console=ctx.out),
+    )
     _exit(ctx, report, report.exit_code(crypto=report.keys_critical))
 
 
@@ -250,6 +297,7 @@ def relays(
     json_output: bool,
     everything: bool,
     limit: int,
+    record: bool | None,
 ) -> None:
     """List the relays that carry our nodes' packets but are not ours.
 
@@ -271,6 +319,8 @@ def relays(
         json_output: Emit JSON, from ``--json``.
         everything: Every relay, from ``--all``.
         limit: The most rows per region, from ``--limit``.
+        record: Whether our nodes' rows take over what the sources say, from
+            ``--record``/``--no-record``.
 
     Raises:
         SystemExit: 3 when no region has any data, 7 when a request failed
@@ -285,10 +335,15 @@ def relays(
         traffic=True,
         loranet=True,
     )
-    if json_output:
-        echo_json_text(render.render_relays_json(report, everything=everything))
-    else:
-        render.render_relays_console(report, console=ctx.out, everything=everything, limit=limit)
+    _show(
+        ctx,
+        report,
+        record=record,
+        document=render.relays_to_json_dict(report, everything=everything) if json_output else None,
+        show=lambda: render.render_relays_console(
+            report, console=ctx.out, everything=everything, limit=limit
+        ),
+    )
     _exit(ctx, report, report.exit_code())
 
 
@@ -306,6 +361,7 @@ def impact(
     no_fetch: bool,
     refresh: bool,
     json_output: bool,
+    record: bool | None,
 ) -> None:
     """Show what depends on our nodes, or on any NODE.
 
@@ -323,6 +379,8 @@ def impact(
         no_fetch: Ask nothing, from ``--no-fetch``.
         refresh: Fetch within the 15-minute interval, from ``--refresh``.
         json_output: Emit JSON, from ``--json``.
+        record: Whether our nodes' rows take over what the sources say, from
+            ``--record``/``--no-record``.
 
     Raises:
         SystemExit: 3 when no region has any data, 7 when a request failed.
@@ -331,10 +389,13 @@ def impact(
         ctx, days=days, regions=regions, no_fetch=no_fetch, refresh=refresh, traffic=True
     )
     detail = [node.hex for node in dict.fromkeys(nodes)]
-    if json_output:
-        echo_json_text(render_impact.render_impact_json(report, nodes=detail))
-    else:
-        render_impact.render_impact_console(report, console=ctx.out, nodes=detail)
+    _show(
+        ctx,
+        report,
+        record=record,
+        document=render_impact.impact_to_json_dict(report, nodes=detail) if json_output else None,
+        show=lambda: render_impact.render_impact_console(report, console=ctx.out, nodes=detail),
+    )
     _exit(ctx, report, report.exit_code())
 
 
@@ -350,6 +411,7 @@ def graph(
     no_fetch: bool,
     refresh: bool,
     json_output: bool,
+    record: bool | None,
 ) -> None:
     """Build a relay graph of the region and look for single points of failure.
 
@@ -368,6 +430,8 @@ def graph(
         no_fetch: Ask nothing, from ``--no-fetch``.
         refresh: Fetch within the 15-minute interval, from ``--refresh``.
         json_output: Emit JSON, from ``--json``.
+        record: Whether our nodes' rows take over what the sources say, from
+            ``--record``/``--no-record``.
 
     Raises:
         SystemExit: 3 when no region has any data, 7 when a request failed
@@ -383,8 +447,11 @@ def graph(
         loranet=True,
         neighbors=True,
     )
-    if json_output:
-        echo_json_text(render_graph.render_graph_json(report))
-    else:
-        render_graph.render_graph_console(report, console=ctx.out)
+    _show(
+        ctx,
+        report,
+        record=record,
+        document=render_graph.graph_to_json_dict(report) if json_output else None,
+        show=lambda: render_graph.render_graph_console(report, console=ctx.out),
+    )
     _exit(ctx, report, report.exit_code())

@@ -1,6 +1,10 @@
-"""``mesh status`` -- strictly read-only network health reporting.
+"""``mesh status`` -- network health reporting, read-only toward every device.
 
-This module MUST NOT reference ``OdsDatabase``, ``NodeRepository``,
+Once a report is collected, what the sources said of a node's firmware and
+hardware may update its database row: that is all in
+:mod:`meshprovision.cli.learning`, by the rules of :mod:`meshprovision.learn`,
+and off with ``--no-record``. The rest is read-only: this module MUST NOT
+reference ``OdsDatabase``, ``NodeRepository``,
 ``KeyRepository``, ``atomic_writer``, ``known_good``, ``pending_keys``,
 ``meshprovision.provisioning.apply``, ``meshprovision.provisioning.device_write``,
 ``meshprovision.provisioning.repair``,
@@ -8,8 +12,8 @@ This module MUST NOT reference ``OdsDatabase``, ``NodeRepository``,
 ``save``/``replace``/``upsert``/``delete`` name. Everything flows through
 :func:`meshprovision.status.report.run_status`, which is itself certified
 read-only (an e2e test asserts the **live** ODS file's mtime is unchanged
-across a full ``mesh status`` run). This module docstring restates that
-guarantee so a future reader does not have to rediscover it.
+across a full ``mesh status`` run that learns nothing new). This module
+docstring restates that guarantee so a future reader does not have to rediscover it.
 
 The one exception: a successful load also best-effort refreshes the
 known-good safety copy in a ``backups/`` directory next to the database
@@ -49,6 +53,7 @@ from meshprovision.cli.common import (
 from meshprovision.cli.fleet_views import FleetViews, fleet_filter_option, load_fleet_views
 from meshprovision.cli.help_format import MeshCommand
 from meshprovision.cli.known_nodes import ADD_A_NODE
+from meshprovision.cli.learning import SourceLearner, source_record_option
 from meshprovision.cli.next_steps import print_next
 from meshprovision.datasources.base import SOURCE_LORANET, SOURCE_LORASTATS
 from meshprovision.datasources.lorastats_packets import LorastatsPackets
@@ -58,7 +63,7 @@ from meshprovision.health import render as health_render
 from meshprovision.health.refresh import STATUS_REFRESH_INTERVAL_SECONDS, HealthRefresher
 from meshprovision.health.report import assess_status, refresh_status_histories, rejudged_nodes
 from meshprovision.health.store import HISTORY_DIRNAME, HistoryStore
-from meshprovision.hints import after_stale
+from meshprovision.hints import after_recorded, after_stale
 from meshprovision.nodeid import NodeId
 from meshprovision.status import render
 from meshprovision.status.fleets import FleetScope
@@ -248,9 +253,10 @@ def _emit(
     report: StatusReport,
     *,
     json_output: bool,
+    learner: SourceLearner,
     detail: _Detail = _DEFAULT_DETAIL,
-) -> StatusReport:
-    """Emit one status report to the appropriate stream.
+) -> tuple[StatusReport, bool]:
+    """Emit one status report to the appropriate stream, and record what the sources said.
 
     A history refresh (``--detail full``, or the plain table's refresh of
     stale histories) re-judges the report's nodes with the intervals the
@@ -262,11 +268,13 @@ def _emit(
         json_output: When ``True``, emit a single JSON document on
             STDOUT; otherwise render the ``rich`` table on STDOUT via
             ``ctx.out``.
+        learner: Updates the database from the report's observations, after
+            the last request and before anything is shown.
         detail: The ``--detail`` level; ``full`` refreshes and adds health.
 
     Returns:
         The report as emitted (re-judged after a refresh), whose exit
-        code counts.
+        code counts, and whether a database row was changed.
     """
     health = (
         assess_status(report, detail.refresher, client=detail.client)
@@ -282,11 +290,15 @@ def _emit(
             report.nodes, outcome.histories, now=time.time(), floor=report.thresholds
         )
         report = dataclasses.replace(report, nodes=nodes)
+    rows = {node.node_id: node.record for node in report.nodes if node.record is not None}
+    learned = learner.learn(report.observations, rows)
     if json_output:
         echo_json_text(
-            health_render.status_json(report, health)
-            if health is not None
-            else render.render_json(report)
+            learned.add_to(
+                health_render.status_json_dict(report, health)
+                if health is not None
+                else render.report_to_json_dict(report)
+            )
         )
     else:
         render.render_console(
@@ -297,7 +309,8 @@ def _emit(
             trends=load_trends(ctx.settings.require_cache_dir(), report.nodes),
             hidden=render.DEFAULT_HIDDEN_COLUMNS if detail.level == DETAIL_DEFAULT else frozenset(),
         )
-    return report
+    learner.say(learned, json_output=json_output)
+    return report, learned.has_recorded
 
 
 def _run_once(ctx: CliContext, options: StatusOptions, client: CachedHTTPClient) -> StatusReport:
@@ -351,6 +364,7 @@ def _watch_loop(
     json_output: bool,
     fail_on_offline: bool,
     detail: _Detail,
+    learner: SourceLearner,
 ) -> NoReturn:
     """Re-run and re-emit the status report every ``poll`` seconds until Ctrl-C.
 
@@ -367,6 +381,7 @@ def _watch_loop(
         json_output: Emit JSON instead of the table.
         fail_on_offline: Count offline and unseen nodes toward the exit code.
         detail: The ``--detail`` level, shared by every poll.
+        learner: Updates the database, once per poll and only with what is new.
 
     Raises:
         DbError: After too many consecutive failed polls.
@@ -399,7 +414,9 @@ def _watch_loop(
                 options = dataclasses.replace(options, force_refresh=False)
             options = dataclasses.replace(options, fleets=options.fleets.accepted())
             told = _warn_of_fleets(ctx, views, last_report, told)
-            last_report = _emit(ctx, last_report, json_output=json_output, detail=detail)
+            last_report, _ = _emit(
+                ctx, last_report, json_output=json_output, learner=learner, detail=detail
+            )
             ctx.info(
                 f"cache: {last_report.cache_hits} hit(s), {last_report.cache_misses} "
                 f"miss(es), {last_report.network_requests} request(s)"
@@ -523,6 +540,7 @@ def _watch_loop(
         "as quiet never does)."
     ),
 )
+@source_record_option
 @pass_cli
 @handle_cli_errors
 def status(
@@ -542,12 +560,15 @@ def status(
     detail: str,
     history_refresh: bool,
     fail_on_offline: bool,
+    record: bool | None,
 ) -> None:
-    """Report read-only network health for the configured mesh.
+    """Report network health for the configured mesh, read-only toward every device.
 
     Queries loranet.pl and lorastats.pl (through the shared HTTP cache)
-    and merges the results with each node's database record. Never writes
-    to the database or to any device. Needs MESHPROVISION_CONTACT for
+    and merges the results with each node's database record. A newer
+    firmware version or hardware model they give is written to the node's
+    row, one line for each (see mesh db learned); --no-record leaves the
+    database alone. Needs MESHPROVISION_CONTACT for
     lorastats.pl; exits 7 when a node is offline, or stale and watched as
     critical, or a source failed (see --no-fail-on-offline); a node watched
     as quiet never counts (see mesh fleet). For an offline view of the database, use mesh
@@ -579,6 +600,8 @@ def status(
             arrows, from ``--history-refresh``/``--no-history-refresh``.
         fail_on_offline: Whether an offline or unseen node degrades the exit code,
             from ``--fail-on-offline``/``--no-fail-on-offline``.
+        record: Whether the database takes over what the sources say, from
+            ``--record``/``--no-record``.
 
     Raises:
         SettingsError: If the resolved thresholds are not strictly
@@ -614,6 +637,7 @@ def status(
         fleets=views.scope,
     )
 
+    learner = SourceLearner(ctx, record)
     with ctx.http_client(require_contact=SOURCE_LORASTATS in options.sources) as client:
         shown = _Detail(level=detail)
         if detail == DETAIL_FULL:
@@ -622,19 +646,22 @@ def status(
             shown = _Detail(level=detail, refresher=refresher, client=client)
         elif history_refresh and SOURCE_LORASTATS in options.sources and not json_output:
             store = HistoryStore(ctx.settings.require_cache_dir() / HISTORY_DIRNAME)
-            stale = HealthRefresher(
+            hourly = HealthRefresher(
                 store, LorastatsPackets(client), interval=STATUS_REFRESH_INTERVAL_SECONDS
             )
-            shown = _Detail(level=detail, client=client, stale_refresher=stale)
+            shown = _Detail(level=detail, client=client, stale_refresher=hourly)
         if not watch:
             report = _run_once(ctx, options, client)
             _warn_of_fleets(ctx, views, report)
-            report = _emit(ctx, report, json_output=json_output, detail=shown)
+            report, has_recorded = _emit(
+                ctx, report, json_output=json_output, learner=learner, detail=shown
+            )
             code = report.exit_code(fail_on_offline=fail_on_offline)
+            recorded = after_recorded() if has_recorded else ()
+            # Without a change none after a success: cron would mail the block.
+            stale = after_stale(unheard_critical(report.nodes), from_status=True) if code else ()
+            print_next(ctx, (*stale, *recorded), json_output=json_output)
             if code:
-                # Not after a success: cron would mail the block.
-                hints = after_stale(unheard_critical(report.nodes), from_status=True)
-                print_next(ctx, hints, json_output=json_output)
                 raise SystemExit(code)
             if not (report.nodes or nodes or fleets or json_output):
                 ctx.info(ADD_A_NODE)
@@ -654,4 +681,5 @@ def status(
             json_output=json_output,
             fail_on_offline=fail_on_offline,
             detail=shown,
+            learner=learner,
         )

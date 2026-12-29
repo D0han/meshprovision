@@ -253,9 +253,12 @@ def test_json_names_every_finding_by_its_key_digest(
     assert sorted(document) == [
         "cross_region",
         "days",
+        "differs",
         "exit_code",
         "fleet_nodes",
         "generated_at",
+        "not_recorded",
+        "recorded",
         "refresh",
         "regions",
     ]
@@ -773,9 +776,12 @@ def test_relays_json_carries_every_row_and_field(
     document = json.loads(result.stdout)
     assert sorted(document) == [
         "days",
+        "differs",
         "exit_code",
         "generated_at",
         "loranet",
+        "not_recorded",
+        "recorded",
         "refresh",
         "regions",
     ]
@@ -1059,10 +1065,13 @@ def test_graph_json_lists_every_edge_with_its_evidence(
     document = json.loads(result.stdout)
     assert sorted(document) == [
         "days",
+        "differs",
         "exit_code",
         "generated_at",
         "loranet",
         "not_claimed",
+        "not_recorded",
+        "recorded",
         "refresh",
         "regions",
     ]

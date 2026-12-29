@@ -25,7 +25,11 @@ from meshprovision.db.ods import OdsDatabase
 from meshprovision.db.renumber import renumber_note
 from meshprovision.db.schema import KeyType, ref_for
 from meshprovision.health import keys as health_keys
-from meshprovision.health.keys import fleet_key_summary, stored_key_moves
+from meshprovision.health.keys import (
+    fleet_key_summary,
+    heard_with_other_key,
+    stored_key_moves,
+)
 from meshprovision.network.keycheck import KeyMove
 from meshprovision.network.keydata import KeyData
 from meshprovision.network.keys import KeySeen
@@ -501,3 +505,68 @@ def test_a_pending_keypair_alone_proves_the_move_to_the_guards(
     refused = health_keys.renumber_refusal(NodeRepository(db), KeyRepository(db), empty_ods, move)
 
     assert refused is None
+
+
+@pytest.mark.parametrize(
+    ("heard", "is_other"),
+    [
+        ([("theirs", 600.0)], True),
+        ([("ours", 600.0)], False),
+        ([("theirs", 7200.0), ("ours", 600.0)], False),
+        ([("ours", 7200.0), ("theirs", 600.0)], True),
+        ([], False),
+    ],
+)
+def test_heard_with_other_key_goes_by_the_newest_key(
+    tmp_path: Path, empty_ods: Path, heard: list[tuple[str, float]], is_other: bool
+) -> None:
+    settings = _seed(tmp_path, empty_ods, elsewhere=True)
+    now = time.time()
+    keys = {"ours": _KEY, "theirs": hashlib.sha256(b"another key").digest()}
+    seen = [
+        KeySeen(
+            _OURS.hex,
+            fingerprint(keys[whose], chars=16),
+            now - ago - 60,
+            now - ago,
+            (int((now - ago) // 3600 * 3600),),
+        )
+        for whose, ago in heard
+    ]
+    KeyStore(tmp_path / "cache" / NETWORK_DIRNAME).update("PL", seen)
+
+    found = heard_with_other_key(settings, now=now)
+
+    assert set(found) == ({_OURS.hex} if is_other else set())
+    if is_other:
+        assert found[_OURS.hex] == pytest.approx(now - 600.0)
+
+
+def test_heard_with_other_key_names_no_node_when_the_data_cannot_be_read(
+    tmp_path: Path, empty_ods: Path
+) -> None:
+    settings = _seed(tmp_path, empty_ods, elsewhere=False)
+    empty_ods.write_bytes(b"no database")
+
+    assert heard_with_other_key(settings, now=time.time()) == {}
+
+
+@pytest.mark.parametrize("newest_in", ["PL", "Zachód"])
+def test_heard_with_other_key_compares_the_regions(
+    tmp_path: Path, empty_ods: Path, newest_in: str
+) -> None:
+    """Whichever region is read last, the one that heard the node last counts."""
+    settings = _seed(tmp_path, empty_ods, elsewhere=False)
+    now = time.time()
+    directory = tmp_path / "cache" / NETWORK_DIRNAME
+    RegionStore(directory).update("Zachód", [], fetched_at=now - 3600)
+    other = hashlib.sha256(b"another key").digest()
+    for region in ("PL", "Zachód"):
+        key, ago = (_KEY, 600.0) if region == newest_in else (other, 7200.0)
+        hour = int((now - ago) // 3600 * 3600)
+        digest = fingerprint(key, chars=16)
+        KeyStore(directory).update(
+            region, [KeySeen(_OURS.hex, digest, now - ago - 60, now - ago, (hour,))]
+        )
+
+    assert heard_with_other_key(settings, now=now) == {}

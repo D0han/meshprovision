@@ -122,6 +122,7 @@ class LoranetView:
         data_as_of: When the dump was fetched (the HTTP cache keeps it),
             epoch seconds.
         error: Why it could not be had, terminal-safe; ``None`` when it was.
+        ours: Its observation of each of our nodes, from the same dump; no view shows it.
     """
 
     asked: bool
@@ -131,6 +132,7 @@ class LoranetView:
     )
     data_as_of: float | None = None
     error: str | None = None
+    ours: tuple[NodeObservation, ...] = ()
 
     @property
     def usable(self) -> Mapping[str, NodeObservation] | None:
@@ -386,7 +388,7 @@ def run_network(
     loranet = None
     if options.loranet:
         loranet = (
-            _loranet(client, views, neighbors=options.neighbors)
+            _loranet(client, views, fleet, neighbors=options.neighbors)
             if options.fetch
             else LoranetView(asked=False)
         )
@@ -436,21 +438,30 @@ def heard_ids(views: tuple[RegionReport, ...]) -> frozenset[NodeId]:
 
 
 def _loranet(
-    client: CachedHTTPClient, views: tuple[RegionReport, ...], *, neighbors: bool
+    client: CachedHTTPClient,
+    views: tuple[RegionReport, ...],
+    fleet: tuple[FleetNode, ...],
+    *,
+    neighbors: bool,
 ) -> LoranetView:
     """Read loranet's node dump once for the views' nodes; a failure is reported, not raised."""
     source = LoranetSource(client)
+    named = loranet_ids(views)
+    ours = frozenset(NodeId.from_hex(member.node) for member in fleet)
     try:
-        found = source.fetch_nodes(loranet_ids(views))
+        found = source.fetch_nodes(named | ours)
         lists = source.reported_neighbors(heard_ids(views)) if neighbors else {}
     except DataSourceError as exc:
         return LoranetView(asked=True, error=terminal_safe(str(exc)))
     as_of = source.last_fetch_data_as_of
     return LoranetView(
         asked=True,
-        nodes=MappingProxyType({node.hex: observation for node, observation in found.items()}),
+        nodes=MappingProxyType(
+            {node.hex: observation for node, observation in found.items() if node in named}
+        ),
         neighbors=MappingProxyType({node.hex: entries for node, entries in lists.items()}),
         data_as_of=None if as_of is None else as_of.timestamp(),
+        ours=tuple(observation for node, observation in found.items() if node in ours),
     )
 
 

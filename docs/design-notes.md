@@ -65,8 +65,10 @@ documented here rather than buried.
    the validator is what keeps a custom pattern honest.
 8. **A single `mesh` console script with subcommands**, replacing the
    specification's two `meshprovision-*` executables (which stuttered).
-   The read-only guarantee of `mesh status`, `mesh health`, `mesh
-   network` and `mesh remote` is preserved by code and by test, not by
+   `mesh status`, `mesh health` and `mesh network` write to no device, and to the
+   database only what the websites say of a node's firmware and hardware, through one
+   module (`cli/recording.py`, the only writer of learned facts). That and the
+   read-only guarantee of `mesh remote` are preserved by code and by test, not by
    binary separation: `tests/unit/test_import_contracts.py` keeps their
    command modules from importing a provisioning (device) module or a
    database one (`mesh remote`: a database-write one),

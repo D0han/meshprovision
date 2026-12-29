@@ -859,7 +859,7 @@ def test_status_json_detail_full_carries_drift() -> None:
         days=7, nodes={_A: _health(drift=(_LONG_NAME_DRIFT,))}, refresh=refresh, network_requests=0
     )
 
-    document = json.loads(render.status_json(report, status_health))
+    document = json.loads(json.dumps(render.status_json_dict(report, status_health)))
 
     assert document["nodes"][0]["health"]["drift"] == [
         {

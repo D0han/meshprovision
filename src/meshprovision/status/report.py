@@ -244,6 +244,7 @@ class StatusReport:
             the like, as given on the command line) the hints' commands
             repeat, in the text and in ``--json``; ``""`` for none.
         fleets: The fleets the report was limited to, empty for no limit.
+        observations: What each source said of the reported nodes, as fetched; not rendered.
     """
 
     generated_at: datetime
@@ -260,6 +261,7 @@ class StatusReport:
     renumber: tuple[KeyMove, ...] = ()
     command_options: str = ""
     fleets: tuple[str, ...] = ()
+    observations: tuple[NodeObservation, ...] = field(default=(), repr=False)
 
     @property
     def counts(self) -> Mapping[Availability, int]:
@@ -790,6 +792,9 @@ def run_status(
             archived_count=archived_count,
             renumber=renumber_hints(settings, ids, now=time.time()),
             fleets=options.fleets.only,
+            observations=tuple(
+                found for by_node in collected.observations.values() for found in by_node.values()
+            ),
         )
     finally:
         if owned_client:

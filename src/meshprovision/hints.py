@@ -33,6 +33,7 @@ __all__ = [
     "after_fleet_list",
     "after_fleet_set",
     "after_provision",
+    "after_recorded",
     "after_setup",
     "after_stale",
     "after_template",
@@ -277,6 +278,16 @@ class StaleNode:
 
     node: str
     answers_commands: bool
+
+
+def after_recorded() -> tuple[Hint, ...]:
+    """Return what follows a report whose sources changed the database."""
+    return (
+        Hint(
+            "See what mesh changed in the database by itself, when and from which source:",
+            mesh_line("db", "learned"),
+        ),
+    )
 
 
 def after_stale(nodes: Sequence[StaleNode], *, from_status: bool) -> tuple[Hint, ...]:

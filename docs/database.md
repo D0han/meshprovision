@@ -45,24 +45,33 @@ loading. It is reported as a warning at every load, by `mesh db verify` as
 `unrecognized_value`, is kept as typed by every save, and counts as empty
 for `watch`.
 
-### Cells a node's reply changes
+### Cells mesh changes by itself
 
-These columns change without a question when a node of the nightly fork answers `ver` to `mesh dm ask
---transmit` or `mesh dm listen`, or you store its answer with `mesh dm import`:
+These columns change without a question when mesh learns something newer:
 
-- `firmware_version`, `build_env` and `bootloader_version`, each only when the reply states it;
-- `lora_ota`, which always follows from `build_env`.
+| From | By | Columns |
+|---|---|---|
+| The node's own answer to `ver` | `mesh dm ask --transmit`, `mesh dm listen`, `mesh dm import` | `firmware_version`, `build_env`, `bootloader_version`, each only when the reply states it; `lora_ota` follows from `build_env` |
+| loranet.pl | `mesh status`, `mesh health`, `mesh network relays` and `graph` | `firmware_version`, `hw_model`; `main_chipset` follows from the model |
+| lorastats.pl | `mesh status`, `mesh health`, `mesh network` | `hw_model`, only into an empty cell, as it gives no time; `main_chipset` follows |
 
-Nothing else does, `last_updated_ts` and `notes` included. A value you typed in one of the three is
-replaced by a newer reply. The save is a usual one: under the write lock, with a backup, and refused
-when the file changed meanwhile or holds content mesh does not keep. Each change is a line `recorded:
+Nothing else does, `last_updated_ts`, `notes`, names, role, region and keys included. A value you
+typed in one of these is replaced by a newer one. What a node said itself counts more than a website:
+a website never replaces it with something older. The rules are in [What the websites change in the
+database](commands.md#what-the-websites-change-in-the-database). `mesh db learned` lists every
+change, and with `--differs` the names, roles and regions where a website says something else.
+
+The save is a usual one: under the write lock, with a backup, and refused
+when the file changed meanwhile or holds content mesh does not keep; the command that learned it goes
+on all the same. Each change is a line `recorded:
 ...` on STDERR; which replies are left out is in [What a reply changes in the
 database](commands.md#what-a-reply-changes-in-the-database).
 
 To keep mesh from doing it, use `--no-record` or `MESHPROVISION_NO_AUTO_RECORD=1`. `mesh dm record
 NODE --dry-run` then shows what the newest reply would change, and without `--dry-run` writes it.
+A website's value is written by the next `mesh status` with `--record`.
 
-If you have the file open in LibreOffice while such a reply comes in, reload it (*File > Reload*)
+If you have the file open in LibreOffice while mesh does this, reload it (*File > Reload*)
 before you save there: LibreOffice would write its older copy over the recorded cells.
 
 ## Keys sheet

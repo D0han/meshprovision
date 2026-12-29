@@ -304,8 +304,8 @@ class Settings(BaseModel):
             :func:`~meshprovision.cli.logging_setup.resolve_log_level`).
         no_hints: Whether commands leave out what to do next (see
             :mod:`meshprovision.cli.next_steps`).
-        no_auto_record: Whether ``mesh dm`` leaves the database alone when a
-            node answers what it runs (see :mod:`meshprovision.cli.dm_record`).
+        no_auto_record: Whether mesh leaves the database alone when a node or a
+            website says what a node runs (see :mod:`meshprovision.cli.recording`).
     """
 
     model_config = ConfigDict(

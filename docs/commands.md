@@ -168,7 +168,7 @@ the second line says how old its newest facts are.
 | 2 | `transfer` | A transfer started with `mesh dm seed` runs (ask when it is time to, until then `mesh dm progress`), its sender was busy, or it ended and the receiver neither answered since nor runs that version or a newer one. A transfer you stopped is not listed |
 | 3 | `install` | A node of yours said that a whole image waits that is newer than what it runs, or was asked to install one and has not said what it runs since |
 | 4 | `critical` | A node watched as [`critical`](#watch-levels) was last heard longer ago than `mesh status` allows it, or the image it received failed its check |
-| 5 | `firmware` | A node is behind the newest nightly fork version in the database and one with the same build could send it, or a node's newest `ver` reply states something else than its row (`mesh dm record`; only its `--dry-run` when the row has a newer version, nothing proves who sent the reply, or mesh cannot read all of it, and it says which). One transfer at a time |
+| 5 | `firmware` | A node is behind the newest nightly fork version in the database and one with the same build could send it, or a node's newest `ver` reply states something else than its row (`mesh dm record`; only its `--dry-run` when the row has a newer version, nothing proves who sent the reply, or mesh cannot read all of it, and it says which), or a website gave another version or model in the last 7 days that mesh left out because the node answered later. One transfer at a time |
 | 6 | `fleet` | Nodes without a fleet and a watch level: your own when `fleets.yaml` has a fleet for them, observed ones always |
 | 7 | `admin_key` | An admin label of the template has no key |
 
@@ -610,8 +610,9 @@ second write command that can't acquire the lock within
 `MESHPROVISION_LOCK_TIMEOUT` seconds (default 60, sized for a full
 multi-section device transaction) fails fast with exit code 4 and a
 message naming the holder's pid when known, rather than silently
-discarding whichever write loses the race. Read-only commands (`mesh
-status`, `mesh db verify`, `mesh db backup`) are never blocked by it.
+discarding whichever write loses the race. Read-only commands (`mesh db verify`, `mesh db backup`)
+are never blocked by it, and `mesh status`, `mesh health` and `mesh network` wait at most 5 s to
+record [something newer](#what-the-websites-change-in-the-database).
 `--dry-run` doesn't take the lock. POSIX only: on a platform without
 `fcntl` the lock is a no-op, logged once at WARNING.
 
@@ -1023,9 +1024,9 @@ only audits admin keys.
 
 ## `mesh status`
 
-Strictly read-only — it never writes to the database or to any device.
-That is enforced by code and by an e2e test that asserts the `.ods`
-file's mtime is unchanged across a full status run.
+It never writes to a device. In the database it updates two facts by itself, a node's firmware
+version and its hardware model, when a source has a newer one; see [What the websites change in the
+database](#what-the-websites-change-in-the-database). With `--no-record` it is strictly read-only.
 
 Data sources: loranet.pl's bulk `https://loranet.pl/nodes.json` dump
 (preferred for telemetry) and lorastats.pl per-node queries (last-seen
@@ -1185,6 +1186,7 @@ mesh status --no-history-refresh
 | `--expected-interval` | Expect every reported node every HOURS (at most 48) instead of the learned interval; 0.5 gives the fixed thresholds |
 | `--detail` | Table columns: `brief`, `default` (the default) or `full` (below) |
 | `--history-refresh`, `--no-history-refresh` | Whether the table refreshes a node's health history over an hour old (on by default, below) |
+| `--record` / `--no-record` | Whether a newer firmware version or hardware model from the sources updates the node's row. On by default (see [What the websites change in the database](#what-the-websites-change-in-the-database)) |
 | `--fail-on-offline`, `--no-fail-on-offline` | Whether an offline or unseen database node, or a stale one watched as `critical`, makes the exit code non-zero (on by default, below) |
 
 The table columns are: Node, Short, Long, Mgmt, Status, Last seen, Every,
@@ -1400,11 +1402,62 @@ warning once. The nodes of a `manage: false` fleet are shown, and count in
 the exit code, like any other, unless they are watched as
 [`quiet`](#watch-levels).
 
+### What the websites change in the database
+
+`mesh status`, `mesh health` and `mesh network relays` and `graph` get facts about your nodes from
+loranet.pl and lorastats.pl anyway. When one is newer than the database, they write it to the node's
+row, without asking, and STDERR has a line for each cell:
+
+```text
+recorded: Hilltop firmware 2.8.3.2611010000 -> 2.8.4.2612281054 (loranet 22:48)
+recorded: Hilltop hardware (empty) -> RAK4631 (loranet 22:48)
+```
+
+No further request is made for it. Only `firmware_version` and `hw_model` are written, and the
+`main_chipset` that follows from the model. `last_updated_ts` stays as it is.
+
+**A website counts less than the node itself.** A value is left out when:
+
+- the node has no row, or an archived one;
+- the row's `last_updated_ts`, or an answer of the node about the same fact, is newer than the
+  website's value or less than 5 minutes older. A firmware version from loranet.pl is as old as the
+  node's last map report, not as its last packet;
+- the source does not say from when the value is (lorastats.pl never does). It then fills an empty
+  cell only;
+- it is dated in the future, or is not a whole version or a known model;
+- the stored data of `mesh network` last heard the node with another key than the recorded one, since
+  the row was updated;
+- the same report was recorded before, and you changed the cell since.
+
+An older version from a newer report is recorded, with `(older than before)` after it.
+
+**Names, role and region are never written.** When a source has other ones than the row, STDERR
+says so in one line, and [`mesh db learned --differs`](#mesh-db) lists them, with the values left out
+above because the node answered later, the source gives no time, or the key is another one:
+
+```text
+1 node differs from loranet: see `mesh db learned --differs`
+```
+
+**When it cannot be saved**, the report is the same and so is the exit code. A line `not recorded
+(database busy)`, or with another reason, says so; the next run tries again.
+
+**`--json`** has three more keys at its end: `recorded` (each `node_id`, `column`, `before`, `after`,
+`is_older`, `source`, `observed_at`), `not_recorded` (`null`, or `database_busy`, `database_error`,
+`no_database` or `turned_off`) and `differs` (each `node_id`, `column`, `recorded`, `observed`,
+`reason`, `source`, `observed_at`; `null` when nothing was compared). `reason` is `null` for a name,
+role or region, else `direct_is_newer`, `not_dated` or `wrong_key`.
+
+**To switch it off**, give `--no-record`, or set `MESHPROVISION_NO_AUTO_RECORD=1` in the environment
+or in `.env`; `--record` turns it on for one run then. Nothing is compared or noted either.
+`--no-fetch` learns nothing, as it asks nobody.
+
 ## `mesh health`
 
 Per-node health and importance from lorastats.pl's packet reports, with a
-local 30-day history. Read-only like `mesh status`: it never writes to the
-database or to any device; besides what `mesh status` writes it keeps one
+local 30-day history. It never writes to a device; in the database it updates a node's
+firmware version and hardware model, as [`mesh status`
+does](#what-the-websites-change-in-the-database). Besides what `mesh status` writes it keeps one
 history file per node in the cache directory.
 
 ```bash
@@ -1423,6 +1476,7 @@ mesh health --refresh           # refresh even if refreshed in the last 10 minut
 | `--days N` | Window of the history to judge, 1 to 30 days (default 7) |
 | `--no-fetch` | Ask nothing: use the local history and the database only (no `MESHPROVISION_CONTACT` needed, nor checked) |
 | `--refresh` | Refresh the history even if it was refreshed in the last 10 minutes (still at most once a minute per node); refused with `--no-fetch` |
+| `--record` / `--no-record` | Whether a newer firmware version or hardware model from the sources updates the node's row. On by default (see [What the websites change in the database](#what-the-websites-change-in-the-database)) |
 | `--expected-interval HOURS` | Every reported node's expected interval (above 0, at most 48), as for `mesh status`; without it each node's is learned from its history, else taken from the template or its role |
 | `--json` | Emit one JSON document instead of text |
 
@@ -1688,8 +1742,9 @@ seen.
 ## `mesh network`
 
 Region-wide views of the mesh from lorastats.pl's raw packets: every
-gateway's uplink of every packet in a region, not only our nodes'. Read-only
-like `mesh health`: it never writes to the database or to any device; it
+gateway's uplink of every packet in a region, not only our nodes'. It never writes to a
+device; in the database it updates the firmware version and hardware model of your own nodes, as
+[`mesh status` does](#what-the-websites-change-in-the-database). It
 keeps a 30-day store of each region's traffic in the cache directory.
 
 ```bash
@@ -1716,6 +1771,7 @@ mesh network graph --json             # relay graph, single points, every edge
 | `--region R` | A lorastats region to look at (repeatable, at most 16); default: our nodes' regions |
 | `--no-fetch` | Ask nothing: use the stored data only (no `MESHPROVISION_CONTACT` needed, nor checked) |
 | `--refresh` | Fetch even if fetched in the last 15 minutes (still at most once a minute per region); refused with `--no-fetch` |
+| `--record` / `--no-record` | Whether a newer firmware version or hardware model from the sources updates the node's row. On by default (see [What the websites change in the database](#what-the-websites-change-in-the-database)) |
 | `--json` | Emit one JSON document instead of text |
 
 "Ours" is every active (not archived) node of the database, observed ones
@@ -2229,6 +2285,9 @@ mesh db restore --known-good
 mesh db list
 mesh db list --json
 mesh db list --fleet hilltops
+mesh db learned
+mesh db learned --since 2026-12-01
+mesh db learned --differs
 mesh db forget deadbe01
 mesh db renumber
 mesh db renumber deadbe01
@@ -2243,6 +2302,8 @@ mesh db renumber deadbe01 3a7c19e2
 | `--list` (`backup`) | List existing backups instead of creating one; also reports the known-good copy's timestamp, when one exists |
 | `--known-good` (`restore`) | Restore the known-good safety copy instead of naming a `BACKUP` path — mutually exclusive with it. Refused, before touching the database, when the copy's recorded provenance is not verified (see [Recovering from a bad hand-edit](database.md#recovering-from-a-bad-hand-edit)); a `BACKUP` path is never provenance-checked |
 | `--fleet` (`list`) | List the nodes of this fleet only, archived ones too (repeatable). An unknown name is refused with exit code `2`, naming the known fleets. The table has a `Fleet` column when a listed node is in a fleet, and a fleet that `fleets.yaml` does not define is a warning |
+| `--since DATE` (`learned`) | Only what was noted from this day on, or from a time such as `2026-12-28T14:30` (local time) |
+| `--differs` (`learned`) | Instead of the changes, list where the sources say something else than the database and mesh does not write it |
 | `-y`/`--yes` (`restore`, `forget`, `renumber`) | Assume yes to the confirmation |
 | `--force` (`renumber`) | Move the row even when `NEW` is not the id derived from a key `OLD` is known to hold (the other guards still apply) |
 | `--discard-extra-content` (`forget`, `renumber`) | Save even though the database holds content mesh does not keep; the save deletes it, after a backup of the file as it is now (see [Content mesh does not keep](#content-mesh-does-not-keep)) |
@@ -2257,6 +2318,7 @@ them with care:
 |---|---|
 | `verify` | `path`, `node_count`, `key_count`, `problems` (each `kind`, `severity`, `message`, `sheet`, `ref`) |
 | `backup` | `source`, `backup`, `created_at`, `size_bytes` |
+| `learned` | `recorded`, or with `--differs` only `differs` (each `at`, `node_id`, `name`, `column`, `before`, `after`, `source`, `observed_at`; in `differs` `before` is what the database has, `after` what the source says, and `reason` is as in [`mesh status`](#what-the-websites-change-in-the-database)) |
 | `backup --list` | `backups` (each `path`, `created_at`, `size_bytes`); `known_good` (the same and `provenance`) when there is one; `legacy_backup_notice` when backups sit in an old location |
 | `restore` | `target`, `restored_from`, `pre_restore_backup` |
 | `list` | `nodes` (each `node_id`, `short_name`, `long_name`, `hw_model`, `firmware_type`, `firmware_version`, `management`, `region`, `role`, `authorized_admin_keys`, `notes`, `archived_at`, `build_env`, `bootloader_version`, `lora_ota`, `fleet`, `watch`; text that is not recorded is `""`) |
@@ -2417,6 +2479,31 @@ them with care:
   read), `health_history`
   (`moved`, `kept`, `failed`, or `null` with no history to move) and
   `discarded_extra_content`.
+
+### What mesh changed by itself
+
+`mesh db learned` lists each cell that mesh changed without a question, from a
+[website](#what-the-websites-change-in-the-database) or from [a node's
+answer](#what-a-reply-changes-in-the-database), the oldest first:
+
+```text
+2026-12-29 23:48  Hilltop (deadbe01) firmware 2.8.3.2611010000 -> 2.8.4.2612281054 (loranet 22:48)
+2026-12-29 23:48  Hilltop (deadbe01) hardware (empty) -> RAK4631 (loranet 22:48)
+```
+
+First is when mesh wrote it, last the source and from when its value is. `--differs` lists what is
+only reported, until the database or the source changes:
+
+```text
+2026-12-29 23:48  Hilltop (deadbe01) role: the database has ROUTER, but CLIENT was seen (loranet 22:48)
+```
+
+It is offline and changes no file. The list is `learn/learned.jsonl` in the cache directory, one
+line per change, readable by you only and without any key. At 256 KB it becomes `learned.1.jsonl`,
+which replaces the one before. Another database has its own lines. When you delete the file, mesh
+forgets which answers of a node it recorded, so a website's value may replace one sooner; replies
+that are still stored count all the same. With `--no-cache` it is used as usual. A line that cannot
+be written costs only the line.
 
 ### Content mesh does not keep
 
@@ -2819,7 +2906,7 @@ A reply is left out, with a line `not recorded (...)` that says why, when:
 | `no_key` | `listen` only: the node has no recorded key, so nothing shows that it sent the reply. If you trust it, run `mesh dm record NODE`; it says so again. |
 | `future_dated` | It is dated in the future, so the clock was or is wrong. |
 | `not_newest` | A newer reply that states these facts is stored. |
-| `row_is_newer` | The row's `last_updated_ts` is not older than the reply: `mesh provision` or `mesh adopt` read the node since. |
+| `row_is_newer` | The row's `last_updated_ts` is not older than the reply: `mesh provision` or `mesh adopt` read the node since. Or mesh recorded a later value since, for example from loranet.pl (see `mesh db learned`). |
 | `no_database`, `database_busy`, `database_error` | There is no database, another `mesh` command kept it locked for 5 s, or it cannot be read or saved, for example because it holds [content mesh does not keep](#content-mesh-does-not-keep). |
 | `turned_off` | You turned recording off; no line is printed for that. |
 
@@ -3696,8 +3783,9 @@ Otherwise it holds `region`, `preset`, `slot_ms`, `cad_symbols`, `settle`
 
 ## Running from cron
 
-`mesh status` and `mesh health` are read-only (they never write to the
-database or to a device) and suit a schedule; `mesh provision`, `mesh
+`mesh status` and `mesh health` never write to a device and suit a schedule. In the database they
+only [record a newer firmware version or hardware
+model](#what-the-websites-change-in-the-database); with `--no-record` not even that. `mesh provision`, `mesh
 adopt` and the other commands that write do not. A crontab line needs:
 
 - **A working directory and the script's path.** cron starts in your

@@ -39,6 +39,9 @@ CLI_INSTALL_LOG: Final[Path] = _PACKAGE / "cli" / "dm_install_log.py"
 CLI_TRANSMIT: Final[Path] = _PACKAGE / "cli" / "dm_transmit.py"
 CLI_PROGRESS: Final[Path] = _PACKAGE / "cli" / "dm_progress.py"
 CLI_RECORD: Final[Path] = _PACKAGE / "cli" / "dm_record.py"
+CLI_RECORDING: Final[Path] = _PACKAGE / "cli" / "recording.py"
+CLI_LEARNING: Final[Path] = _PACKAGE / "cli" / "learning.py"
+CLI_LEARNED: Final[Path] = _PACKAGE / "cli" / "db_learned.py"
 CLI_DM_NEXT: Final[Path] = _PACKAGE / "cli" / "dm_next.py"
 CLI_NEXT_STEPS: Final[Path] = _PACKAGE / "cli" / "next_steps.py"
 CLI_INPUTS: Final[Path] = _PACKAGE / "cli" / "dm_inputs.py"
@@ -115,6 +118,9 @@ def test_ask_seed_and_install_themselves_only_declare_the_transport_options(path
         CLI_INSTALL_LOG,
         CLI_PROGRESS,
         CLI_RECORD,
+        CLI_RECORDING,
+        CLI_LEARNING,
+        CLI_LEARNED,
         CLI_DM_NEXT,
         CLI_NEXT_STEPS,
         CLI_INPUTS,

@@ -1,6 +1,6 @@
 # meshprovision
 
-Provisioning and read-only monitoring toolkit for Meshtastic mesh nodes on
+Provisioning and monitoring toolkit for Meshtastic mesh nodes on
 the Polish (PL) mesh. It provisions devices from a template over
 Serial/BLE/TCP, repairs configuration drift, tracks nodes and keys in a
 real, hand-editable ODS spreadsheet meant to be opened and corrected in
@@ -45,8 +45,8 @@ lists what is open over the whole setup.
   firmware image to a neighbour, which takes a shared channel for hours to
   days) and `mesh dm install` (install a received image, and reboot). `seed`
   and `install` need a person who types the node's name.
-- **Read-only monitoring.** `mesh status`, `mesh health` and `mesh
-  network` read loranet.pl and lorastats.pl, which ban IP addresses that
+- **Monitoring.** `mesh status`, `mesh health` and `mesh
+  network` change nothing on a device. They read loranet.pl and lorastats.pl, which ban IP addresses that
   send no or a dummy contact address: set your own in
   `MESHPROVISION_CONTACT`. `mesh provision`, `mesh admin bootstrap` and
   `mesh adopt` (`--dry-run` too) also ask lorastats.pl for raw packets,
@@ -77,8 +77,11 @@ lists what is open over the whole setup.
   A known-good safety copy is refreshed on every successful read (but not by
   `mesh next`) or write, so a hand-edit that leaves the file unreadable is recoverable via `mesh db
   restore --known-good`; any other mistake via the dated backups.
-- Strictly read-only network status reporting (`mesh status`), merging
+- Network status reporting (`mesh status`), merging
   loranet.pl and lorastats.pl through a TTL disk cache.
+- A database that keeps itself current: a newer firmware version or hardware model from a node's
+  answer or from those websites goes to its row, with a line that says so (`mesh db learned` lists
+  them; `--no-record` or `MESHPROVISION_NO_AUTO_RECORD=1` switches it off).
 - Per-node health from lorastats.pl's packet reports (`mesh health`):
   a verdict, an importance and configuration suggestions, from a local
   30-day history.
@@ -161,12 +164,12 @@ Everything is a subcommand of one console script, `mesh`.
 | `mesh provision` | Provision a connected device from the template: connects, diffs, writes. |
 | `mesh adopt` | Inventory an already-configured device — strictly read-only toward it. |
 | `mesh peers` | Give the connected device every fleet node as a favorited contact (`--apply` to write). |
-| `mesh status` | Read-only network health from loranet.pl/lorastats.pl, merged with the database. |
+| `mesh status` | Network health from loranet.pl/lorastats.pl, merged with the database. Records a newer firmware version or hardware model. |
 | `mesh health` | Per-node health, importance and suggestions from lorastats packet reports, with a 30-day local history. |
 | `mesh network` | Region-wide views from lorastats raw packets: `keys` (network-wide key scan), `relays` (relays we depend on but don't own), `impact` (what depends on our nodes), `graph` (single points of failure). |
 | `mesh remote` | `diff --dry-run`: what reading a node over the mesh would cost the relays, and whether it would be allowed. Offline; sends nothing. |
 | `mesh admin` | Admin-key custody: `bootstrap`, `import`, `list`. |
-| `mesh db` | Database integrity/backup: `verify`, `backup`, `restore`, `list`, `forget`, `renumber` (alone: list the nodes firmware 2.8 gave a new id; `renumber OLD`: move one). |
+| `mesh db` | Database integrity/backup: `verify`, `backup`, `restore`, `list`, `learned` (what mesh changed by itself), `forget`, `renumber` (alone: list the nodes firmware 2.8 gave a new id; `renumber OLD`: move one). |
 | `mesh fleet` | Group nodes into fleets: `list`, `add` (a node you cannot connect to, such as a friend's), `set` (fleet and watch level), `firmware` (what each node runs, and which are behind the newest nightly fork version in the database or the one you give). Database only. |
 | `mesh ota` | `inspect`: check a signed LoRaOTA seed package, and which of your admin keys signed it. Offline; flashes nothing. |
 | `mesh dm` | Replies of a node on the nightly fork to admin commands you sent it from the phone app: `import` (store one), `show`, `record` (write the version and build a stored one states to the database, which `import`, `listen` and `ask` do by themselves), `fixture` (a copy without ids and known names); and `ask --dry-run`: what sending such a command would cost the relays, and whether it would be allowed. These are offline. `listen` connects to a gateway node and stores the replies it receives. `ask --transmit` sends one such command over the gateway's radio and waits for the reply. `seed` makes a node send the firmware image it holds to a neighbour over LoRa for hours to days, after you typed the receiver's name; `seed-stop` ends that, `seed-status` shows what was started, and `progress` how far it is and how long it still takes. `install` makes a node install the image it received, and reboot, after you typed its name. Only `ask`, `seed`, `seed-stop` and `install` send, and only with `--transmit`. |

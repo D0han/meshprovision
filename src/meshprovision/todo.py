@@ -67,6 +67,7 @@ __all__ = [
     "transfer_over",
     "transfer_running",
     "transfer_unclear",
+    "value_left_out",
     "watch_gap",
 ]
 
@@ -686,6 +687,29 @@ def answer_not_recorded(
         "change, and leave out --dry-run only if the answer is right:"
     )
     return Todo(Kind.FIRMWARE, text, mesh_line("dm", "record", node, "--dry-run"), node)
+
+
+def value_left_out(
+    node: str, column: str, recorded: str, seen: str, source: str, ago: float
+) -> Todo:
+    """Say that a website gives another value than the database, which the node confirmed later.
+
+    Args:
+        node: Its hex digits.
+        column: The column.
+        recorded: What the database has.
+        seen: What the website says.
+        source: The website.
+        ago: How long ago that was so, in seconds.
+    """
+    return Todo(
+        Kind.FIRMWARE,
+        f"{source} has {column} {seen} for {node}, from {span_text(ago)} ago. The node itself "
+        f"answered later, so the database keeps {recorded or 'an empty cell'}. There is nothing "
+        "to do unless you changed the node since. All such differences:",
+        mesh_line("db", "learned", "--differs"),
+        node,
+    )
 
 
 # Fleets and admin keys

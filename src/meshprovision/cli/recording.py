@@ -190,7 +190,7 @@ def save_changes(
         for change in judged.changes
     ]
     if not append_entries(cache_dir, entries):
-        ctx.warn("the database was updated, but the journal of such changes was not")
+        ctx.warn("the database was updated, but the journal of `mesh db learned` was not")
     return written
 
 

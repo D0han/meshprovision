@@ -1,4 +1,4 @@
-"""``mesh db`` group -- ``verify``, ``backup``, ``restore``, ``list``, ``forget``, ``renumber``.
+"""``mesh db`` group: the commands that check, save, show and repair the database.
 
 ``mesh db verify`` re-validates a database that may already have loaded
 successfully (schema/validation/duplicate-row failures already raised out
@@ -18,6 +18,7 @@ the cross-process write lock -- see :func:`~meshprovision.db.atomic_writer
 db list`` is the offline counterpart to ``mesh status``: a plain dump of
 the ``Nodes`` sheet's own content, with no device connection or external
 data source involved (defined in :mod:`meshprovision.cli.db_list`).
+``mesh db learned`` shows what mesh wrote by itself (:mod:`meshprovision.cli.db_learned`).
 ``mesh db forget`` archives (soft-deletes) a node: its row is never
 removed, only its ``archived_at`` cell is set, so
 ``authorized_admin_keys``/``notes`` survive for audit history while
@@ -61,6 +62,7 @@ from meshprovision.cli.common import (
     pass_cli,
 )
 from meshprovision.cli.db_discard import discard_extra_content_option, discarded_json
+from meshprovision.cli.db_learned import db_learned
 from meshprovision.cli.db_list import db_list
 from meshprovision.cli.db_renumber import db_renumber
 from meshprovision.cli.help_format import MeshGroup
@@ -723,5 +725,6 @@ def db_forget(
         )
 
 
+db.add_command(db_learned)
 db.add_command(db_list)
 db.add_command(db_renumber)

@@ -188,7 +188,9 @@ def test_full_json_adds_health_keys_and_keeps_every_other_one(
 
     plain_doc = json.loads(plain.stdout)
     full_doc = json.loads(full.stdout)
-    assert list(full_doc) == [*plain_doc, "health"]
+    learned = ["recorded", "not_recorded", "differs"]
+    assert list(plain_doc)[-3:] == learned
+    assert list(full_doc) == [*list(plain_doc)[:-3], "health", *learned]
     assert full_doc["health"]["days"] == 7
     assert full_doc["health"]["refresh"]["refreshed"] == [_A, _B]
     assert full_doc["health"]["failures"] == []

@@ -1,7 +1,9 @@
-"""``mesh health`` -- per-node health and importance, strictly read-only.
+"""``mesh health`` -- per-node health and importance, read-only toward every device.
 
-Like ``mesh status`` (see :mod:`meshprovision.cli.status`), this module
-MUST NOT reference ``OdsDatabase``, ``NodeRepository``, ``KeyRepository``,
+What the sources said of a node's firmware and hardware may update its database row, in
+:mod:`meshprovision.cli.learning` alone. Like ``mesh status`` (see
+:mod:`meshprovision.cli.status`), this module MUST NOT
+reference ``OdsDatabase``, ``NodeRepository``, ``KeyRepository``,
 ``atomic_writer``, ``known_good``, ``pending_keys``,
 :meth:`meshprovision.cli.common.CliContext.open_database`, or any
 ``save``/``replace``/``upsert``/``delete`` name; everything flows through
@@ -31,12 +33,13 @@ from meshprovision.cli.common import (
 )
 from meshprovision.cli.fleet_views import fleet_filter_option, fleet_text, load_fleet_views
 from meshprovision.cli.help_format import MeshCommand
+from meshprovision.cli.learning import SourceLearner, source_record_option
 from meshprovision.cli.next_steps import print_next
 from meshprovision.datasources.lorastats_regions import RegionList
 from meshprovision.errors import SettingsError
 from meshprovision.health import render
 from meshprovision.health.report import DEFAULT_DAYS, MAX_DAYS, HealthOptions, run_health
-from meshprovision.hints import after_stale
+from meshprovision.hints import after_recorded, after_stale
 from meshprovision.status.watch import unheard_critical
 
 if TYPE_CHECKING:
@@ -83,6 +86,7 @@ __all__ = ["health"]
 @click.option(
     "--json", "json_output", is_flag=True, default=False, help="Emit JSON instead of text."
 )
+@source_record_option
 @pass_cli
 @handle_cli_errors
 def health(
@@ -95,13 +99,16 @@ def health(
     refresh: bool,
     expected_interval: float | None,
     json_output: bool,
+    record: bool | None,
 ) -> None:
     """Judge each node's health and importance from lorastats packet reports.
 
     Without NODE: every active node of the database, one row each. With
     NODE (one or more): those nodes in detail, including a check of what
     each uplinked as an MQTT gateway. Keeps a 30-day history per node in
-    the cache directory. Never writes to the database or to any device. A
+    the cache directory, and like mesh status writes a newer firmware
+    version or hardware model from the sources to the node's row (not with
+    --no-record). Never writes to any device. A
     node the stored mesh network key data hears on its firmware 2.8
     key-derived id gets a renumber hint below the Keys line (stored key
     data only; the exit code does not change). Exits 7 when a node's verdict
@@ -118,6 +125,8 @@ def health(
         expected_interval: Every node's expected interval, in hours, from
             ``--expected-interval``.
         json_output: Emit JSON, from ``--json``.
+        record: Whether the database takes over what the sources say, from
+            ``--record``/``--no-record``.
 
     Raises:
         SettingsError: If ``--refresh`` is given with ``--no-fetch``, or
@@ -163,12 +172,22 @@ def health(
                 f"{health.node.node_id.display} is not in the database; it is assessed "
                 "from the sources and its history alone."
             )
+    judged = [health.node for health in report.nodes]
+    learner = SourceLearner(ctx, record)
+    learned = learner.learn(
+        () if report.status is None else report.status.observations,
+        {node.node_id: node.record for node in judged if node.record is not None},
+    )
     if json_output:
-        echo_json_text(render.render_json(report))
+        echo_json_text(learned.add_to(render.health_to_json_dict(report)))
     elif report.nodes:
         render.render_console(report, console=ctx.out, detail=bool(nodes))
-        judged = [health.node for health in report.nodes]
-        print_next(ctx, after_stale(unheard_critical(judged), from_status=False))
+    learner.say(learned, json_output=json_output)
+    hints = (
+        *after_stale(unheard_critical(judged), from_status=False),
+        *(after_recorded() if learned.has_recorded else ()),
+    )
+    print_next(ctx, hints, json_output=json_output)
     code = report.exit_code()
     if code:
         raise SystemExit(code)

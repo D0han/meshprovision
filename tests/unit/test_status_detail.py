@@ -170,7 +170,7 @@ def test_status_json_appends_health_keys_and_keeps_the_rest() -> None:
     report = _report(MergedNode(node_id=_A), MergedNode(node_id=_B))
     plain = json.loads(render.render_json(report))
 
-    document = json.loads(health_render.status_json(report, _status_health()))
+    document = json.loads(json.dumps(health_render.status_json_dict(report, _status_health())))
 
     assert list(document) == [*plain, "health"]
     assert {k: v for k, v in document.items() if k not in {"nodes", "health"}} == {

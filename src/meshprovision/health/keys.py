@@ -70,7 +70,13 @@ if TYPE_CHECKING:
     from meshprovision.config.settings import Settings
     from meshprovision.network.freshness import RegionAge
 
-__all__ = ["StoredMoves", "fleet_key_summary", "renumber_refusal", "stored_key_moves"]
+__all__ = [
+    "StoredMoves",
+    "fleet_key_summary",
+    "heard_with_other_key",
+    "renumber_refusal",
+    "stored_key_moves",
+]
 
 _logger = logging.getLogger(__name__)
 
@@ -163,6 +169,35 @@ def stored_key_moves(settings: Settings, *, now: float) -> StoredMoves:
         ages=data.ages,
         checked=any(age.fetched_at is not None for age in data.ages) or any(data.seen.values()),
     )
+
+
+def heard_with_other_key(settings: Settings, *, now: float) -> Mapping[str, float]:
+    """Read which of our nodes the stored key data last heard with a key that is not theirs.
+
+    Offline and never raising: unreadable key data names no node.
+
+    Args:
+        settings: The run's settings (database, cache directory).
+        now: The current time, epoch seconds.
+
+    Returns:
+        When each one was last heard so, epoch seconds, by hex id. A node without a recorded
+        key is never among them.
+    """
+    try:
+        _check_cache(settings, create=False)
+        _, fleet, scans, _ = _scanned(settings, active=None, fetch=False, client=None, now=now)
+    except Exception as exc:  # only a further check: the command goes on without it
+        _logger.debug("no check for other keys: %s", exc, exc_info=True)
+        return {}
+    ours = {member.node: member.key.digest for member in fleet if member.key.digest is not None}
+    latest: dict[str, tuple[float, str]] = {}
+    for scan in scans.values():
+        for seen in scan.seen:
+            if seen.node in ours:
+                heard = (seen.last, seen.digest)
+                latest[seen.node] = max(heard, latest.get(seen.node, heard))
+    return {node: last for node, (last, digest) in latest.items() if digest != ours[node]}
 
 
 def renumber_refusal(

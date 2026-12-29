@@ -31,7 +31,7 @@ from meshprovision.db.fleet_select import select_fleets
 from meshprovision.db.schema import ManagementMode
 from meshprovision.db.verify import DbProblemKind, ProblemSeverity, verify_database
 from meshprovision.dm.airtime import JOURNAL_FILENAME, read_journal
-from meshprovision.dm.autorecord import decide, is_unproven, latest_facts_reply
+from meshprovision.dm.autorecord import Skip, decide, is_unproven, latest_facts_reply
 from meshprovision.dm.installs import (
     INSTALLS_FILENAME,
     install_facts,
@@ -50,6 +50,12 @@ from meshprovision.firmware import fork_build_number
 from meshprovision.fleet import Watch
 from meshprovision.fleet_firmware import report_firmware
 from meshprovision.health.store import HISTORY_DIRNAME, HistoryStore
+from meshprovision.learn.journal import (
+    database_name,
+    known_by_column,
+    open_differences,
+    read_entries,
+)
 from meshprovision.lora_ota import LoraOta, lora_ota_support
 from meshprovision.nodeid import NodeId
 from meshprovision.remote.dm_install import INSTALL_GAP_SECONDS, install_findings
@@ -60,6 +66,7 @@ from meshprovision.status.fleets import FleetScope
 from meshprovision.status.merge import Availability, Thresholds, classify_age, node_thresholds
 
 if TYPE_CHECKING:
+    from collections.abc import Sequence
     from datetime import datetime
 
     from meshprovision.cli.common import CliContext
@@ -69,6 +76,7 @@ if TYPE_CHECKING:
     from meshprovision.db.verify import VerifyReport
     from meshprovision.dm.store import StoredReply
     from meshprovision.health.history import NodeHistory
+    from meshprovision.learn.journal import Entry
     from meshprovision.remote.plan_types import KnownVersion, SeedNote
     from meshprovision.todo import Access, Todo
 
@@ -76,6 +84,9 @@ __all__ = ["OLD_SECONDS", "Findings", "Stored", "find_todos"]
 
 OLD_SECONDS = 24 * 3600
 """From what age on mesh does not go by a stored fact without saying so."""
+
+_LEFT_OUT_SECONDS = 7 * 24 * 3600
+"""For how long a value that a website gave and mesh left out is worth a word."""
 
 _NOT_NOW = frozenset({DmRefusalCode.SEED_ACTIVE, DmRefusalCode.SAME_VERSION})
 """While a transfer runs mesh starts none, and it goes by the versions on record."""
@@ -186,7 +197,8 @@ def find_todos(ctx: CliContext, *, only: tuple[str, ...], now: float) -> Finding
     cache_dir = ctx.trusted_cache_dir(create=False)
     items += _database_items(book)
     try:
-        desk = _Desk(cache_dir, now, template, fleets, book, only, has_contact)
+        learned = read_entries(cache_dir, database_name(ctx.settings.db_path))
+        desk = _Desk(cache_dir, now, template, fleets, book, only, has_contact, learned)
     except SettingsError:
         if not has_broken_fleets:
             raise
@@ -253,6 +265,7 @@ class _Desk:
         book: _Book,
         only: tuple[str, ...],
         has_contact: bool,
+        learned: Sequence[Entry],
     ) -> None:
         self._cache_dir = cache_dir
         self._now = now
@@ -260,6 +273,7 @@ class _Desk:
         self._fleets = fleets
         self._book = book
         self._has_contact = has_contact
+        self._learned = learned
         self._rows = {record.node_id: record for record in book.records}
         self._runs: dict[str, str] = {}
         self._holds: dict[str, KnownVersion] = {}
@@ -288,6 +302,7 @@ class _Desk:
             *self._critical(),
             *self._behind(served),
             *(item for record in self._chosen for item in self._unrecorded(record)),
+            *self._left_out(),
             *self._gaps(),
         ]
 
@@ -650,7 +665,10 @@ class _Desk:
         reply = latest_facts_reply(replies, now=self._now)
         if reply is None:
             return
-        decision = decide(record, reply, replies, now=self._now, allow_partly_read=True)
+        known = known_by_column(self._learned, record.node_id)
+        decision = decide(
+            record, reply, replies, now=self._now, allow_partly_read=True, known=known
+        )
         if decision.changes and decision.skip is None:
             key = self._book.public_keys.get(record.public_key_ref, b"")
             yield todo.answer_not_recorded(
@@ -661,6 +679,18 @@ class _Desk:
                 is_unproven=is_unproven(reply, key),
                 is_partly_read=bool(parse_reply(reply.command, reply.parts).unparsed),
             )
+
+    def _left_out(self) -> Iterator[Todo]:
+        """What a website said lately and a later answer of the node kept out of its row."""
+        for entry in open_differences(self._learned).values():
+            is_lately = self._now - entry.at.timestamp() <= _LEFT_OUT_SECONDS
+            if entry.reason is not Skip.DIRECT_IS_NEWER or entry.node not in self._ids:
+                continue
+            if is_lately and self._rows[entry.node].to_row()[entry.column] == entry.before:
+                ago = max(0.0, self._now - entry.observed_at.timestamp())
+                yield todo.value_left_out(
+                    entry.node, entry.column, entry.before, entry.after, entry.source, ago
+                )
 
     def _gaps(self) -> Iterator[Todo]:
         """Nodes nobody sorted yet, unless they are grouped by nothing at all."""

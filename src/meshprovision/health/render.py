@@ -71,7 +71,7 @@ __all__ = [
     "render_console",
     "render_json",
     "status_columns",
-    "status_json",
+    "status_json_dict",
 ]
 
 VERDICT_STYLES: Final[dict[Verdict, str]] = {
@@ -434,7 +434,7 @@ def status_columns(status_health: StatusHealth) -> ExtraColumns:
     )
 
 
-def status_json(report: StatusReport, status_health: StatusHealth) -> str:
+def status_json_dict(report: StatusReport, status_health: StatusHealth) -> dict[str, object]:
     """Render ``mesh status --json --detail full``: the status JSON plus health keys.
 
     Every key of the plain document is kept, in place and unchanged; each
@@ -446,33 +446,29 @@ def status_json(report: StatusReport, status_health: StatusHealth) -> str:
         status_health: The reported nodes' health.
 
     Returns:
-        The JSON text.
+        The document.
     """
     document = report_to_json_dict(report)
     nodes = cast("list[dict[str, object]]", document["nodes"])
     refresh = status_health.refresh
-    return json_dumps_safe(
-        {
-            **document,
-            "nodes": [
-                {
-                    **node_document,
-                    "health": node_health_to_json_dict(status_health.nodes[node.node_id]),
-                }
-                for node_document, node in zip(nodes, report.nodes, strict=True)
+    return {
+        **document,
+        "nodes": [
+            {
+                **node_document,
+                "health": node_health_to_json_dict(status_health.nodes[node.node_id]),
+            }
+            for node_document, node in zip(nodes, report.nodes, strict=True)
+        ],
+        "health": {
+            "days": status_health.days,
+            "network_requests": status_health.network_requests,
+            "refresh": _refresh_json(refresh),
+            "failures": [
+                {"node": f.node.hex, "message": f.message, "hint": f.hint} for f in refresh.failures
             ],
-            "health": {
-                "days": status_health.days,
-                "network_requests": status_health.network_requests,
-                "refresh": _refresh_json(refresh),
-                "failures": [
-                    {"node": f.node.hex, "message": f.message, "hint": f.hint}
-                    for f in refresh.failures
-                ],
-            },
         },
-        indent=2,
-    )
+    }
 
 
 def _refresh_json(refresh: RefreshOutcome) -> dict[str, object]:

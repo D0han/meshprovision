@@ -311,7 +311,7 @@ More: [Provisioning by fleet](commands.md#provisioning-by-fleet).
 
 ## Check the network
 
-*Any time; it reads loranet.pl and lorastats.pl and changes nothing.*
+*Any time; it reads loranet.pl and lorastats.pl and changes nothing on a node.*
 
 ```bash
 mesh status
@@ -433,6 +433,21 @@ record` writes the stored answer later:
 ```bash
 mesh dm record deadbe01 --dry-run
 mesh dm record deadbe01
+```
+
+`mesh status`, `mesh health` and `mesh network` do the same with what loranet.pl says, unless the
+node answered later. To see what mesh changed by itself, and where a website has another name, role
+or region than the database:
+
+```bash
+mesh db learned
+mesh db learned --differs
+```
+
+```text
+2026-12-29 23:48  Hilltop (deadbe01) firmware 2.8.3.2611010000 -> 2.8.4.2612281054 (loranet 22:48)
+...
+2026-12-29 23:48  Hilltop (deadbe01) role: the database has ROUTER, but CLIENT was seen (loranet 22:48)
 ```
 
 Asked in the phone app instead? Save the answer to a file and import it:
