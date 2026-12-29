@@ -466,6 +466,20 @@ def test_show_prints_what_was_read_and_the_raw_text(mesh: Callable[..., Result])
     assert "    !deadbe09 EX08 -0.8 30m" in lines
 
 
+def test_show_prints_the_state_of_a_transfer(mesh: Callable[..., Result]) -> None:
+    for name in ("ota-1-sending", "ota-1-ready"):
+        mesh("import", "deadbe01", "ota", "-", stdin=_reply(name))
+
+    result = mesh("show", "deadbe01")
+
+    lines = result.stderr.splitlines()
+    for line in ("seed_target: deadbe02", "seed_state: sending", "seed_done: 274"):
+        assert f"    {line}" in lines
+    for line in ("ota_state: ready", "node_ready: True", "resumes_rx: 1", "keys_restored: 0"):
+        assert f"    {line}" in lines
+    assert "not read" not in result.stderr
+
+
 def test_show_adds_no_blank_line_for_the_files_last_line_break(
     mesh: Callable[..., Result],
 ) -> None:

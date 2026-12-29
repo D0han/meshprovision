@@ -1,0 +1,8 @@
+{
+  "version": 1,
+  "command": "ota",
+  "parser": "ota/1",
+  "parts": [
+    "OTA installed 2.8.4.2612281054 277/277 seed\nseed !deadbe02 verified 277/277\n!seed duty 2.0%"
+  ]
+}

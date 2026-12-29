@@ -2635,11 +2635,12 @@ under an id:
 | Parser | Fields |
 |---|---|
 | `ver/1` | `firmware_version`, `commit`, `build_env`, `bootloader_version`, `bootloader_address`, `softdevice_fwid`, `softdevice_version`, `uptime_minutes`, `reset_reason` (as the node words it) and the `ota_` fields below |
-| `ota/1` | `ota_state` (only `installed` is known), `ota_version`, `ota_done` and `ota_total` (the two numbers of `277/277`), `seed_duty_percent` |
+| `ota/1` | `ota_state` (`installed`, or `ready`: a received image waits to be installed; others are not known), `ota_version`, `ota_done` and `ota_total` (the two numbers of `277/277`), `seed_duty_percent`. On a node sending its image: `seed_target` (the receiver's id), `seed_state` (`sending` or `verified`), `seed_done`, `seed_total` and, while sending, `seed_mode`, `seed_percent` and `seed_times` (the `fast`, `9%` and `x1` of the line; what they mean is documented nowhere). On a node that received one: `node_ready`, `resumes_seed`, `resumes_nodeinfo`, `resumes_rx`, `keys_restored` (a count) |
 | `directs/1` | `neighbors` (each `node_id`, `short_name`, `snr`, `age` as written, such as `12h`), `neighbor_count` (as the node states it), `pages`, `pages_received`, and `complete`: every page is there, with as many neighbours as stated |
 | `help/1` | `commands`, without their arguments |
 
-All were seen on version `2.8.4.2612262108`. A field the reply does not have is
+All were seen on version `2.8.4.2612262108`, `ver/1` and `ota/1` also on
+`2.8.4.2612281054`. The answer to `!install` is none of them. A field the reply does not have is
 missing. A line of any other form is listed under `unparsed`, never guessed at,
 and a reply of an unknown format has `parser` `null` and all its lines there.
 That is a normal result with exit code `0`; the text is stored all the same.
@@ -2671,7 +2672,8 @@ everywhere, also where the decimal number or the last four digits stand. Names
 in the database, archived nodes included, become `N01`, `N02` and so on. So
 does every word in a line with a node id, whether or not mesh knows the
 format, except numbers, also with a unit (`14.3`, `2d`): a neighbour's name
-goes, and so do words such as `snr`. Text of 40 or more characters that looks
+goes, and so do words such as `snr`. Only the `seed` lines that `ota/1` reads
+keep their words. Text of 40 or more characters that looks
 like a key (base64 or hex) becomes `[key]`. **Read the result before you share
 it**: in a line without an id, a name the database does not have stays, as
 does one of only digits; so may places, messages, and keys that are shorter or

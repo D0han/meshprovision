@@ -170,3 +170,20 @@ def _without_names(fields: dict[str, object]) -> dict[str, object]:
     if isinstance(neighbors, list):
         fields["neighbors"] = [(entry["snr"], entry["age"]) for entry in neighbors]
     return fields
+
+
+@pytest.mark.parametrize(
+    ("line", "expected"),
+    [
+        (
+            "seed !4e5f6071 sending 274/277 fast 9% x1",
+            "seed !deadbe02 sending 274/277 fast 9% x1",
+        ),
+        (" seed !4e5f6071 verified 277/277", "seed !deadbe02 verified 277/277"),
+        # Not a line mesh knows, so any word of it may be a name.
+        ("seed !4e5f6071 ZOE 277/277", "N01 !deadbe02 N02 277/277"),
+        ("seed !4e5f6071 sending 274/277 ZOE 9% x1", "N01 !deadbe02 N02 274/277 N03 9% N04"),
+    ],
+)
+def test_a_known_transfer_line_keeps_its_words(line: str, expected: str) -> None:
+    assert _run(line) == [expected]

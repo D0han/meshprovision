@@ -12,7 +12,8 @@ a line whose format may be new: that is what a fixture is made for. So in a
 line that holds an id, known format or not, every word is taken for a name,
 except numbers, also with a unit; and the first word after an id is one
 whatever it looks like. That loses words such as ``snr``: too much replaced
-is the side to err on.
+is the side to err on. Only a line about a transfer whose whole form is known
+(``seed !ID verified 277/277``) keeps its words: it holds no name.
 
 In a line without an id such a name stays, as does anything else a person
 wrote: the result must be read before it is shared. There a known name of
@@ -29,7 +30,7 @@ import re
 from collections.abc import Iterable, Sequence
 from typing import Final
 
-from meshprovision.dm.parse import NEIGHBOR_RE
+from meshprovision.dm.parse import NEIGHBOR_RE, SEED_LINE_RE
 from meshprovision.nodeid import NodeId
 
 __all__ = ["anonymise"]
@@ -102,6 +103,9 @@ def anonymise(
         return "".join([*done, aliases.words(line[end:], after_id=after_id)])
 
     def replace_line(line: str) -> str:
+        if (seed := SEED_LINE_RE.fullmatch(line.strip(" \t"))) is not None:
+            alias = aliases.id(NodeId.from_hex(seed[1])).hex
+            return f"{seed[0][: seed.start(1)]}{alias}{seed[0][seed.end(1) :]}"
         neighbor = NEIGHBOR_RE.fullmatch(line.strip(" \t"))
         if neighbor is None:
             return replace_words(line) if _ID_LINE_RE.search(line) else pattern.sub(replace, line)

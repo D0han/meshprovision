@@ -1,0 +1,8 @@
+{
+  "version": 1,
+  "command": "ota",
+  "parser": "ota/1",
+  "parts": [
+    "OTA ready 2.8.4.2612281054 277/277 seed\nnode ready\nresumes: seed 0 (nodeinfo 0), rx 1; keys restored 0\n!seed duty 2.0%"
+  ]
+}

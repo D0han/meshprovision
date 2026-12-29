@@ -26,10 +26,12 @@ from meshprovision.firmware import bootloader_version_text, build_env_text, fork
 __all__ = [
     "NEIGHBOR_RE",
     "RECOGNISERS",
+    "SEED_LINE_RE",
     "DmCommand",
     "ParsedReply",
     "Recogniser",
     "device_facts",
+    "missing_pages",
     "parse_reply",
 ]
 
@@ -116,7 +118,18 @@ _UPTIME_RE: Final[re.Pattern[str]] = re.compile(
     r"up ([0-9]{1,5})d ([01][0-9]|2[0-3])h([0-5][0-9])m, reset (\S.*)"
 )
 _OTA_RE: Final[re.Pattern[str]] = re.compile(
-    rf"OTA installed ({_FORK_VERSION}) ([0-9]{{1,6}})/([0-9]{{1,6}}) seed"
+    rf"OTA (installed|ready) ({_FORK_VERSION}) ([0-9]{{1,6}})/([0-9]{{1,6}}) seed"
+)
+SEED_LINE_RE: Final[re.Pattern[str]] = re.compile(
+    r"seed !([0-9a-f]{8}) (?:(sending) ([0-9]{1,6})/([0-9]{1,6}) (fast) ([0-9]{1,3})% "
+    r"x([0-9]{1,3})|(verified) ([0-9]{1,6})/([0-9]{1,6}))"
+)
+"""A transfer to another node, on the node that sends its image: the id is the receiver's."""
+
+_NODE_READY: Final[str] = "node ready"
+_RESUMES_RE: Final[re.Pattern[str]] = re.compile(
+    r"resumes: seed ([0-9]{1,6}) \(nodeinfo ([0-9]{1,6})\), rx ([0-9]{1,6}); "
+    r"keys restored ([0-9]{1,6})"
 )
 _DUTY_RE: Final[re.Pattern[str]] = re.compile(r"!seed duty ([0-9]{1,3}\.[0-9])%")
 _PAGE_RE: Final[re.Pattern[str]] = re.compile(r"DIR ([0-9]{1,3})/([0-9]{1,3}) n=([0-9]{1,4})")
@@ -162,17 +175,53 @@ def _uptime(line: str) -> _Fields | None:
 
 def _ota_copy(line: str) -> _Fields | None:
     match = _OTA_RE.fullmatch(line)
-    if match is None or fork_build_time(match[1]) is None:
+    if match is None or fork_build_time(match[2]) is None:
         return None
-    done, total = int(match[2]), int(match[3])
+    done, total = int(match[3]), int(match[4])
     if not 0 < total >= done:
         return None
     return {
-        "ota_state": "installed",
-        "ota_version": match[1],
+        "ota_state": match[1],
+        "ota_version": match[2],
         "ota_done": done,
         "ota_total": total,
     }
+
+
+def _transfer(line: str) -> _Fields | None:
+    match = SEED_LINE_RE.fullmatch(line)
+    if match is None:
+        return None
+    sending = match[2] is not None
+    done, total = (int(match[3]), int(match[4])) if sending else (int(match[9]), int(match[10]))
+    if not 0 < total >= done:
+        return None
+    fields: _Fields = {
+        "seed_target": match[1],
+        "seed_state": match[2] or match[8],
+        "seed_done": done,
+        "seed_total": total,
+    }
+    if sending:
+        # As written: what the percentage and the "x1" count is documented nowhere.
+        fields |= {
+            "seed_mode": match[5],
+            "seed_percent": int(match[6]),
+            "seed_times": int(match[7]),
+        }
+    return fields
+
+
+def _node_ready(line: str) -> _Fields | None:
+    return {"node_ready": True} if line == _NODE_READY else None
+
+
+def _resumes(line: str) -> _Fields | None:
+    match = _RESUMES_RE.fullmatch(line)
+    if match is None:
+        return None
+    names = ("resumes_seed", "resumes_nodeinfo", "resumes_rx", "keys_restored")
+    return {name: int(value) for name, value in zip(names, match.groups(), strict=True)}
 
 
 def _seed_duty(line: str) -> _Fields | None:
@@ -206,8 +255,9 @@ def _read_ver(lines: tuple[str, ...]) -> _Read | None:
 
 
 def _read_ota(lines: tuple[str, ...]) -> _Read | None:
-    read = _read_kinds(lines, (_ota_copy, _seed_duty))
-    return read if read is not None and read[0] else None
+    read = _read_kinds(lines, (_ota_copy, _transfer, _node_ready, _resumes, _seed_duty))
+    # "node ready" alone is as likely a person's text.
+    return read if read is not None and read[0].keys() - {"node_ready"} else None
 
 
 def _read_help(lines: tuple[str, ...]) -> _Read | None:
@@ -268,13 +318,15 @@ def _read_directs(lines: tuple[str, ...]) -> _Read | None:
 
 
 _CAPTURED_ON: Final[tuple[str, ...]] = ("2.8.4.2612262108",)
+_CAPTURED_LATER_TOO: Final[tuple[str, ...]] = (*_CAPTURED_ON, "2.8.4.2612281054")
 
-_VER_1: Final = Recogniser("ver/1", DmCommand.VER, _CAPTURED_ON, _read_ver)
+_VER_1: Final = Recogniser("ver/1", DmCommand.VER, _CAPTURED_LATER_TOO, _read_ver)
+_DIRECTS_1: Final = Recogniser("directs/1", DmCommand.DIRECTS, _CAPTURED_ON, _read_directs)
 
 RECOGNISERS: Final[tuple[Recogniser, ...]] = (
     _VER_1,
-    Recogniser("ota/1", DmCommand.OTA, _CAPTURED_ON, _read_ota),
-    Recogniser("directs/1", DmCommand.DIRECTS, _CAPTURED_ON, _read_directs),
+    Recogniser("ota/1", DmCommand.OTA, _CAPTURED_LATER_TOO, _read_ota),
+    _DIRECTS_1,
     Recogniser("help/1", DmCommand.HELP, _CAPTURED_ON, _read_help),
 )
 """Every known format. The first one of a command that fits is used."""
@@ -324,3 +376,19 @@ def device_facts(parsed: ParsedReply) -> dict[str, str]:
     if parsed.parser != _VER_1.id:
         return {}
     return {name: str(parsed.fields[name]) for name in _FACTS if name in parsed.fields}
+
+
+def missing_pages(parsed: ParsedReply) -> tuple[int, ...] | None:
+    """Return which pages of a ``!directs`` reply did not come.
+
+    Args:
+        parsed: The reply, as :func:`parse_reply` read it.
+
+    Returns:
+        Their numbers, none when every page is there; ``None`` when the reply is not known
+        to have pages.
+    """
+    received, total = parsed.fields.get("pages_received"), parsed.fields.get("pages")
+    if parsed.parser != _DIRECTS_1.id or not isinstance(received, list):
+        return None
+    return tuple(page for page in range(1, int(str(total)) + 1) if page not in received)
