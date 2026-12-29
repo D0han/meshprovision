@@ -162,8 +162,8 @@ def _exception_notes(node: str, gateway: str, target: str) -> list[Finding]:
             f"{node} will transmit {SEED_DUTY_PERCENT} % of the time, {SEED_SECONDS_PER_HOUR} s "
             "per hour, for hours to days, also when mesh is not running. That is twice what "
             "this tool allows its own commands: a documented exception, which the airtime "
-            f"journal does not count. {target} must be a direct neighbour of {node}, which mesh "
-            f"cannot check (`mesh dm ask {ids[0]} directs` lists them). To end it: "
+            f"journal does not count. {target} must be a direct neighbour of {node}, which only "
+            f"{node} knows for sure (`mesh dm ask {ids[0]} directs` lists them). To end it: "
             f"`mesh dm seed-stop {ids[0]} --gateway {ids[1]} --transmit`, with the options that "
             "reach the gateway.",
         )
