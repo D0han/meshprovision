@@ -13,7 +13,7 @@ Pure: no I/O and no clock.
 from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from enum import IntEnum, StrEnum
 from types import MappingProxyType
@@ -210,8 +210,8 @@ class _Judge:
     row: Row
     trust: Trust
     now: float
-    known: Mapping[str, Sequence[Known]] = field(default=_NOTHING_KNOWN)
-    agreed: Mapping[str, str] = field(default=_NOTHING_AGREED)
+    known: Mapping[str, Sequence[Known]]
+    agreed: Mapping[str, str]
 
     def __call__(self, column: str, fact: Fact, recorded: str) -> Skip | None:
         """Return why a fact must not be written, ``None`` when it may be."""
