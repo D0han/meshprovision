@@ -49,7 +49,7 @@ import shlex
 from collections.abc import Callable
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Final
 
 import click
 
@@ -200,12 +200,21 @@ def db_verify(ctx: CliContext, *, strict: bool, json_output: bool) -> None:
     code = report.exit_code(strict=strict)
     errors = [p for p in report.problems if p.severity is not ProblemSeverity.WARNING]
     missing = [p for p in errors if p.kind is DbProblemKind.UNRESOLVED_TEMPLATE_REF]
-    # Any other problem comes first, and its message says what to do about it.
-    if len(missing) == len(errors) and (missing or not code):
+    # Any other problem comes first, and its message says what to do about it. A file that
+    # does not load is only a warning here, but no other command goes on without it.
+    unloaded = any(p.kind in _UNLOADED for p in report.problems)
+    if not unloaded and len(missing) == len(errors) and (missing or not code):
         hints = after_db_verify([p.ref or "" for p in missing], has_nodes=has_nodes)
         print_next(ctx, hints, json_output=json_output)
     if code:
         raise SystemExit(code)
+
+
+_UNLOADED: Final[tuple[DbProblemKind, ...]] = (
+    DbProblemKind.TEMPLATE_UNAVAILABLE,
+    DbProblemKind.FLEETS_UNAVAILABLE,
+)
+"""The problems that say that the template or the fleets file could not be read."""
 
 
 def _problem_line(problem: DbProblem) -> str:

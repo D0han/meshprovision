@@ -28,7 +28,7 @@ if TYPE_CHECKING:
     from meshprovision.cli.common import CliContext
     from meshprovision.hints import Hint
 
-__all__ = ["command_again", "print_next", "reach_options", "typed_node"]
+__all__ = ["command_again", "is_verbose", "print_next", "reach_options", "typed_node"]
 
 _DRY_RUN: Final[str] = "--dry-run"
 
@@ -75,8 +75,17 @@ def command_again(*added: str, before: Sequence[str] = ()) -> str:
     if current is None:
         return mesh_line(*before, *added)
     names = current.command_path.split(" ")[1:]
-    typed = (word for word in typed_arguments(current) if word != _DRY_RUN)
-    return mesh_line(*before, *names, *typed, *added)
+    typed = typed_arguments(current)
+    # What follows a "--" is no option, whatever it looks like.
+    end = typed.index("--") if "--" in typed else len(typed)
+    options = (word for word in typed[:end] if word != _DRY_RUN)
+    return mesh_line(*before, *names, *options, *added, *typed[end:])
+
+
+def is_verbose() -> bool:
+    """Whether ``-v`` was given on this command line."""
+    current = click.get_current_context(silent=True)
+    return current is not None and bool(current.find_root().params.get("verbose"))
 
 
 def typed_node(node: NodeId) -> str:

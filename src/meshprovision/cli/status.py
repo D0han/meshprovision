@@ -629,10 +629,11 @@ def status(
             report = _run_once(ctx, options, client)
             _warn_of_fleets(ctx, views, report)
             report = _emit(ctx, report, json_output=json_output, detail=shown)
-            hints = after_stale(unheard_critical(report.nodes), from_status=True)
-            print_next(ctx, hints, json_output=json_output)
             code = report.exit_code(fail_on_offline=fail_on_offline)
             if code:
+                # Not after a success: cron would mail the block.
+                hints = after_stale(unheard_critical(report.nodes), from_status=True)
+                print_next(ctx, hints, json_output=json_output)
                 raise SystemExit(code)
             return
 
