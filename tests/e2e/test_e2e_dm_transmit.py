@@ -18,21 +18,25 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 import pytest
+from click.testing import CliRunner
 from meshtastic.mesh_interface import MeshInterface
 from meshtastic.protobuf import config_pb2, mesh_pb2, portnums_pb2
 
 from meshprovision.db.keys import KeyRecord
 from meshprovision.db.nodes import NodeRecord
 from meshprovision.db.schema import KeyType, ManagementMode, ref_for
+from meshprovision.dm import airtime
 from meshprovision.dm.airtime import JOURNAL_FILENAME
 from meshprovision.errors import ExitCode
+from meshprovision.provisioning import connection
+from meshprovision.provisioning.fromradio_capture import PacketLog
 from tests.e2e.conftest import db_fingerprint, invoke
 from tests.e2e.fake_daemon import FakeDaemon, text_packet
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Sequence
 
-    from click.testing import CliRunner, Result
+    from click.testing import Result
 
 pytestmark = pytest.mark.e2e
 
@@ -671,3 +675,251 @@ def test_the_other_commands_cannot_be_sent_yet(
     assert "not available in this version" in " ".join(result.stderr.split())
     assert daemon.received == []
     assert _journal(env) == []
+
+
+def _interrupt(signum: signal.Signals) -> None:
+    assert signal.getsignal(signum) is not signal.SIG_DFL, "it would end the process"
+    os.kill(os.getpid(), signum)
+
+
+@pytest.mark.parametrize("signum", [signal.SIGINT, signal.SIGTERM])
+def test_an_interrupt_while_disconnecting_keeps_the_whole_reply(
+    ask: Callable[..., Result],
+    env: dict[str, str],
+    monkeypatch: pytest.MonkeyPatch,
+    signum: signal.Signals,
+) -> None:
+    close = connection.close_interface
+
+    def _close(iface: MeshInterface) -> None:
+        assert [d["parts"] for d in _stored(env)] == [["one", "two"]]  # before disconnecting
+        close(iface)
+        _interrupt(signum)
+
+    monkeypatch.setattr(connection, "close_interface", _close)
+    daemon = _daemon(_reply("one"), _reply("two"))
+
+    result = ask(daemon)
+
+    assert result.exit_code == ExitCode.INTERRUPTED, result.stderr
+    assert len(_packets(daemon)) == 1
+    assert len(_journal(env)) == 1
+    assert [d["parts"] for d in _stored(env)] == [["one", "two"]]
+    flat = " ".join(result.stderr.split())
+    assert "!ver was sent, and stays charged" in flat
+    assert flat.count("of the reply is stored as deadbe01-") == 1
+
+
+def test_an_interrupt_while_printing_is_told_the_same(
+    ask: Callable[..., Result], env: dict[str, str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(
+        "meshprovision.cli.dm_transmit.echo_json", lambda _: _interrupt(signal.SIGTERM)
+    )
+
+    result = ask(_daemon(_reply("kept")), "--json")
+
+    assert result.exit_code == ExitCode.INTERRUPTED, result.stderr
+    assert [d["parts"] for d in _stored(env)] == [["kept"]]
+    assert "!ver was sent, and stays charged" in " ".join(result.stderr.split())
+
+
+def _come_back_as(daemon: FakeDaemon, node_num: int) -> Callable[[], None]:
+    """Return what drops the first link and waits for the library to make it again."""
+    links: list[socket.socket] = []
+    daemon.afterwards = links.append
+    daemon.connections = 2
+
+    def _drop() -> None:
+        daemon.node_num = node_num
+        links[0].shutdown(socket.SHUT_RDWR)
+        limit = time.monotonic() + 5
+        while len(links) < 2:
+            assert time.monotonic() < limit, "the library did not reconnect"
+            threading.Event().wait(0.01)
+
+    return _drop
+
+
+@pytest.mark.parametrize("node_num", [0xDEADBE77, _GATEWAY])
+@pytest.mark.parametrize("step", ["exclusive_lock", "read_journal"])
+def test_a_link_made_again_after_the_checks_sends_and_charges_nothing(
+    ask: Callable[..., Result],
+    env: dict[str, str],
+    monkeypatch: pytest.MonkeyPatch,
+    step: str,
+    node_num: int,
+) -> None:
+    """``exclusive_lock`` stands for the up to 5 s that waiting for another run takes."""
+    from meshprovision.cli import dm_transmit
+
+    daemon = _daemon(_reply("x"))
+    drop = _come_back_as(daemon, node_num)
+    original = getattr(dm_transmit, step)
+
+    def _slow(*args: Any, **kwargs: Any) -> Any:
+        drop()
+        return original(*args, **kwargs)
+
+    monkeypatch.setattr(dm_transmit, step, _slow)
+
+    result = ask(daemon, "--json")
+
+    assert result.exit_code == ExitCode.PROVISIONING
+    assert _packets(daemon) == []
+    assert _journal(env) == []
+    assert result.stdout == ""
+    flat = " ".join(result.stderr.split())
+    assert "nothing was sent, and nothing was charged" in flat
+
+
+def test_a_link_made_again_after_the_charge_sends_nothing_and_keeps_the_charge(
+    ask: Callable[..., Result], env: dict[str, str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    daemon = _daemon(_reply("x"))
+    drop = _come_back_as(daemon, 0xDEADBE77)
+
+    def _write(*args: Any) -> bool:
+        written = airtime.write_journal(*args)
+        drop()
+        return written
+
+    monkeypatch.setattr("meshprovision.cli.dm_transmit.write_journal", _write)
+
+    result = ask(daemon)
+
+    assert result.exit_code == ExitCode.PROVISIONING
+    assert _packets(daemon) == []
+    assert len(_journal(env)) == 1
+    flat = " ".join(result.stderr.split())
+    assert "nothing was sent, but the command stays charged" in flat
+
+
+def test_an_interrupt_before_the_charge_speaks_of_no_charge(
+    ask: Callable[..., Result], env: dict[str, str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(
+        "meshprovision.cli.dm_transmit.live_findings", lambda *_, **__: _interrupt(signal.SIGINT)
+    )
+    daemon = _daemon()
+
+    result = ask(daemon)
+
+    assert result.exit_code == ExitCode.INTERRUPTED
+    assert (_packets(daemon), _journal(env)) == ([], [])
+    assert "!ver" not in result.stderr
+
+
+@pytest.mark.parametrize("when", ["writing", "charged"])
+def test_an_interrupt_between_the_charge_and_the_send_says_both(
+    ask: Callable[..., Result], env: dict[str, str], monkeypatch: pytest.MonkeyPatch, when: str
+) -> None:
+    def _write(*args: Any) -> bool:
+        assert airtime.write_journal(*args)
+        _interrupt(signal.SIGINT)
+        return True
+
+    def _take(_: PacketLog, **__: float) -> None:
+        _interrupt(signal.SIGINT)
+
+    if when == "writing":
+        monkeypatch.setattr("meshprovision.cli.dm_transmit.write_journal", _write)
+    else:
+        monkeypatch.setattr(PacketLog, "take", _take)
+    daemon = _daemon()
+
+    result = ask(daemon)
+
+    assert result.exit_code == ExitCode.INTERRUPTED
+    assert _packets(daemon) == []
+    assert len(_journal(env)) == 1
+    said = {
+        "writing": "!ver was not sent, but may already be charged to the airtime journal",
+        "charged": "!ver was not sent, but stays charged to the airtime journal",
+    }
+    assert said[when] in " ".join(result.stderr.split())
+
+
+def test_without_a_lock_between_processes_it_does_not_send(
+    ask: Callable[..., Result], env: dict[str, str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr("meshprovision.db.locking.fcntl", None)
+    daemon = _daemon()
+
+    result = ask(daemon)
+    argv = ["dm", "ask", "deadbe01", "ver", "--gateway", "deadbe0a", "--dry-run"]
+    planned = invoke(CliRunner(), argv, env)
+
+    assert planned.exit_code == ExitCode.OK, planned.stderr
+    assert result.exit_code == ExitCode.CONFIG
+    assert "not available on this system" in " ".join(result.stderr.split())
+    assert daemon.received == []
+    assert _journal(env) == []
+
+
+def test_a_packet_delivered_twice_is_one_part(ask: Callable[..., Result]) -> None:
+    result = ask(
+        _daemon(_reply("one", packet_id=70), _reply("one", packet_id=70), _reply("two")), "--json"
+    )
+
+    assert _document(result)["parts"] == ["one", "two"]
+    assert "Ignored text(s) from !deadbe01: 1 delivered again" in " ".join(result.stderr.split())
+
+
+def test_an_interrupt_while_storing_still_stores(
+    ask: Callable[..., Result], env: dict[str, str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from meshprovision.dm.store import ReplyStore
+
+    add = ReplyStore.add
+    calls: list[int] = []
+
+    def _add(self: ReplyStore, *args: Any) -> Any:
+        calls.append(1)
+        if len(calls) == 1:
+            _interrupt(signal.SIGINT)
+        return add(self, *args)
+
+    monkeypatch.setattr(ReplyStore, "add", _add)
+
+    result = ask(_daemon(_reply("kept")))
+
+    assert result.exit_code == ExitCode.INTERRUPTED, result.stderr
+    assert [d["parts"] for d in _stored(env)] == [["kept"]]
+
+
+def test_an_interrupt_after_a_failed_journal_write_speaks_of_no_charge(
+    ask: Callable[..., Result], env: dict[str, str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    close = connection.close_interface
+    monkeypatch.setattr("meshprovision.dm.airtime.write_json", lambda *_, **__: False)
+    monkeypatch.setattr(
+        connection, "close_interface", lambda iface: (close(iface), _interrupt(signal.SIGINT))
+    )
+
+    result = ask(_daemon())
+
+    assert result.exit_code == ExitCode.INTERRUPTED
+    assert _journal(env) == []
+    assert "charged" not in result.stderr
+
+
+def test_a_reply_over_a_link_made_again_brings_no_warning(
+    ask: Callable[..., Result], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from meshprovision.dm.ask import Answer
+
+    daemon = _daemon(_reply("kept"))
+    drop = _come_back_as(daemon, _GATEWAY)
+    add = Answer.add
+
+    def _add(self: Answer, *args: Any, **kwargs: Any) -> None:
+        add(self, *args, **kwargs)
+        drop()
+
+    monkeypatch.setattr(Answer, "add", _add)
+
+    result = ask(daemon)
+
+    assert result.exit_code == ExitCode.OK, result.stderr
+    assert "made again" not in result.stderr

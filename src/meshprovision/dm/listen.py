@@ -66,6 +66,8 @@ class ReceivedPacket:
             could not decrypt it.
         public_key: The key it was encrypted with, as the gateway says; empty
             when it says none. Only ``mesh dm ask`` looks at it.
+        packet_id: The id its sender gave it; ``0`` for none. Only ``mesh dm ask``
+            looks at it.
     """
 
     sender: int
@@ -74,6 +76,7 @@ class ReceivedPacket:
     pki_encrypted: bool
     text: str | None
     public_key: bytes = field(default=b"", repr=False)
+    packet_id: int = 0
 
 
 def ignore_reason(

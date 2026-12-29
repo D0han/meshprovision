@@ -16,11 +16,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   when that is another node, when its key or the one it holds for NODE is not
   the recorded one, or when its own region or preset is outside the model. The
   airtime is charged to a journal before sending and never taken back; if that
-  cannot be written, nothing is sent. The command is sent once, encrypted to
-  NODE's recorded key, and never repeated by mesh. Only texts under that key count
-  as the reply, which is stored for `mesh dm show`. Exit code 0 when a reply
-  came, else 5. `ota` and `directs` can only be planned so far. Not yet tried on a
-  real gateway.
+  cannot be written, or the connection was made again after the checks, nothing
+  is sent. Not available without POSIX file locks. The command is sent once,
+  encrypted to NODE's recorded key, and never repeated by mesh. Only texts under
+  that key count as the reply, which is stored for `mesh dm show`. Exit code 0
+  when a reply came, else 5. `ota` and `directs` can only be planned so far. Not
+  yet tried on a real gateway.
 - `mesh dm listen --gateway NODE [--for 10m]`: connect to a node of yours,
   normally with `--host`, and store the replies other nodes send to it (see
   `docs/commands.md`, Listening for replies). Only private, PKI-encrypted texts

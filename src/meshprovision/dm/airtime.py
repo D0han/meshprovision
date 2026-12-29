@@ -71,6 +71,9 @@ def read_journal(cache_dir: Path) -> tuple[AirtimeCharge, ...] | None:
 def write_journal(cache_dir: Path, charges: Sequence[AirtimeCharge]) -> bool:
     """Replace the journal, atomically and owner-only. The caller holds its lock.
 
+    It is flushed to the disk first: a power cut just after the command went out must not
+    take back its charge.
+
     Args:
         cache_dir: The cache directory, once it passed the trust check.
         charges: Every charge to keep.
@@ -89,7 +92,7 @@ def write_journal(cache_dir: Path, charges: Sequence[AirtimeCharge]) -> bool:
             for charge in charges
         ],
     }
-    return write_json(cache_dir / JOURNAL_FILENAME, document, what=_WHAT)
+    return write_json(cache_dir / JOURNAL_FILENAME, document, what=_WHAT, durable=True)
 
 
 def _charge(entry: object) -> AirtimeCharge | None:

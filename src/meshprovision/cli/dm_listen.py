@@ -251,6 +251,7 @@ def received_packet(message: mesh_pb2.MeshPacket) -> ReceivedPacket:
         pki_encrypted=message.pki_encrypted,
         text=text,
         public_key=message.public_key,
+        packet_id=message.id,
     )
 
 

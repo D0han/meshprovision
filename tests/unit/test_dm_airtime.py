@@ -2,14 +2,22 @@
 
 from __future__ import annotations
 
+import errno
 import json
+import os
+import stat
+import sys
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import pytest
 
+from meshprovision.datasources.json_store import write_json
 from meshprovision.dm.airtime import JOURNAL_FILENAME, read_journal, write_journal
 from meshprovision.remote.dm_plan import AirtimeCharge
+
+if TYPE_CHECKING:
+    from tests.unit.conftest import FsyncEvent
 
 pytestmark = pytest.mark.unit
 
@@ -109,3 +117,56 @@ def test_a_journal_that_cannot_be_written_says_so(tmp_path: Path) -> None:
     (tmp_path / "dm").write_text("not a directory", encoding="utf-8")
 
     assert not write_journal(tmp_path, ())
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="no directory fsync on Windows")
+def test_a_charge_is_on_the_disk_before_the_command_goes_out(
+    tmp_path: Path, fsync_recorder: list[FsyncEvent]
+) -> None:
+    assert write_journal(tmp_path, ())
+
+    path = tmp_path / JOURNAL_FILENAME
+    ino = path.stat().st_ino
+    assert fsync_recorder == [
+        ("fsync", ino, False),
+        ("replace", ino, False),
+        ("fsync", path.parent.stat().st_ino, True),
+    ]
+
+
+@pytest.mark.parametrize(("error", "written"), [(errno.EIO, False), (errno.EINVAL, True)])
+def test_a_charge_that_may_not_have_reached_the_disk_is_not_written(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, error: int, written: bool
+) -> None:
+    """``EINVAL`` says that this filesystem cannot flush at all, which refuses nothing."""
+
+    def _fail(fd: int) -> None:
+        if not stat.S_ISDIR(os.fstat(fd).st_mode):
+            raise OSError(error, os.strerror(error))
+
+    monkeypatch.setattr(os, "fsync", _fail)
+
+    assert write_journal(tmp_path, (AirtimeCharge(1.0, "!deadbe01", 1.0),)) is written
+    assert bool(read_journal(tmp_path)) is written
+
+
+def test_the_charge_is_in_the_file_when_it_is_flushed(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    sizes: list[int] = []
+
+    def _size(fd: int) -> None:
+        if stat.S_ISREG(os.fstat(fd).st_mode):
+            sizes.append(os.fstat(fd).st_size)
+
+    monkeypatch.setattr(os, "fsync", _size)
+
+    assert write_journal(tmp_path, ())
+    assert sizes == [(tmp_path / JOURNAL_FILENAME).stat().st_size]
+
+
+def test_files_that_can_be_rebuilt_are_not_flushed(
+    tmp_path: Path, fsync_recorder: list[FsyncEvent]
+) -> None:
+    assert write_json(tmp_path / "hint.json", {}, what="hint")
+    assert [operation for operation, _, _ in fsync_recorder] == ["replace"]

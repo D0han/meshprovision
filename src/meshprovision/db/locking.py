@@ -69,6 +69,7 @@ __all__ = [
     "LOCK_SUFFIX",
     "LOCK_TIMEOUT_ENV",
     "exclusive_lock",
+    "is_lock_available",
     "lock_path_for",
     "try_lock",
 ]
@@ -171,6 +172,15 @@ def _resolve_timeout(timeout: float | None) -> float:
     if value < 0:
         raise SettingsError(f"{LOCK_TIMEOUT_ENV} must not be negative, got {raw!r}")
     return value
+
+
+def is_lock_available() -> bool:
+    """Tell whether :func:`exclusive_lock` really locks on this platform.
+
+    Returns:
+        ``False`` without ``fcntl``, where it only warns.
+    """
+    return fcntl is not None
 
 
 def _warn_no_fcntl_once() -> None:

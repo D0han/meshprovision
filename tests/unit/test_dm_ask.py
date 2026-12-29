@@ -30,14 +30,17 @@ def _answer() -> Answer:
     return Answer(gateway=_GATEWAY.node, target=_TARGET, sent_at=_SENT_AT, deadline=100.0)
 
 
-def _packet(text: str = "x", *, rx_time: int = 1_800_000_001) -> ReceivedPacket:
+def _packet(
+    text: str = "x", *, rx_time: int = 1_800_000_001, packet_id: int = 0, key: bytes = _KEY
+) -> ReceivedPacket:
     return ReceivedPacket(
         sender=0xDEADBE01,
         to=0xDEADBE0A,
         rx_time=rx_time,
         pki_encrypted=True,
         text=text,
-        public_key=_KEY,
+        public_key=key,
+        packet_id=packet_id,
     )
 
 
@@ -120,3 +123,38 @@ def test_a_matching_gateway_has_no_findings_and_no_key_is_in_a_repr() -> None:
 
     assert live_findings(live, gateway=_GATEWAY, target=_TARGET) == ()
     assert "\\x" not in repr((live, _GATEWAY, _packet()))
+
+
+def test_a_packet_delivered_again_is_counted_and_not_a_second_part() -> None:
+    answer = _answer()
+    answer.add(_packet("one", packet_id=5), now=1.0)
+    answer.add(_packet("one", packet_id=5), now=4.0)
+    answer.add(_packet("one", packet_id=6), now=5.0)  # the same text twice is no repeat
+
+    assert answer.parts == ["one", "one"]
+    assert answer.rejected == {Rejected.REPEATED: 1}
+
+
+def test_a_repeat_does_not_make_the_wait_longer() -> None:
+    answer = _answer()
+    answer.add(_packet(packet_id=5), now=1.0)
+    answer.add(_packet(packet_id=5), now=4.0)
+
+    assert answer.remaining(now=4.0) == 5.0
+
+
+def test_packets_without_an_id_are_not_compared() -> None:
+    answer = _answer()
+    answer.add(_packet("one"), now=1.0)
+    answer.add(_packet("two"), now=2.0)
+
+    assert answer.parts == ["one", "two"]
+
+
+def test_a_forged_packet_does_not_use_up_the_id_of_the_real_one() -> None:
+    answer = _answer()
+    answer.add(_packet("forged", packet_id=5, key=bytes(32)), now=1.0)
+    answer.add(_packet("real", packet_id=5), now=2.0)
+
+    assert answer.parts == ["real"]
+    assert answer.rejected == {Rejected.WRONG_KEY: 1}

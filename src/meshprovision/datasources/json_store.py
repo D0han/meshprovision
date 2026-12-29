@@ -22,6 +22,8 @@ import re
 import uuid
 from typing import TYPE_CHECKING, Any, Final
 
+from meshprovision.db import fs_primitives
+
 if TYPE_CHECKING:
     from pathlib import Path
 
@@ -99,7 +101,7 @@ def read_json(path: Path, *, max_bytes: int, what: str) -> Any:
         return None
 
 
-def write_json(path: Path, document: object, *, what: str) -> bool:
+def write_json(path: Path, document: object, *, what: str, durable: bool = False) -> bool:
     """Replace ``path`` with ``document`` as JSON, atomically; never raises.
 
     Missing parent directories are created owner-only
@@ -109,6 +111,10 @@ def write_json(path: Path, document: object, *, what: str) -> bool:
         path: The file.
         document: A JSON-serializable value.
         what: What the file is, for the DEBUG log.
+        durable: Also flush the file and its directory to the disk, for a file
+            that cannot be rebuilt. A file that cannot be flushed is not
+            written; flushing the directory is best effort, as it comes after
+            the replacement.
 
     Returns:
         Whether the file was written. A failure (an unwritable directory,
@@ -121,7 +127,12 @@ def write_json(path: Path, document: object, *, what: str) -> bool:
         fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL, _FILE_MODE)
         with os.fdopen(fd, "wb") as handle:
             handle.write(json.dumps(document).encode("utf-8"))
+            if durable:
+                handle.flush()
+                fs_primitives.fsync_fd(handle.fileno())
         tmp.replace(path)
+        if durable:
+            fs_primitives.fsync_dir(path.parent)
     except OSError as exc:
         _logger.debug("could not write the %s %s: %s", what, path, exc)
         return False

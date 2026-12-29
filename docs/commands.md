@@ -2687,10 +2687,10 @@ the newest 50 of a node and 1000 in all. They stay under the id you gave;
 |---|---|
 | `0` | Stored, shown or written, whether or not the format is known; `ask --dry-run`: allowed; `ask --transmit`: a reply came; `listen`: ran to its end, also without a reply |
 | `1` | The result could not be written to STDERR or STDOUT |
-| `2` | `FILE` cannot be read, or is empty or too long; no reply has that `ID`; `--out` exists or cannot be created; the cache directory is not safe to use; a usage error, such as `--record` for another command than `ver`; `ask` without exactly one of `--dry-run` and `--transmit`, or with `--transmit` for `ota` or `directs`, before anything is read, or with a template that is not valid |
+| `2` | `FILE` cannot be read, or is empty or too long; no reply has that `ID`; `--out` exists or cannot be created; the cache directory is not safe to use; a usage error, such as `--record` for another command than `ver`; `ask` without exactly one of `--dry-run` and `--transmit`, or with `--transmit` for `ota` or `directs` or on a system without file locks, before anything is read, or with a template that is not valid |
 | `3` | The reply could not be stored (`listen` stops then; `ask` prints the reply first); with `--record`, the node is not in the database |
 | `4` | `--record`, `fixture`, `ask` or `listen`: the database is missing, locked or cannot be read or written |
-| `5` | `--record`: the node is archived, or nobody can answer the question; `ask`: a rule refuses the command (the report is printed first), the gateway cannot be reached, the connection failed while the command was sent, or no reply came; `listen`: the gateway cannot be reached, is another node than `--gateway`, or the connection was down for a minute (what was received is stored) |
+| `5` | `--record`: the node is archived, or nobody can answer the question; `ask`: a rule refuses the command (the report is printed first), the gateway cannot be reached, the connection was lost or made again before or while the command was sent, or no reply came; `listen`: the gateway cannot be reached, is another node than `--gateway`, or the connection was down for a minute (what was received is stored) |
 | `130` | You declined to record; the reply is stored. `listen` and `ask --transmit`: stopped by Ctrl-C, SIGTERM or SIGHUP; what was received is stored |
 
 ### Listening for replies
@@ -2883,14 +2883,16 @@ What happens, in this order:
    place of the template's.
 3. The estimated relay cost is written to the airtime journal. It is never taken
    back, also when no reply comes or you stop the run. When it cannot be
-   written, nothing is sent.
+   written, nothing is sent. Nor is anything sent when the connection was lost or
+   made again since step 2, because another node may answer then: exit code `5`,
+   and STDERR says whether the command was charged already.
 4. The gateway gets one text message, exactly `!ver` or `!help`, to be encrypted
    to NODE's recorded key, with the gateway's own hop limit. **mesh never sends it
    a second time.** The gateway's firmware repeats a message nobody acknowledged
    by itself, which the estimate includes.
 5. mesh waits for the reply: at most the longest deadline of the estimate, and
    once a part has come, until NODE has been quiet for 8 s. Then it stores the
-   reply, for `mesh dm show`, and prints it.
+   reply, for `mesh dm show`, disconnects, and prints it.
 
 These refusals come after connecting, in addition to the ones above. Exit code
 `5`, nothing sent and nothing charged:
@@ -2907,8 +2909,9 @@ These refusals come after connecting, in addition to the ones above. Exit code
 **What counts as the reply:** text messages from NODE to the gateway,
 PKI-encrypted, whose key is the recorded one, that came after the command. The
 receive time is by the gateway's clock and may be up to 2 s before the
-command's; if that clock is further behind, a real reply is ignored. Texts from
-NODE that do not count are reported with their number and the reason. A person at
+command's; if that clock is further behind, a real reply is ignored. A message
+the gateway delivers a second time, with the same packet id, counts once. Texts
+from NODE that do not count are reported with their number and the reason. A person at
 NODE who writes to the gateway meanwhile is taken for the reply too. The text is
 kept as it came and printed with control characters escaped; the formats belong
 to the fork, may change with any build, and one mesh does not know is no error.
@@ -2917,7 +2920,7 @@ to the fork, may change with any build, and one mesh does not know is no error.
 
 | Key | Value |
 |---|---|
-| `sent` | Whether the command was handed to the gateway. |
+| `sent` | Whether the command was handed to the connection to the gateway. |
 | `outcome` | `reply`; `no_reply`; `nak`: no reply, and the mesh reported an error; `not_sent`: refused. |
 | `nak` | The name of that error, such as `PKI_FAILED` or `MAX_RETRANSMIT` (no acknowledgement), else `null`. It can be set with a reply too. Only the gateway's own errors, except `MAX_RETRANSMIT`, end the wait early. |
 | `reply_id` | The id of the stored reply, or `null`. |
@@ -2925,10 +2928,10 @@ to the fork, may change with any build, and one mesh does not know is no error.
 | `parsed` | As in `mesh dm show`, or `null` without a reply. |
 
 Exit code `0` when a reply came, whether or not mesh knows its format; `5` when
-the command was refused or no reply came. When the connection fails while the
-command is being sent, or on Ctrl-C, there is no document; STDERR says whether
-the command was sent or may have been. If the reply cannot be stored, it is
-printed all the same, with exit code `3`.
+the command was refused or no reply came. When the connection is lost before or
+while the command is sent, or on Ctrl-C, there is no document; STDERR says whether
+the command was charged, and whether it was sent or may have been. If the reply
+cannot be stored, it is printed all the same, with exit code `3`.
 
 **Before you use it:**
 
@@ -2936,6 +2939,13 @@ printed all the same, with exit code `3`.
   app or a monitor from the gateway, and that one's reconnecting may take the
   reply. See [Listening for replies](#listening-for-replies), also for messages
   that waited for the phone app.
+- "Sent", and `sent` in the JSON, only mean that mesh handed the command to its
+  connection. If that broke at the same moment, the gateway never got it. The
+  warning that the connection "was made again meanwhile" is the sign of that, or
+  of a reply that went to another program. The command stays charged.
+- It needs file locks (POSIX `fcntl`), so that two runs cannot both send what the
+  journal allows once. On a system without them, such as Windows, `--transmit`
+  stops with exit code `2`; `--dry-run` works.
 - "No reply" does not mean that NODE did nothing: the command, or only its
   answer, may have been lost. The recorded admin keys may also be out of date;
   a node ignores a sender it does not know as an admin.

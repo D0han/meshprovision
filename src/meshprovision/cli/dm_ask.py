@@ -26,6 +26,7 @@ from meshprovision.cli.dm_transmit import AskRequest, not_sent_json, transmit_co
 from meshprovision.cli.help_format import MeshCommand
 from meshprovision.cli.remote_facts import air_util_tx, destination_facts, gateway_facts
 from meshprovision.cli.transport import TransportOptions, transport_options
+from meshprovision.db.locking import is_lock_available
 from meshprovision.dm.airtime import read_journal
 from meshprovision.dm.ask import Peer
 from meshprovision.dm.parse import DmCommand
@@ -50,7 +51,8 @@ def _require_mode(command: DmCommand, *, dry_run: bool, transmit: bool) -> None:
 
     Raises:
         SettingsError: If neither or both are given, or for ``--transmit`` with a command
-            outside :data:`TRANSMITTABLE`.
+            outside :data:`TRANSMITTABLE`, or where two runs cannot be kept from
+            charging the airtime journal at the same time.
     """
     if dry_run and transmit:
         raise SettingsError("Give --dry-run or --transmit, not both.")
@@ -63,6 +65,12 @@ def _require_mode(command: DmCommand, *, dry_run: bool, transmit: bool) -> None:
         raise SettingsError(
             f"--transmit is not available in this version for {command.value}, only for "
             f"{' and '.join(sorted(TRANSMITTABLE, reverse=True))}.",
+            hint="Use --dry-run for the estimate, and send the command from the phone app.",
+        )
+    if transmit and not is_lock_available():
+        raise SettingsError(
+            "--transmit is not available on this system: it has no file locks (POSIX fcntl), "
+            "so two runs at once could each send a command the airtime rules allow only once.",
             hint="Use --dry-run for the estimate, and send the command from the phone app.",
         )
 
@@ -151,8 +159,8 @@ def dm_ask(
 
     Raises:
         SettingsError: Without exactly one of ``--dry-run`` and ``--transmit``,
-            or with ``--transmit`` for a command it does not send yet (exit
-            code 2), before anything is read.
+            or with ``--transmit`` for a command it does not send yet or on a
+            system without file locks (exit code 2), before anything is read.
         ConnectionFailedError: If the gateway cannot be reached, or the
             connection fails while the command is sent (exit code 5).
         CacheError: If the reply cannot be stored; it is printed first (exit

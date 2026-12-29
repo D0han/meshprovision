@@ -8,6 +8,7 @@ the client sends is recorded.
 from __future__ import annotations
 
 import contextlib
+import itertools
 import socket
 import threading
 import time
@@ -20,6 +21,7 @@ from meshtastic.protobuf import channel_pb2, mesh_pb2, portnums_pb2
 __all__ = ["FakeDaemon", "text_packet"]
 
 _START = b"\x94\xc3"
+_packet_ids = itertools.count(1)
 
 
 def text_packet(
@@ -30,6 +32,7 @@ def text_packet(
     pki: bool = True,
     port: int = portnums_pb2.PortNum.TEXT_MESSAGE_APP,
     age: int | None = 0,
+    packet_id: int | None = None,
 ) -> mesh_pb2.MeshPacket:
     """Build a received packet, by default a private text to the gateway.
 
@@ -40,8 +43,10 @@ def text_packet(
         pki: Whether it came PKI-encrypted.
         port: Its port number.
         age: How many seconds ago it was received; ``None`` for no receive time.
+        packet_id: Its id; by default one no other packet has.
     """
-    packet = mesh_pb2.MeshPacket(to=to, pki_encrypted=pki, id=7)
+    packet = mesh_pb2.MeshPacket(to=to, pki_encrypted=pki)
+    packet.id = next(_packet_ids) if packet_id is None else packet_id
     setattr(packet, "from", sender)
     packet.decoded.portnum = port  # type: ignore[assignment]
     packet.decoded.payload = text.encode() if isinstance(text, str) else text

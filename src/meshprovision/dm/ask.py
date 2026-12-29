@@ -68,6 +68,7 @@ class Rejected(StrEnum):
     WRONG_KEY = "encrypted with another key than the recorded one"
     NO_TIME = "without a receive time"
     TOO_OLD = "received before the command was sent, by the gateway's clock"
+    REPEATED = "delivered again"
 
 
 @dataclass(frozen=True, slots=True)
@@ -172,6 +173,7 @@ class Answer:
         self._deadline = deadline
         self._last: float | None = None
         self._refused = False
+        self._taken: set[int] = set()
         self.parts: list[str] = []
         self.rejected: Counter[Rejected] = Counter()
         self.nak: str | None = None
@@ -197,6 +199,8 @@ class Answer:
         if reason is not None:
             self.rejected[reason] += 1
             return
+        if packet.packet_id:
+            self._taken.add(packet.packet_id)
         self.parts.append(packet.text)
         self._last = now
 
@@ -209,6 +213,8 @@ class Answer:
             return Rejected.NO_TIME
         if packet.rx_time < self._earliest:
             return Rejected.TOO_OLD
+        if packet.packet_id in self._taken:
+            return Rejected.REPEATED
         return None
 
     def add_routing(self, sender: int, error: str) -> None:

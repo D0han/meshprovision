@@ -7,8 +7,9 @@
    gateway's own region, preset and hop limit;
 2. write the airtime charge, under the journal's lock. It is never taken back; when it
    cannot be written, nothing is sent;
-3. hand the command to the gateway with one ``sendData``;
-4. wait for the reply, then store and print it.
+3. hand the command to the gateway with one ``sendData``, unless the library has made the
+   connection again since step 1: whatever answers then was not checked;
+4. wait for the reply, store it, disconnect, and print it.
 
 There is no second attempt. The firmware repeats an unacknowledged packet by itself, which
 the estimate includes. The library keeps a packet only until it has written it. When the
@@ -28,7 +29,9 @@ import base64
 import binascii
 import dataclasses
 import time
+from contextlib import contextmanager
 from dataclasses import dataclass
+from enum import StrEnum
 from typing import TYPE_CHECKING, Any, Final
 
 from meshprovision import enums
@@ -50,6 +53,7 @@ from meshprovision.remote.dm_render import dm_plan_to_json, render_dm_text
 from meshprovision.remote.plan_types import DmLiveRefusalCode, Finding
 
 if TYPE_CHECKING:
+    from collections.abc import Iterator
     from pathlib import Path
 
     from meshtastic.mesh_interface import MeshInterface
@@ -57,7 +61,6 @@ if TYPE_CHECKING:
 
     from meshprovision.cli.common import CliContext
     from meshprovision.dm.store import StoredReply
-    from meshprovision.nodeid import NodeId
     from meshprovision.provisioning.fromradio_capture import PacketLog
 
 __all__ = ["AskRequest", "not_sent_json", "transmit_command"]
@@ -67,6 +70,9 @@ _LOCK_SECONDS: Final[float] = 5.0
 """How long to wait for another run's journal write, which takes milliseconds."""
 
 _MAX_HOP_LIMIT: Final[int] = 7
+
+_NO_SOCKET: Final[object] = object()
+"""Stands for the socket of a transport that has none."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -115,10 +121,124 @@ def _document(
     }
 
 
+class _Step(StrEnum):
+    """How far the run is, as an interrupt reports it."""
+
+    CHECKING = ""
+    CHARGING = "was not sent, but may already be charged to the airtime journal."
+    CHARGED = "was not sent, but stays charged to the airtime journal."
+    SENDING = (
+        "may have been sent, and stays charged to the airtime journal. A reply that comes "
+        "later is not stored."
+    )
+    SENT = (
+        "was sent, and stays charged to the airtime journal. A reply that comes later is not "
+        "stored."
+    )
+
+
+@dataclass(slots=True)
+class _Run:
+    """What has happened so far, also when an interrupt ends the run.
+
+    Attributes:
+        step: How far it is.
+        answer: What came, once the command is sent.
+        stored: The reply, once it is stored.
+        failure: Why it could not be stored.
+    """
+
+    step: _Step = _Step.CHECKING
+    answer: Answer | None = None
+    stored: StoredReply | None = None
+    failure: CacheError | None = None
+
+    def store_reply(self, store: ReplyStore, request: AskRequest) -> None:
+        """Store what has come of the reply, unless that was done or tried already."""
+        if self.answer is None or not self.answer.parts or self.stored or self.failure:
+            return
+        try:
+            self.stored = store.add(request.target.node, request.inputs.command, self.answer.parts)
+        except CacheError as exc:
+            self.failure = exc
+
+
+class _Link:
+    """The connection the checks are made over, to tell it from one made later.
+
+    The library makes a lost TCP connection again by itself, and ``isConnected`` stays set
+    meanwhile. Whatever answers then is not checked. Its socket shows that at once: ``None``
+    for the second it waits, then another one. The handshake count shows it for a transport
+    without a ``socket``, but only when the device has begun to answer.
+    """
+
+    def __init__(self, iface: MeshInterface, packets: PacketLog) -> None:
+        """Remember the connection as it is now."""
+        self._iface = iface
+        self._packets = packets
+        self._handshakes = packets.handshakes
+        self._socket = self._current_socket()
+
+    def _current_socket(self) -> object:
+        return getattr(self._iface, "socket", _NO_SOCKET)
+
+    @property
+    def made_again(self) -> bool:
+        """Whether a device began another handshake since."""
+        return self._packets.handshakes != self._handshakes
+
+    def require_same(self, *, charged: bool) -> None:
+        """Refuse to go on over any other connection.
+
+        Args:
+            charged: Whether the command is charged already, for the message.
+
+        Raises:
+            ConnectionFailedError: If it is gone, being made again, or another one.
+        """
+        if (
+            self._iface.isConnected.is_set()
+            and self._socket is not None
+            and self._current_socket() is self._socket
+            and not self.made_again
+        ):
+            return
+        cost = (
+            "but the command stays charged to the airtime journal"
+            if charged
+            else "and nothing was charged"
+        )
+        raise ConnectionFailedError(
+            "The connection to the gateway was lost or made again before the command was sent; "
+            f"nothing was sent, {cost}.",
+            hint="Another program may be connected to it, or it restarted.",
+        )
+
+
+@contextmanager
+def _told_on_interrupt(
+    ctx: CliContext, run: _Run, store: ReplyStore, request: AskRequest
+) -> Iterator[None]:
+    """On an interrupt, store what had come and say whether the command was sent and charged."""
+    try:
+        yield
+    except KeyboardInterrupt:
+        run.store_reply(store, request)
+        if run.step is not _Step.CHECKING:
+            ctx.warn(f"!{request.inputs.command.value} {run.step}")
+        if run.failure is not None:
+            ctx.warn(f"What had come of the reply is lost: {run.failure}")
+        elif run.stored is not None:
+            ctx.warn(f"What had come of the reply is stored as {run.stored.id}.")
+        raise
+
+
 def transmit_command(
     ctx: CliContext, request: AskRequest, options: TransportOptions, *, json_output: bool
 ) -> None:
     """Send the command through the gateway, and store and print the reply.
+
+    The reply is stored before disconnecting, which can take seconds.
 
     Args:
         ctx: The shared CLI context.
@@ -127,8 +247,8 @@ def transmit_command(
         json_output: Whether to emit JSON.
 
     Raises:
-        ConnectionFailedError: If the gateway cannot be reached, or the connection fails
-            while the command is sent.
+        ConnectionFailedError: If the gateway cannot be reached, its connection was made
+            again after the checks, or the connection fails while the command is sent.
         CacheError: If the reply cannot be stored; it is printed first.
         KeyboardInterrupt: On Ctrl-C, SIGTERM or SIGHUP; the charge stays.
         SystemExit: With exit code 5 when the command is refused or no reply came.
@@ -136,25 +256,32 @@ def transmit_command(
     cache_dir = ctx.trusted_cache_dir(create=True)
     store = ReplyStore(cache_dir / REPLIES_DIRNAME)
     backend = resolve_backend(ctx, options)
-    answer = None
+    run = _Run()
     with (
         collect_packets() as packets,
         terminate_as_interrupt(),
-        connected_with_progress(ctx, backend) as iface,
+        _told_on_interrupt(ctx, run, store, request),
     ):
-        plan, wait = _check_and_charge(iface, request, cache_dir)
-        if wait is not None:
-            answer = _send_and_wait(ctx, iface, packets, request, plan, wait=wait, store=store)
-    if answer is None:
-        _report_refusal(ctx, plan, json_output=json_output)
-    else:
-        _report_answer(ctx, plan, answer, store, node=request.target.node, json_output=json_output)
-    if answer is None or answer.outcome is not Outcome.REPLY:
+        with connected_with_progress(ctx, backend) as iface:
+            link = _Link(iface, packets)
+            plan, wait = _check_and_charge(iface, request, cache_dir, link=link, run=run)
+            if wait is not None:
+                try:
+                    _send_and_wait(
+                        ctx, iface, packets, request, plan, wait=wait, link=link, run=run
+                    )
+                finally:
+                    run.store_reply(store, request)
+        if run.answer is None:
+            _report_refusal(ctx, plan, json_output=json_output)
+        else:
+            _report_answer(ctx, plan, run.answer, run, json_output=json_output)
+    if run.answer is None or run.answer.outcome is not Outcome.REPLY:
         raise SystemExit(int(ExitCode.PROVISIONING))
 
 
 def _check_and_charge(
-    iface: MeshInterface, request: AskRequest, cache_dir: Path
+    iface: MeshInterface, request: AskRequest, cache_dir: Path, *, link: _Link, run: _Run
 ) -> tuple[DmPlan, float | None]:
     """Check the command against the connected gateway, and charge it to the journal.
 
@@ -163,10 +290,9 @@ def _check_and_charge(
         ``None`` when the command is refused and nothing was charged.
 
     Raises:
-        ConnectionFailedError: If the connection is already gone.
+        ConnectionFailedError: If the connection is gone, or was made again meanwhile.
     """
-    if not iface.isConnected.is_set():
-        raise ConnectionFailedError("The connection to the gateway was lost; nothing was sent.")
+    link.require_same(charged=False)
     findings = live_findings(
         _read_gateway(iface, request.target), gateway=request.gateway, target=request.target
     )
@@ -185,10 +311,14 @@ def _check_and_charge(
             if plan.refusals or estimate is None or journal is None:
                 return plan, None
             charge = AirtimeCharge(now, plan.destination, estimate.ledger.relay_seconds)
+            link.require_same(charged=False)
+            run.step = _Step.CHARGING
             if write_journal(cache_dir, with_charge(journal, charge)):
+                run.step = _Step.CHARGED
                 return plan, estimate.timings[-1].deadline_worst_case
     except (OSError, DbError):
         plan = plan_dm(inputs)
+    run.step = _Step.CHECKING
     unwritten = Finding(
         DmLiveRefusalCode.JOURNAL_NOT_WRITTEN,
         f"the airtime journal ({journal_path}) cannot be written, and a command that is not "
@@ -240,72 +370,58 @@ def _send_and_wait(
     plan: DmPlan,
     *,
     wait: float,
-    store: ReplyStore,
-) -> Answer:
-    """Send the charged command and collect the reply.
+    link: _Link,
+    run: _Run,
+) -> None:
+    """Send the charged command and collect the reply in ``run.answer``.
 
     Raises:
-        ConnectionFailedError: If the connection fails while the command is sent.
-        KeyboardInterrupt: When interrupted, after storing what had come and saying whether
-            the command was sent.
+        ConnectionFailedError: If the connection was made again since the checks, or fails
+            while the command is sent.
     """
-    answer = None
-    try:
-        # What is already here was received before the command.
-        for _ in range(MAX_PACKETS):
-            if packets.take(timeout=0) is None:
-                break
-        handshakes = packets.handshakes
-        sent_at = time.time()
-        packet_id = _send(iface, plan.text, request.target)
-        answer = Answer(
-            gateway=request.gateway.node,
-            target=request.target,
-            sent_at=sent_at,
-            deadline=time.monotonic() + wait,
-        )
-        ctx.info(
-            f"Sent {plan.text} to {plan.destination} through {plan.gateway}. "
-            f"Waiting up to {wait:.0f} s for the reply..."
-        )
-        while (left := answer.remaining(now=time.monotonic())) > 0:
-            message = packets.take(timeout=min(_POLL_SECONDS, left))
-            if message is not None:
-                _look_at(message, answer, packet_id=packet_id, gateway=request.gateway)
-    except KeyboardInterrupt:
-        done = "may have been sent" if answer is None else "was sent"
-        ctx.warn(
-            f"{plan.text} {done}, and stays charged to the airtime journal. A reply that "
-            "comes later is not stored."
-        )
-        if answer is not None and answer.parts:
-            try:
-                stored = store.add(request.target.node, plan.command, answer.parts)
-            except CacheError as exc:
-                ctx.warn(f"What had come of the reply is lost: {exc}")
-            else:
-                ctx.warn(f"What had come of the reply is stored as {stored.id}.")
-        raise
-    if packets.handshakes > handshakes and not answer.parts:
+    # What is already here was received before the command.
+    for _ in range(MAX_PACKETS):
+        if packets.take(timeout=0) is None:
+            break
+    sent_at = time.time()
+    packet_id = _send(iface, plan.text, request.target, link=link, run=run)
+    answer = run.answer = Answer(
+        gateway=request.gateway.node,
+        target=request.target,
+        sent_at=sent_at,
+        deadline=time.monotonic() + wait,
+    )
+    ctx.info(
+        f"Sent {plan.text} to {plan.destination} through {plan.gateway}. "
+        f"Waiting up to {wait:.0f} s for the reply..."
+    )
+    while (left := answer.remaining(now=time.monotonic())) > 0:
+        message = packets.take(timeout=min(_POLL_SECONDS, left))
+        if message is not None:
+            _look_at(message, answer, packet_id=packet_id, gateway=request.gateway)
+    if link.made_again and not answer.parts:
         ctx.warn(
             "The connection to the gateway was made again meanwhile: another program may be "
-            "connected to it, or it restarted. The reply may have gone to that program."
+            "connected to it, or it restarted. The command may not have reached the gateway, "
+            "or the reply may have gone to that program."
         )
-    return answer
 
 
-def _send(iface: MeshInterface, text: str, target: Peer) -> int:
+def _send(iface: MeshInterface, text: str, target: Peer, *, link: _Link, run: _Run) -> int:
     """Hand the command to the gateway, once.
 
     Returns:
         The packet's id.
 
     Raises:
-        ConnectionFailedError: If the library fails. Whether the gateway got the command is
+        ConnectionFailedError: If the connection is not the checked one any more: nothing is
+            sent then. Also if the library fails. Whether the gateway got the command is
             then unknown, and it is not tried again.
     """
     from meshtastic.protobuf import portnums_pb2
 
+    link.require_same(charged=True)
+    run.step = _Step.SENDING
     try:
         packet = iface.sendData(
             text.encode("ascii"),
@@ -315,6 +431,7 @@ def _send(iface: MeshInterface, text: str, target: Peer) -> int:
             pkiEncrypted=True,
             publicKey=target.key,
         )
+        run.step = _Step.SENT
     except Exception as exc:
         raise ConnectionFailedError(
             f"The connection to the gateway failed while {text} was being sent "
@@ -379,32 +496,27 @@ def _report_answer(
     ctx: CliContext,
     plan: DmPlan,
     answer: Answer,
-    store: ReplyStore,
+    run: _Run,
     *,
-    node: NodeId,
     json_output: bool,
 ) -> None:
-    """Store the reply and print how the command ended.
+    """Print how the command ended.
 
     Raises:
-        CacheError: If the reply cannot be stored, once it is printed.
+        CacheError: If the reply could not be stored, once it is printed.
     """
-    stored, failure = None, None
-    if answer.parts:
-        try:
-            stored = store.add(node, plan.command, answer.parts)
-        except CacheError as exc:
-            failure = exc
     if answer.rejected:
         counts = ", ".join(f"{count} {reason}" for reason, count in answer.rejected.items())
         ctx.warn(f"Ignored text(s) from {plan.destination}: {counts}.")
     if json_output:
-        echo_json(_document(plan, sent=True, outcome=answer.outcome, answer=answer, stored=stored))
+        echo_json(
+            _document(plan, sent=True, outcome=answer.outcome, answer=answer, stored=run.stored)
+        )
     else:
-        _print_answer(ctx, plan, answer, stored)
+        _print_answer(ctx, plan, answer, run.stored)
         ctx.require_report_written()
-    if failure is not None:
-        raise failure
+    if run.failure is not None:
+        raise run.failure
 
 
 def _print_answer(
