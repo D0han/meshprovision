@@ -23,7 +23,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   when a reply came, else 5. `directs` is answered in pages: three are charged
   before sending and any further ones afterwards; mesh waits until all have come
   or none has for 20 s, at most 60 s past the deadline, and names the missing
-  ones. Only `ver` was tried on a real gateway so far.
+  ones. All but `help` were tried on a real gateway.
 - `mesh dm ask NODE ver --transmit --record`: also write the firmware version,
   build and bootloader version of the reply to the node's row, as `mesh dm import
   --record` does, after showing the changes and asking (`--yes` skips that). A
@@ -52,8 +52,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   nightly fork gives to the admin commands `!ver`, `!ota`, `!directs` and
   `!help`, pasted from the phone app (see `docs/commands.md`, `mesh dm`). mesh
   reads the four formats captured so far, for `!ota` also the lines about a
-  transfer to or from another node, and always keeps the raw text; a line
-  or a reply it does not know is shown as such, not guessed at and no error.
+  transfer to or from another node and for `!directs` both forms seen, and
+  always keeps the raw text; a line or a reply it does not know is shown as such, not guessed at and no error.
   `import --record` writes the firmware version, build and bootloader version
   of a recognised `ver` reply to the node's row, after asking. `fixture`
   writes a copy with node ids and known names replaced, to read before

@@ -1,0 +1,9 @@
+{
+  "version": 1,
+  "command": "directs",
+  "parser": "directs/1",
+  "parts": [
+    "DIR 1/2 n=10 clk?\n!0000aaaa NodA 13.8 ?\n!0000bbbb NodB 13.3 0m\n!0000cccc NodC 12.8 0m\n!0000dddd NodD 12.8 ?\n!0000eeee NodE 12.8 ?\n!0000ffff NodF 12.8 ?",
+    "DIR 2/2 n=10 clk?\n!0001aaaa NodG 12.5 ?\n!0001bbbb NodA 12.3 ?\n!0001cccc NodH 12.0 ?\n!0001dddd NodI -1.5 ?"
+  ]
+}

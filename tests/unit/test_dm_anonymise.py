@@ -119,6 +119,12 @@ def test_no_word_beside_an_id_survives_whatever_the_line_looks_like(
     assert _run(line) == [expected]
 
 
+def test_a_neighbor_of_unknown_age_is_a_known_line() -> None:
+    assert _run("DIR 1/1 n=1 clk?\n!4e5f6071 a b 14.3 ?") == [
+        "DIR 1/1 n=1 clk?\n!deadbe02 N01 14.3 ?"
+    ]
+
+
 def test_a_commit_or_an_address_is_no_node_id() -> None:
     line = "FW 2.8.4.2612262108 @{} rak4631 at @0x000f4000"
 

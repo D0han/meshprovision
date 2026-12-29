@@ -132,11 +132,16 @@ _RESUMES_RE: Final[re.Pattern[str]] = re.compile(
     r"keys restored ([0-9]{1,6})"
 )
 _DUTY_RE: Final[re.Pattern[str]] = re.compile(r"!seed duty ([0-9]{1,3}\.[0-9])%")
-_PAGE_RE: Final[re.Pattern[str]] = re.compile(r"DIR ([0-9]{1,3})/([0-9]{1,3}) n=([0-9]{1,4})")
-NEIGHBOR_RE: Final[re.Pattern[str]] = re.compile(
-    r"!([0-9a-f]{8}) (.{1,4}) (-?[0-9]{1,3}\.[0-9]) ([0-9]{1,5}[mh])"
+_PAGE_RE: Final[re.Pattern[str]] = re.compile(
+    r"DIR ([0-9]{1,3})/([0-9]{1,3}) n=([0-9]{1,4})(?: ([!-~]{1,16}))?"
 )
-"""A neighbour of ``!directs``: id, short name (at most 4 bytes), SNR, age."""
+"""The heading of a page. ``clk?`` was seen as the last word, which is kept as written."""
+
+_AGE_UNKNOWN: Final[str] = "?"
+NEIGHBOR_RE: Final[re.Pattern[str]] = re.compile(
+    r"!([0-9a-f]{8}) (.{1,4}) (-?[0-9]{1,3}\.[0-9]) ([0-9]{1,5}[mh]|\?)"
+)
+"""A neighbour of ``!directs``: id, short name (at most 4 bytes), SNR, age or ``?``."""
 
 _COMMANDS_RE: Final[re.Pattern[str]] = re.compile(
     r"(![a-z_]+(?:\|![a-z_]+)*)(?: (?:\[page\]|ID|help))?"
@@ -280,13 +285,14 @@ def _neighbor(match: re.Match[str]) -> _Fields:
         "node_id": match[1],
         "short_name": match[2],
         "snr": float(match[3]),
-        "age": match[4],
+        "age": None if match[4] == _AGE_UNKNOWN else match[4],
     }
 
 
 def _read_directs(lines: tuple[str, ...]) -> _Read | None:
     pages: dict[int, list[_Fields]] = {}
     totals: set[tuple[int, int]] = set()
+    tokens: dict[int, str] = {}
     current: list[_Fields] | None = None
     unparsed = []
     for line in lines:
@@ -296,6 +302,8 @@ def _read_directs(lines: tuple[str, ...]) -> _Read | None:
                 return None
             current = pages[page] = []
             totals.add((int(heading[2]), int(heading[3])))
+            if heading[4] is not None:
+                tokens[page] = heading[4]
         elif current is not None and (match := NEIGHBOR_RE.fullmatch(line)) is not None:
             current.append(_neighbor(match))
         else:
@@ -314,6 +322,9 @@ def _read_directs(lines: tuple[str, ...]) -> _Read | None:
         "complete": len(received) == total and len(neighbors) == count,
         "neighbors": neighbors,
     }
+    if tokens:
+        # Once each, in page order: nothing says that every page has the same.
+        fields["header_tokens"] = list(dict.fromkeys(tokens[page] for page in sorted(tokens)))
     return fields, tuple(unparsed)
 
 
@@ -321,7 +332,7 @@ _CAPTURED_ON: Final[tuple[str, ...]] = ("2.8.4.2612262108",)
 _CAPTURED_LATER_TOO: Final[tuple[str, ...]] = (*_CAPTURED_ON, "2.8.4.2612281054")
 
 _VER_1: Final = Recogniser("ver/1", DmCommand.VER, _CAPTURED_LATER_TOO, _read_ver)
-_DIRECTS_1: Final = Recogniser("directs/1", DmCommand.DIRECTS, _CAPTURED_ON, _read_directs)
+_DIRECTS_1: Final = Recogniser("directs/1", DmCommand.DIRECTS, _CAPTURED_LATER_TOO, _read_directs)
 
 RECOGNISERS: Final[tuple[Recogniser, ...]] = (
     _VER_1,

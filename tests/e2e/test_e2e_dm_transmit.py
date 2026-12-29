@@ -717,6 +717,27 @@ def test_directs_is_charged_for_three_pages_and_over_once_all_are_there(
     assert "did not come" not in result.stderr
 
 
+def test_directs_with_a_clock_token_is_read_with_its_rows(
+    ask: Callable[..., Result], env: dict[str, str]
+) -> None:
+    """The format of the first live run: ten neighbours on two pages."""
+    path = _REPLIES / "directs-1-clock.json"
+    parts = json.loads(path.read_text(encoding="utf-8"))["parts"]
+
+    result = ask(_daemon(*map(_reply, parts)), command="directs")
+
+    assert result.exit_code == ExitCode.OK, result.stderr
+    lines = result.stderr.splitlines()
+    assert "  read as directs/1:" in lines
+    assert "    !0001dddd NodI -1.5 ?" in lines
+    for field in ("pages_received: 1, 2", "neighbor_count: 10", "neighbors: 10 listed"):
+        assert f"    {field}" in lines
+    assert "    header_tokens: clk?" in lines
+    assert "not read" not in result.stderr
+    assert "did not come" not in result.stderr
+    assert len(_journal(env)) == 1  # two pages are within the three charged
+
+
 def test_a_missing_page_is_named_and_the_rest_is_kept(
     ask: Callable[..., Result], env: dict[str, str]
 ) -> None:
