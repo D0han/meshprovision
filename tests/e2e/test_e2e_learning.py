@@ -151,6 +151,24 @@ def test_a_network_view_records_what_it_got_of_our_nodes(
     assert _row(Path(env["MESHPROVISION_DB_PATH"]), mini.OURS_ONE).firmware_version == _NEW
 
 
+def test_a_network_view_without_fetching_records_nothing(
+    runner: CliRunner, env: dict[str, str], seed_db: Callable[..., Path]
+) -> None:
+    from tests.e2e.test_e2e_network import _Lorastats, _run, _seed
+    from tests.unit import network_fixtures as mini
+
+    _seed(seed_db)
+    source = _Lorastats(loranet={NodeId.from_hex(mini.OURS_ONE).decimal: _said()})
+    _run(runner, env, ["relays", "--region", "PL", "--no-record"], source)
+    before = db_fingerprint(Path(env["MESHPROVISION_DB_PATH"]))
+
+    result, _ = _run(runner, env, ["relays", "--region", "PL", "--no-fetch", "--json"], source)
+
+    document = json.loads(result.stdout)
+    assert (document["recorded"], document["differs"]) == ([], None)
+    assert db_fingerprint(Path(env["MESHPROVISION_DB_PATH"])) == before
+
+
 def test_json_gains_three_keys_and_keeps_the_others(
     run: Callable[..., Result], seed: Callable[..., Path]
 ) -> None:

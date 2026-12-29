@@ -1404,8 +1404,8 @@ the exit code, like any other, unless they are watched as
 
 ### What the websites change in the database
 
-`mesh status`, `mesh health` and `mesh network relays` and `graph` get facts about your nodes from
-loranet.pl and lorastats.pl anyway. When one is newer than the database, they write it to the node's
+`mesh status`, `mesh health` and `mesh network` get facts about your nodes from loranet.pl and
+lorastats.pl anyway (`mesh network keys` and `impact` from lorastats.pl only). When one is newer than the database, they write it to the node's
 row, without asking, and STDERR has a line for each cell:
 
 ```text
