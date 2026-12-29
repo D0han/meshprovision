@@ -164,9 +164,9 @@ the second line says how old its newest facts are.
 
 | Order | `kind` | Listed when |
 |---|---|---|
-| 1 | `setup` | A file of the setup is missing or does not load, the contact address is not usable, `mesh db verify` would report an error, or there is no active node yet |
-| 2 | `transfer` | A transfer started with `mesh dm seed` runs (ask when it is time to, until then `mesh dm progress`), its sender was busy, or it ended and nobody looked at the receiver since |
-| 3 | `install` | A node said that a whole image waits, or was asked to install one and has not said what it runs since |
+| 1 | `setup` | A file of the setup is missing or does not load, the airtime journal cannot be read, the contact address is not usable, `mesh db verify` would report an error, or there is no active node yet |
+| 2 | `transfer` | A transfer started with `mesh dm seed` runs (ask when it is time to, until then `mesh dm progress`), its sender was busy, or it ended and the receiver neither answered since nor runs that version or a newer one. A transfer you stopped is not listed |
+| 3 | `install` | A node of yours said that a whole image waits that is newer than what it runs, or was asked to install one and has not said what it runs since |
 | 4 | `critical` | A node watched as [`critical`](#watch-levels) was last heard longer ago than `mesh status` allows it, or the image it received failed its check |
 | 5 | `firmware` | A node is behind the newest nightly fork version in the database and one with the same build could send it, or a node named a build with LoRaOTA that is not recorded. One transfer at a time |
 | 6 | `fleet` | Nodes without a fleet and a watch level: your own when `fleets.yaml` has a fleet for them, observed ones always |
@@ -178,6 +178,9 @@ the second line says how old its newest facts are.
   connected mesh cannot know. The `--dry-run` form is named, except to record what a node runs.
 - **What would be refused now is not named.** The text then gives the reasons, as in the table of
   refusals, and the command shows what is stored instead. Other rules can still refuse later.
+- **What a node runs** is what its row says, or its own answer to `ver` or `ota` if that is newer than
+  the row's `last_updated_ts`. A note of an old transfer never leads to sending an older version.
+- One question to a node is listed once, for its most urgent reason.
 - A transfer or install started from the phone app has no note, so it is not listed.
 - With the template or the database missing or broken, only the setup is listed.
 
@@ -3483,8 +3486,8 @@ mesh remote diff --dry-run deadbe01 --gateway deadbe0a --section lora --json
 `mesh remote diff --dry-run NODE` works out what a read-only diff of NODE
 through the mesh would cost, and whether this version's offline rules would
 allow it. It sends nothing. It reads the template, the database (and, like
-every command that opens the database, refreshes the known-good copy beside
-it) and NODE's local health history (kept by `mesh health`). It opens no
+every command that opens the database except `mesh next`, refreshes the known-good
+copy beside it) and NODE's local health history (kept by `mesh health`). It opens no
 radio, serial, Bluetooth or network connection. This version has no live
 remote read and no remote write; without `--dry-run` the command stops with
 exit code 2 before reading anything.
@@ -3752,7 +3755,7 @@ resolved at all, or resolved ambiguously without `--force` (see
 or `mesh dm ask`, `seed`, `seed-stop` or `install` with `--dry-run`, which print their report first.
 
 Exit codes 2 and 4 of [`mesh next`](#mesh-next) mean that a file of the setup does not load; its list is printed
-all the same.
+all the same. It also exits 2, without a list, for a fleet that is not known and a cache directory that is not safe to use.
 
 Exit code 2 (`CONFIG`) also covers `mesh adopt --from-backup`'s
 `BackupParseError`: an unreadable path, a file matching none of the

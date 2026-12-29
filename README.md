@@ -74,8 +74,8 @@ lists what is open over the whole setup.
   alone, except that a node id change (`mesh db renumber`, or `mesh
   provision` following a firmware 2.8 renumber) appends a `; node id was
   ...` entry to it.
-  A known-good safety copy is refreshed on every successful read or
-  write, so a hand-edit that leaves the file unreadable is recoverable via `mesh db
+  A known-good safety copy is refreshed on every successful read (but not by
+  `mesh next`) or write, so a hand-edit that leaves the file unreadable is recoverable via `mesh db
   restore --known-good`; any other mistake via the dated backups.
 - Strictly read-only network status reporting (`mesh status`), merging
   loranet.pl and lorastats.pl through a TTL disk cache.
@@ -123,7 +123,7 @@ covered in [Installation](docs/installation.md).
 1. `mesh init` — prompts for your contact address, writes `.env`, copies
    the bundled provisioning template to `config/template.yaml`, and
    creates an empty `data/nodes_db.ods`. Safe to re-run. Any `mesh`
-   command offers to do the same thing whenever setup is incomplete, so
+   command but `mesh next` offers to do the same thing whenever setup is incomplete, so
    this step is optional but recommended first.
 2. Edit `config/template.yaml` — check `lora.region` (`EU_868` for
    Poland, as shipped), edit the name patterns, and list your admin nodes'

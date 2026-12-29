@@ -111,7 +111,8 @@ Part of the meshprovision docs — see the [README](../README.md).
   refresh that first: `mesh health`, or ask the node with `mesh dm ask`.
 - `mesh next` says `mesh would refuse that now`? The words in brackets are the rules in the
   way, listed under [Planning a command](commands.md#planning-a-command). `too soon` and `budget
-  spent` pass by themselves within an hour.
+  spent` pass by themselves within an hour, unless the list also says that the airtime journal
+  cannot be read: then do what it says there.
 - `Cannot parse node id: 'Hilltop'`? Commands take a node's id, 8 hex digits,
   not its name. The message names the node it thinks you meant; nothing was done
   to it. `mesh db list` shows every id.
