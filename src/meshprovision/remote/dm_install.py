@@ -13,13 +13,16 @@ from __future__ import annotations
 
 from typing import Final
 
+from meshprovision.remote.dm_versions import install_version_findings
 from meshprovision.remote.plan_types import (
     DmNoteCode,
     DmRefusalCode,
     Finding,
     InstallFacts,
     InstallNote,
+    KnownVersion,
     OtaReply,
+    VersionSource,
 )
 
 __all__ = ["INSTALL_GAP_SECONDS", "OTA_REPLY_SECONDS", "ago", "install_findings"]
@@ -152,6 +155,11 @@ def install_findings(
         "that reach the gateway"
     )
     first = _reply_finding(node, ask, facts, now)
-    if first is None and facts.reply is not None:
-        first = _reboot_note(node, facts.reply, now)
-    return tuple(f for f in (first, _gap_finding(node, facts.notes, now)) if f is not None)
+    versions: tuple[Finding, ...] = ()
+    if first is None and (reply := facts.reply) is not None:
+        first = _reboot_note(node, reply, now)
+        waits = KnownVersion(reply.version, VersionSource.OTA, reply.stored_at, reply.state)
+        versions = install_version_findings(node, gateway, waits, facts.runs, now)
+    return tuple(
+        f for f in (*versions, first, _gap_finding(node, facts.notes, now)) if f is not None
+    )

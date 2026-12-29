@@ -133,7 +133,7 @@ def after_inspect(nodes: Sequence[str]) -> tuple[Hint, ...]:
 
 
 def after_dm_dry_run(
-    command: str, *, types_name_of: str, is_ver: bool, has_reach: bool
+    command: str, *, types_name_of: str, is_ver: bool, has_reach: bool, warning: str = ""
 ) -> tuple[Hint, ...]:
     """Return what follows an allowed dry run of a command.
 
@@ -142,6 +142,7 @@ def after_dm_dry_run(
         types_name_of: The node whose short name has to be typed first, ``""`` for none.
         is_ver: Whether it asks for ``ver``.
         has_reach: Whether an option says how to reach the gateway.
+        warning: What the plan warned of, a sentence, to be read before the command.
     """
     asks = (
         f"It first asks you to type the short name of {types_name_of}, at a terminal"
@@ -150,7 +151,10 @@ def after_dm_dry_run(
     )
     usb = "" if has_reach else "; add --host ADDRESS if the gateway is not on USB"
     record = "; add --record to update the database from the answer" if is_ver else ""
-    return (Hint(f"Send it over the radio. {asks}{usb}{record}:", command),)
+    send = "Send it over the radio."
+    if warning:
+        send = f"{warning[0].upper()}{warning[1:]} If you want that, send it over the radio."
+    return (Hint(f"{send} {asks}{usb}{record}:", command),)
 
 
 def after_ver(

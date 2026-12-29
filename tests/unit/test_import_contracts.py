@@ -381,6 +381,16 @@ STDLIB_PLUS: Final[tuple[tuple[str, tuple[str, ...]], ...]] = (
     ("dm/parse.py", ("meshprovision.dm.seed_lines", "meshprovision.firmware")),
     ("dm/answers.py", ("meshprovision.dm.parse", "meshprovision.dm.seed_lines")),
     ("dm/listen.py", ("meshprovision.nodeid",)),
+    ("dm/versions.py", ("meshprovision.firmware",)),
+    (
+        "dm/known_versions.py",
+        (
+            "meshprovision.dm.parse",
+            "meshprovision.dm.store",
+            "meshprovision.remote.plan_types",
+            "datetime",
+        ),
+    ),
     (
         "dm/ask.py",
         (
@@ -425,12 +435,17 @@ STDLIB_PLUS: Final[tuple[tuple[str, tuple[str, ...]], ...]] = (
             "meshprovision.termsafe",
         ),
     ),
-    ("remote/dm_install.py", ("meshprovision.remote.plan_types",)),
+    (
+        "remote/dm_install.py",
+        ("meshprovision.remote.dm_versions", "meshprovision.remote.plan_types"),
+    ),
+    ("remote/dm_versions.py", ("meshprovision.dm.versions", "meshprovision.remote.plan_types")),
     (
         "remote/dm_seed.py",
         (
             "meshprovision.lora_ota",
             "meshprovision.remote.budget",
+            "meshprovision.remote.dm_versions",
             "meshprovision.remote.plan_types",
         ),
     ),

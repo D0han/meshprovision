@@ -36,6 +36,7 @@ _REMOTE_MODULES: Final[frozenset[str]] = frozenset(
         "dm_plan.py",
         "dm_render.py",
         "dm_seed.py",
+        "dm_versions.py",
         "firmware.py",
         "ledger.py",
         "plan.py",
@@ -266,7 +267,7 @@ def test_no_remote_module_does_io_or_reaches_names_dynamically(module: str) -> N
 
 _IMPORTERS: Final[dict[str, tuple[str, ...]]] = {
     "cli/dm_ask.py": ("dm_plan", "dm_render"),
-    "cli/dm_inputs.py": ("dm_plan",),
+    "cli/dm_inputs.py": ("dm_plan", "plan_types"),
     "cli/dm_install_log.py": ("dm_plan", "plan_types"),
     "cli/dm_next.py": ("dm_install", "dm_plan", "plan_types"),
     "cli/dm_seed.py": ("plan_types",),
@@ -280,6 +281,7 @@ _IMPORTERS: Final[dict[str, tuple[str, ...]]] = {
     "dm/ask.py": ("plan_types",),
     "dm/installs.py": ("dm_install", "plan_types"),
     "dm/directs.py": ("plan_types",),
+    "dm/known_versions.py": ("plan_types",),
     "dm/progress.py": ("plan_types",),
     "dm/seeds.py": ("plan_types",),
 }

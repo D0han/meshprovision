@@ -100,6 +100,7 @@ def dm_seed(
     share with others, twice what mesh allows its own commands, until TARGET
     has the whole image or you run mesh dm seed-stop. TARGET must be a
     direct neighbour of NODE and run the same build. It installs nothing.
+    mesh warns when that image is older than what TARGET runs.
 
     --dry-run says whether the command would be allowed. --transmit first
     asks you to type TARGET's short name, at a terminal: no option answers

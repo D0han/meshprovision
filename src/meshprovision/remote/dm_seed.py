@@ -15,6 +15,7 @@ from typing import Final
 
 from meshprovision.lora_ota import LoraOta, lora_ota_support
 from meshprovision.remote.budget import HOUR_SECONDS
+from meshprovision.remote.dm_versions import seed_version_findings
 from meshprovision.remote.plan_types import (
     Destination,
     DirectsList,
@@ -221,9 +222,22 @@ def seed_findings(
     if target.label == sender.label:
         message = f"{target.label} cannot send an image to itself."
         return (Finding(DmRefusalCode.TARGET_IS_NODE, message), *transfers)
+    pair = _pair_findings(sender, build_env, target) if sender.found else []
+    # Nothing to compare without both rows, and one version recorded for both is refused.
+    is_compared = (
+        sender.found
+        and target.found
+        and all(finding.code is not DmRefusalCode.SAME_VERSION for finding in pair)
+    )
+    versions = (
+        seed_version_findings(sender.label, target.label, gateway, facts.holds, facts.runs, now)
+        if is_compared
+        else ()
+    )
     return (
         *_target_findings(target),
-        *(_pair_findings(sender, build_env, target) if sender.found else ()),
+        *pair,
+        *versions,
         *transfers,
         *_exception_notes(sender.label, gateway, target.label),
         *_directs_findings(sender.label, gateway, target.label, facts.directs, now),

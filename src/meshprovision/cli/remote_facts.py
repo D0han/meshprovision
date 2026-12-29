@@ -17,6 +17,7 @@ from meshprovision.remote.plan_types import (
     Destination,
     DirectsList,
     Gateway,
+    KnownVersion,
     SeedFacts,
     SeedNote,
     SeedTarget,
@@ -83,10 +84,14 @@ def seed_facts(
     record: NodeRecord | None,
     notes: tuple[SeedNote, ...] | None,
     directs: DirectsList | None,
+    *,
+    holds: KnownVersion | None = None,
+    runs: KnownVersion | None = None,
 ) -> SeedFacts:
     """Return what is known of the node to receive an image.
 
-    With the transfers noted, and the neighbours the sending node last listed.
+    With the transfers noted, the neighbours the sending node last listed, the image that one
+    holds and what the receiving node runs.
     """
     if record is None:
         return SeedFacts(SeedTarget(label=node.display, found=False), notes, directs)
@@ -97,4 +102,4 @@ def seed_facts(
         firmware=record.firmware_version,
         build_env=record.build_env,
     )
-    return SeedFacts(target, notes, directs)
+    return SeedFacts(target, notes, directs, holds, runs)

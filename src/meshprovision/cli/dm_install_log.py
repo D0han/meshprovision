@@ -72,7 +72,10 @@ class InstallLog:
         """
         shown = inputs.install.reply if inputs.install is not None else None
         facts = install_facts(self._cache_dir, NodeId.from_hex(self._node.removeprefix("!")))
-        facts = dataclasses.replace(facts, confirmed_id="" if shown is None else shown.id)
+        runs = inputs.install.runs if inputs.install is not None else None
+        facts = dataclasses.replace(
+            facts, confirmed_id="" if shown is None else shown.id, runs=runs
+        )
         return dataclasses.replace(inputs, install=facts)
 
     def begin(self, now: float) -> bool:

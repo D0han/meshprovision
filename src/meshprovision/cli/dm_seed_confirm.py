@@ -27,12 +27,20 @@ if TYPE_CHECKING:
 
 __all__ = ["confirm_install", "confirm_seed"]
 
+_WARNINGS: Final[tuple[DmNoteCode, ...]] = (
+    DmNoteCode.IMAGE_OLDER,
+    DmNoteCode.TARGET_NOT_LISTED,
+)
+"""The notes of the plan shown as warnings before the question. None of them answers it."""
+
 _SHOWN: Final[tuple[DmNoteCode, ...]] = (
+    DmNoteCode.IMAGE_SAME,
+    DmNoteCode.IMAGE_AGE_UNKNOWN,
     DmNoteCode.SEED_AIRTIME,
     DmNoteCode.TARGET_IS_GATEWAY,
     DmNoteCode.INSTALL_REBOOTS,
 )
-"""The notes of the plan to read before answering, besides the one that is a warning."""
+"""The notes of the plan to read before answering, besides the warnings."""
 
 
 def _has_terminal(ctx: CliContext) -> bool:
@@ -129,7 +137,7 @@ def _require_terminal(ctx: CliContext, question: str, why: str) -> None:
 
 def _print_notes(ctx: CliContext, plan: DmPlan) -> None:
     for note in plan.notes:
-        if note.code is DmNoteCode.TARGET_NOT_LISTED:
+        if note.code in _WARNINGS:
             ctx.warn(note.message)
         elif note.code in _SHOWN:
             ctx.info(f"  {note.message}")

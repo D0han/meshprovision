@@ -291,6 +291,9 @@ def test_notes_are_in_report_order() -> None:
     )
 
     others = {
+        DmNoteCode.IMAGE_OLDER,
+        DmNoteCode.IMAGE_SAME,
+        DmNoteCode.IMAGE_AGE_UNKNOWN,
         DmNoteCode.SEED_AIRTIME,
         DmNoteCode.TARGET_NOT_LISTED,
         DmNoteCode.TARGET_IS_GATEWAY,

@@ -29,6 +29,7 @@ __all__ = [
     "GatewayAuthorization",
     "InstallFacts",
     "InstallNote",
+    "KnownVersion",
     "LinkTiming",
     "MeshFacts",
     "NoteCode",
@@ -41,6 +42,7 @@ __all__ = [
     "SeedNote",
     "SeedTarget",
     "Verdict",
+    "VersionSource",
 ]
 
 
@@ -157,6 +159,9 @@ class DmNoteCode(StrEnum):
     ANSWER_NOT_SEEN = "answer_not_seen"
     PAGE_COUNT_UNKNOWN = "page_count_unknown"
     SEED_AIRTIME = "seed_airtime"
+    IMAGE_OLDER = "image_older"
+    IMAGE_SAME = "image_same"
+    IMAGE_AGE_UNKNOWN = "image_age_unknown"
     TARGET_NOT_LISTED = "target_not_listed"
     TARGET_IS_GATEWAY = "target_is_gateway"
     INSTALL_REBOOTS = "install_reboots"
@@ -297,6 +302,34 @@ class DirectsList:
     nodes: frozenset[str]
 
 
+class VersionSource(StrEnum):
+    """Where a firmware version was read."""
+
+    DATABASE = "database"
+    VER = "ver"
+    OTA = "ota"
+
+
+@dataclass(frozen=True, slots=True)
+class KnownVersion:
+    """A firmware version of a node, and how mesh knows it.
+
+    Attributes:
+        version: The version, ``""`` when it is not known.
+        source: Where it was read: the node's row, or its answer to ``!ver`` or ``!ota``.
+        at: When that was written, in Unix seconds, ``None`` when that is not known.
+        state: For an image, what the node said of it, such as ``installed``.
+        is_assumed: For an image, that the node named none and it is taken to be the version
+            the node runs.
+    """
+
+    version: str
+    source: VersionSource
+    at: float | None = None
+    state: str = ""
+    is_assumed: bool = False
+
+
 @dataclass(frozen=True, slots=True)
 class SeedFacts:
     """What the plan of ``!seed`` needs besides the facts of every command.
@@ -305,11 +338,15 @@ class SeedFacts:
         target: The node that is to receive the image.
         notes: The transfers not known to be over, or ``None`` when that cannot be read.
         directs: The neighbours the sending node last listed, ``None`` when that is unknown.
+        holds: The image the sending node holds, ``None`` when nobody looked.
+        runs: What the receiving node runs, ``None`` when nobody looked.
     """
 
     target: SeedTarget
     notes: tuple[SeedNote, ...] | None
     directs: DirectsList | None = None
+    holds: KnownVersion | None = None
+    runs: KnownVersion | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -361,6 +398,7 @@ class InstallFacts:
             ``None``.
         declined: ``not_ready`` or ``already_installed`` when the node last answered so to an
             ``!install`` after ``reply``, else ``""``.
+        runs: What the node runs, ``None`` when nobody looked.
     """
 
     reply: OtaReply | None
@@ -368,6 +406,7 @@ class InstallFacts:
     confirmed_id: str = ""
     later: OtaReply | None = None
     declined: str = ""
+    runs: KnownVersion | None = None
 
 
 @dataclass(frozen=True, slots=True)

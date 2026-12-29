@@ -50,7 +50,7 @@ from meshprovision.hints_dm import (
 from meshprovision.lora_ota import LoraOta, lora_ota_support
 from meshprovision.nodeid import NodeId
 from meshprovision.remote.dm_install import install_findings
-from meshprovision.remote.plan_types import DmRefusalCode
+from meshprovision.remote.plan_types import DmNoteCode, DmRefusalCode
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
@@ -136,11 +136,13 @@ def next_after_dry_run(ctx: CliContext, plan: DmPlan, *, json_output: bool) -> N
         json_output: Whether a JSON document was printed.
     """
     typed = {DmCommand.SEED: plan.seed_target, DmCommand.INSTALL: plan.destination}
+    older = next((n.message for n in plan.notes if n.code is DmNoteCode.IMAGE_OLDER), "")
     hints = after_dm_dry_run(
         command_again("--transmit"),
         types_name_of=typed.get(plan.command, ""),
         is_ver=plan.command is DmCommand.VER,
         has_reach=bool(reach_options()),
+        warning=older,
     )
     print_next(ctx, hints, json_output=json_output)
 

@@ -8,6 +8,7 @@ directory and changes nothing. Names no transport and no send API
 
 from __future__ import annotations
 
+import dataclasses
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
@@ -20,18 +21,25 @@ from meshprovision.cli.remote_facts import (
 from meshprovision.dm.airtime import read_journal
 from meshprovision.dm.directs import last_directs
 from meshprovision.dm.installs import install_facts
+from meshprovision.dm.known_versions import held_version, running_version
 from meshprovision.dm.parse import DmCommand
 from meshprovision.dm.seeds import active_seeds
+from meshprovision.dm.store import REPLIES_DIRNAME, ReplyStore, until
 from meshprovision.health.store import HISTORY_DIRNAME, HistoryStore
 from meshprovision.remote.dm_plan import DmInputs
 
 if TYPE_CHECKING:
-    from collections.abc import Mapping
+    from collections.abc import Callable, Mapping, Sequence
+    from datetime import datetime
     from pathlib import Path
 
     from meshprovision.config.template_sections import LoraSection
     from meshprovision.db.nodes import NodeRecord
+    from meshprovision.dm.store import StoredReply
     from meshprovision.nodeid import NodeId
+    from meshprovision.remote.plan_types import InstallFacts, KnownVersion, SeedFacts
+
+    _Reader = Callable[[Sequence[StoredReply], str, datetime | None], KnownVersion]
 
 __all__ = ["Asking", "command_inputs"]
 
@@ -76,7 +84,7 @@ def command_inputs(
         public_keys: The public keys of the Keys sheet, by ref.
         now: The time, in Unix seconds.
     """
-    node, record, target = asking.node, asking.record, asking.seed_target
+    node, record = asking.node, asking.record
     reading = air_util_tx(HistoryStore(cache_dir / HISTORY_DIRNAME).load(node), now=now)
     return DmInputs(
         destination=destination_facts(node, record, public_keys, reading),
@@ -89,15 +97,37 @@ def command_inputs(
         build_env="" if record is None else record.build_env,
         journal=read_journal(cache_dir),
         now=now,
-        seed=(
-            None
-            if target is None
-            else seed_facts(
-                target,
-                asking.receiver,
-                active_seeds(cache_dir),
-                last_directs(cache_dir, node, now=now),
-            )
-        ),
-        install=(install_facts(cache_dir, node) if asking.command is DmCommand.INSTALL else None),
+        seed=_seed(cache_dir, asking, now),
+        install=_install(cache_dir, asking, now),
     )
+
+
+def _seed(cache_dir: Path, asking: Asking, now: float) -> SeedFacts | None:
+    target = asking.seed_target
+    if target is None:
+        return None
+    return seed_facts(
+        target,
+        asking.receiver,
+        active_seeds(cache_dir),
+        last_directs(cache_dir, asking.node, now=now),
+        holds=_version(held_version, cache_dir, asking.node, asking.record, now),
+        runs=_version(running_version, cache_dir, target, asking.receiver, now),
+    )
+
+
+def _install(cache_dir: Path, asking: Asking, now: float) -> InstallFacts | None:
+    if asking.command is not DmCommand.INSTALL:
+        return None
+    runs = _version(running_version, cache_dir, asking.node, asking.record, now)
+    return dataclasses.replace(install_facts(cache_dir, asking.node), runs=runs)
+
+
+def _version(
+    read: _Reader, cache_dir: Path, node: NodeId, record: NodeRecord | None, now: float
+) -> KnownVersion:
+    """Read a version of a node from its row and its stored replies."""
+    replies = until(ReplyStore(cache_dir / REPLIES_DIRNAME).of_node(node).replies, now)
+    if record is None:
+        return read(replies, "", None)
+    return read(replies, record.firmware_version, record.last_updated_ts)

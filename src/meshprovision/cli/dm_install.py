@@ -74,7 +74,8 @@ def dm_install(
     """Make NODE install the firmware image it received, and reboot.
 
     NODE cannot be reached for about a minute then. If the install fails, it
-    may stay silent until somebody goes there with a USB cable.
+    may stay silent until somebody goes there with a USB cable. mesh warns
+    when the image is older than what NODE runs.
 
     Needs an answer of NODE to mesh dm ask NODE ota from the last hour that
     says ready, with every part there. --dry-run says whether the command

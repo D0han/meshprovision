@@ -494,6 +494,9 @@ def test_a_dry_run_says_what_the_real_run_asks() -> None:
     assert "--record" not in _text()
     assert "--host" in _text(has_reach=False)
     assert "--host" not in _text()
+    warned = _text(warning="this is a downgrade: X.", types_name_of="!deadbe02")
+    assert warned.startswith("This is a downgrade: X. If you want that, send it over the radio. ")
+    assert "type the short name of !deadbe02" in warned
 
 
 def test_silence_names_the_causes_and_the_retry() -> None:
