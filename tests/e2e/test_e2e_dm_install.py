@@ -25,6 +25,7 @@ from meshprovision.dm.parse import DmCommand
 from meshprovision.dm.store import REPLIES_DIRNAME, ReplyStore
 from meshprovision.errors import ExitCode
 from meshprovision.nodeid import NodeId
+from meshprovision.provisioning import connection
 from meshprovision.provisioning.fromradio_capture import PacketLog
 from meshprovision.remote.plan_types import InstallNote
 from tests.e2e.conftest import invoke
@@ -143,7 +144,7 @@ def test_the_question_shows_the_whole_reply_its_age_and_the_risk(
     for line in (*_READY.split("\n"), "odd", "line"):
         assert line in said
     for phrase in (
-        "12 min ago",
+        "Its last answer to !ota, stored 12 min ago (",
         "UTC",
         "reboots",
         "about a minute",
@@ -513,6 +514,42 @@ def test_a_note_that_cannot_be_taken_back_is_a_warning(
 
     assert result.exit_code == ExitCode.PROVISIONING
     assert _flat(result).count("installs.json") == 1
+
+
+@pytest.mark.usefixtures("terminal")
+def test_a_failure_to_take_it_back_is_told_once_also_when_interrupted_later(
+    install: Install, env: dict[str, str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _told(env)
+    refused = mesh_pb2.Routing.Error.PKI_FAILED
+    close = connection.close_interface
+    monkeypatch.setattr(
+        connection, "close_interface", lambda iface: (close(iface), _interrupt(signal.SIGINT))
+    )
+
+    def _answer(packet: mesh_pb2.MeshPacket) -> mesh_pb2.FromRadio:
+        (_cache(env) / INSTALLS_FILENAME).write_text("{")
+        return _routing(packet, refused, sender=_GATEWAY)
+
+    result = install(_daemon(_answer))
+
+    assert result.exit_code == ExitCode.INTERRUPTED
+    assert _flat(result).count("installs.json") == 1
+
+
+@pytest.mark.usefixtures("terminal")
+def test_only_the_note_of_this_run_is_taken_back(install: Install, env: dict[str, str]) -> None:
+    _told(env)
+    refused = mesh_pb2.Routing.Error.PKI_FAILED
+    later = InstallNote("!deadbe01", time.time() + 1)
+
+    def _answer(packet: mesh_pb2.MeshPacket) -> mesh_pb2.FromRadio:
+        assert write_installs(_cache(env), (later,))
+        return _routing(packet, refused, sender=_GATEWAY)
+
+    install(_daemon(_answer))
+
+    assert read_installs(_cache(env)) == (later,)
 
 
 @pytest.mark.usefixtures("terminal")

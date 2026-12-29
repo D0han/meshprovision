@@ -95,6 +95,10 @@ def test_the_note_says_what_an_install_does_and_risks() -> None:
             ["install_recent"],
         ),
         ({"reply": _copy(), "notes": (InstallNote(NODE, NOW - INSTALL_GAP_SECONDS),)}, []),
+        (
+            {"reply": _copy(), "notes": (InstallNote(NODE, NOW - 9_000), InstallNote(NODE, NOW))},
+            ["install_recent"],
+        ),
         ({"reply": _copy(), "notes": (InstallNote(OTHER, NOW - 1),)}, []),
         ({"reply": _copy(), "gateway": _gateway(label=NODE)}, ["gateway_is_destination"]),
         ({"reply": _copy(), "journal": (_charge(5),)}, ["too_soon"]),

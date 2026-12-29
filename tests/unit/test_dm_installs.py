@@ -42,6 +42,20 @@ def test_notes_are_written_owner_only_and_read_back(tmp_path: Path) -> None:
     assert (tmp_path / INSTALLS_FILENAME).stat().st_mode & 0o777 == 0o600
 
 
+def test_a_note_is_flushed_to_the_disk(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """A power cut just after the command went out must not lose it."""
+    options: list[dict[str, object]] = []
+
+    def _write(*_: object, **kwargs: object) -> bool:
+        options.append(kwargs)
+        return True
+
+    monkeypatch.setattr("meshprovision.dm.installs.write_json", _write)
+
+    assert write_installs(tmp_path, ())
+    assert [option["durable"] for option in options] == [True]
+
+
 @pytest.mark.parametrize(
     "document",
     [
