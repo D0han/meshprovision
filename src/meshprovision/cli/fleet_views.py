@@ -30,7 +30,13 @@ if TYPE_CHECKING:
     from meshprovision.config.template import TemplateConfig
     from meshprovision.nodeid import NodeId
 
-__all__ = ["FleetViews", "fleet_filter_option", "fleet_text", "load_fleet_views"]
+__all__ = [
+    "FleetViews",
+    "defined_fleets",
+    "fleet_filter_option",
+    "fleet_text",
+    "load_fleet_views",
+]
 
 _BY_TEMPLATE: Final[str] = "judged with the template's own settings"
 """How a report judges nodes without their fleet's settings, when there is a template."""
@@ -72,6 +78,25 @@ def fleet_text(names: Iterable[str]) -> str:
     """
     listed = tuple(names)
     return f"fleet{'s' if len(listed) > 1 else ''} {', '.join(listed)}"
+
+
+def defined_fleets(ctx: CliContext, *, managed: bool = False) -> tuple[str, ...]:
+    """Name the fleets that ``fleets.yaml`` defines, for a hint.
+
+    Args:
+        ctx: The shared CLI context.
+        managed: Leave out those with ``manage: false``.
+
+    Returns:
+        The names, none without a file or with one that does not load.
+    """
+    try:
+        fleets = read_fleets(ctx.settings.template_path)
+    except MeshprovisionError:
+        return ()
+    if fleets is None:
+        return ()
+    return tuple(name for name, rules in fleets.rules.items() if rules.manage or not managed)
 
 
 @dataclass(frozen=True, slots=True)

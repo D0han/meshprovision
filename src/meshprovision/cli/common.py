@@ -157,6 +157,7 @@ def build_settings(
     template_path: Path | None = None,
     cache_ttl: float | None = None,
     log_level: str | None = None,
+    no_hints: bool = False,
 ) -> Settings:
     """Build a :class:`Settings` instance from ``.env``, the environment, and CLI overrides.
 
@@ -168,6 +169,7 @@ def build_settings(
         cache_ttl: Override for the HTTP cache TTL, from ``--cache-ttl``.
         log_level: Override for the log level, from ``--log-level``.
             Upper-cased before being passed through.
+        no_hints: Leave out what to do next, from ``--no-hints``.
 
     Returns:
         The validated, layered :class:`Settings`.
@@ -182,6 +184,7 @@ def build_settings(
             ("template_path", template_path),
             ("cache_ttl", cache_ttl),
             ("log_level", log_level.upper() if log_level else None),
+            ("no_hints", no_hints or None),
         )
         if value is not None
     }

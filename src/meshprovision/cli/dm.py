@@ -43,6 +43,7 @@ from meshprovision.cli.db_discard import (
     discard_extra_content_option,
     discarded_json,
 )
+from meshprovision.cli.dm_next import next_after_import, next_after_show
 from meshprovision.cli.dm_seed_log import note_finish
 from meshprovision.cli.help_format import MeshGroup
 from meshprovision.cli.streams import print_operator_line
@@ -257,6 +258,14 @@ def dm_import(
                 **recorded.to_json_dict(),
             }
         )
+    next_after_import(
+        ctx,
+        ctx.trusted_cache_dir(create=False),
+        stored,
+        recorded=record,
+        from_stdin=str(file) == "-",
+        json_output=json_output,
+    )
 
 
 class _Recorded(NamedTuple):
@@ -379,6 +388,7 @@ def dm_show(ctx: CliContext, *, node_id: NodeId, json_output: bool) -> None:
         _print_parts(ctx, reply.parts)
         _print_parsed(ctx, parse_reply(reply.command, reply.parts))
     ctx.require_report_written()
+    next_after_show(ctx, ctx.trusted_cache_dir(create=False), node_id, found.replies)
 
 
 def _print_parts(ctx: CliContext, parts: Sequence[str]) -> None:

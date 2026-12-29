@@ -47,6 +47,7 @@ from meshprovision.cli.common import echo_json
 from meshprovision.cli.dm import _print_parsed, _print_parts, _record_reply, _Recorded
 from meshprovision.cli.dm_install_log import InstallLog, install_result, report_install
 from meshprovision.cli.dm_listen import received_packet
+from meshprovision.cli.dm_next import Asked, next_after_answer
 from meshprovision.cli.dm_seed_log import (
     SEED_COMMANDS,
     SeedLog,
@@ -360,6 +361,7 @@ def transmit_command(
     *,
     json_output: bool,
     record: RecordOptions | None = None,
+    asked: Asked | None = None,
 ) -> None:
     """Send the command through the gateway, and store and print the reply.
 
@@ -371,6 +373,7 @@ def transmit_command(
         options: How to reach the gateway.
         json_output: Whether to emit JSON.
         record: Also write what the reply states to the database; ``None`` not to.
+        asked: What the hints go by after an answer; ``None`` for none.
 
     Raises:
         MeshprovisionError: If the database cannot be written; the reply is printed first.
@@ -411,6 +414,9 @@ def transmit_command(
             _report_answer(
                 ctx, request, plan, run.answer, run, json_output=json_output, record=record
             )
+            if asked is not None and not json_output:
+                written = run.recorded.facts
+                next_after_answer(ctx, cache_dir, asked, plan, run.answer, written=written)
     if run.answer is None or run.answer.outcome is not Outcome.REPLY:
         raise SystemExit(int(ExitCode.PROVISIONING))
 

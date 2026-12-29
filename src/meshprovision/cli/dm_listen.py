@@ -33,6 +33,7 @@ from meshprovision.cli.common import (
     node_id_callback,
     pass_cli,
 )
+from meshprovision.cli.dm_next import next_after_listen
 from meshprovision.cli.dm_seed_log import note_finish
 from meshprovision.cli.help_format import MeshCommand
 from meshprovision.cli.signals import terminate_as_interrupt
@@ -129,7 +130,7 @@ class _Listener:
         self._since = since
         self._collector = ReplyCollector()
         self._ignored: Counter[IgnoreReason] = Counter()
-        self._stored = 0
+        self._stored: list[NodeId] = []
         self._handshakes: int | None = None
 
     def run(self, iface: MeshInterface, seconds: float) -> None:
@@ -181,7 +182,7 @@ class _Listener:
             f"{self._ignored[reason]} {reason}" for reason in IgnoreReason if self._ignored[reason]
         )
         ignored = f"Ignored {total} packet(s): {counts}." if total else "Ignored no packet."
-        self._ctx.info(f"Stored {self._stored} reply(s). {ignored}")
+        self._ctx.info(f"Stored {len(self._stored)} reply(s). {ignored}")
         again = 0 if self._handshakes is None else self._packets.handshakes - self._handshakes
         if again:
             self._ctx.warn(
@@ -195,6 +196,10 @@ class _Listener:
                 f"{missed} packet(s) came faster than they could be read and "
                 "were not looked at; a reply may be among them."
             )
+
+    def say_next(self) -> None:
+        """Say what to do with what was stored, or why nothing may have come."""
+        next_after_listen(self._ctx, self._stored, ignored=self._ignored.total())
 
     def _take(self, *, timeout: float) -> bool:
         """Look at the next packet; ``False`` when none came."""
@@ -223,7 +228,7 @@ class _Listener:
         parts = self._collector.parts(node)
         stored = self._store.add(node, None, parts)
         self._collector.close(node)
-        self._stored += 1
+        self._stored.append(node)
         note_finish(self._ctx, self._cache_dir, stored)
         parser = parse_reply(None, parts).parser or "format not known"
         self._ctx.success(
@@ -372,3 +377,4 @@ def dm_listen(
                 raise
             listener.finish()
     ctx.require_report_written()
+    listener.say_next()

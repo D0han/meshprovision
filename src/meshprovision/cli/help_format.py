@@ -33,6 +33,7 @@ __all__ = [
     "MeshGroup",
     "clean_help_text",
     "help_requested",
+    "typed_arguments",
 ]
 
 HELP_REQUESTED_KEY: Final[str] = "meshprovision.cli.help_requested"
@@ -42,6 +43,9 @@ HELP_REQUESTED_KEY: Final[str] = "meshprovision.cli.help_requested"
 one several subcommand levels deep (``mesh db verify --help`` runs the
 ``mesh`` and ``db`` group callbacks before ``verify``'s own ``--help``
 handling ever gets a chance to exit)."""
+
+_TYPED_KEY: Final[str] = "meshprovision.cli.typed_arguments"
+"""``click.Context.meta`` key of the innermost command's raw arguments."""
 
 _GOOGLE_SECTIONS: Final[tuple[str, ...]] = (
     "Args",
@@ -177,6 +181,19 @@ def help_requested(ctx: click.Context) -> bool:
     return bool(ctx.meta.get(HELP_REQUESTED_KEY, False))
 
 
+def typed_arguments(ctx: click.Context) -> tuple[str, ...]:
+    """Return the arguments of the running subcommand as they were typed.
+
+    Args:
+        ctx: Any click context of the invocation.
+
+    Returns:
+        The words after the subcommand's name, before click parsed them.
+    """
+    words: tuple[str, ...] = ctx.meta.get(_TYPED_KEY, ())
+    return words
+
+
 class MeshCommand(click.Command):
     """A :class:`click.Command` whose ``--help`` text is operator-facing.
 
@@ -215,6 +232,8 @@ class MeshCommand(click.Command):
                 root group's (``mesh --no-cache status``, not ``mesh status
                 --no-cache``), the message says so.
         """
+        # A subcommand parses after its group, so the innermost one's stay.
+        ctx.meta[_TYPED_KEY] = tuple(args)
         try:
             return super().parse_args(ctx, args)
         except click.NoSuchOption as exc:

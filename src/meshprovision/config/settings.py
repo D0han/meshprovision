@@ -101,6 +101,7 @@ ENV_FIELD_MAP: Final[Mapping[str, str]] = MappingProxyType(
         "MESHPROVISION_CONTACT": "contact",
         "MESHPROVISION_LORASTATS_REGIONS": "lorastats_regions",
         "MESHPROVISION_LOG_LEVEL": "log_level",
+        "MESHPROVISION_NO_HINTS": "no_hints",
     }
 )
 """Maps every supported ``MESHPROVISION_*`` environment variable to the
@@ -300,6 +301,8 @@ class Settings(BaseModel):
             stderr; ``-v`` raises this project's own loggers to
             ``INFO``, ``-vv``/``-vvv`` to ``DEBUG`` (see
             :func:`~meshprovision.cli.logging_setup.resolve_log_level`).
+        no_hints: Whether commands leave out what to do next (see
+            :mod:`meshprovision.cli.next_steps`).
     """
 
     model_config = ConfigDict(
@@ -317,6 +320,7 @@ class Settings(BaseModel):
     contact_source: str | None = None
     lorastats_regions: tuple[str, ...] | None = None
     log_level: LogLevel = DEFAULT_LOG_LEVEL
+    no_hints: bool = False
 
     @field_validator("db_path", "template_path", "cache_dir", mode="after")
     @classmethod

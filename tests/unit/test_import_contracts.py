@@ -76,6 +76,7 @@ CLI_HELPER_MODULES: Final[frozenset[str]] = frozenset(
         "db_discard",
         "db_renumber_list",
         "dm_install_log",
+        "dm_next",
         "dm_seed_confirm",
         "dm_seed_log",
         "dm_transmit",
@@ -84,6 +85,7 @@ CLI_HELPER_MODULES: Final[frozenset[str]] = frozenset(
         "help_format",
         "logging_setup",
         "mesh_keycheck",
+        "next_steps",
         "peers_sync",
         "plan_output",
         "progress",
@@ -228,6 +230,11 @@ FORBIDDEN_IMPORTS: Final[tuple[tuple[str, tuple[str, ...]], ...]] = (
     ("cli/fleet_options.py", _CLI_COMMANDS),
     ("cli/fleet_views.py", (*_CLI_COMMANDS, *_READ_ONLY_CLI_FORBIDDEN)),
     ("cli/mesh_keycheck.py", _CLI_COMMANDS),
+    (
+        "cli/dm_next.py",
+        (*_CLI_COMMANDS, "meshprovision.provisioning", "meshprovision.cli.transport"),
+    ),
+    ("cli/next_steps.py", (*_CLI_COMMANDS, "meshprovision.db", "meshprovision.cli.transport")),
     ("cli/peers_sync.py", _CLI_COMMANDS),
     ("cli/plan_output.py", _CLI_COMMANDS),
     ("cli/provision_apply.py", _CLI_COMMANDS),
@@ -288,6 +295,7 @@ FORBIDDEN_IMPORTS: Final[tuple[tuple[str, tuple[str, ...]], ...]] = (
 
 STDLIB_ONLY: Final[tuple[str, ...]] = (
     "firmware.py",
+    "hints.py",
     "provisioning/plan_warnings.py",
     "lora_regions.py",
     "remote/__init__.py",
@@ -300,6 +308,7 @@ STDLIB_ONLY: Final[tuple[str, ...]] = (
 
 STDLIB_PLUS: Final[tuple[tuple[str, tuple[str, ...]], ...]] = (
     ("name_pattern.py", ("meshprovision.errors",)),
+    ("hints_dm.py", ("meshprovision.hints", "meshprovision.lora_ota")),
     ("crypto/redact.py", ("meshprovision.termsafe",)),
     (
         "crypto/xeddsa.py",

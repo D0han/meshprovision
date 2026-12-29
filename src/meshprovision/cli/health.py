@@ -31,10 +31,13 @@ from meshprovision.cli.common import (
 )
 from meshprovision.cli.fleet_views import fleet_filter_option, fleet_text, load_fleet_views
 from meshprovision.cli.help_format import MeshCommand
+from meshprovision.cli.next_steps import print_next
 from meshprovision.datasources.lorastats_regions import RegionList
 from meshprovision.errors import SettingsError
 from meshprovision.health import render
 from meshprovision.health.report import DEFAULT_DAYS, MAX_DAYS, HealthOptions, run_health
+from meshprovision.hints import after_stale
+from meshprovision.status.watch import unheard_critical
 
 if TYPE_CHECKING:
     from meshprovision.cli.common import CliContext
@@ -164,6 +167,8 @@ def health(
         echo_json_text(render.render_json(report))
     elif report.nodes:
         render.render_console(report, console=ctx.out, detail=bool(nodes))
+        judged = [health.node for health in report.nodes]
+        print_next(ctx, after_stale(unheard_critical(judged), from_status=False))
     code = report.exit_code()
     if code:
         raise SystemExit(code)

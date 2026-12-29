@@ -42,6 +42,7 @@ from meshprovision.cli.common import (
     pass_cli,
 )
 from meshprovision.cli.db_discard import discard_extra_content_option
+from meshprovision.cli.fleet_views import defined_fleets
 from meshprovision.cli.help_format import MeshCommand
 from meshprovision.cli.mesh_keycheck import (
     NO_FETCH_HELP,
@@ -49,6 +50,7 @@ from meshprovision.cli.mesh_keycheck import (
     preflight_key_data,
     provision_mesh_decision,
 )
+from meshprovision.cli.next_steps import command_again, print_next, reach_options
 from meshprovision.cli.peers_sync import sync_peers_after_provision
 from meshprovision.cli.plan_output import (
     render_plan,
@@ -88,6 +90,7 @@ from meshprovision.errors import (
     SettingsError,
 )
 from meshprovision.firmware import derives_node_id_from_key
+from meshprovision.hints import after_dry_run, after_provision
 from meshprovision.network.maintenance import maintenance_note
 from meshprovision.network.store import NETWORK_DIRNAME
 from meshprovision.nodeid import NodeId
@@ -1000,6 +1003,19 @@ def provision(
             )
             if result.template.sync_peers and not dry_run and not result.exit_code:
                 sync_peers_after_provision(ctx, db, session, fleets=fleets.fleets)
+        record = db.nodes.find(result.node_id)
 
     if result.exit_code:
         raise SystemExit(result.exit_code)
+    if dry_run:
+        hints = after_dry_run(command_again(), changes_device=not result.plan.is_empty)
+    elif result.persisted:
+        hints = after_provision(
+            result.node_id.hex,
+            reach=reach_options(),
+            peers_sent=result.template.sync_peers,
+            fleets=() if record is None or record.fleet else defined_fleets(ctx, managed=True),
+        )
+    else:
+        return
+    print_next(ctx, hints, json_output=json_output)

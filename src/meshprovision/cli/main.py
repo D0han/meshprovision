@@ -86,6 +86,19 @@ def _refuse_a_deleted_cwd() -> None:
         ) from exc
 
 
+_START_HERE: Final[str] = """\b
+Start here, in this order
+  mesh init                  create the settings, the template and the database
+  mesh template validate     check the template after you edited it
+  mesh db verify             check the database
+  mesh provision --dry-run   see what would change on a connected device
+  mesh status                see which of your nodes are online
+
+Most commands then say what to do next.
+"""
+"""Shown below the commands by a bare ``mesh`` and by ``mesh --help``."""
+
+
 class _RootGroup(MeshGroup):
     """The ``mesh`` group: an eager ``--help``/``--version`` that cannot print exits 1.
 
@@ -111,7 +124,7 @@ class _RootGroup(MeshGroup):
             exit_for_os_error(exc)
 
 
-@click.group(name="mesh", cls=_RootGroup, context_settings=CONTEXT_SETTINGS)
+@click.group(name="mesh", cls=_RootGroup, context_settings=CONTEXT_SETTINGS, epilog=_START_HERE)
 @click.version_option(version=__version__, prog_name="mesh", message="%(prog)s %(version)s")
 @click.option(
     "--log-level",
@@ -174,6 +187,12 @@ class _RootGroup(MeshGroup):
         "except for `mesh init`, which creates it."
     ),
 )
+@click.option(
+    "--no-hints",
+    is_flag=True,
+    default=False,
+    help="Do not say what to do next after a command (also: MESHPROVISION_NO_HINTS=1).",
+)
 @click.pass_context
 @handle_cli_errors
 def cli(
@@ -188,6 +207,7 @@ def cli(
     force_refresh: bool,
     non_interactive: bool | None,
     env_file: Path | None,
+    no_hints: bool,
 ) -> None:
     """Provision and monitor Meshtastic mesh nodes on the PL mesh.
 
@@ -219,6 +239,7 @@ def cli(
             prompting, from ``--non-interactive``/``--interactive``.
             ``None`` auto-resolves from whether stdin is a TTY.
         env_file: Explicit ``.env`` file to read, from ``--env-file``.
+        no_hints: Whether to leave out what to do next, from ``--no-hints``.
 
     Raises:
         SettingsError: If the working directory was deleted, if
@@ -250,6 +271,7 @@ def cli(
         template_path=template_path,
         cache_ttl=cache_ttl,
         log_level=resolve_log_level(log_level, verbose),
+        no_hints=no_hints,
     )
     configure_logging(settings.log_level, verbosity=verbose)
     cli_ctx = CliContext.build(

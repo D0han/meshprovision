@@ -30,6 +30,7 @@ from meshprovision.cli.common import (
     pass_cli,
 )
 from meshprovision.cli.help_format import MeshCommand
+from meshprovision.cli.next_steps import print_next
 from meshprovision.cli.setup import (
     SetupItem,
     SetupStatus,
@@ -40,6 +41,7 @@ from meshprovision.cli.setup import (
     validate_contact,
 )
 from meshprovision.errors import SettingsError
+from meshprovision.hints import after_setup
 
 if TYPE_CHECKING:
     from meshprovision.cli.common import CliContext
@@ -203,7 +205,12 @@ def _create_item(ctx: CliContext, item: SetupItem, *, contact: str | None) -> st
 
 
 def run_setup(
-    ctx: CliContext, status: SetupStatus, *, contact: str | None = None, banner: bool = False
+    ctx: CliContext,
+    status: SetupStatus,
+    *,
+    contact: str | None = None,
+    banner: bool = False,
+    json_output: bool = False,
 ) -> SetupOutcome:
     """Create every missing first-run artifact, prompting as needed.
 
@@ -223,6 +230,8 @@ def run_setup(
             top-level confirmation before creating anything -- used by
             the auto-offer path, not by ``mesh init`` itself (which is
             already an explicit request).
+        json_output: Whether a JSON document follows: the next steps are
+            left out then, as they are with ``--no-hints``.
 
     Returns:
         A :class:`SetupOutcome` describing what happened.
@@ -267,7 +276,7 @@ def run_setup(
         created.append(item.path)
         ctx.success(f"Created {_shown(item.path)}", soft_wrap=True)
 
-    if created:
+    if created and not json_output and not ctx.settings.no_hints:
         ctx.info("Next steps:")
         for index, step in enumerate(NEXT_STEPS, start=1):
             shown = mesh_command(step.removeprefix("mesh ")) if step.startswith("mesh ") else step
@@ -346,10 +355,12 @@ def init(ctx: CliContext, *, yes: bool, contact: str | None, json_output: bool) 
             ctx.info(f"  {_shown(item.path)}", soft_wrap=True)
 
     # With nothing missing, run_setup only reports what is present.
-    outcome = run_setup(ctx, status, contact=contact)
+    outcome = run_setup(ctx, status, contact=contact, json_output=json_output)
     if json_output:
         echo_json(_outcome_json(outcome))
     else:
         for note in outcome.notes:
             ctx.warn(note)
         ctx.require_report_written()
+    if status.complete:
+        print_next(ctx, after_setup(), json_output=json_output)

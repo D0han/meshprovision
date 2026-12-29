@@ -28,7 +28,9 @@ from meshprovision.cli.common import (
     pass_cli,
 )
 from meshprovision.cli.help_format import MeshGroup
+from meshprovision.cli.next_steps import print_next
 from meshprovision.config.fleets import NameSource, read_fleets
+from meshprovision.hints import after_template
 
 if TYPE_CHECKING:
     from collections.abc import Iterable
@@ -129,3 +131,5 @@ def template_validate(ctx: CliContext, *, json_output: bool) -> None:
                 "fleets": fleet_entries,
             }
         )
+    hints = after_template(tmpl.admin_nodes, has_database=ctx.settings.db_path.is_file())
+    print_next(ctx, hints, json_output=json_output)

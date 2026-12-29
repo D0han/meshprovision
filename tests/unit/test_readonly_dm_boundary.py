@@ -37,6 +37,8 @@ CLI_SEED_LOG: Final[Path] = _PACKAGE / "cli" / "dm_seed_log.py"
 CLI_INSTALL: Final[Path] = _PACKAGE / "cli" / "dm_install.py"
 CLI_INSTALL_LOG: Final[Path] = _PACKAGE / "cli" / "dm_install_log.py"
 CLI_TRANSMIT: Final[Path] = _PACKAGE / "cli" / "dm_transmit.py"
+CLI_DM_NEXT: Final[Path] = _PACKAGE / "cli" / "dm_next.py"
+CLI_NEXT_STEPS: Final[Path] = _PACKAGE / "cli" / "next_steps.py"
 
 _TRANSPORT: Final[frozenset[str]] = _FORBIDDEN_IDENTIFIERS | {
     "transport_options",
@@ -62,6 +64,7 @@ _ALLOWED_IMPORTS: Final[tuple[str, ...]] = (
     "click",
     "meshprovision.cli.common",
     "meshprovision.cli.db_discard",
+    "meshprovision.cli.dm_next",  # names no transport either, see below
     "meshprovision.cli.dm_seed_log",  # names no transport either, see below
     "meshprovision.cli.help_format",
     "meshprovision.cli.streams",
@@ -97,7 +100,9 @@ def test_ask_seed_and_install_themselves_only_declare_the_transport_options(path
     assert names & _TRANSPORT == {"transport_options"}
 
 
-@pytest.mark.parametrize("path", [CLI_CONFIRM, CLI_SEED_LOG, CLI_INSTALL_LOG])
+@pytest.mark.parametrize(
+    "path", [CLI_CONFIRM, CLI_SEED_LOG, CLI_INSTALL_LOG, CLI_DM_NEXT, CLI_NEXT_STEPS]
+)
 def test_the_helpers_of_seed_and_install_name_no_transport(path: Path) -> None:
     assert _identifiers(_tree(path)) & _TRANSPORT == set()
 

@@ -24,6 +24,7 @@ from meshprovision.cli.common import (
 )
 from meshprovision.cli.db_discard import discard_extra_content_option
 from meshprovision.cli.dm import _CommandType, _json_option, _require_record_use, _yes_option
+from meshprovision.cli.dm_next import Asked, next_after_dry_run
 from meshprovision.cli.dm_seed_confirm import confirm_install, confirm_seed
 from meshprovision.cli.dm_transmit import (
     AskRequest,
@@ -356,6 +357,15 @@ def run_command(
             options,
             json_output=json_output,
             record=record,
+            asked=Asked(
+                node_id,
+                gateway,
+                {
+                    "firmware_version": target_record.firmware_version,
+                    "build_env": target_record.build_env,
+                    "bootloader_version": target_record.bootloader_version,
+                },
+            ),
         )
         return
     if json_output:
@@ -365,3 +375,4 @@ def run_command(
         ctx.print_out(render_dm_text(plan, heading=heading if transmit else None))
     if plan.refusals:
         raise SystemExit(int(ExitCode.PROVISIONING))
+    next_after_dry_run(ctx, plan, json_output=json_output)

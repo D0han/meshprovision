@@ -499,7 +499,7 @@ def test_show_adds_no_blank_line_for_the_files_last_line_break(
 ) -> None:
     mesh("import", "deadbe01", "ver", "-", stdin="one\r\n\r\ntwo\r\n")
 
-    lines = mesh("show", "deadbe01").stderr.splitlines()
+    lines = mesh("show", "deadbe01").stderr.partition("Next:\n")[0].splitlines()
 
     assert lines[1:] == [
         "    one",

@@ -20,9 +20,12 @@ import click
 
 from meshprovision.cli.common import CONTEXT_SETTINGS, echo_json, handle_cli_errors, pass_cli
 from meshprovision.cli.help_format import MeshGroup
+from meshprovision.cli.next_steps import print_next
 from meshprovision.crypto.redact import fingerprint
 from meshprovision.crypto.weakkeys import canonical_public_u
 from meshprovision.errors import ExitCode
+from meshprovision.hints_dm import after_inspect
+from meshprovision.lora_ota import LoraOta
 from meshprovision.ota_package import MANIFEST_SIZE, find_signer, load_package
 from meshprovision.termsafe import terminal_safe
 
@@ -138,6 +141,8 @@ def ota_inspect(ctx: CliContext, *, file: Path, json_output: bool) -> None:
         ctx.require_report_written()
     if not signer.is_accepted:
         raise SystemExit(int(ExitCode.CRYPTO))
+    able = [record.node_id for record in signer.nodes if record.lora_ota is LoraOta.NODE]
+    print_next(ctx, after_inspect(able), json_output=json_output)
 
 
 def _report_json(file: Path, package: OtaPackage, signer: _Signer) -> dict[str, object]:

@@ -42,8 +42,10 @@ from meshprovision.cli.common import (
     pass_cli,
 )
 from meshprovision.cli.db_discard import discard_extra_content_option, discarded_json
+from meshprovision.cli.fleet_views import defined_fleets
 from meshprovision.cli.help_format import MeshCommand
 from meshprovision.cli.mesh_keycheck import NO_FETCH_HELP, adopt_mesh_lines, preflight_key_data
+from meshprovision.cli.next_steps import command_again, print_next
 from meshprovision.cli.provision_keys import admin_key_mismatch_hint
 from meshprovision.cli.transport import (
     TransportOptions,
@@ -61,6 +63,7 @@ from meshprovision.errors import (
     KeyMaterialError,
     NodeArchivedError,
 )
+from meshprovision.hints import after_adopt, after_dry_run
 from meshprovision.nodeid import NodeId
 from meshprovision.provisioning import adopt as adopt_mod
 from meshprovision.provisioning import backup as backup_mod
@@ -838,6 +841,8 @@ def adopt(
             if not json_output:
                 # A dry run's report is its whole result.
                 ctx.require_report_written()
+            again = after_dry_run(command_again(), changes_device=False)
+            print_next(ctx, again, json_output=json_output)
             return
 
         demoting = existing is not None and existing.management is ManagementMode.TEMPLATE
@@ -857,6 +862,13 @@ def adopt(
         adopt_mod.persist_adoption(
             report, live, nodes=db.nodes, keys=db.keys, channel=channel, now=now
         )
+        adopted = db.nodes.find(live.node_id)
 
     if not json_output:
         ctx.info(f"Recorded {live.node_id.display} as observed.")
+        hints = after_adopt(
+            live.node_id.hex,
+            in_fleet=adopted is not None and bool(adopted.fleet),
+            fleets=defined_fleets(ctx),
+        )
+        print_next(ctx, hints)

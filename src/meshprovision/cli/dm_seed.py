@@ -31,11 +31,13 @@ from meshprovision.cli.dm_ask import (
     transmit_option,
 )
 from meshprovision.cli.help_format import MeshCommand
+from meshprovision.cli.next_steps import print_next
 from meshprovision.cli.transport import TransportOptions, transport_options
 from meshprovision.dm.parse import DmCommand
 from meshprovision.dm.seeds import SEEDS_FILENAME, last_ota_reply, read_seeds, with_finishes
 from meshprovision.dm.store import REPLIES_DIRNAME, ReplyStore
 from meshprovision.errors import CacheError
+from meshprovision.hints_dm import after_seed_status
 from meshprovision.nodeid import NodeId
 from meshprovision.provisioning.connection import Transport
 
@@ -259,6 +261,10 @@ def dm_seed_status(ctx: CliContext, *, json_output: bool) -> None:
     for row in rows:
         _print_seed(ctx, *row)
     ctx.require_report_written()
+    running = [(n.node, n.target) for n, _ in rows if n.finished_at is None]
+    over = [n.target for n, _ in rows if n.finished_at is not None]
+    pairs = [(node.removeprefix("!"), target.removeprefix("!")) for node, target in running]
+    print_next(ctx, after_seed_status(pairs, [target.removeprefix("!") for target in over]))
 
 
 def _utc(time: float) -> datetime:

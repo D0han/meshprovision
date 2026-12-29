@@ -31,6 +31,7 @@ from meshprovision.cli.db_discard import discard_extra_content_option, discarded
 from meshprovision.cli.fleet_firmware import fleet_firmware
 from meshprovision.cli.fleet_options import fleet_callback, name_callback
 from meshprovision.cli.help_format import MeshGroup
+from meshprovision.cli.next_steps import print_next, typed_node
 from meshprovision.config.fleets import read_fleets
 from meshprovision.db.fleets import (
     FleetSummary,
@@ -42,6 +43,7 @@ from meshprovision.db.fleets import (
 )
 from meshprovision.errors import TemplateValidationError
 from meshprovision.fleet import Watch
+from meshprovision.hints import after_fleet_add, after_fleet_list, after_fleet_set
 from meshprovision.name_pattern import LONG_NAME_MAX_BYTES, SHORT_NAME_MAX_BYTES
 from meshprovision.nodeid import is_always_reserved_id
 from meshprovision.termsafe import terminal_safe
@@ -244,6 +246,7 @@ def fleet_list(ctx: CliContext, *, json_output: bool) -> None:
     if defined is not None and unknown:
         ctx.info(f"Not in {defined.path}: {', '.join(unknown)}")
     ctx.require_report_written()
+    print_next(ctx, after_fleet_list(loose_nodes=no_fleet.active, has_fleets=bool(fleets)))
 
 
 @fleet.command(name="add")
@@ -348,6 +351,7 @@ def fleet_add(
                 "discarded_extra_content": discarded_json(db.discarded),
             }
         )
+    print_next(ctx, after_fleet_add(typed_node(node_id)), json_output=json_output)
 
 
 def _named(records: Iterable[NodeRecord]) -> str:
@@ -462,3 +466,5 @@ def fleet_set(
                 "discarded_extra_content": discarded_json(db.discarded),
             }
         )
+    if changed:
+        print_next(ctx, after_fleet_set(fleet_name), json_output=json_output)

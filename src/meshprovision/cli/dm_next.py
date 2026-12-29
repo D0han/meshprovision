@@ -1,0 +1,290 @@
+"""Works out what to do next after a ``mesh dm`` command, for :mod:`meshprovision.hints_dm`.
+
+It reads the stored replies and notes in the cache directory and changes nothing. A hint must
+never stand in the way of the command it follows: what cannot be read only leaves it out.
+Names no transport and no send API (``tests/unit/test_readonly_dm_boundary.py``).
+"""
+
+from __future__ import annotations
+
+import time
+from collections.abc import Mapping
+from dataclasses import dataclass, field
+from typing import TYPE_CHECKING
+
+from meshprovision.cli.next_steps import command_again, print_next, reach_options, typed_node
+from meshprovision.dm.ask import MAX_RETRANSMIT, says_ok
+from meshprovision.dm.installs import install_facts
+from meshprovision.dm.parse import DmCommand, device_facts, parse_reply
+from meshprovision.dm.seeds import active_seeds
+from meshprovision.hints_dm import (
+    LATER,
+    SOON,
+    OtaState,
+    Route,
+    after_directs,
+    after_dm_dry_run,
+    after_import,
+    after_install,
+    after_listen,
+    after_ota,
+    after_seed,
+    after_seed_stop,
+    after_show,
+    after_silence,
+    after_ver,
+)
+from meshprovision.lora_ota import LoraOta, lora_ota_support
+from meshprovision.nodeid import NodeId
+from meshprovision.remote.dm_install import install_findings
+from meshprovision.remote.plan_types import DmRefusalCode
+
+if TYPE_CHECKING:
+    from collections.abc import Sequence
+    from pathlib import Path
+
+    from meshprovision.cli.common import CliContext
+    from meshprovision.dm.ask import Answer
+    from meshprovision.dm.parse import ParsedReply
+    from meshprovision.dm.store import StoredReply
+    from meshprovision.hints import Hint
+    from meshprovision.remote.dm_plan import DmPlan
+
+__all__ = [
+    "Asked",
+    "next_after_answer",
+    "next_after_dry_run",
+    "next_after_import",
+    "next_after_listen",
+    "next_after_show",
+    "ota_state",
+]
+
+
+@dataclass(frozen=True, slots=True)
+class Asked:
+    """The nodes of a command, and what the database has for the one asked.
+
+    Attributes:
+        node: The node asked.
+        gateway: The gateway.
+        recorded: The node's firmware facts in the database, by column.
+    """
+
+    node: NodeId
+    gateway: NodeId
+    recorded: Mapping[str, str] = field(default_factory=dict)
+
+
+def ota_state(
+    cache_dir: Path,
+    node: NodeId,
+    fields: Mapping[str, object],
+    *,
+    gateway: NodeId | None = None,
+    told_at: float | None = None,
+) -> OtaState:
+    """Put together what an answer to ``!ota`` says and what mesh noted besides.
+
+    Args:
+        cache_dir: The cache directory, once it passed the trust check.
+        node: The node that answered.
+        fields: The parsed fields of its answer, which is stored already.
+        gateway: The gateway, if one was named.
+        told_at: When it answered, in Unix seconds; ``None`` for now.
+    """
+    now = time.time()
+    label, target = node.display, str(fields.get("seed_target", ""))
+    findings = install_findings(label, label, install_facts(cache_dir, node), now)
+    notes = active_seeds(cache_dir) or ()
+    asked = [n.asked_at for n in notes if (n.node, n.target) == (label, f"!{target}")]
+    return OtaState(
+        fields=fields,
+        can_install=not any(isinstance(finding.code, DmRefusalCode) for finding in findings),
+        elapsed=(told_at or now) - asked[0] if asked else None,
+        target_is_gateway=gateway is not None and target == gateway.hex,
+    )
+
+
+def next_after_dry_run(ctx: CliContext, plan: DmPlan, *, json_output: bool) -> None:
+    """Say how to send the command whose dry run nothing refused.
+
+    Args:
+        ctx: The shared CLI context.
+        plan: The plan.
+        json_output: Whether a JSON document was printed.
+    """
+    typed = {DmCommand.SEED: plan.seed_target, DmCommand.INSTALL: plan.destination}
+    hints = after_dm_dry_run(
+        command_again("--transmit"),
+        types_name_of=typed.get(plan.command, ""),
+        is_ver=plan.command is DmCommand.VER,
+        has_reach=bool(reach_options()),
+    )
+    print_next(ctx, hints, json_output=json_output)
+
+
+def _next_command_when(plan: DmPlan) -> str:
+    """Say when the next command may go out, one as large as the last."""
+    estimate = plan.estimate
+    if estimate is None or estimate.ledger.budget_seconds is None:
+        return SOON
+    spent = (estimate.spent_seconds or 0.0) + estimate.ledger.relay_seconds
+    fits = spent + estimate.ledger.relay_seconds <= estimate.ledger.budget_seconds
+    return SOON if fits else LATER
+
+
+def next_after_answer(
+    ctx: CliContext,
+    cache_dir: Path,
+    asked: Asked,
+    plan: DmPlan,
+    answer: Answer,
+    *,
+    written: Mapping[str, str],
+) -> None:
+    """Say what to do after a command that was handed to the gateway.
+
+    Args:
+        ctx: The shared CLI context.
+        cache_dir: The cache directory, once it passed the trust check.
+        asked: The nodes, and what the database had before.
+        plan: The plan of the command.
+        answer: What came; it is stored already.
+        written: The facts that ``--record`` wrote, if any.
+    """
+    route = Route(typed_node(asked.gateway), reach_options())
+    node, when = typed_node(asked.node), _next_command_when(plan)
+    command = plan.command
+    known = {**asked.recorded, **written}
+    hints: tuple[Hint, ...] = ()
+    silent = answer.never_left or not answer.parts
+    if silent and not answer.never_left and answer.nak not in (None, MAX_RETRANSMIT):
+        return  # the mesh named another reason, which is printed
+    if silent and (answer.never_left or command not in (DmCommand.SEED, DmCommand.INSTALL)):
+        hints = after_silence(
+            route,
+            command_again(),
+            never_left=answer.never_left,
+            acknowledged=answer.acknowledged,
+            when=when,
+        )
+    elif command is DmCommand.SEED:
+        target = NodeId.parse(plan.seed_target)
+        hints = after_seed(
+            node,
+            typed_node(target),
+            route,
+            confirmed=says_ok(answer.parts),
+            target_is_gateway=target == asked.gateway,
+            when=when,
+        )
+    elif command is DmCommand.SEED_STOP:
+        hints = after_seed_stop()
+    elif command is DmCommand.INSTALL:
+        hints = after_install(node, route)
+    elif command is DmCommand.DIRECTS:
+        hints = after_directs(node)
+    else:
+        parsed = parse_reply(command, answer.parts)
+        hints = _after_facts(cache_dir, asked, parsed, known, node=node, route=route, when=when)
+    print_next(ctx, hints)
+
+
+def _after_facts(
+    cache_dir: Path,
+    asked: Asked,
+    parsed: ParsedReply,
+    known: Mapping[str, str],
+    *,
+    node: str,
+    route: Route,
+    when: str,
+) -> tuple[Hint, ...]:
+    """What follows an answer to ``!ver`` or ``!ota``; none for one mesh cannot read."""
+    if (parsed.parser or "").startswith(f"{DmCommand.OTA}/"):
+        state = ota_state(cache_dir, asked.node, parsed.fields, gateway=asked.gateway)
+        return after_ota(node, route, state, known.get("firmware_version", ""), when)
+    stated = device_facts(parsed)
+    if not stated:
+        return ()
+    return after_ver(
+        node,
+        route,
+        stated=stated,
+        recorded=known,
+        lora_ota=lora_ota_support(known.get("build_env", "")) in (LoraOta.NODE, LoraOta.HUB),
+        image_waits=parsed.fields.get("ota_state") == "ready",
+        when=when,
+    )
+
+
+def next_after_import(
+    ctx: CliContext,
+    cache_dir: Path,
+    reply: StoredReply,
+    *,
+    recorded: bool,
+    from_stdin: bool,
+    json_output: bool,
+) -> None:
+    """Say what to do with a pasted answer that was stored.
+
+    Args:
+        ctx: The shared CLI context.
+        cache_dir: The cache directory, once it passed the trust check.
+        reply: The answer, as stored.
+        recorded: Whether ``--record`` was given.
+        from_stdin: Whether it was read from STDIN, which cannot be read again.
+        json_output: Whether a JSON document was printed.
+    """
+    parsed = parse_reply(reply.command, reply.parts)
+    is_ota = (parsed.parser or "").startswith(f"{DmCommand.OTA}/")
+    wants_record = bool(device_facts(parsed)) and not recorded and not from_stdin
+    hints = after_import(
+        typed_node(reply.node),
+        rerun_with_record=command_again("--record") if wants_record else "",
+        state=ota_state(cache_dir, reply.node, parsed.fields) if is_ota else None,
+        has_pages=reply.command is DmCommand.DIRECTS and parsed.parser is not None,
+    )
+    print_next(ctx, hints, json_output=json_output)
+
+
+def next_after_show(
+    ctx: CliContext, cache_dir: Path, node: NodeId, replies: Sequence[StoredReply]
+) -> None:
+    """Say what to do after the stored answers of a node were shown.
+
+    Args:
+        ctx: The shared CLI context.
+        cache_dir: The cache directory, once it passed the trust check.
+        node: The node.
+        replies: Its answers, the oldest first.
+    """
+    parsed = [parse_reply(reply.command, reply.parts) for reply in replies]
+    ota = [
+        (reply.stored_at.timestamp(), p.fields)
+        for reply, p in zip(replies, parsed, strict=True)
+        if (p.parser or "").startswith(f"{DmCommand.OTA}/")
+    ]
+    unread = replies[-1].id if replies and parsed[-1].parser is None else ""
+    state = ota_state(cache_dir, node, ota[-1][1], told_at=ota[-1][0]) if ota else None
+    hints = after_show(typed_node(node), has_replies=bool(replies), state=state, unread_id=unread)
+    print_next(ctx, hints)
+
+
+def next_after_listen(ctx: CliContext, nodes: Sequence[NodeId], *, ignored: int) -> None:
+    """Say what to do after listening.
+
+    Args:
+        ctx: The shared CLI context.
+        nodes: The nodes whose answers were stored, in the order stored.
+        ignored: How many packets were left alone.
+    """
+    hints = after_listen(
+        [node.hex for node in dict.fromkeys(nodes)],
+        ignored=ignored,
+        retry=command_again(),
+        verbose=command_again(before=("-v",)),
+    )
+    print_next(ctx, hints)

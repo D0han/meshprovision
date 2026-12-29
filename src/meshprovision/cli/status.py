@@ -48,6 +48,7 @@ from meshprovision.cli.common import (
 )
 from meshprovision.cli.fleet_views import FleetViews, fleet_filter_option, load_fleet_views
 from meshprovision.cli.help_format import MeshCommand
+from meshprovision.cli.next_steps import print_next
 from meshprovision.datasources.base import SOURCE_LORANET, SOURCE_LORASTATS
 from meshprovision.datasources.lorastats_packets import LorastatsPackets
 from meshprovision.datasources.lorastats_regions import RegionList
@@ -56,6 +57,7 @@ from meshprovision.health import render as health_render
 from meshprovision.health.refresh import STATUS_REFRESH_INTERVAL_SECONDS, HealthRefresher
 from meshprovision.health.report import assess_status, refresh_status_histories, rejudged_nodes
 from meshprovision.health.store import HISTORY_DIRNAME, HistoryStore
+from meshprovision.hints import after_stale
 from meshprovision.nodeid import NodeId
 from meshprovision.status import render
 from meshprovision.status.fleets import FleetScope
@@ -67,6 +69,7 @@ from meshprovision.status.merge import (
 )
 from meshprovision.status.report import StatusOptions, StatusReport, run_status
 from meshprovision.status.trend import load_trends
+from meshprovision.status.watch import unheard_critical
 
 if TYPE_CHECKING:
     from meshprovision.cache.http import CachedHTTPClient
@@ -626,6 +629,8 @@ def status(
             report = _run_once(ctx, options, client)
             _warn_of_fleets(ctx, views, report)
             report = _emit(ctx, report, json_output=json_output, detail=shown)
+            hints = after_stale(unheard_critical(report.nodes), from_status=True)
+            print_next(ctx, hints, json_output=json_output)
             code = report.exit_code(fail_on_offline=fail_on_offline)
             if code:
                 raise SystemExit(code)

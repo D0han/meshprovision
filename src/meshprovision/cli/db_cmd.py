@@ -64,6 +64,7 @@ from meshprovision.cli.db_discard import discard_extra_content_option, discarded
 from meshprovision.cli.db_list import db_list
 from meshprovision.cli.db_renumber import db_renumber
 from meshprovision.cli.help_format import MeshGroup
+from meshprovision.cli.next_steps import print_next
 from meshprovision.config.fleets import fleets_path, read_fleets
 from meshprovision.db import atomic_writer, backups, locking, ods, schema
 from meshprovision.db.known_good import (
@@ -72,7 +73,12 @@ from meshprovision.db.known_good import (
     known_good_status,
     provenance_reason,
 )
-from meshprovision.db.verify import DbProblem, ProblemSeverity, verify_database
+from meshprovision.db.verify import (
+    DbProblem,
+    DbProblemKind,
+    ProblemSeverity,
+    verify_database,
+)
 from meshprovision.db.verify_fleets import check_fleets, fleets_unavailable
 from meshprovision.errors import (
     AdminKeyCapacityError,
@@ -82,6 +88,7 @@ from meshprovision.errors import (
     SchemaError,
     TemplateValidationError,
 )
+from meshprovision.hints import after_db_verify
 
 if TYPE_CHECKING:
     from meshprovision.cli.common import CliContext
@@ -167,6 +174,7 @@ def db_verify(ctx: CliContext, *, strict: bool, json_output: bool) -> None:
             template_error=template_error,
             fleet_problems=fleet_problems,
         )
+        has_nodes = any(not record.is_archived for record in db_session.nodes.all())
 
     if json_output:
         echo_json(report.to_json_dict())
@@ -190,6 +198,12 @@ def db_verify(ctx: CliContext, *, strict: bool, json_output: bool) -> None:
         ctx.require_report_written()
 
     code = report.exit_code(strict=strict)
+    errors = [p for p in report.problems if p.severity is not ProblemSeverity.WARNING]
+    missing = [p for p in errors if p.kind is DbProblemKind.UNRESOLVED_TEMPLATE_REF]
+    # Any other problem comes first, and its message says what to do about it.
+    if len(missing) == len(errors) and (missing or not code):
+        hints = after_db_verify([p.ref or "" for p in missing], has_nodes=has_nodes)
+        print_next(ctx, hints, json_output=json_output)
     if code:
         raise SystemExit(code)
 

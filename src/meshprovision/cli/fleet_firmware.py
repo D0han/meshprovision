@@ -1,7 +1,8 @@
 """``mesh fleet firmware``: each node's firmware, and which are behind (part of ``mesh fleet``).
 
 Reads the database, and the ``fleets.yaml`` beside the template only when a
-row or ``--fleet`` names a fleet; no device, no radio and no network. The
+row or ``--fleet`` names a fleet, and for the hints the notes of ``mesh dm seed``; no
+device, no radio and no network. The
 latest version is one the operator read somewhere, or the newest in the
 database. Registered in :mod:`meshprovision.cli.fleet`; the comparison is in
 :mod:`meshprovision.fleet_firmware`.
@@ -19,9 +20,14 @@ from rich.table import Table
 from meshprovision.cli.common import CONTEXT_SETTINGS, echo_json, handle_cli_errors, pass_cli
 from meshprovision.cli.fleet_views import fleet_filter_option, fleet_text, load_fleet_views
 from meshprovision.cli.help_format import MeshCommand
+from meshprovision.cli.next_steps import print_next
 from meshprovision.db.fleet_select import select_fleets
+from meshprovision.db.schema import ManagementMode
+from meshprovision.dm.seeds import active_seeds
+from meshprovision.errors import SettingsError
 from meshprovision.firmware import FirmwareOrigin, fork_build_time, is_fork_build
 from meshprovision.fleet_firmware import LatestSource, report_firmware
+from meshprovision.hints_dm import FirmwareRow, after_firmware
 from meshprovision.nodeid import NODE_ID_HEX_WIDTH
 from meshprovision.termsafe import terminal_safe
 
@@ -152,6 +158,29 @@ def fleet_firmware(
     ctx.err.print(_table(report, ctx.err.width), markup=False, highlight=False)
     ctx.info(_summary(report))
     ctx.require_report_written()
+    print_next(ctx, after_firmware(_hint_rows(report), seed_active=_may_be_seeding(ctx)))
+
+
+def _hint_rows(report: FirmwareReport) -> list[FirmwareRow]:
+    """Reduce the nodes to what decides how one catches up."""
+    return [
+        FirmwareRow(
+            node=node.record.node_id,
+            build_env=node.record.build_env,
+            version=node.record.firmware_version,
+            behind=node.behind,
+            managed=node.record.management is ManagementMode.TEMPLATE,
+        )
+        for node in report.nodes
+    ]
+
+
+def _may_be_seeding(ctx: CliContext) -> bool:
+    """Whether a firmware transfer is noted as running, or the notes cannot be read."""
+    try:
+        return active_seeds(ctx.trusted_cache_dir(create=False)) != ()
+    except SettingsError:
+        return True
 
 
 def _node_json(node: NodeFirmware) -> dict[str, object]:

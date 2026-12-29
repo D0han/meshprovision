@@ -56,7 +56,8 @@ _ALLOWED_IMPORTS: Final[tuple[str, ...]] = (
     "meshtastic.mesh_interface",
     "meshtastic.protobuf",
     "meshprovision.cli.common",
-    "meshprovision.cli.dm_seed_log",  # names no sender either, see below
+    "meshprovision.cli.dm_next",  # names no sender either, see below
+    "meshprovision.cli.dm_seed_log",  # the same
     "meshprovision.cli.help_format",
     "meshprovision.cli.signals",
     "meshprovision.cli.transport",
@@ -84,8 +85,9 @@ def test_the_packet_capture_names_no_sender() -> None:
     assert _identifiers(_tree(_CAPTURE)) & (mesh_senders() | {"_sendToRadio", "ToRadio"}) == set()
 
 
-def test_what_notes_that_a_transfer_is_over_names_no_sender() -> None:
-    path = _PACKAGE / "cli" / "dm_seed_log.py"
+@pytest.mark.parametrize("name", ["dm_seed_log.py", "dm_next.py", "next_steps.py"])
+def test_what_it_calls_when_a_reply_is_stored_names_no_sender(name: str) -> None:
+    path = _PACKAGE / "cli" / name
 
     assert _identifiers(_tree(path)) & (mesh_senders() | {"_sendToRadio", "ToRadio"}) == set()
 
