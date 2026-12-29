@@ -20,7 +20,7 @@ from [loranet.pl](https://loranet.pl) and [lorastats.pl](https://lorastats.pl).
 | find copied keys, or a node that changed id | `mesh network keys`, `mesh db renumber` | [Keys and moved ids](docs/cookbook.md#check-keys-and-moved-ids) |
 | know what firmware runs where | `mesh fleet firmware` | [Firmware versions](docs/cookbook.md#record-firmware-versions) |
 | update a node over LoRa (nightly fork) | `mesh dm seed`, `mesh dm install` | [Update over LoRa](docs/cookbook.md#update-over-lora) |
-| undo a database mistake | `mesh db restore --known-good` | [Back up, restore, forget](docs/cookbook.md#back-up-restore-forget) |
+| undo a mistake in the database | `mesh db backup --list`, `mesh db restore` | [Back up, restore, forget](docs/cookbook.md#back-up-restore-forget) |
 
 New here? Follow [Install](#install), then [Quick start](#quick-start). Most
 commands end with `Next:` and the command that usually follows.
@@ -73,8 +73,8 @@ commands end with `Next:` and the command that usually follows.
   provision` following a firmware 2.8 renumber) appends a `; node id was
   ...` entry to it.
   A known-good safety copy is refreshed on every successful read or
-  write, so a hand-edit gone wrong is always recoverable via `mesh db
-  restore --known-good`.
+  write, so a hand-edit that leaves the file unreadable is recoverable via `mesh db
+  restore --known-good`; any other mistake via the dated backups.
 - Strictly read-only network status reporting (`mesh status`), merging
   loranet.pl and lorastats.pl through a TTL disk cache.
 - Per-node health from lorastats.pl's packet reports (`mesh health`):

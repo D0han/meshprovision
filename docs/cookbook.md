@@ -109,12 +109,13 @@ More: [the admin-key model](security.md#the-admin-key-model).
 
 *A factory-fresh node, or one whose settings should follow the template again.*
 
-First look, then write. `--fleet` is optional; see
+First look, then write. Without the names, mesh takes them from the template's
+patterns. Settings per group of nodes come later, with
 [fleets](#organise-nodes-in-fleets).
 
 ```bash
-mesh provision --port /dev/ttyACM0 --fleet hilltops --short-name HILL --long-name Hilltop --dry-run
-mesh provision --port /dev/ttyACM0 --fleet hilltops --short-name HILL --long-name Hilltop
+mesh provision --port /dev/ttyACM0 --short-name HILL --long-name Hilltop --dry-run
+mesh provision --port /dev/ttyACM0 --short-name HILL --long-name Hilltop
 ```
 
 The dry run writes nothing and lists every change:
@@ -122,7 +123,6 @@ The dry run writes nothing and lists every change:
 ```text
 owner.short_name: 'be01' -> 'HILL'
 owner.long_name: 'Meshtastic be01' -> 'Hilltop'
-device.role: CLIENT -> ROUTER_LATE
 ...
 lora.region: UNSET -> EU_868
 ...
@@ -132,7 +132,7 @@ security.admin_key: authorize [ADMIN1_pub]
 ...
 Next:
   - Apply this plan to the device; it asks first unless --yes is given:
-      mesh provision --port /dev/ttyACM0 --fleet hilltops --short-name HILL --long-name Hilltop
+      mesh provision --port /dev/ttyACM0 --short-name HILL --long-name Hilltop
 ```
 
 Read the warnings too: a node that gets a new key cannot be reached by nodes that still
@@ -170,8 +170,7 @@ mesh peers --port /dev/ttyACM0 --apply
 
 ```text
 !deadbe01: add contact + favorite
-!deadbe05: add contact + favorite
-2 node(s) need changes; re-run with --apply to write them.
+1 node(s) need changes; re-run with --apply to write them.
 ```
 
 ## Adopt a deployed node
@@ -182,14 +181,13 @@ to it.*
 ```bash
 mesh adopt --port /dev/ttyACM0 --dry-run
 mesh adopt --port /dev/ttyACM0
-mesh fleet set deadbe02 --fleet hilltops
 ```
 
 ```text
 Record !deadbe02's current state in the database? [y/N]: y
 Recorded !deadbe02 as observed.
 Next:
-  - It is in no fleet. Put it in one (hilltops, mobile, sensors, friends):
+  - It is in no fleet. Put it in one:
       mesh fleet set deadbe02 --fleet <FLEET>
 ```
 
@@ -234,8 +232,17 @@ Template OK: config/template.yaml
 Fleets OK: config/fleets.yaml (hilltops, mobile, sensors, friends)
 ```
 
-**Your own nodes** join a fleet when you provision them. With `names: manual` you give
-the name; with patterns mesh takes the next free number:
+**Nodes you already have** join by their id:
+
+```bash
+mesh fleet set deadbe01 deadbe02 --fleet hilltops
+```
+
+That changes the database, not the device: run `mesh provision` on a node to apply its
+new fleet's settings (with `--enroll` for an adopted one).
+
+**A new node** joins when you provision it. With `names: manual` you give the name; with
+patterns mesh takes the next free number:
 
 ```bash
 mesh provision --port /dev/ttyACM0 --fleet mobile --short-name ALIC --long-name Alice-Mobile --dry-run
@@ -272,9 +279,7 @@ mesh fleet list
 | `normal` | everything else | offline or never heard |
 | `quiet` | friends' nodes, nodes often switched off | never |
 
-`mesh fleet set` changes the database, not the device: run `mesh provision` on a node
-to apply its new fleet's settings. More: [Provisioning by
-fleet](commands.md#provisioning-by-fleet).
+More: [Provisioning by fleet](commands.md#provisioning-by-fleet).
 
 ## Check the network
 
@@ -337,7 +342,7 @@ names one of yours, see [Duplicate keys](security.md#duplicate-cloned-keys). The
 code is `6` only for a critical finding about one of your nodes.
 
 **A copy may sit in a neighbouring region.** Leave out `--region` for all the regions
-your nodes are in, or name several:
+your nodes are in (mesh learns them from one `mesh status`), or name several:
 
 ```bash
 mesh network keys
@@ -418,7 +423,11 @@ the image it holds to a direct neighbour; then the neighbour installs it.*
   are in the database, and the node has the gateway's key as an admin key.
 - `--dry-run` sends nothing and says whether the command is allowed. `--transmit` sends
   it: `ask` and `seed-stop` at once, `seed` and `install` after you typed a name.
-- Leave 60 s between two commands to the same node. mesh refuses an earlier one.
+- The nodes that send and receive the image need the **same build**, and it must be
+  recorded: step 1 does that, and `mesh fleet firmware` shows it.
+- An adopted node has to be under the template first: `mesh provision --enroll`.
+- **Wait 60 s between two commands to the same node.** mesh refuses an earlier one
+  (`too_soon`). That is why each command below stands alone.
 - mesh takes over the gateway's network connection, so the phone app may drop off.
 
 ### 1. Get the image onto the first node
@@ -440,26 +449,41 @@ Active nodes that list this key: 2 of 3
 
 The receiving node must be in that list, or it will not accept the image. mesh does not
 flash: put the package on the first node with a DFU tool, after reading [what is known
-about Bluetooth updates](troubleshooting.md#general). Then ask what it runs, what it
-holds and whom it hears:
+about Bluetooth updates](troubleshooting.md#general). Then record what both nodes run:
 
 ```bash
 mesh dm ask deadbe01 ver --gateway deadbe0a --host 192.0.2.10 --transmit --record
+```
+
+```bash
+mesh dm ask deadbe02 ver --gateway deadbe0a --host 192.0.2.10 --transmit --record
+```
+
+Wait 60 s, then ask the sender what it holds:
+
+```bash
 mesh dm ask deadbe01 ota --gateway deadbe0a --host 192.0.2.10 --transmit
-mesh dm ask deadbe01 directs --gateway deadbe0a --host 192.0.2.10 --transmit
 ```
 
 ```text
     OTA installed 2.8.4.2612281054 277/277 seed
-...
+```
+
+That line must end in `seed`: the node has an image it can send on. Wait 60 s, then ask
+which nodes it hears directly. The receiver must be one of them:
+
+```bash
+mesh dm ask deadbe01 directs --gateway deadbe0a --host 192.0.2.10 --transmit
+```
+
+```text
     DIR 1/1 n=3
     !deadbe02 MILL 14.3 4m
 ```
 
-The first line must end in `seed`: the node has an image it can send on. The receiver
-must be in the `directs` list.
-
 ### 2. Send it to the neighbour
+
+Wait 60 s after the last question to the sender.
 
 ```bash
 mesh dm seed deadbe01 deadbe02 --gateway deadbe0a --host 192.0.2.10 --dry-run
@@ -479,11 +503,15 @@ What a real node answers here is not known yet; mesh shows the text as it came.
 
 ### 3. Watch it
 
-`seed-status` reads what mesh noted and sends nothing. Ask the sender only every few
-hours, since every question costs airtime:
+`seed-status` reads what mesh noted and sends nothing:
 
 ```bash
 mesh dm seed-status
+```
+
+Ask the sender itself only every few hours, since every question costs airtime:
+
+```bash
 mesh dm ask deadbe01 ota --gateway deadbe0a --host 192.0.2.10 --transmit
 ```
 
@@ -519,7 +547,7 @@ mesh dm ask deadbe02 ota --gateway deadbe0a --host 192.0.2.10 --transmit
     OTA ready 2.8.4.2612281054 277/277 seed
 ```
 
-Wait a minute, then install. This one asks for the name too:
+Wait 60 s, then install. This one asks for the name too:
 
 ```bash
 mesh dm install deadbe02 --gateway deadbe0a --host 192.0.2.10 --dry-run
@@ -559,8 +587,8 @@ example after you asked in the phone app, and sends nothing over the mesh.
 
 ## Back up, restore, forget
 
-mesh makes a backup before every change of the database, and keeps a known-good copy
-of the last one that loaded. Before you edit the spreadsheet by hand:
+mesh makes a backup before every change that a command makes to the database. Your own
+edits it cannot see, so before you edit the spreadsheet by hand:
 
 ```bash
 mesh db backup
@@ -572,29 +600,38 @@ After the edit, always:
 mesh db verify
 ```
 
-```text
-data/nodes_db.ods is not a readable ODF spreadsheet: File is not a zip file
-Hint: A known-good copy from 2026-12-29T10:37:16Z is available. Run: mesh db restore --known-good
-```
-
-Then go back. It asks first, and backs up the broken file too:
-
-```bash
-mesh db restore --known-good
-```
-
-Or pick an older copy from the list:
+**A wrong edit, or a wrong command?** Go back to the backup from before it. The list
+shows the newest first, with the time in UTC:
 
 ```bash
 mesh db backup --list
 mesh db restore <BACKUP>
 ```
 
+It asks first, and backs up the present file too. Everything recorded after that backup
+is gone from the database, not only the mistake.
+
+**The file no longer loads?** Only then use the known-good copy:
+
+```text
+data/nodes_db.ods is not a readable ODF spreadsheet: File is not a zip file
+Hint: A known-good copy from 2026-12-29T10:37:16Z is available. Run: mesh db restore --known-good
+```
+
+```bash
+mesh db restore --known-good
+```
+
+That copy is not an undo: every command that can read the database renews it, so a
+mistake that still loads is in it too.
+
 **A node is gone for good?** Archive it. Reports leave it out; its row and keys stay:
 
 ```bash
 mesh db forget deadbe05
 ```
+
+No command takes that back: clear the `archived_at` cell of its row in the `Nodes` sheet.
 
 ## When it fails
 
@@ -603,6 +640,9 @@ mesh db forget deadbe05
 | `Node database not found` | You are in another directory, or setup is not done: `cd` to the one with `.env`, or run `mesh init`. |
 | `MESHPROVISION_CONTACT is not set` | Put your own e-mail address or URL in `.env`. |
 | `Cannot parse node id: 'Hilltop'` | Use the id, not the name. The message names the closest node; `mesh db list` shows them all. |
+| `There is no config/fleets.yaml` | A fleet needs that file: [create it](#organise-nodes-in-fleets), or leave out `--fleet`. |
+| `too_soon` from a `mesh dm` command | Less than 60 s since the last command to that node: wait, then run it again. |
+| `target_no_lora_ota` or `build_mismatch` from `mesh dm seed` | Record what both nodes run with `mesh dm ask`, `ver` and `--record`; they need the same build. |
 | `Multiple serial candidates found` | Add `--port` with one of the ports it lists. |
 | `was recorded by mesh adopt and is not yet under template management` | Look at `mesh provision --enroll --dry-run`, then run it without `--dry-run`. |
 | `mesh status` exits `7` | A node was not heard, or a source failed: `mesh health` says which and why. |

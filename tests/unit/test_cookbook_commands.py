@@ -2,10 +2,16 @@
 
 Placeholders are written ``<ANGLE>``. Each has a value in ``tests.hint_lines``; one
 without fails here, so that a reader never meets a placeholder nobody thought about.
+
+Commands inside a sentence or a table may be cut short (``mesh fleet``), so what they
+leave out is allowed there, but not a wrong name. Parsing runs nothing: rules that a
+command checks at run time, such as ``--record`` without ``--transmit``, are not seen.
+Whether the recipes work in their order is in ``tests/e2e/test_e2e_cookbook_order.py``.
 """
 
 from __future__ import annotations
 
+import contextlib
 import re
 import shlex
 from pathlib import Path
@@ -30,6 +36,10 @@ NOT_IN_THE_COOKBOOK: Final[dict[str, str]] = {
 }
 """Commands the cookbook leaves out, each with the reason."""
 
+_WRONG_ON_PURPOSE: Final = "mesh status --no-cache"
+"""The README shows it as what not to type."""
+
+_SPAN = re.compile(r"`([^`]+)`")
 _FENCE = re.compile(r"^```(\w*)\n(.*?)^```", re.MULTILINE | re.DOTALL)
 _IN_CRON = re.compile(r"\.venv/bin/(mesh .*?)(?= >| \|\||$)")
 _LINK = re.compile(r"\]\(([^)\s]+)\)")
@@ -46,6 +56,24 @@ def _commands(text: str) -> list[str]:
             elif line.strip().startswith("mesh "):
                 found.append(line.strip())
     return found
+
+
+def _inline(text: str) -> list[str]:
+    """Return every command in backticks outside the fenced blocks, wrapped ones on one line."""
+    spans = (" ".join(span.split()) for span in _SPAN.findall(_FENCE.sub("", text)))
+    return [span for span in spans if span.startswith("mesh ") and "..." not in span]
+
+
+def _require_known(line: str) -> None:
+    """Like ``require_runnable``, for a command that may leave out what it needs."""
+    with contextlib.suppress(click.MissingParameter, click.exceptions.NoArgsIsHelpError):
+        require_runnable(line)
+
+
+def _sent_to(line: str) -> str | None:
+    """Return the node a line sends a command to over the radio, or ``None``."""
+    words = shlex.split(line, comments=True)
+    return words[3] if words[1] == "dm" and "--transmit" in words else None
 
 
 def _paths(group: click.Group, prefix: tuple[str, ...] = ()) -> Iterator[tuple[str, ...]]:
@@ -81,9 +109,36 @@ def test_every_command_shown_parses(line: str) -> None:
     require_runnable(line)
 
 
+@pytest.mark.parametrize("line", sorted({*_inline(_COOKBOOK), *_inline(_README)}))
+def test_every_command_in_a_sentence_or_table_exists(line: str) -> None:
+    if line == _WRONG_ON_PURPOSE:
+        with pytest.raises(click.NoSuchOption):
+            _require_known(line)
+    else:
+        _require_known(line)
+
+
+@pytest.mark.parametrize(
+    "line", ["mesh adoptt", "mesh initialise", "mesh db restor", "mesh provision --enrol-it"]
+)
+def test_a_wrong_name_in_a_sentence_does_not_pass(line: str) -> None:
+    assert _inline(f"Run `{line}` first.") == [line]
+    with pytest.raises(click.UsageError):
+        _require_known(line)
+
+
+def test_no_block_sends_two_commands_to_one_node() -> None:
+    """Mesh refuses the second within 60 s, so a pasted block would fail."""
+    for language, block in _FENCE.findall(_COOKBOOK):
+        if language == "bash":
+            nodes = [node for line in block.splitlines() if (node := _sent_to(line))]
+            assert len(nodes) == len(set(nodes)), block
+
+
 @pytest.mark.parametrize(("name", "text"), [("cookbook", _COOKBOOK), ("README", _README)])
 def test_commands_are_found(name: str, text: str) -> None:
     assert _commands(text), name
+    assert _inline(text), name
 
 
 @pytest.mark.parametrize("path", sorted(_paths(cli)), ids=" ".join)
