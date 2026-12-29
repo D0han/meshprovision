@@ -62,6 +62,9 @@ database](commands.md#what-a-reply-changes-in-the-database).
 To keep mesh from doing it, use `--no-record` or `MESHPROVISION_NO_AUTO_RECORD=1`. `mesh dm record
 NODE --dry-run` then shows what the newest reply would change, and without `--dry-run` writes it.
 
+If you have the file open in LibreOffice while such a reply comes in, reload it (*File > Reload*)
+before you save there: LibreOffice would write its older copy over the recorded cells.
+
 ## Keys sheet
 
 | Column | Kind | Notes |

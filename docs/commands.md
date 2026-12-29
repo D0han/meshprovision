@@ -168,7 +168,7 @@ the second line says how old its newest facts are.
 | 2 | `transfer` | A transfer started with `mesh dm seed` runs (ask when it is time to, until then `mesh dm progress`), its sender was busy, or it ended and the receiver neither answered since nor runs that version or a newer one. A transfer you stopped is not listed |
 | 3 | `install` | A node of yours said that a whole image waits that is newer than what it runs, or was asked to install one and has not said what it runs since |
 | 4 | `critical` | A node watched as [`critical`](#watch-levels) was last heard longer ago than `mesh status` allows it, or the image it received failed its check |
-| 5 | `firmware` | A node is behind the newest nightly fork version in the database and one with the same build could send it, or a node's newest `ver` reply states something else than its row (`mesh dm record`). One transfer at a time |
+| 5 | `firmware` | A node is behind the newest nightly fork version in the database and one with the same build could send it, or a node's newest `ver` reply states something else than its row (`mesh dm record`; only its `--dry-run` when the row has a newer version, nothing proves who sent the reply, or mesh cannot read all of it, and it says which). One transfer at a time |
 | 6 | `fleet` | Nodes without a fleet and a watch level: your own when `fleets.yaml` has a fleet for them, observed ones always |
 | 7 | `admin_key` | An admin label of the template has no key |
 
@@ -2815,13 +2815,16 @@ A reply is left out, with a line `not recorded (...)` that says why, when:
 | `not_read` | It is no `ver` reply that `ver/1` reads. |
 | `partly_read` | mesh cannot read every line of it. `mesh dm record NODE` takes the lines it can read. |
 | `not_in_database`, `archived` | The node has no row, or an archived one. |
-| `wrong_key` | It came under another key than the one recorded for the node. (`ask` and `listen` do not even store a reply whose key is wrong when it comes in.) |
-| `no_key` | `listen` only: the node has no recorded key, so nothing shows that it sent the reply. If you trust it, run `mesh dm record NODE`. |
+| `wrong_key` | It came under another key than the one recorded for the node now, so the recorded key was replaced meanwhile. (`ask` and `listen` do not even store a reply whose key is wrong when it comes in.) The key is not stored with the reply, so `mesh dm record` and `mesh next` cannot tell this later. |
+| `no_key` | `listen` only: the node has no recorded key, so nothing shows that it sent the reply. If you trust it, run `mesh dm record NODE`; it says so again. |
 | `future_dated` | It is dated in the future, so the clock was or is wrong. |
 | `not_newest` | A newer reply that states these facts is stored. |
 | `row_is_newer` | The row's `last_updated_ts` is not older than the reply: `mesh provision` or `mesh adopt` read the node since. |
 | `no_database`, `database_busy`, `database_error` | There is no database, another `mesh` command kept it locked for 5 s, or it cannot be read or saved, for example because it holds [content mesh does not keep](#content-mesh-does-not-keep). |
 | `turned_off` | You turned recording off; no line is printed for that. |
+
+`listen` stores every reply it has before it records one. If Ctrl-C or a signal stops it while it
+records, it names `mesh dm record NODE` for each reply that may not be in the database yet.
 
 None of these changes the exit code: the reply is stored. `--json` of `ask` and `import` has the
 reason as `not_recorded`, else `null`, and STDERR has no line when the row had the same facts anyway.
@@ -2837,7 +2840,8 @@ these facts: after `--no-record`, or when the database was busy. **`--dry-run`**
 `would record: ...` and writes nothing. `--discard-extra-content` is that of the other commands that
 [write the database](#content-mesh-does-not-keep). `--json` prints `id` (the reply's), `node_id`,
 `dry_run`, `stated` (what the reply states), `changed` (the columns that differ) and
-`discarded_extra_content`. What it cannot do is an error here, with the exit codes below.
+`discarded_extra_content`. It says so when nothing proves that NODE sent the reply (`no_key`) or mesh
+cannot read all of it (`partly_read`), and writes what it can read. What it cannot do is an error here, with the exit codes below.
 
 An `ota` reply names no build. When it comes from a node whose row has none, STDERR has a `note:`
 that the node has LoRaOTA; nothing is written.
@@ -2874,7 +2878,7 @@ the newest 50 of a node and 1000 in all. They stay under the id you gave;
 |---|---|
 | `0` | Stored, shown or written, whether or not the format is known; `ask --dry-run`: allowed; `ask`, `seed`, `seed-stop` or `install` with `--transmit`: a reply came; `listen`: ran to its end, also without a reply |
 | `1` | The result could not be written to STDERR or STDOUT |
-| `2` | `FILE` cannot be read, or is empty or too long; no reply has that `ID`; `--out` exists or cannot be created; the cache directory is not safe to use; a usage error, such as `--record` for another command than `ver`, or with `ask` without `--transmit`; `record`: no stored reply states what NODE runs, or its row was updated later; `ask` without exactly one of `--dry-run` and `--transmit`, or with `--transmit` on a system without file locks, before anything is read, or with a template that is not valid |
+| `2` | `FILE` cannot be read, or is empty or too long; no reply has that `ID`; `--out` exists or cannot be created; the cache directory is not safe to use; a usage error, such as `--record` or `--discard-extra-content` for another command than `ver`, or `--record` with `ask` without `--transmit`; `record`: no stored reply states what NODE runs, or its row was updated later; `ask` without exactly one of `--dry-run` and `--transmit`, or with `--transmit` on a system without file locks, before anything is read, or with a template that is not valid |
 | `3` | The reply could not be stored (`listen` stops then; `ask` prints the reply first); `seed-status`: the notes cannot be read; `record`: the node is not in the database |
 | `4` | `record`, `fixture`, `ask` or `listen`: the database is missing or cannot be read (`ask` and `listen`: when they start); `record`: it is locked or cannot be written |
 | `5` | `record`: the node is archived; `seed` or `install` with `--transmit`: no terminal to confirm on; `ask`, `seed`, `seed-stop`, `install`: a rule refuses the command (the report is printed first), the gateway cannot be reached, the connection was lost or made again before or while the command was sent, or no reply came; `listen`: the gateway cannot be reached, is another node than `--gateway`, or the connection was down for a minute (what was received is stored) |
