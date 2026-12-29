@@ -19,7 +19,7 @@ from typing import TYPE_CHECKING
 import click
 
 from meshprovision.cli.common import CONTEXT_SETTINGS, echo_json, handle_cli_errors, pass_cli
-from meshprovision.cli.help_format import MeshGroup
+from meshprovision.cli.help_format import MeshGroup, examples
 from meshprovision.cli.next_steps import print_next
 from meshprovision.crypto.redact import fingerprint
 from meshprovision.crypto.weakkeys import canonical_public_u
@@ -94,7 +94,12 @@ def _identify(
     )
 
 
-@ota.command(name="inspect")
+@ota.command(
+    name="inspect",
+    epilog=examples(
+        "mesh ota inspect package.zip",
+    ),
+)
 @click.argument("file", type=click.Path(path_type=Path))
 @click.option(
     "--json", "json_output", is_flag=True, default=False, help="Emit JSON instead of human text."

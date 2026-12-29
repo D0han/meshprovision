@@ -83,6 +83,7 @@ CLI_HELPER_MODULES: Final[frozenset[str]] = frozenset(
         "fleet_options",
         "fleet_views",
         "help_format",
+        "known_nodes",
         "logging_setup",
         "mesh_keycheck",
         "next_steps",

@@ -48,6 +48,7 @@ from meshprovision.cli.common import (
 )
 from meshprovision.cli.fleet_views import FleetViews, fleet_filter_option, load_fleet_views
 from meshprovision.cli.help_format import MeshCommand
+from meshprovision.cli.known_nodes import ADD_A_NODE
 from meshprovision.cli.next_steps import print_next
 from meshprovision.datasources.base import SOURCE_LORANET, SOURCE_LORASTATS
 from meshprovision.datasources.lorastats_packets import LorastatsPackets
@@ -635,6 +636,8 @@ def status(
                 hints = after_stale(unheard_critical(report.nodes), from_status=True)
                 print_next(ctx, hints, json_output=json_output)
                 raise SystemExit(code)
+            if not (report.nodes or nodes or fleets or json_output):
+                ctx.info(ADD_A_NODE)
             return
 
         poll = (

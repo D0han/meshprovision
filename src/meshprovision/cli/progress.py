@@ -57,7 +57,8 @@ def heartbeat(
     Args:
         ctx: The CLI context to print through (``ctx.info``, stderr).
         label: What is being waited for, e.g. ``"connecting"``. Rendered
-            as ``f"  still {label}... {elapsed:.0f}s / {timeout:.0f}s"``.
+            as ``f"  still {label}... {elapsed:.0f}s / {timeout:.0f}s"``, and
+            past ``timeout`` with a word on how to stop it.
         timeout: The wrapped operation's own timeout, in seconds, shown
             alongside the elapsed time so the operator can see how close
             it is to giving up. Purely informational -- this function
@@ -73,7 +74,13 @@ def heartbeat(
     def _tick() -> None:
         while not done.wait(interval):
             elapsed = time.monotonic() - started
-            ctx.info(f"  still {label}... {elapsed:.0f}s / {timeout:.0f}s")
+            if elapsed <= timeout:
+                ctx.info(f"  still {label}... {elapsed:.0f}s / {timeout:.0f}s")
+            else:
+                ctx.info(
+                    f"  still {label}... {elapsed:.0f}s, past the {timeout:.0f}s timeout; "
+                    "Ctrl-C stops it"
+                )
 
     thread = threading.Thread(target=_tick, daemon=True, name="mesh-heartbeat")
     thread.start()

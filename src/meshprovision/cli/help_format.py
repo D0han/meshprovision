@@ -32,6 +32,7 @@ __all__ = [
     "MeshCommand",
     "MeshGroup",
     "clean_help_text",
+    "examples",
     "help_requested",
     "typed_arguments",
 ]
@@ -192,6 +193,15 @@ def typed_arguments(ctx: click.Context) -> tuple[str, ...]:
     """
     words: tuple[str, ...] = ctx.meta.get(_TYPED_KEY, ())
     return words
+
+
+def examples(*lines: str) -> str:
+    """Return the ``Examples`` block of a command's ``--help``, for its ``epilog``.
+
+    Args:
+        *lines: The command lines, each printed on a line of its own.
+    """
+    return "\n".join(("\b", "Examples", *(f"  {line}" for line in lines)))
 
 
 class MeshCommand(click.Command):

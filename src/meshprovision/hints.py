@@ -26,6 +26,7 @@ __all__ = [
     "Slot",
     "StaleNode",
     "after_adopt",
+    "after_bootstrap",
     "after_db_verify",
     "after_dry_run",
     "after_fleet_add",
@@ -143,8 +144,29 @@ def after_db_verify(missing_admins: Sequence[str], *, has_nodes: bool) -> tuple[
     return (_plan_a_device(), *(status if has_nodes else ()))
 
 
+def after_bootstrap(ref: str, *, in_template: bool) -> tuple[Hint, ...]:
+    """Return what follows an admin node that was provisioned and registered.
+
+    Args:
+        ref: Its admin label, or its id when it was given none.
+        in_template: Whether the template's ``admin_nodes`` names it.
+    """
+    if not in_template:
+        return (
+            Hint(
+                f"The template's admin_nodes does not list {ref}, so mesh authorizes it on no "
+                "node. Add it there, then check the template:",
+                mesh_line("template", "validate"),
+            ),
+        )
+    return (
+        Hint("Check that every admin label has its key now:", mesh_line("db", "verify")),
+        _plan_a_device(),
+    )
+
+
 def after_dry_run(command: str, *, changes_device: bool) -> tuple[Hint, ...]:
-    """Return what follows the dry run of ``mesh provision`` or ``mesh adopt``.
+    """Return what follows the dry run of a command that reads a device first.
 
     Args:
         command: The same command line without ``--dry-run``.

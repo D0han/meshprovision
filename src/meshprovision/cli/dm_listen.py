@@ -35,7 +35,7 @@ from meshprovision.cli.common import (
 )
 from meshprovision.cli.dm_next import next_after_listen
 from meshprovision.cli.dm_seed_log import note_finish
-from meshprovision.cli.help_format import MeshCommand
+from meshprovision.cli.help_format import MeshCommand, examples
 from meshprovision.cli.signals import terminate_as_interrupt
 from meshprovision.cli.transport import (
     TransportOptions,
@@ -278,7 +278,14 @@ def _require_gateway(iface: MeshInterface, gateway: NodeId) -> None:
         )
 
 
-@click.command(name="listen", cls=MeshCommand, context_settings=CONTEXT_SETTINGS)
+@click.command(
+    name="listen",
+    cls=MeshCommand,
+    epilog=examples(
+        "mesh dm listen --gateway deadbe0a --host 192.0.2.10",
+    ),
+    context_settings=CONTEXT_SETTINGS,
+)
 @click.option(
     "--gateway",
     callback=node_id_callback,

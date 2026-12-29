@@ -36,6 +36,7 @@ from meshprovision.db.keys import KeyRecord, KeyRepository
 from meshprovision.db.nodes import NodeRepository
 from meshprovision.db.schema import KeyType, is_canonical_node_owner, ref_for
 from meshprovision.errors import ARCHIVED_NODE_HINT, NodeNotFoundError, RenumberRefusedError
+from meshprovision.node_match import missing_node_hint
 from meshprovision.nodeid import NodeId, is_reserved_id, key_derived_id
 
 if TYPE_CHECKING:
@@ -173,7 +174,7 @@ def _check_not_archived(nodes: NodeRepository, *, old: NodeId, new: NodeId | Non
             f"Node {old.display} not found in database",
             node_id=old.hex,
             source="database",
-            hint=_NOT_FOUND_HINT,
+            hint=missing_node_hint(old, nodes.all(), _NOT_FOUND_HINT),
         )
     if record.is_archived:
         _refuse(

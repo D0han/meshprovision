@@ -30,6 +30,7 @@ from meshprovision.cli.common import (
 from meshprovision.cli.db_discard import discard_extra_content_option, discarded_json
 from meshprovision.cli.help_format import MeshGroup
 from meshprovision.cli.mesh_keycheck import preflight_key_data
+from meshprovision.cli.next_steps import command_again, print_next
 from meshprovision.cli.provision import (
     ProvisionOptions,
     provisioning_options,
@@ -56,6 +57,7 @@ from meshprovision.errors import (
     WeakKeySeverity,
     admin_ref_hint,
 )
+from meshprovision.hints import after_bootstrap, after_dry_run
 from meshprovision.provisioning import connection
 from meshprovision.provisioning.admin_custody import build_admin_table, collect_admins
 from meshprovision.provisioning.device_notices import notifications_json
@@ -433,6 +435,13 @@ def admin_bootstrap(
 
     if result.exit_code:
         raise SystemExit(result.exit_code)
+    if dry_run:
+        hints = after_dry_run(command_again(), changes_device=not result.plan.is_empty)
+    elif result.persisted:
+        hints = after_bootstrap(new_ref, in_template=new_ref in template.admin_nodes)
+    else:
+        return
+    print_next(ctx, hints, json_output=json_output)
 
 
 @admin.command(name="import")
@@ -696,7 +705,10 @@ def admin_list(ctx: CliContext, *, json_output: bool) -> None:
     if json_output:
         echo_json({"admins": [s.to_json_dict() for s in summaries]})
     elif not summaries:
-        ctx.info("No admins found.")
+        ctx.info(
+            "No admins found. To have one, put its label in the template's admin_nodes, then "
+            "run `mesh admin bootstrap --ref <LABEL>` with its device connected."
+        )
     else:
         table = build_admin_table(summaries)
         ctx.err.print(table, markup=False, highlight=False)

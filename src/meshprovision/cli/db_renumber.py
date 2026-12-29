@@ -23,6 +23,7 @@ from meshprovision.cli.common import (
     CONTEXT_SETTINGS,
     echo_json,
     handle_cli_errors,
+    new_node_id_callback,
     node_id_callback,
     pass_cli,
 )
@@ -109,7 +110,7 @@ def _admin_nodes_hint(ctx: CliContext, moved: Renumbered) -> bool | None:
 
 @click.command(name="renumber", cls=MeshCommand, context_settings=CONTEXT_SETTINGS)
 @click.argument("old", required=False, callback=node_id_callback)
-@click.argument("new", required=False, callback=node_id_callback)
+@click.argument("new", required=False, callback=new_node_id_callback)
 @click.option(
     "--force",
     is_flag=True,

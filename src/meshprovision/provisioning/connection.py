@@ -752,8 +752,9 @@ def _choose_one(
             f"Multiple {transport} candidates found; a selection is required.",
             prompt=prompt,
             hint=(
-                f"Pass --{'port' if transport == 'serial' else 'ble-address'}, or run "
-                "without --non-interactive on a TTY."
+                f"Found: {', '.join(summaries)}. Pass --"
+                f"{'port' if transport == 'serial' else 'ble-address'} with one of them, or "
+                "run without --non-interactive on a TTY."
             ),
         )
     index = chooser(summaries, prompt)

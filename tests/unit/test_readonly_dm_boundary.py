@@ -57,6 +57,7 @@ _ALLOWED_IMPORTS: Final[tuple[str, ...]] = (
     "__future__",
     "collections.abc",
     "contextlib",
+    "difflib",
     "os",
     "pathlib",
     "sys",

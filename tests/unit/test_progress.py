@@ -61,6 +61,19 @@ def test_heartbeat_ticks_at_least_once_when_the_block_outlives_the_interval() ->
     assert "/ 60s" in output
 
 
+def test_heartbeat_past_its_timeout_says_how_to_stop() -> None:
+    """The library may wait longer than the timeout: "30s / 3s" read as a mistake."""
+    buf = io.StringIO()
+
+    with heartbeat(_context(buf), "connecting", timeout=0.001, interval=0.01):
+        deadline = time.monotonic() + 5.0
+        while "still connecting" not in buf.getvalue() and time.monotonic() < deadline:
+            time.sleep(0.005)
+
+    assert "past the 0s timeout; Ctrl-C stops it" in buf.getvalue()
+    assert " / " not in buf.getvalue()
+
+
 def test_heartbeat_stops_ticking_and_joins_its_thread_on_exit() -> None:
     """No ticker thread survives the ``with`` block, success or failure."""
     buf = io.StringIO()

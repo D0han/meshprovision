@@ -26,7 +26,7 @@ from meshprovision.cli.dm_ask import (
     run_command,
     transmit_option,
 )
-from meshprovision.cli.help_format import MeshCommand
+from meshprovision.cli.help_format import MeshCommand, examples
 from meshprovision.cli.transport import TransportOptions, transport_options
 from meshprovision.dm.parse import DmCommand
 from meshprovision.provisioning.connection import Transport
@@ -38,7 +38,15 @@ if TYPE_CHECKING:
 __all__ = ["dm_install"]
 
 
-@click.command(name="install", cls=MeshCommand, context_settings=CONTEXT_SETTINGS)
+@click.command(
+    name="install",
+    cls=MeshCommand,
+    epilog=examples(
+        "mesh dm install deadbe02 --gateway deadbe0a --dry-run",
+        "mesh dm install deadbe02 --gateway deadbe0a --host 192.0.2.10 --transmit",
+    ),
+    context_settings=CONTEXT_SETTINGS,
+)
 @click.argument("node_id", metavar="NODE", callback=node_id_callback)
 @gateway_option
 @dry_run_option

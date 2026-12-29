@@ -65,6 +65,40 @@ def test_a_dry_run_then_the_run_itself(
     assert "Apply this plan" not in next_block(unchanged.stderr)
 
 
+@pytest.mark.parametrize(
+    ("label", "after"),
+    [
+        ("ADMIN1", ["mesh db verify", "mesh provision --dry-run"]),
+        ("ADMIN2", ["mesh template validate"]),
+    ],
+)
+def test_an_admin_dry_run_leads_to_the_run_and_that_to_the_check(
+    runner: CliRunner,
+    env: dict[str, str],
+    bus: DeviceBus,
+    write_template: Callable[..., Path],
+    label: str,
+    after: list[str],
+) -> None:
+    env["MESHPROVISION_TEMPLATE_PATH"] = str(write_template(admin_nodes=["ADMIN1"]))
+    bus.use(FakeMeshInterface("deadbe0a"))
+    argv = ["admin", "bootstrap", "--ref", label, *_PORT]
+    if label != "ADMIN1":
+        invoke(runner, ["admin", "bootstrap", "--ref", "ADMIN1", *_PORT, "--yes"], env)
+        bus.use(FakeMeshInterface("deadbe0b"))
+
+    planned = invoke(runner, [*argv, "--dry-run"], env)
+    done = invoke(runner, [*argv, "--yes"], env)
+    document = invoke(runner, [*argv, "--yes", "--json"], env)
+
+    assert next_commands(planned.stderr) == [
+        f"mesh admin bootstrap --ref {label} {_PORT[0]} {_PORT[1]}"
+    ]
+    assert done.exit_code == 0, done.stderr
+    assert next_commands(done.stderr) == after
+    assert next_block(document.stderr) == ""
+
+
 def test_provisioning_a_node_of_a_fleet_does_not_suggest_one(
     runner: CliRunner, env: dict[str, str], bus: DeviceBus, seed_db: Callable[..., Path]
 ) -> None:

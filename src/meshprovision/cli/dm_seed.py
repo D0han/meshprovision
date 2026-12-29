@@ -30,7 +30,7 @@ from meshprovision.cli.dm_ask import (
     run_command,
     transmit_option,
 )
-from meshprovision.cli.help_format import MeshCommand
+from meshprovision.cli.help_format import MeshCommand, examples
 from meshprovision.cli.next_steps import print_next
 from meshprovision.cli.transport import TransportOptions, transport_options
 from meshprovision.dm.installs import is_installed
@@ -52,7 +52,16 @@ __all__ = ["dm_seed", "dm_seed_status", "dm_seed_stop"]
 _TIME: Final[str] = "%Y-%m-%d %H:%M:%S"
 
 
-@click.command(name="seed", cls=MeshCommand, context_settings=CONTEXT_SETTINGS)
+@click.command(
+    name="seed",
+    cls=MeshCommand,
+    epilog=examples(
+        "mesh dm seed deadbe01 deadbe02 --gateway deadbe0a --dry-run",
+        "mesh dm seed deadbe01 deadbe02 --gateway deadbe0a --host 192.0.2.10 \\",
+        "    --transmit",
+    ),
+    context_settings=CONTEXT_SETTINGS,
+)
 @click.argument("node_id", metavar="NODE", callback=node_id_callback)
 @click.argument("target", metavar="TARGET", callback=node_id_callback)
 @gateway_option
@@ -142,7 +151,14 @@ def dm_seed(
     )
 
 
-@click.command(name="seed-stop", cls=MeshCommand, context_settings=CONTEXT_SETTINGS)
+@click.command(
+    name="seed-stop",
+    cls=MeshCommand,
+    epilog=examples(
+        "mesh dm seed-stop deadbe01 --gateway deadbe0a --host 192.0.2.10 --transmit",
+    ),
+    context_settings=CONTEXT_SETTINGS,
+)
 @click.argument("node_id", metavar="NODE", callback=node_id_callback)
 @gateway_option
 @dry_run_option

@@ -16,6 +16,7 @@ from rich.table import Table
 from meshprovision.cli.common import CONTEXT_SETTINGS, echo_json, handle_cli_errors, pass_cli
 from meshprovision.cli.fleet_views import fleet_filter_option, fleet_text, load_fleet_views
 from meshprovision.cli.help_format import MeshCommand
+from meshprovision.cli.known_nodes import ADD_A_NODE
 from meshprovision.db import schema
 from meshprovision.db.fleet_select import select_fleets
 from meshprovision.nodeid import NODE_ID_HEX_WIDTH
@@ -101,7 +102,9 @@ def db_list(ctx: CliContext, *, fleets: tuple[str, ...], json_output: bool) -> N
         return
 
     if not records:
-        ctx.info(f"No nodes in {fleet_text(fleets)}." if fleets else "No nodes found.")
+        ctx.info(
+            f"No nodes in {fleet_text(fleets)}." if fleets else f"No nodes found. {ADD_A_NODE}"
+        )
         ctx.require_report_written()
         return
 

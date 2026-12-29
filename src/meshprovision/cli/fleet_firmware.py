@@ -19,7 +19,8 @@ from rich.table import Table
 
 from meshprovision.cli.common import CONTEXT_SETTINGS, echo_json, handle_cli_errors, pass_cli
 from meshprovision.cli.fleet_views import fleet_filter_option, fleet_text, load_fleet_views
-from meshprovision.cli.help_format import MeshCommand
+from meshprovision.cli.help_format import MeshCommand, examples
+from meshprovision.cli.known_nodes import ADD_A_NODE
 from meshprovision.cli.next_steps import print_next
 from meshprovision.db.fleet_select import select_fleets
 from meshprovision.db.schema import ManagementMode
@@ -83,7 +84,14 @@ def _latest_callback(ctx: click.Context, param: click.Parameter, value: str | No
     return value.strip().removeprefix("v")
 
 
-@click.command(name="firmware", cls=MeshCommand, context_settings=CONTEXT_SETTINGS)
+@click.command(
+    name="firmware",
+    cls=MeshCommand,
+    epilog=examples(
+        "mesh fleet firmware --fleet hills",
+    ),
+    context_settings=CONTEXT_SETTINGS,
+)
 @fleet_filter_option(help_text="Report on the active nodes of this fleet only (repeatable).")
 @click.option(
     "--latest",
@@ -151,7 +159,9 @@ def fleet_firmware(
 
     if not report.nodes:
         ctx.info(
-            f"No active nodes in {fleet_text(fleets)}." if fleets else "No active nodes found."
+            f"No active nodes in {fleet_text(fleets)}."
+            if fleets
+            else f"No active nodes found. {ADD_A_NODE}"
         )
         ctx.require_report_written()
         return

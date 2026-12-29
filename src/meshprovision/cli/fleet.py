@@ -23,14 +23,15 @@ from meshprovision.cli.common import (
     CONTEXT_SETTINGS,
     echo_json,
     handle_cli_errors,
-    node_id_callback,
+    new_node_id_callback,
     node_ids_callback,
     pass_cli,
 )
 from meshprovision.cli.db_discard import discard_extra_content_option, discarded_json
 from meshprovision.cli.fleet_firmware import fleet_firmware
 from meshprovision.cli.fleet_options import fleet_callback, name_callback
-from meshprovision.cli.help_format import MeshGroup
+from meshprovision.cli.help_format import MeshGroup, examples
+from meshprovision.cli.known_nodes import ADD_A_NODE
 from meshprovision.cli.next_steps import print_next, typed_node
 from meshprovision.config.fleets import read_fleets
 from meshprovision.db.fleets import (
@@ -111,7 +112,7 @@ def _tell_side_effects(ctx: CliContext, node: NodeId, name: str, watch: Watch | 
 
 def _new_node_callback(ctx: click.Context, param: click.Parameter, value: str) -> NodeId:
     """Parse the id of a node to add, refusing one no node can have."""
-    node = node_id_callback(ctx, param, value)
+    node = new_node_id_callback(ctx, param, value)
     assert node is not None  # noqa: S101 -- a required argument
     if is_always_reserved_id(node):
         raise click.BadParameter(f"{node.display} is an id no node can have.", param=param)
@@ -220,7 +221,7 @@ def fleet_list(ctx: CliContext, *, json_output: bool) -> None:
 
     has_loose_nodes = bool(no_fleet.active or no_fleet.archived)
     if not fleets and not has_loose_nodes:
-        ctx.info("No nodes found.")
+        ctx.info(f"No nodes found. {ADD_A_NODE}")
         ctx.require_report_written()
         return
 
@@ -249,7 +250,12 @@ def fleet_list(ctx: CliContext, *, json_output: bool) -> None:
     print_next(ctx, after_fleet_list(loose_nodes=no_fleet.active, has_fleets=bool(fleets)))
 
 
-@fleet.command(name="add")
+@fleet.command(
+    name="add",
+    epilog=examples(
+        "mesh fleet add cafe0001 --long-name Bob-Mobile --fleet friends --watch quiet",
+    ),
+)
 @click.argument("node_id", metavar="NODE", callback=_new_node_callback)
 @click.option(
     "--fleet",
@@ -359,7 +365,13 @@ def _named(records: Iterable[NodeRecord]) -> str:
     return ", ".join(record.node.display for record in records)
 
 
-@fleet.command(name="set")
+@fleet.command(
+    name="set",
+    epilog=examples(
+        "mesh fleet set deadbe01 deadbe02 --fleet hills",
+        "mesh fleet set deadbe01 --watch critical",
+    ),
+)
 @click.argument("node_ids", metavar="NODE...", nargs=-1, required=True, callback=node_ids_callback)
 @click.option(
     "--fleet",

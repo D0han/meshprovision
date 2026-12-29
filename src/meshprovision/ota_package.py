@@ -187,7 +187,7 @@ def load_package(path: Path) -> OtaPackage:
         with path.open("rb") as handle:
             raw = handle.read(PACKAGE_MAX_BYTES + 1)
     except OSError as exc:
-        raise OtaPackageError(f"{shown}: could not be read: {exc}") from exc
+        raise OtaPackageError(f"{shown}: could not be read: {exc.strerror or exc}") from exc
     if len(raw) > PACKAGE_MAX_BYTES:
         raise OtaPackageError(
             f"{shown}: is larger than {PACKAGE_MAX_BYTES // _MIB} MiB, far more than any seed "

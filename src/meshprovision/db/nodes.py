@@ -29,6 +29,7 @@ from meshprovision.name_pattern import (
     check_capacity_utilization,
     ensure_capacity_available,
 )
+from meshprovision.node_match import missing_node_hint
 from meshprovision.nodeid import NodeId, NodeIdLike
 
 __all__ = [
@@ -163,6 +164,7 @@ class NodeRepository:
                 f"Node {missing.display} not found in database",
                 node_id=missing.hex,
                 source="database",
+                hint=missing_node_hint(missing, self.all()),
             )
         return record
 

@@ -22,6 +22,7 @@ from meshprovision.errors import (
     NodeNotFoundError,
 )
 from meshprovision.fleet import Watch
+from meshprovision.node_match import missing_node_hint
 
 if TYPE_CHECKING:
     from collections.abc import Iterable, Mapping
@@ -212,7 +213,7 @@ def require_active_node(nodes: NodeRepository, node: NodeId) -> NodeRecord:
             f"Node {node.display} not found in database",
             node_id=node.hex,
             source="database",
-            hint=_NOT_FOUND_HINT,
+            hint=missing_node_hint(node, nodes.all(), _NOT_FOUND_HINT),
         )
     if record.is_archived:
         raise NodeArchivedError(

@@ -24,6 +24,7 @@ This module names no transport and no send API
 from __future__ import annotations
 
 import contextlib
+import difflib
 import os
 import sys
 from pathlib import Path
@@ -45,7 +46,7 @@ from meshprovision.cli.db_discard import (
 )
 from meshprovision.cli.dm_next import next_after_import, next_after_show
 from meshprovision.cli.dm_seed_log import note_finish
-from meshprovision.cli.help_format import MeshGroup
+from meshprovision.cli.help_format import MeshGroup, examples
 from meshprovision.cli.streams import print_operator_line
 from meshprovision.db.fleets import require_active_node
 from meshprovision.dm.anonymise import anonymise
@@ -92,8 +93,16 @@ class _CommandType(click.Choice[str]):
     """One of the known commands, also as it is sent, with its leading ``!``."""
 
     def convert(self, value: Any, param: click.Parameter | None, ctx: click.Context | None) -> str:
-        """Drop the ``!`` and match the rest, capitals or not."""
-        return super().convert(str(value).removeprefix("!"), param, ctx)
+        """Drop the ``!`` and match the rest, capitals or not; name the closest for a typo."""
+        typed = str(value).removeprefix("!")
+        try:
+            return super().convert(typed, param, ctx)
+        except click.BadParameter as exc:
+            close = difflib.get_close_matches(typed.lower(), [str(c) for c in self.choices], n=1)
+            if close:
+                message = f"{exc.message} Did you mean {close[0]!r}?"
+                raise click.BadParameter(message, ctx=ctx, param=param) from None
+            raise
 
 
 @click.group(name="dm", cls=MeshGroup, context_settings=CONTEXT_SETTINGS)
@@ -169,7 +178,13 @@ def _field_text(value: object) -> str:
     return ", ".join(map(str, value))
 
 
-@dm.command(name="import")
+@dm.command(
+    name="import",
+    epilog=examples(
+        "mesh dm import deadbe01 ver reply.txt --record",
+        "mesh dm import deadbe01 ota -",
+    ),
+)
 @click.argument("node_id", metavar="NODE", callback=node_id_callback)
 @click.argument(
     "command", metavar="COMMAND", type=_CommandType(list(_IMPORTABLE), case_sensitive=False)
@@ -348,7 +363,12 @@ def _record(
     return changed, db.discarded
 
 
-@dm.command(name="show")
+@dm.command(
+    name="show",
+    epilog=examples(
+        "mesh dm show deadbe01",
+    ),
+)
 @click.argument("node_id", metavar="NODE", callback=node_id_callback)
 @_json_option
 @pass_cli

@@ -43,6 +43,7 @@ import click
 from rich.console import Console
 
 from meshprovision.cli.command_text import with_invocation_globals
+from meshprovision.cli.known_nodes import ID_FORM_HINT, known_node_hint
 from meshprovision.cli.signals import TerminationSignal
 from meshprovision.cli.streams import (
     OperatorConsole,
@@ -92,6 +93,7 @@ __all__ = [
     "expected_interval_option",
     "finite_float_callback",
     "handle_cli_errors",
+    "new_node_id_callback",
     "node_id_callback",
     "node_ids_callback",
     "pass_cli",
@@ -230,13 +232,17 @@ def echo_json_text(document: str) -> None:
         raise
 
 
-def _parse_node_id_param(value: str, param: click.Parameter) -> NodeId:
+def _parse_node_id_param(
+    value: str, param: click.Parameter, *, ctx: click.Context | None = None
+) -> NodeId:
     """Parse one operator-typed node id, failing as a click usage error.
 
     Args:
         value: The raw command-line value.
         param: The option or argument it was given for, named in the
             error.
+        ctx: The click context, to look for a node of that name; ``None``
+            for the id of a node that is not in the database yet.
 
     Returns:
         The parsed node id.
@@ -250,7 +256,8 @@ def _parse_node_id_param(value: str, param: click.Parameter) -> NodeId:
     try:
         return NodeId.parse(value)
     except NodeIdError as exc:
-        message = f"{exc.message}. {exc.hint}" if exc.hint else exc.message
+        known = "" if ctx is None else known_node_hint(value, ctx.find_root().obj)
+        message = f"{exc.message}. {ID_FORM_HINT}{known}"
         raise click.BadParameter(terminal_safe(message), param=param) from exc
 
 
@@ -266,7 +273,7 @@ def node_id_callback(
     :class:`~meshprovision.errors.NodeIdError`.
 
     Args:
-        ctx: The click context (unused).
+        ctx: The click context, to look for a node of the name typed.
         param: The option or argument being parsed.
         value: The raw value, or ``None`` when an option was not given.
 
@@ -275,6 +282,26 @@ def node_id_callback(
 
     Raises:
         click.BadParameter: If ``value`` is not a node id (exit code 2).
+    """
+    return None if value is None else _parse_node_id_param(value, param, ctx=ctx)
+
+
+def new_node_id_callback(
+    ctx: click.Context, param: click.Parameter, value: str | None
+) -> NodeId | None:
+    """Click callback like :func:`node_id_callback`, for a node the database does not have yet.
+
+    Args:
+        ctx: The click context (unused).
+        param: The option or argument being parsed.
+        value: The raw value, or ``None`` when an option was not given.
+
+    Returns:
+        The parsed node id, or ``None`` when ``value`` is ``None``.
+
+    Raises:
+        click.BadParameter: If ``value`` is not a node id (exit code 2). No
+            node of the database is suggested.
     """
     del ctx
     return None if value is None else _parse_node_id_param(value, param)
@@ -289,7 +316,7 @@ def node_ids_callback(
     equivalent spellings is the command's own job.
 
     Args:
-        ctx: The click context (unused).
+        ctx: The click context, to look for a node of the name typed.
         param: The option being parsed.
         value: Every raw value given, in order.
 
@@ -300,8 +327,7 @@ def node_ids_callback(
         click.BadParameter: On the first value that is not a node id
             (exit code 2).
     """
-    del ctx
-    return tuple(_parse_node_id_param(item, param) for item in value)
+    return tuple(_parse_node_id_param(item, param, ctx=ctx) for item in value)
 
 
 def finite_float_callback(

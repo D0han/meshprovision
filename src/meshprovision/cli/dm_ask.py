@@ -32,7 +32,8 @@ from meshprovision.cli.dm_transmit import (
     not_sent_json,
     transmit_command,
 )
-from meshprovision.cli.help_format import MeshCommand
+from meshprovision.cli.help_format import MeshCommand, examples
+from meshprovision.cli.known_nodes import print_missing_nodes
 from meshprovision.cli.remote_facts import (
     air_util_tx,
     destination_facts,
@@ -143,7 +144,17 @@ def _require_recordable(ctx: CliContext, *, transmit: bool, yes: bool) -> None:
         )
 
 
-@click.command(name="ask", cls=MeshCommand, context_settings=CONTEXT_SETTINGS)
+@click.command(
+    name="ask",
+    cls=MeshCommand,
+    epilog=examples(
+        "mesh dm ask deadbe01 ver --gateway deadbe0a --dry-run",
+        "mesh dm ask deadbe01 ver --gateway deadbe0a --host 192.0.2.10 \\",
+        "    --transmit --record",
+        "mesh dm ask deadbe01 ota --gateway deadbe0a --host 192.0.2.10 --transmit",
+    ),
+    context_settings=CONTEXT_SETTINGS,
+)
 @click.argument("node_id", metavar="NODE", callback=node_id_callback)
 @click.argument(
     "command", metavar="COMMAND", type=_CommandType(list(_ASKABLE), case_sensitive=False)
@@ -309,6 +320,7 @@ def run_command(
         gateway_record = db.nodes.find(gateway)
         receiver = None if seed_target is None else db.nodes.find(seed_target)
         public_keys = db.keys.public_key_map()
+        rows = tuple(db.nodes.all())
     cache_dir = ctx.trusted_cache_dir(create=False)
     now = time.time()
     reading = air_util_tx(HistoryStore(cache_dir / HISTORY_DIRNAME).load(node_id), now=now)
@@ -374,5 +386,8 @@ def run_command(
         heading = f"{plan.text} to {plan.destination} was not sent, and nothing was opened."
         ctx.print_out(render_dm_text(plan, heading=heading if transmit else None))
     if plan.refusals:
+        if not json_output:
+            named = (node_id, gateway, *(() if seed_target is None else (seed_target,)))
+            print_missing_nodes(ctx, named, rows)
         raise SystemExit(int(ExitCode.PROVISIONING))
     next_after_dry_run(ctx, plan, json_output=json_output)
