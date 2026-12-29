@@ -3094,16 +3094,17 @@ checks of the gateway. TARGET may be an observed node. A hub (`*-ota-hub`) is re
 TARGET, as it cannot be updated this way, and as NODE for a node of another
 build: use the hub's own page or the phone app.
 
-**The answer.** No answer to `!seed` or `!seed stop` was captured yet, so the
-rule below is provisional: the exact forms will be pinned after the first test on
-real nodes. Until then an answer such as `OK, cannot` would count as confirmed;
+**The answer.** One answer is known from a real node: `NO seed running`, to
+`!seed stop` while it sent nothing. As the whole message, it means just that: the
+note is cleared, without a warning, and `result` is `none_running`. No answer to `!seed`, nor to
+`!seed stop` while a transfer runs, was captured yet, so the rule for `OK` is provisional. Until then an answer such as `OK, cannot` would count as confirmed;
 read the text itself. mesh
 stores and prints whatever comes. When every message of it begins with the word
 `OK`, that counts as confirmed; of any other text mesh says that it does not
 know what it means. It never says that the transfer runs. When the gateway itself
 reports that it did not send the command, mesh says that. `--json` has the keys
 of [`ask --transmit`](#sending-a-command), and `seed_target` (for `seed`) and
-`result`: `ok`, `unknown`, or `null` without an answer. The exit code is `0`
+`result`: `ok`, `none_running` (`seed-stop` only), `unknown`, or `null` without an answer. The exit code is `0`
 for any answer, so a script has to read `result`. To see what really happens,
 ask `!ota` after a minute. When a transfer ends, the node may send its result
 as a private message by itself; `mesh dm listen` stores that.
@@ -3112,7 +3113,7 @@ as a private message by itself; `mesh dm listen` stores that.
 directory before the command goes out. While the note stands, every other
 `seed` is refused (`seed_active`), from whichever node. It ends when a later
 stored `!ota` answer of NODE says `verified` for TARGET and names that version, or
-when `seed-stop` is answered with `OK`. An answer that names another version may
+when `seed-stop` is answered with `OK` or `NO seed running`. An answer that names another version may
 show the line of an earlier transfer, so it ends nothing: if NODE holds another
 version than the database records, only `seed-stop` clears the note. The end is
 written to the note, so it stays known when mesh deletes old replies. When the command was certainly not sent, the note is taken back;
@@ -3134,7 +3135,8 @@ The 60 s after the last command to NODE apply. If you cannot wait, send `!seed
 stop` from the phone app; the note then stays until `seed-stop` is answered. A
 journal that cannot be read refuses it too, as it could not be charged.
 
-`seed` was not tried on a real node with mesh yet.
+`seed` was not tried on a real node with mesh yet, and `seed-stop` only on one that
+sent nothing.
 
 ### Installing a received image
 

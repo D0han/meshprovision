@@ -30,10 +30,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   transfer while one is noted as running. It installs nothing. `mesh dm
   seed-stop NODE` ends a transfer (`!seed stop`), and the offline `mesh dm
   seed-status` shows the ones started. The command is sent, charged and answered
-  as with `mesh dm ask`; both have `--dry-run` too. No answer to either was
-  captured yet, so only one that begins with `OK` counts as confirmed; the exact
-  forms follow after the first test. Neither the hour's airtime budget nor
-  a busy node holds `seed-stop` back, but it is charged. Not yet
+  as with `mesh dm ask`; both have `--dry-run` too. An
+  answer that begins with `OK` counts as confirmed, which is provisional: none was
+  captured yet. `NO seed running`, a real node's answer to `seed-stop` while it sent
+  nothing, clears the note too (`result` `none_running`). Neither the hour's airtime budget nor
+  a busy node holds `seed-stop` back, but it is charged. `seed` was not yet
   tried on a real node. An older mesh does not show these stored replies, and
   counts them as unusable.
 - `mesh dm ask NODE ver|help|ota|directs --gateway NODE --transmit`: send the command over

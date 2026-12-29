@@ -855,6 +855,34 @@ def test_an_unconfirmed_stop_keeps_the_note(
     assert _seeds(env) == (note,)
 
 
+@pytest.mark.parametrize("noted", [True, False])
+def test_a_node_that_sends_nothing_clears_the_note_without_a_warning(
+    run: Run, env: dict[str, str], noted: bool
+) -> None:
+    """``NO seed running``, as a real node answered ``!seed stop`` while it sent nothing."""
+    other = SeedNote("!deadbe0a", "!deadbe02", time.time(), _VERSION)
+    write_seeds(_cache(env), (other,))
+    if noted:
+        mine = SeedNote("!deadbe01", "!deadbe02", time.time() - 7200, _VERSION)
+        write_seeds(_cache(env), (mine, other))
+
+    result = run(_daemon(_reply("NO seed running")), "--json", command=_STOP, typed=None)
+
+    assert result.exit_code == ExitCode.OK, result.stderr
+    assert _document(result)["result"] == "none_running"
+    assert "is not known" not in _flat(result)
+    assert "sends no image" in _flat(result)
+    assert _seeds(env) == (other,)
+
+
+@pytest.mark.usefixtures("terminal")
+def test_no_seed_running_is_no_known_answer_to_seed_itself(run: Run, env: dict[str, str]) -> None:
+    result = run(_daemon(_reply("NO seed running")), "--json")
+
+    assert _document(result)["result"] == "unknown"
+    assert len(_seeds(env) or ()) == 1
+
+
 def test_a_stop_works_without_a_note(run: Run, env: dict[str, str]) -> None:
     """The transfer may have been started from the phone app."""
     result = run(_daemon(_reply(_OK)), command=_STOP, typed=None)

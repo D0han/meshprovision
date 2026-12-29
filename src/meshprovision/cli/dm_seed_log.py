@@ -3,7 +3,8 @@
 The note is written before ``!seed`` is sent, as the airtime charge is, so that a run cut off
 right after it still leaves one. Afterwards :meth:`SeedLog.settle` takes it back when the
 command never left the gateway, marks it when the node answered ``OK``, and leaves it as it
-is when nobody can tell. A confirmed ``!seed stop`` removes it. The other commands of
+is when nobody can tell. A ``!seed stop`` answered with ``OK``, or with that no transfer runs,
+removes it. The other commands of
 ``mesh dm`` pass through without effect, but whichever stores a reply calls
 :func:`note_finish`, so that a finished transfer stays finished when the reply is deleted.
 """
@@ -15,7 +16,7 @@ from typing import TYPE_CHECKING, Final
 
 from meshprovision.db.locking import exclusive_lock
 from meshprovision.dm.airtime import JOURNAL_FILENAME
-from meshprovision.dm.ask import says_ok
+from meshprovision.dm.ask import says_none_running, says_ok
 from meshprovision.dm.parse import DmCommand
 from meshprovision.dm.seeds import (
     SEEDS_FILENAME,
@@ -55,11 +56,13 @@ def seed_result(command: DmCommand, parts: Sequence[str]) -> str | None:
         parts: The text of the answer, one item per message.
 
     Returns:
-        ``ok``, ``unknown`` for text of any other form, or ``None`` without an answer or for
-        another command.
+        ``ok``, ``none_running`` when a node asked to stop sends nothing, ``unknown`` for text
+        of any other form, or ``None`` without an answer or for another command.
     """
     if command not in SEED_COMMANDS or not parts:
         return None
+    if command is DmCommand.SEED_STOP and says_none_running(parts):
+        return "none_running"
     return "ok" if says_ok(parts) else "unknown"
 
 
@@ -125,7 +128,8 @@ class SeedLog:
         """
         if self._settled:
             return
-        confirmed = handed_over and answer is not None and says_ok(answer.parts)
+        result = None if answer is None else seed_result(self._command, answer.parts)
+        confirmed = handed_over and result in ("ok", "none_running")
         out = handed_over and not (answer is not None and answer.never_left)
         if self._command is DmCommand.SEED:
             wanted = self._note is not None and (confirmed or not out)
@@ -211,7 +215,13 @@ def report_seed(ctx: CliContext, plan: DmPlan, answer: Answer) -> None:
         left = "does not know of it" if starting else "goes on if it was sending"
         ctx.warn(f"The gateway reports that it did not send {plan.text}, so {node} {left}.")
         return
-    if says_ok(parts):
+    result = seed_result(plan.command, parts)
+    if result == "none_running":
+        ctx.info(
+            f"{node} answered that it sends no image. mesh counts no transfer of it as running."
+        )
+        return
+    if result == "ok":
         if starting:
             ctx.info(
                 f"{node} answered OK. What it does from here on mesh does not see: {ask} shows "

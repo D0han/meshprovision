@@ -17,7 +17,8 @@
     }
 
 ``mesh dm seed`` writes the note before it sends, under the lock of the airtime journal, and
-``mesh dm seed-stop`` removes it once the node answers ``OK``. A transfer also counts as over
+``mesh dm seed-stop`` removes it once the node answers ``OK`` or
+``NO seed running``. A transfer also counts as over
 when a later stored answer to ``!ota`` says that the target's copy is verified
 (:func:`finishes`). That is written to the note too, as the store keeps only the newest
 replies. mesh sees nothing of a transfer itself: a note says what was asked,

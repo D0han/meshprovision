@@ -123,7 +123,8 @@ def _transfer_findings(
             "mesh once a stored answer to "
             f"`mesh dm ask {sender} ota --gateway GW --transmit` says verified for "
             f"{note.version or 'the version noted'}, or once "
-            f"`mesh dm seed-stop {sender} --gateway GW --transmit` is answered with OK. If the "
+            f"`mesh dm seed-stop {sender} --gateway GW --transmit` is answered with OK or NO seed "
+            "running. If the "
             f"node is gone for good, delete {_NOTES_FILE}."
         )
     else:
