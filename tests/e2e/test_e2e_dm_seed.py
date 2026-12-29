@@ -16,6 +16,7 @@ from typing import TYPE_CHECKING, Any
 
 import pytest
 from click.testing import _NamedTextIOWrapper
+from meshtastic.mesh_interface import MeshInterface
 from meshtastic.protobuf import mesh_pb2
 
 from meshprovision.cli.common import CliContext
@@ -24,8 +25,12 @@ from meshprovision.db.nodes import NodeRecord
 from meshprovision.db.schema import KeyType, ManagementMode, ref_for
 from meshprovision.dm import airtime
 from meshprovision.dm.airtime import JOURNAL_FILENAME, write_journal
+from meshprovision.dm.parse import DmCommand
 from meshprovision.dm.seeds import SEEDS_FILENAME, read_seeds, write_seeds
+from meshprovision.dm.store import REPLIES_DIRNAME, ReplyStore
 from meshprovision.errors import ExitCode
+from meshprovision.nodeid import NodeId
+from meshprovision.provisioning import connection
 from meshprovision.provisioning.fromradio_capture import PacketLog
 from meshprovision.remote.plan_types import SeedNote
 from tests.e2e.conftest import db_fingerprint, invoke
@@ -594,6 +599,80 @@ def test_an_interrupt_keeps_the_note_only_when_the_command_may_be_out(
     assert len(_packets(daemon)) == int(sent)
     assert len(_seeds(env) or ()) == int(sent)
     assert ("!seed !deadbe02 was sent" in _flat(result)) is sent
+
+
+@pytest.mark.usefixtures("terminal")
+def test_a_failure_while_sending_keeps_the_note(
+    run: Run, env: dict[str, str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def _fail(*_: object, **__: object) -> None:
+        raise OSError("gone")
+
+    monkeypatch.setattr(MeshInterface, "sendData", _fail)
+
+    result = run(_daemon())
+
+    assert result.exit_code == ExitCode.PROVISIONING
+    assert "may have been sent" in _flat(result)
+    assert len(_seeds(env) or ()) == 1
+
+
+def _finished(env: dict[str, str], note: SeedNote) -> None:
+    text = _VERIFIED.replace("deadbe02", note.target.removeprefix("!"))
+    node = NodeId.from_hex(note.node.removeprefix("!"))
+    ReplyStore(_cache(env) / REPLIES_DIRNAME).add(node, DmCommand.OTA, [text])
+
+
+@pytest.mark.usefixtures("terminal")
+def test_finished_notes_of_other_nodes_stay_and_the_nodes_own_comes_back(
+    run: Run, env: dict[str, str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    others = SeedNote("!deadbe0a", "!deadbe02", time.time() - 7200)
+    own = SeedNote("!deadbe01", "!deadbe02", time.time() - 7200)
+    write_seeds(_cache(env), (others, own))
+    for note in (others, own):
+        _finished(env, note)
+
+    with monkeypatch.context() as patch:
+        patch.setattr("meshprovision.cli.dm_transmit.write_journal", lambda *_: False)
+        run(_daemon(_reply(_OK)))
+    assert _seeds(env) == (others, own)
+    result = run(_daemon(_reply(_OK)))
+
+    assert result.exit_code == ExitCode.OK, result.stderr
+    kept, new = _seeds(env) or ()
+    assert kept == others
+    assert new.asked_at > own.asked_at
+
+
+@pytest.mark.usefixtures("terminal")
+def test_a_note_another_run_removed_meanwhile_does_not_come_back(
+    run: Run, env: dict[str, str]
+) -> None:
+    def _answer(_: mesh_pb2.MeshPacket) -> mesh_pb2.FromRadio:
+        assert write_seeds(_cache(env), ())
+        return _reply(_OK)
+
+    result = run(_daemon(_answer))
+
+    assert result.exit_code == ExitCode.OK, result.stderr
+    assert _seeds(env) == ()
+
+
+def test_a_note_that_cannot_be_removed_is_told_once_also_when_interrupted_later(
+    run: Run, env: dict[str, str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    (_cache(env) / "dm").mkdir(parents=True)
+    (_cache(env) / SEEDS_FILENAME).write_text("{")
+    close = connection.close_interface
+    monkeypatch.setattr(
+        connection, "close_interface", lambda iface: (close(iface), _interrupt(signal.SIGINT))
+    )
+
+    result = run(_daemon(_reply(_OK)), command=_STOP, typed=None)
+
+    assert result.exit_code == ExitCode.INTERRUPTED
+    assert _flat(result).count("seeds.json") == 1
 
 
 # --- stopping ---------------------------------------------------------------------

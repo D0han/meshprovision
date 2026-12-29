@@ -9,7 +9,8 @@ from typing import Any
 
 import pytest
 
-from meshprovision.dm.ask import says_ok
+from meshprovision.dm.ask import Answer, Peer, says_ok
+from meshprovision.dm.listen import ReceivedPacket
 from meshprovision.dm.parse import DmCommand
 from meshprovision.dm.seeds import (
     SEEDS_FILENAME,
@@ -149,3 +150,25 @@ def test_the_last_ota_reply_is_the_newest_mesh_can_tell_is_one(tmp_path: Path) -
 )
 def test_only_an_answer_that_starts_with_ok_confirms(parts: list[str], ok: bool) -> None:
     assert says_ok(parts) is ok
+
+
+def test_a_command_with_an_answer_did_leave_the_gateway() -> None:
+    """Whatever the gateway reported before it."""
+    gateway, key = NodeId.from_hex("deadbe0a"), bytes(32)
+    answer = Answer(gateway=gateway, target=Peer(_NODE, key), sent_at=_AT, deadline=9.0)
+    answer.add_routing(int(gateway), "PKI_FAILED")
+    before = answer.never_left
+    answer.add(
+        ReceivedPacket(
+            sender=int(_NODE),
+            to=int(gateway),
+            text="x",
+            pki_encrypted=True,
+            public_key=key,
+            rx_time=int(_AT),
+            packet_id=1,
+        ),
+        now=1.0,
+    )
+
+    assert (before, answer.never_left) == (True, False)

@@ -18,6 +18,7 @@ from tests.unit.test_remote_dm_plan import (
     NOW,
     TINY,
     _charge,
+    _dest,
     _gateway,
     _inputs,
     _message,
@@ -111,6 +112,12 @@ def test_each_seed_refusal(overrides: dict[str, Any], codes: list[str]) -> None:
 
 def test_an_unrecorded_target_version_does_not_refuse() -> None:
     assert _refusals(_seed(target=_target(firmware=""))) == []
+
+
+def test_two_unrecorded_versions_are_not_called_the_same() -> None:
+    plan = _seed(destination=_dest(firmware=""), target=_target(firmware=""))
+
+    assert _refusals(plan) == ["not_a_fork_build"]
 
 
 def test_the_refusals_name_what_is_wrong() -> None:
