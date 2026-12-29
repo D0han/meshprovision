@@ -66,7 +66,9 @@ def known_node_hint(typed: str, ctx: CliContext | None) -> str:
 def print_missing_nodes(
     ctx: CliContext, nodes: Iterable[NodeId], records: Iterable[NodeRecord]
 ) -> None:
-    """Say on STDERR which nodes the ids without an active row may mean.
+    """Say on STDERR which nodes the ids without a row may mean.
+
+    An archived node has one: the report names the archive, and no other node was meant.
 
     Args:
         ctx: The CLI context.
@@ -74,8 +76,8 @@ def print_missing_nodes(
         records: The database's rows.
     """
     rows = tuple(records)
-    active = {record.node_id for record in rows if not record.is_archived}
+    known = {record.node_id for record in rows}
     for node in dict.fromkeys(nodes):
-        if node.hex not in active:
+        if node.hex not in known:
             hint = missing_node_hint(node, rows)
-            ctx.info(f"Hint: {node.display} is not an active node of the database. {hint}")
+            ctx.info(f"Hint: {node.display} is not in the database. {hint}")

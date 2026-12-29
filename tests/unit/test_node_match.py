@@ -52,7 +52,7 @@ def test_the_nodes_that_a_word_may_mean(typed: str, found: tuple[NodeRecord, ...
 @pytest.mark.parametrize(
     ("typed", "found"),
     [
-        ("deadbe0", (_MILL, _HILLTOP)),
+        ("deadbe0", (_HILLTOP, _MILL)),  # equally close: in the order of the list
         ("be01", (_HILLTOP,)),
         ("beef", (_ALICE,)),  # a name that reads as a short id
         ("1234", (_NUMBER,)),  # one that reads as a decimal

@@ -45,9 +45,9 @@ def _named(text: str, records: Iterable[NodeRecord]) -> tuple[NodeRecord, ...]:
 
 def _similar(text: str, records: Iterable[NodeRecord]) -> tuple[NodeRecord, ...]:
     rated = sorted(
-        ((_likeness(text, record), record.node_id, record) for record in records), reverse=True
+        ((_likeness(text, record), record) for record in records), key=lambda rating: -rating[0]
     )
-    return tuple(record for likeness, _, record in rated if text and likeness >= _CUTOFF)
+    return tuple(record for likeness, record in rated if text and likeness >= _CUTOFF)
 
 
 def close_nodes(typed: str, records: Iterable[NodeRecord]) -> tuple[NodeRecord, ...]:

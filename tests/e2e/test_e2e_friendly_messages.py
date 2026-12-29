@@ -6,6 +6,7 @@ None of them changes an exit code or STDOUT, and nothing acts on a suggestion.
 from __future__ import annotations
 
 from collections.abc import Callable
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -141,11 +142,24 @@ def test_a_refused_command_to_an_unknown_node_names_the_closest_on_stderr(
 
     assert text.exit_code == document.exit_code == ExitCode.PROVISIONING
     assert text.stderr == (
-        f"Hint: !0000be01 is not an active node of the database. {_GUESS} "
+        f"Hint: !0000be01 is not in the database. {_GUESS} "
         "`mesh db list` shows the ids the database has.\n"
     )
     assert "Did you mean" not in text.stdout
     assert document.stderr == ""
+
+
+def test_an_archived_node_is_not_answered_with_another_one(
+    runner: CliRunner, env: dict[str, str], seed_db: Callable[..., Path]
+) -> None:
+    gone = NodeRecord(node_id="deadbe02", archived_at=datetime(2026, 1, 1, tzinfo=UTC))
+    seed_db(nodes=[*_NODES, gone])
+
+    result = invoke(runner, ("dm", "ask", "deadbe02", *_ASK[3:]), env)
+
+    assert result.exit_code == ExitCode.PROVISIONING
+    assert "archived" in result.stdout
+    assert result.stderr == ""
 
 
 def test_a_known_node_that_is_refused_gets_no_such_hint(
