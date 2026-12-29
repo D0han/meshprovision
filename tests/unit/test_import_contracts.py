@@ -321,14 +321,19 @@ STDLIB_ONLY: Final[tuple[str, ...]] = (
 
 STDLIB_PLUS: Final[tuple[tuple[str, tuple[str, ...]], ...]] = (
     ("name_pattern.py", ("meshprovision.errors",)),
-    ("hints_dm.py", ("meshprovision.hints", "meshprovision.lora_ota")),
+    (
+        "hints_dm.py",
+        ("meshprovision.dm.seed_lines", "meshprovision.hints", "meshprovision.lora_ota"),
+    ),
     ("crypto/redact.py", ("meshprovision.termsafe",)),
     (
         "crypto/xeddsa.py",
         ("cryptography", "meshprovision.crypto.keys", "meshprovision.crypto.weakkeys"),
     ),
     ("config/env_trust.py", ("meshprovision.errors",)),
-    ("dm/parse.py", ("meshprovision.firmware",)),
+    ("dm/seed_lines.py", ()),
+    ("dm/parse.py", ("meshprovision.dm.seed_lines", "meshprovision.firmware")),
+    ("dm/answers.py", ("meshprovision.dm.parse", "meshprovision.dm.seed_lines")),
     ("dm/listen.py", ("meshprovision.nodeid",)),
     (
         "dm/ask.py",
@@ -339,7 +344,10 @@ STDLIB_PLUS: Final[tuple[tuple[str, tuple[str, ...]], ...]] = (
             "meshprovision.remote.plan_types",
         ),
     ),
-    ("dm/anonymise.py", ("meshprovision.dm.parse", "meshprovision.nodeid")),
+    (
+        "dm/anonymise.py",
+        ("meshprovision.dm.parse", "meshprovision.dm.seed_lines", "meshprovision.nodeid"),
+    ),
     ("remote/budget.py", ("meshprovision.lora_regions",)),
     (
         "remote/diff.py",

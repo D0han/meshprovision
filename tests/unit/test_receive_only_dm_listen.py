@@ -63,6 +63,7 @@ _ALLOWED_IMPORTS: Final[tuple[str, ...]] = (
     "meshprovision.cli.transport",
     "meshprovision.dm.listen",
     "meshprovision.dm.parse",
+    "meshprovision.dm.seed_lines",  # pure: the standard library only
     "meshprovision.dm.store",
     "meshprovision.errors",
     "meshprovision.nodeid",

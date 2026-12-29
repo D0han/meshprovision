@@ -71,7 +71,7 @@ def test_an_allowed_seed_and_its_exact_text() -> None:
     assert plan.verdict is Verdict.ALLOWED
     assert plan.text == "!seed !deadbe02"
     assert len(plan.text) + MESSAGE_FRAMING_BYTES - 10 <= REQUEST_BYTES  # no ids to answer to
-    assert _notes(plan) == ["path_unknown", "answer_not_seen", "seed_airtime"]
+    assert _notes(plan) == ["path_unknown", "seed_airtime"]
 
 
 def test_the_stop_and_its_exact_text() -> None:
@@ -230,12 +230,12 @@ def test_a_seed_without_a_target_is_a_programming_error() -> None:
 
 
 @pytest.mark.parametrize("plan", [_seed(), _stop()])
-def test_an_answer_never_captured_is_charged_as_the_largest_packet(plan: DmPlan) -> None:
+def test_an_answer_is_charged_as_the_largest_packet_as_a_result_may_follow(plan: DmPlan) -> None:
     assert plan.reply.reply_bytes == (MAX_REPLY_BYTES,)
     assert plan.estimate is not None
     ledger = plan.estimate.ledger
     assert ledger.relay_seconds == ledger.relay_largest_replies_seconds
-    assert "never captured" in _message(plan, "answer_not_seen")
+    assert "answer_not_seen" not in _notes(plan)
 
 
 def test_the_reports_name_the_target() -> None:

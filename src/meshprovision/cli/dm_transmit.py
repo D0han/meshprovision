@@ -45,21 +45,16 @@ from typing import TYPE_CHECKING, Any, Final
 from meshprovision import enums
 from meshprovision.cli.common import echo_json
 from meshprovision.cli.dm import _print_parsed, _print_parts, _record_reply, _Recorded
-from meshprovision.cli.dm_install_log import InstallLog, install_result, report_install
+from meshprovision.cli.dm_install_log import InstallLog, report_install
 from meshprovision.cli.dm_listen import received_packet
 from meshprovision.cli.dm_next import Asked, next_after_answer
-from meshprovision.cli.dm_seed_log import (
-    SEED_COMMANDS,
-    SeedLog,
-    note_finish,
-    report_seed,
-    seed_result,
-)
+from meshprovision.cli.dm_seed_log import SeedLog, note_finish, report_seed
 from meshprovision.cli.signals import terminate_as_interrupt
 from meshprovision.cli.transport import TransportOptions, connected_with_progress, resolve_backend
 from meshprovision.datasources.json_store import make_private_dirs
 from meshprovision.db.locking import exclusive_lock
 from meshprovision.dm.airtime import JOURNAL_FILENAME, read_journal, write_journal
+from meshprovision.dm.answers import ACT_COMMANDS, act_answer
 from meshprovision.dm.ask import (
     PAGES_EXTRA_SECONDS,
     Answer,
@@ -169,16 +164,17 @@ def _document(
             None if answer is None or answer.missing_pages is None else [*answer.missing_pages]
         ),
         "parsed": parse_reply(plan.command, parts).to_json_dict() if parts else None,
-        **_result(plan.command, parts),
+        **_result(plan, parts),
         **recorded.to_json_dict(),
     }
 
 
-def _result(command: DmCommand, parts: list[str]) -> dict[str, object]:
+def _result(plan: DmPlan, parts: list[str]) -> dict[str, object]:
     """Return what the answer to a command that changes something says, as a key of its own."""
-    if command is DmCommand.INSTALL:
-        return {"result": install_result(parts)}
-    return {"result": seed_result(command, parts)} if command in SEED_COMMANDS else {}
+    if plan.command not in ACT_COMMANDS:
+        return {}
+    answer = act_answer(plan.command, parts, target=plan.seed_target)
+    return {"result": None if answer is None else answer.value}
 
 
 class _Step(StrEnum):

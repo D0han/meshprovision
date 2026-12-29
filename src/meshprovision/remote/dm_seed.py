@@ -29,7 +29,7 @@ __all__ = ["SEED_DUTY_PERCENT", "SEED_SECONDS_PER_HOUR", "record_hint", "seed_fi
 
 SEED_DUTY_PERCENT: Final[int] = 2
 """The share of the time a sending node transmits. [measured: ``!seed duty 2.0%`` in answers to
-``!ota``; the fork offers no other]"""
+``!ota``, and ``at 2% airtime`` in the one to ``!seed``]"""
 
 SEED_SECONDS_PER_HOUR: Final[int] = HOUR_SECONDS * SEED_DUTY_PERCENT // 100
 """The same in seconds of an hour (72). [derived]"""
@@ -121,10 +121,11 @@ def _transfer_findings(
             f"{note.node} was asked to send the image it holds to {note.target} "
             f"{_ago(note, now)}, and mesh allows one transfer at a time. It is over for "
             "mesh once a stored answer to "
-            f"`mesh dm ask {sender} ota --gateway GW --transmit` says verified for "
-            f"{note.version or 'the version noted'}, or once "
-            f"`mesh dm seed-stop {sender} --gateway GW --transmit` is answered with OK or NO seed "
-            "running. If the "
+            f"`mesh dm ask {sender} ota --gateway GW --transmit` says verified, or names another "
+            f"end, for {note.version or 'the version noted'}, once {note.node} wrote its result "
+            "to a gateway that mesh listened on, or once "
+            f"`mesh dm seed-stop {sender} --gateway GW --transmit` is answered with OK seed "
+            "stopped or NO seed running. If the "
             f"node is gone for good, delete {_NOTES_FILE}."
         )
     else:

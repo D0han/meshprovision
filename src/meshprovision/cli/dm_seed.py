@@ -186,7 +186,7 @@ def dm_seed_stop(
     """Make NODE stop sending the firmware image it holds.
 
     Sends one command, as mesh dm ask does, and asks nothing first. Once
-    NODE answers OK, or NO seed running, mesh counts no transfer of it as
+    NODE answers OK seed stopped, or NO seed running, mesh counts no transfer of it as
     running, and another mesh dm seed is possible. Neither the hour's airtime budget nor
     a busy NODE holds it back, but the 60 s after the last command to NODE
     do.
@@ -283,7 +283,8 @@ def dm_seed_status(ctx: CliContext, *, json_output: bool) -> None:
     over = [
         target.hex
         for n, _ in rows
-        if n.finished_at is not None
+        if n.received
+        and n.finished_at is not None
         and not is_installed(
             cache_dir, target := NodeId.parse(n.target), n.version, since=n.finished_at
         )
@@ -298,11 +299,12 @@ def _utc(time: float) -> datetime:
 def _print_seed(ctx: CliContext, note: SeedNote, last: StoredReply | None) -> None:
     """Print one transfer and the last thing its sender said about it."""
     if note.finished_at is not None:
-        state = f"finished: verified in the reply stored {_utc(note.finished_at):{_TIME}} UTC"
+        ended = "finished: verified" if note.received else f"over, not finished: {note.state}"
+        state = f"{ended} in the reply stored {_utc(note.finished_at):{_TIME}} UTC"
     elif note.confirmed:
-        state = f"{note.node} answered OK; not known to be over"
+        state = f"{note.node} answered that it sends; not known to be over"
     else:
-        state = f"{note.node} did not confirm it with OK; not known to be over"
+        state = f"{note.node} did not confirm it; not known to be over"
     ctx.info(
         f"{note.node} -> {note.target}, asked {_utc(note.asked_at):{_TIME}} UTC with "
         f"{note.version or 'no version'} recorded; {state}"
@@ -328,5 +330,6 @@ def _seed_json(note: SeedNote, last: StoredReply | None) -> dict[str, object]:
         "version": note.version,
         "confirmed": note.confirmed,
         "finished_at": None if finished is None else _utc(finished).isoformat(),
+        "state": None if finished is None else note.state or "verified",
         "last_ota": None if last is None else _reply_json(last),
     }

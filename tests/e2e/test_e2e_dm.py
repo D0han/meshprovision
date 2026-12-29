@@ -489,7 +489,7 @@ def test_show_prints_the_state_of_a_transfer(mesh: Callable[..., Result]) -> Non
     lines = result.stderr.splitlines()
     for line in ("seed_target: deadbe02", "seed_state: sending", "seed_done: 274"):
         assert f"    {line}" in lines
-    for line in ("ota_state: ready", "node_ready: True", "resumes_rx: 1", "keys_restored: 0"):
+    for line in ("ota_state: ready", "node_phase: ready", "resumes_rx: 1", "keys_restored: 0"):
         assert f"    {line}" in lines
     assert "not read" not in result.stderr
 

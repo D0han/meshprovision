@@ -23,6 +23,10 @@ _BUILD: Final = "seeed_solar-tiny-router-gps"
 _FW: Final = f"FW {_VERSION} @b91ac37 {_BUILD}"
 
 
+def _command(item: dict[str, Any]) -> DmCommand | None:
+    return None if item["command"] is None else DmCommand(item["command"])
+
+
 def _parts(name: str) -> list[str]:
     parts: list[str] = _FIXTURES[name]["parts"]
     return parts
@@ -35,9 +39,9 @@ def test_every_recogniser_has_a_captured_reply_it_reads_whole(recogniser: Any) -
 
     assert captured
     assert recogniser.seen_on
-    assert recogniser.id.split("/")[0] == recogniser.command
+    assert recogniser.id.split("/")[0] == (recogniser.command or "seed-result")
     for item in captured:
-        parsed = parse_reply(DmCommand(item["command"]), item["parts"])
+        parsed = parse_reply(_command(item), item["parts"])
         assert parsed.parser == recogniser.id
         assert parsed.unparsed == ()
 
@@ -64,6 +68,7 @@ def test_ver() -> None:
         "ota_version": _VERSION,
         "ota_done": 277,
         "ota_total": 277,
+        "ota_seedable": True,
     }
 
 
@@ -73,6 +78,7 @@ def test_ota() -> None:
         "ota_version": _VERSION,
         "ota_done": 277,
         "ota_total": 277,
+        "ota_seedable": True,
         "seed_duty_percent": 2.0,
     }
 
@@ -292,6 +298,8 @@ def test_a_reply_is_read_only_as_the_command_it_answers() -> None:
     """Except that a ver reply holds the whole first line of an ota reply."""
     for name, item in _FIXTURES.items():
         for command in DmCommand:
+            if name == "seed-result-1":  # nobody asks for it, so it may come after any
+                continue
             if command != item["command"] and (name, command) != ("ver-1", DmCommand.OTA):
                 assert parse_reply(command, item["parts"]).parser is None, (name, command)
 
@@ -335,9 +343,7 @@ def test_huge_numbers_and_long_lines_are_only_text() -> None:
 def test_without_a_command_a_captured_reply_is_read_as_with_it(path: Path) -> None:
     reply = json.loads(path.read_text(encoding="utf-8"))
 
-    assert parse_reply(None, reply["parts"]) == parse_reply(
-        DmCommand(reply["command"]), reply["parts"]
-    )
+    assert parse_reply(None, reply["parts"]) == parse_reply(_command(reply), reply["parts"])
 
 
 @pytest.mark.parametrize(

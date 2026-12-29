@@ -45,6 +45,7 @@ from meshprovision.cli.transport import (
 )
 from meshprovision.dm.listen import IgnoreReason, ReceivedPacket, ReplyCollector, ignore_reason
 from meshprovision.dm.parse import parse_reply
+from meshprovision.dm.seed_lines import seed_results
 from meshprovision.dm.store import REPLIES_DIRNAME, ReplyStore
 from meshprovision.errors import ConnectionFailedError, DetectionError
 from meshprovision.nodeid import NodeId
@@ -63,6 +64,7 @@ if TYPE_CHECKING:
     from meshtastic.protobuf import mesh_pb2
 
     from meshprovision.cli.common import CliContext
+    from meshprovision.dm.store import StoredReply
 
 __all__ = ["dm_listen", "received_packet"]
 
@@ -130,7 +132,7 @@ class _Listener:
         self._since = since
         self._collector = ReplyCollector()
         self._ignored: Counter[IgnoreReason] = Counter()
-        self._stored: list[NodeId] = []
+        self._stored: list[StoredReply] = []
         self._handshakes: int | None = None
 
     def run(self, iface: MeshInterface, seconds: float) -> None:
@@ -199,7 +201,13 @@ class _Listener:
 
     def say_next(self) -> None:
         """Say what to do with what was stored, or why nothing may have come."""
-        next_after_listen(self._ctx, self._stored, ignored=self._ignored.total())
+        next_after_listen(
+            self._ctx,
+            self._cache_dir,
+            self._stored,
+            gateway=self._gateway,
+            ignored=self._ignored.total(),
+        )
 
     def _take(self, *, timeout: float) -> bool:
         """Look at the next packet; ``False`` when none came."""
@@ -228,13 +236,18 @@ class _Listener:
         parts = self._collector.parts(node)
         stored = self._store.add(node, None, parts)
         self._collector.close(node)
-        self._stored.append(node)
+        self._stored.append(stored)
         note_finish(self._ctx, self._cache_dir, stored)
         parser = parse_reply(None, parts).parser or "format not known"
         self._ctx.success(
             f"{node.display}: {parser}, {len(parts)} message(s), "
             f"{datetime.now(tz=UTC):%H:%M:%S} UTC, stored as {stored.id}"
         )
+        for result in seed_results(parts):
+            self._ctx.info(
+                f"  Its transfer to {result.target} ended: {result.state}, "
+                f"{result.done} of {result.total} parts confirmed."
+            )
 
 
 def received_packet(message: mesh_pb2.MeshPacket) -> ReceivedPacket:
@@ -322,9 +335,10 @@ def dm_listen(
 
     Connects to the gateway, normally with --host, and stores each private
     message that a node in the database sends to it from then on, for mesh dm
-    show. Messages of one node less than 20 s apart are stored as one reply.
-    Every other packet is counted and left alone; mesh -v dm listen names the
-    reason for each.
+    show; also the result a node sends by itself when a transfer started with
+    mesh dm seed has ended. Messages of one node less than 20 s apart are
+    stored as one reply. Every other packet is counted and left alone;
+    mesh -v dm listen names the reason for each.
 
     What the gateway hands to mesh it does not hand to the phone app as well,
     and connecting over TCP may disconnect another program from it.

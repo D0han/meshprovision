@@ -2688,26 +2688,31 @@ see [Installing a received image](#installing-a-received-image).
 
 **`import NODE COMMAND FILE`** stores a reply. `NODE` is the node that sent it
 (mesh cannot check that: the text does not say; it need not be in the
-database), `COMMAND` is `ver`, `help`, `ota` or `directs`, with or without its
-`!`, and `FILE` holds the text, or is `-` for STDIN. Put the messages of one
+database), `COMMAND` is `ver`, `help`, `ota`, `directs`, `seed`, `seed-stop` or `install`,
+with or without its `!`, and `FILE` holds the text, or is `-` for STDIN. Put the messages of one
 reply in one file, in any order, and leave out what the app adds, such as
 names and times. At most 16 KiB. With `--json` it prints `id`, `node_id`,
 `command`, `parsed`, `recorded` (the facts `--record` found, else `null`),
 `changed` (the columns it changed) and `discarded_extra_content`.
 
 **What mesh reads out of it.** The formats are documented nowhere and may
-change with any build, so mesh knows only those that were really captured, each
-under an id:
+change with any build, so mesh knows only those that were captured or read in the
+fork's source, each under an id:
 
 | Parser | Fields |
 |---|---|
 | `ver/1` | `firmware_version`, `commit`, `build_env`, `bootloader_version`, `bootloader_address`, `softdevice_fwid`, `softdevice_version`, `uptime_minutes`, `reset_reason` (as the node words it) and the `ota_` fields below |
-| `ota/1` | `ota_state` (`installed`, or `ready`: a received image waits to be installed; others are not known), `ota_version`, `ota_done` and `ota_total` (the two numbers of `277/277`), `seed_duty_percent`. On a node sending an image: `seed_target` (the receiver's id), `seed_state` (`sending` or `verified`), `seed_done`, `seed_total` and, while sending, `seed_mode`, `seed_percent` and `seed_times` (the `fast`, `9%` and `x1` of the line; what they mean is documented nowhere). On a node that received one: `node_ready`, `resumes_seed`, `resumes_nodeinfo`, `resumes_rx`, `keys_restored` (a count) |
+| `ota/1` | `ota_state` (`none`, `rx`: receiving, `verify`: checking, `ready`: a received image waits to be installed, `failed` or `installed`), `ota_version`, `ota_done` and `ota_total` (the two numbers of `277/277`), `ota_seedable` (whether the line ends in `seed`: the node can send that image on), `seed_duty_percent`. `OTA none` alone gives only the state. `node_phase`, unless the node is idle: `receiving`, `verifying`, `ready`, `failed` or `installing`. On a node that sends or sent an image: `seed_target` (the receiver's id), `seed_state` (see [the states](#sending-a-firmware-image-to-a-neighbour)), `seed_done` and `seed_total`; a trailing suffix that mesh ignores may follow. After an interruption: `resumes_seed`, `resumes_nodeinfo`, `resumes_rx`, `keys_restored` (counts) |
 | `directs/1` | `neighbors` (each `node_id`, `short_name`, `snr`, `age` as written, such as `12h`, or `null` where the node writes `?`), `neighbor_count` (as the node states it), `pages`, `pages_received`, and `complete`: every page is there, with as many neighbours as stated. When the page headings end in a word such as `clk?`, `header_tokens` lists it as written, each different one once; what it means is documented nowhere |
 | `help/1` | `commands`, without their arguments |
+| `seed/1` | `answer` (as `result` in [the table of answers](#sending-a-firmware-image-to-a-neighbour)) and, where the answer names a node, `seed_target` |
+| `seed-stop/1` | `answer`: `ok` or `none_running` |
+| `install/1` | `answer` (as `result` in [the table of answers](#installing-a-received-image)) |
+| `seed-result/1` | What a node writes by itself when a transfer has ended, so after any command or none: `seed_target`, `seed_state`, `seed_done`, `seed_total` |
 
-All were seen on version `2.8.4.2612262108`, all but `help/1` also on
-`2.8.4.2612281054`. The answer to `!install` is none of them. A field the reply does not have is
+The first four were captured on version `2.8.4.2612262108`, all but `help/1` also on
+`2.8.4.2612281054`. The words of `ota/1` and the other four are complete by the fork's source at
+commit `dc1a0f4`; not each was seen from a node. A field the reply does not have is
 missing. A line of any other form is listed under `unparsed`, never guessed at,
 and a reply of an unknown format has `parser` `null` and all its lines there.
 That is a normal result with exit code `0`; the text is stored all the same.
@@ -2739,8 +2744,8 @@ everywhere, also where the decimal number or the last four digits stand. Names
 in the database, archived nodes included, become `N01`, `N02` and so on. So
 does every word in a line with a node id, whether or not mesh knows the
 format, except numbers, also with a unit (`14.3`, `2d`): a neighbour's name
-goes, and so do words such as `snr`. Only the `seed` lines that `ota/1` reads
-keep their words. Text of 40 or more characters that looks
+goes, and so do words such as `snr`. Only the lines about a transfer that mesh knows
+keep their words, without a suffix that it ignores. Text of 40 or more characters that looks
 like a key (base64 or hex) becomes `[key]`. **Read the result before you share
 it**: in a line without an id, a name the database does not have stays, as
 does one of only digits; so may places, messages, and keys that are shorter or
@@ -2800,7 +2805,8 @@ is `null` (`show` prints `(unsolicited)`), and a format counts as known only
 when every line of the reply fits it. Two replies within 20 s become one, which
 is then not read; ask one thing at a time. The other way round, the pages of one
 long reply that come more than 20 s apart over a slow or long path are stored
-as several replies; nothing is lost. A person's message is stored too: `listen` stores
+as several replies; nothing is lost. The [result a node sends by itself](#sending-a-firmware-image-to-a-neighbour) when a transfer
+has ended is recognised, shown and written to the transfer's note. A person's message is stored too: `listen` stores
 any private text from a database node, as a reply of unknown format if it is
 none. The store keeps the newest 50 of a node, so a person who writes a lot
 there pushes out its older replies, those stored with `import` included. Each stored reply gets a line on STDERR with the
@@ -2871,9 +2877,9 @@ captured, with 48 B a packet for everything but the text:
 | `install` | 1 | 41 B | 1 |
 
 They come from `*-tiny-router*` builds of two versions, `2.8.4.2612262108` and
-`2.8.4.2612281054`. No answer to `!seed` was captured, and to `!seed stop` only that of
-a node that sent nothing, so those are charged as the longest text a packet
-holds. For `install` only the answer of a node that did install was captured.
+`2.8.4.2612281054`. No answer to `!seed` was `2.8.4.2612281054`. The answers to `!seed` and `!seed stop` are shorter than charged, but
+the result of a transfer may come right after one, so those are charged as the longest text a
+packet holds. For `install` only the answer of a node that did install was captured.
 `directs` answers in pages, as many as the node's direct neighbours need: two
 came for eight neighbours, the first with six. The node decides how many, and
 the relays pay for each, so three are always charged, also when fewer come: a
@@ -2940,7 +2946,7 @@ cases you can delete the file once an hour has passed since the last command.
 | `admin_key_fallback` | NODE runs a version below 2.8: it answers only once it has heard the gateway's node info. |
 | `two_frequency_slots` | `LONG_MODERATE` or `LONG_SLOW`: the gateway reaches NODE only on its own frequency slot. |
 | `busy_unknown` | No air-utilization reading for NODE from the last day (`mesh health` refreshes it). |
-| `answer_not_seen` | NODE's build is not a `*-tiny-router*` one, or not recorded: no other was seen to answer yet. For `seed` and `seed-stop` always: their answers were not captured, except that of a node that sent nothing to `seed-stop`. |
+| `answer_not_seen` | NODE's build is not a `*-tiny-router*` one, or not recorded: no other was seen to answer yet. |
 | `page_count_unknown` | `directs`: how many pages will come is not known. |
 | `seed_airtime` | `seed`, always: what the transfer costs beyond the command, and how to end it. |
 | `target_is_gateway` | `seed`: TARGET is the gateway itself. Allowed, but it is busy receiving while it serves mesh. |
@@ -3150,38 +3156,57 @@ checks of the gateway. TARGET may be an observed node. A hub (`*-ota-hub`) is re
 TARGET, as it cannot be updated this way, and as NODE for a node of another
 build: use the hub's own page or the phone app.
 
-**The answer.** One answer is known from a real node: `NO seed running`, to
-`!seed stop` while it sent nothing. As the whole message, it means just that: the
-note is cleared, without a warning, and `result` is `none_running`. No answer to `!seed`, nor to
-`!seed stop` while a transfer runs, was captured yet, so the rule for `OK` is provisional. Until then an answer such as `OK, cannot` would count as confirmed;
-read the text itself. mesh
-stores and prints whatever comes. When every message of it begins with the word
-`OK`, that counts as confirmed; of any other text mesh says that it does not
-know what it means. It never says that the transfer runs. When the gateway itself
+**The answer.** mesh stores and prints whatever comes. `result` in `--json` says what it means:
+
+| NODE answers | `result` | What mesh does |
+|---|---|---|
+| `OK seeding !deadbe02 at 2% airtime; result follows. !ota shows progress` | `ok` | Marks the note as confirmed. |
+| `ALREADY seeding !deadbe02` | `already` | The same transfer runs already. No error: the note is written, or renewed, and marked as confirmed. |
+| `NO IMAGE to seed (needs a ready or installed one, see !ota)` | `no_image` | Takes the note back. |
+| `BUSY (another transfer or seed running, see !ota)` | `busy` | Takes the note back. NODE sends, receives, checks or installs another image. |
+| `NOT DIRECT !deadbe02 (see !directs)` | `not_direct` | Takes the note back. TARGET must be a direct neighbour of NODE. |
+| `BAD ID !deadbe02` | `bad_id` | Takes the note back. |
+| `OK seed stopped` (`seed-stop`) | `ok` | Removes the note. |
+| `NO seed running` (`seed-stop`) | `none_running` | Removes the note. |
+| anything else, or an answer that names another TARGET | `unknown` | Says that it does not know what that means; the note stays. |
+
+Without an answer `result` is `null`. When the gateway itself
 reports that it did not send the command, mesh says that. `--json` has the keys
-of [`ask --transmit`](#sending-a-command), and `seed_target` (for `seed`) and
-`result`: `ok`, `none_running` (`seed-stop` only), `unknown`, or `null` without an answer. The exit code is `0`
-for any answer, so a script has to read `result`. To see what really happens,
-ask `!ota` after a minute. When a transfer ends, the node may send its result
-as a private message by itself; `mesh dm listen` stores that.
+of [`ask --transmit`](#sending-a-command) besides, and `seed_target` (for `seed`). The exit
+code is `0` for any answer, so a script has to read `result`.
+
+**The result.** "result follows" is a private message that NODE sends by itself to the gateway
+once the transfer has ended: `OTA seed !deadbe02 verified 277/277`, with the state and the
+parts TARGET confirmed. After `seed-stop` none comes. It is not repeated when nobody
+listens: run `mesh dm listen` about then, or ask `!ota`, which shows the last state too. You can also paste
+it from the phone app into `mesh dm import NODE seed -`. The states:
+
+| State | Meaning |
+|---|---|
+| `idle`, `starting`, `sending` | Not over. |
+| `sent` | All parts were sent. In a result: TARGET did not confirm the whole image. |
+| `verified` | TARGET has the whole image and checked it. |
+| `failed`, `aborted`, `timeout`, `refused`, `no-image`, `stopped`, `busy` | Over, without the whole image at TARGET. |
 
 **The note.** `seed` writes who sends to whom, and NODE's recorded version, to `dm/seeds.json` in the cache
 directory before the command goes out. While the note stands, every other
 `seed` is refused (`seed_active`), from whichever node. It ends when a later
-stored `!ota` answer of NODE says `verified` for TARGET and names that version, or
-when `seed-stop` is answered with `OK` or `NO seed running`. An answer that names another version may
+stored `!ota` answer of NODE names a state for TARGET in which it is over, and that version;
+when NODE's result is stored; or when `seed-stop` is answered with `OK seed stopped` or `NO seed
+running`. An answer that names another version may
 show the line of an earlier transfer, so it ends nothing: if NODE holds another
 version than the database records, only `seed-stop` clears the note. The end is
-written to the note, so it stays known when mesh deletes old replies. When the command was certainly not sent, the note is taken back;
+written to the note, so it stays known when mesh deletes old replies. When the command was certainly not sent, or NODE declined it, the note is taken back;
 when nobody can tell, it stays. If it can no longer be cleared, because the
 node is gone or answers in another form, delete the file.
 
 `mesh dm seed-status` prints each note with its time (UTC), whether the node
-answered `OK`, whether a later answer says that it is over, and the last stored
+confirmed it, whether and in which state it ended, and the last stored
 `!ota` answer of the sender, marked when it is from before the transfer. It is offline and shows only what mesh noted:
 nothing of a transfer started from the phone app, nor what a node does now.
 `--json` prints `seeds`, each with `node_id`, `target_id`, `asked_at`, `version`, `confirmed`,
-`finished_at` and `last_ota` (an entry as in `mesh dm show`), the last two or `null`. A
+`finished_at`, `state` (in which it ended) and `last_ota` (an entry as in `mesh dm show`), the
+last three or `null`. A
 file that cannot be read is an error, exit code `3`.
 
 The hour's 36 s do not hold `seed-stop` back, since it ends far more airtime than
@@ -3191,8 +3216,9 @@ The 60 s after the last command to NODE apply. If you cannot wait, send `!seed
 stop` from the phone app; the note then stays until `seed-stop` is answered. A
 journal that cannot be read refuses it too, as it could not be charged.
 
-`seed` was not tried on a real node with mesh yet, and `seed-stop` only on one that
-sent nothing.
+The answers `OK seeding`, `ALREADY seeding`, `OK seed stopped` and `NO seed running` came from a
+real node; the others were read in the fork's source. `mesh dm seed` itself was not tried on a
+real node yet, and `seed-stop` only on one that sent nothing.
 
 ### Installing a received image
 
@@ -3238,20 +3264,26 @@ and no option, variable or pipe answers. If another `!ota` answer is stored
 before the command goes out, nothing is sent.
 
 **Afterwards.** The command is charged and sent as [`ask`](#sending-a-command) does it:
-once, after the same checks of the gateway. An answer that begins with `OK installing` means
-only that NODE has begun, and only the beginning is looked at, so read the text
-itself (`OK installing failed` would count too); any other text is shown, and mesh says that it does not know
-what it means. **mesh does not connect again and does not check the result.** Wait about a
-minute, then ask for `ver`: the answer names the version that runs, and `--record`
-writes it to the database, which `install` itself never changes. `--json` has the
-keys of `ask --transmit` and `result`: `ok` for `OK installing`, `unknown`, or `null`
-without an answer. The exit code is `0` for any answer, so a script has to read
-`result`.
+once, after the same checks of the gateway. `--json` has the keys of `ask --transmit` and
+`result`, by what NODE answers:
+
+| NODE answers | `result` | What it means |
+|---|---|---|
+| `OK installing, rebooting in a few seconds` | `ok` | NODE has begun, no more than that. |
+| `ALREADY installed (running this image)` | `already_installed` | Nothing to do. Ask for `ver` to record what it runs. |
+| `NOT READY (image incomplete or unverified, see !ota)` | `not_ready` | Nothing is installed. Ask for `ota`. |
+| `BUSY (transfer or seed running, see !ota)` | `busy` | Nothing is installed. |
+| anything else | `unknown` | mesh says that it does not know what that means. |
+
+Without an answer it is `null`. The exit code is `0` for any answer, so a script has to read
+`result`. **mesh does not connect again and does not check the result.** After `OK
+installing`, wait about a minute, then ask for `ver`: the answer names the version that runs,
+and `--record` writes it to the database, which `install` itself never changes.
 
 **The note.** mesh notes when it asked in `dm/installs.json` in the cache directory, before the
 command goes out, and refuses another install on NODE for 10 minutes
 (`install_recent`), also when no answer came. The note is taken back when the
-command was certainly not sent, and an earlier one comes back. An install sent from the phone app is not noted.
+command was certainly not sent or NODE declined it, and an earlier one comes back. An install sent from the phone app is not noted.
 
 One node on a desk was updated by `!install` sent by hand: it answered in a second and was
 back about 30 s later, with the same id and key. `mesh dm install` itself was not

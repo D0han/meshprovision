@@ -13,15 +13,16 @@ line that holds an id, known format or not, every word is taken for a name,
 except numbers, also with a unit; and the first word after an id is one
 whatever it looks like. That loses words such as ``snr``: too much replaced
 is the side to err on. Only a line about a transfer whose whole form is known
-(``seed !ID verified 277/277``) keeps its words: it holds no name.
+(``seed !ID verified 277/277``, ``ALREADY seeding !ID``) keeps its words: it holds no name.
+A suffix that mesh ignores in such a line is replaced like any other text.
 
 In a line without an id such a name stays, as does anything else a person
 wrote: the result must be read before it is shared. There a known name of
 nothing but ASCII digits, punctuation and spaces is left too, since
 replacing every ``8`` would destroy the numbers of a reply.
 
-Pure: the standard library, :mod:`meshprovision.nodeid` and
-:mod:`meshprovision.dm.parse` only.
+Pure: the standard library, :mod:`meshprovision.nodeid`,
+:mod:`meshprovision.dm.parse` and :mod:`meshprovision.dm.seed_lines` only.
 """
 
 from __future__ import annotations
@@ -30,7 +31,8 @@ import re
 from collections.abc import Iterable, Sequence
 from typing import Final
 
-from meshprovision.dm.parse import NEIGHBOR_RE, SEED_LINE_RE
+from meshprovision.dm.parse import NEIGHBOR_RE
+from meshprovision.dm.seed_lines import ID_LINES
 from meshprovision.nodeid import NodeId
 
 __all__ = ["anonymise"]
@@ -102,10 +104,21 @@ def anonymise(
             end, after_id = match.end(), match.lastgroup in ("id", "bare")
         return "".join([*done, aliases.words(line[end:], after_id=after_id)])
 
+    def replace_id(line: re.Match[str]) -> str:
+        """Replace the id of a line whose form is known, and the suffix if it has one."""
+        text, (start, end) = line[0], line.span("id")
+        alias = aliases.id(NodeId.from_hex(line["id"])).hex
+        suffix = line.groupdict().get("suffix")
+        if not suffix:
+            return f"{text[:start]}{alias}{text[end:]}"
+        first, last = line.span("suffix")
+        return f"{text[:start]}{alias}{text[end:first]}{replace_words(suffix)}{text[last:]}"
+
     def replace_line(line: str) -> str:
-        if (seed := SEED_LINE_RE.fullmatch(line.strip(" \t"))) is not None:
-            alias = aliases.id(NodeId.from_hex(seed[1])).hex
-            return f"{seed[0][: seed.start(1)]}{alias}{seed[0][seed.end(1) :]}"
+        for form in ID_LINES:
+            known_line = form.fullmatch(line.strip(" \t"))
+            if known_line is not None and known_line["id"]:
+                return replace_id(known_line)
         neighbor = NEIGHBOR_RE.fullmatch(line.strip(" \t"))
         if neighbor is None:
             return replace_words(line) if _ID_LINE_RE.search(line) else pattern.sub(replace, line)

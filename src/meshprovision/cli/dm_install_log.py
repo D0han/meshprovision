@@ -1,19 +1,19 @@
 """Keeps the note of ``!install`` in step with what happened to the command, and reports it.
 
 The counterpart of :mod:`meshprovision.cli.dm_seed_log`. The note is written before the command
-is sent and taken back only when that certainly did not go out: a node that may be
-rebooting is not asked a second time. mesh never connects again to see what became of it, and
-says what to ask instead.
+is sent and taken back only when that certainly did not go out or the node declined it: a node
+that may be rebooting is not asked a second time. mesh never connects again to see what became
+of it, and says what to ask instead.
 """
 
 from __future__ import annotations
 
 import dataclasses
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Final
 
 from meshprovision.db.locking import exclusive_lock
 from meshprovision.dm.airtime import JOURNAL_FILENAME
-from meshprovision.dm.ask import says_installing
+from meshprovision.dm.answers import DECLINED, act_answer
 from meshprovision.dm.installs import (
     INSTALLS_FILENAME,
     install_facts,
@@ -22,34 +22,28 @@ from meshprovision.dm.installs import (
     write_installs,
 )
 from meshprovision.dm.parse import DmCommand
+from meshprovision.dm.seed_lines import ActAnswer
 from meshprovision.errors import DbError
 from meshprovision.nodeid import NodeId
 from meshprovision.remote.plan_types import InstallNote
 
 if TYPE_CHECKING:
-    from collections.abc import Sequence
+    from collections.abc import Mapping
     from pathlib import Path
 
     from meshprovision.cli.common import CliContext
     from meshprovision.dm.ask import Answer
     from meshprovision.remote.dm_plan import DmInputs, DmPlan
 
-__all__ = ["InstallLog", "install_result", "report_install"]
+__all__ = ["InstallLog", "report_install"]
 
 
-def install_result(parts: Sequence[str]) -> str | None:
-    """Return what the answer to ``!install`` says, for ``--json``.
-
-    Args:
-        parts: The text of the answer, one item per message.
-
-    Returns:
-        ``ok`` when the node says that it is installing, ``unknown`` for any other text, or
-        ``None`` without an answer.
-    """
-    if not parts:
-        return None
-    return "ok" if says_installing(parts) else "unknown"
+_DECLINED: Final[Mapping[ActAnswer, str]] = {
+    ActAnswer.ALREADY_INSTALLED: "it already runs the image it holds. There is nothing to do",
+    ActAnswer.NOT_READY: "the image it holds is incomplete or not verified",
+    ActAnswer.BUSY: "it is busy with a transfer or an install",
+}
+"""Why a node that declined ``!install`` installs nothing, by its answer."""
 
 
 class InstallLog:
@@ -99,7 +93,7 @@ class InstallLog:
     def settle(
         self, ctx: CliContext, *, handed_over: bool, answer: Answer | None, timeout: float
     ) -> None:
-        """Take the note back if the command never left the gateway, once; warn when that fails.
+        """Take the note back if the node certainly does not install, once; warn when that fails.
 
         The one it replaced comes back then: it still says which ``!ota`` answers are too old.
 
@@ -113,10 +107,14 @@ class InstallLog:
         """
         if self._settled:
             return
+        parts = [] if answer is None or not handed_over else answer.parts
+        declined = act_answer(DmCommand.INSTALL, parts) in DECLINED
         out = handed_over and not (answer is not None and answer.never_left)
-        if self._note is not None and not out and not self._take_back(timeout=timeout):
+        doubtful = out and not declined
+        if self._note is not None and not doubtful and not self._take_back(timeout=timeout):
+            why = "The node does not install" if declined else "The command was not sent"
             ctx.warn(
-                f"The command was not sent, but {self.what} could not be taken back, so mesh "
+                f"{why}, but {self.what} could not be taken back, so mesh "
                 "may refuse the next install on this node for ten minutes."
             )
         self._settled = True
@@ -153,6 +151,10 @@ def report_install(ctx: CliContext, plan: DmPlan, answer: Answer, *, hinted: boo
         )
         return
     ids = node.removeprefix("!"), plan.gateway.removeprefix("!")
+    result = act_answer(plan.command, answer.parts)
+    if result is not None and result in _DECLINED:
+        _report_declined(ctx, node, ids, result, hinted=hinted)
+        return
     then = (
         ""
         if hinted
@@ -160,11 +162,22 @@ def report_install(ctx: CliContext, plan: DmPlan, answer: Answer, *, hinted: boo
         f"{ids[1]} --transmit`, with the options that reach the gateway. With --record too, the "
         "database follows."
     )
-    if says_installing(answer.parts):
+    if result is ActAnswer.OK:
         ctx.info(
             f"{node} answered that it installs the image and reboots. mesh does not see whether "
             f"that works.{then}"
         )
         return
-    said = "The answer does not begin with OK installing" if answer.parts else "Without an answer"
+    said = "Without an answer" if result is None else "mesh does not know this answer"
     ctx.warn(f"{said}, so whether {node} installs the image is not known.{then}")
+
+
+def _report_declined(
+    ctx: CliContext, node: str, ids: tuple[str, str], result: ActAnswer, *, hinted: bool
+) -> None:
+    """Say why the node installs nothing."""
+    done = result is ActAnswer.ALREADY_INSTALLED
+    look = "ver" if done else "ota"
+    then = f" To see more: `mesh dm ask {ids[0]} {look} --gateway {ids[1]} --transmit`."
+    say = ctx.info if done else ctx.warn
+    say(f"{node} installs nothing: {_DECLINED[result]}.{'' if hinted else then}")

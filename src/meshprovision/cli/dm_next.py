@@ -19,10 +19,12 @@ from meshprovision.cli.next_steps import (
     reach_options,
     typed_node,
 )
-from meshprovision.dm.ask import MAX_RETRANSMIT, says_installing, says_none_running, says_ok
+from meshprovision.dm.answers import ACT_COMMANDS, act_answer
+from meshprovision.dm.ask import MAX_RETRANSMIT
 from meshprovision.dm.installs import install_facts, is_installed
-from meshprovision.dm.parse import DmCommand, device_facts, parse_reply
-from meshprovision.dm.seeds import active_seeds
+from meshprovision.dm.parse import SEED_RESULT_PARSER, DmCommand, device_facts, parse_reply
+from meshprovision.dm.seed_lines import ActAnswer, seed_results
+from meshprovision.dm.seeds import active_seeds, read_seeds
 from meshprovision.hints_dm import (
     LATER,
     SOON,
@@ -35,6 +37,7 @@ from meshprovision.hints_dm import (
     after_listen,
     after_ota,
     after_seed,
+    after_seed_result,
     after_seed_stop,
     after_show,
     after_silence,
@@ -170,8 +173,8 @@ def next_after_answer(
     command = plan.command
     known = {**asked.recorded, **written}
     hints: tuple[Hint, ...] = ()
-    acts = command in (DmCommand.SEED, DmCommand.SEED_STOP, DmCommand.INSTALL)
-    silent = not answer.parts and not acts
+    silent = not answer.parts and command not in ACT_COMMANDS
+    said = act_answer(command, answer.parts, target=plan.seed_target)
     if silent and not answer.never_left and answer.nak not in (None, MAX_RETRANSMIT):
         return  # the mesh named another reason, which is printed
     if silent or answer.never_left:
@@ -188,21 +191,66 @@ def next_after_answer(
             node,
             typed_node(target),
             route,
-            confirmed=says_ok(answer.parts),
+            answer=said,
             target_is_gateway=target == asked.gateway,
             when=when,
         )
     elif command is DmCommand.SEED_STOP:
-        ended = says_ok(answer.parts) or says_none_running(answer.parts)
+        ended = said in (ActAnswer.OK, ActAnswer.NONE_RUNNING)
         hints = after_seed_stop(node, route, confirmed=ended, when=when)
     elif command is DmCommand.INSTALL:
-        hints = after_install(node, route, confirmed=says_installing(answer.parts))
+        hints = after_install(node, route, answer=said, when=when)
     elif command is DmCommand.DIRECTS:
         hints = after_directs(node)
     else:
         parsed = parse_reply(command, answer.parts)
         hints = _after_facts(cache_dir, asked, parsed, known, node=node, route=route, when=when)
+        if "seed_state" not in parsed.fields or parsed.parser == SEED_RESULT_PARSER:
+            result = _after_result(cache_dir, asked.node, answer.parts, node, route, asked.gateway)
+            hints = (*result, *hints)[:3]
     print_next(ctx, hints)
+
+
+def _after_result(
+    cache_dir: Path,
+    sender: NodeId,
+    parts: Sequence[str],
+    node: str,
+    route: Route,
+    gateway: NodeId | None = None,
+) -> tuple[Hint, ...]:
+    """What follows the last result of a transfer among the messages; none without one.
+
+    Args:
+        cache_dir: The cache directory, once it passed the trust check.
+        sender: The node that wrote them.
+        parts: The messages, which are stored already.
+        node: The same node, as typed.
+        route: How it is reached.
+        gateway: The gateway, if one was named.
+    """
+    results = seed_results(parts)
+    if not results:
+        return ()
+    last = results[-1]
+    target = NodeId.parse(last.target)
+    note = next(
+        (
+            note
+            for note in read_seeds(cache_dir) or ()
+            if (note.node, note.target) == (sender.display, last.target)
+        ),
+        None,
+    )
+    return after_seed_result(
+        node,
+        target.hex,
+        route,
+        last.state,
+        target_is_gateway=target == gateway,
+        receiver_installed=note is not None
+        and is_installed(cache_dir, target, note.version, since=note.asked_at),
+    )
 
 
 def _after_facts(
@@ -260,6 +308,7 @@ def next_after_import(
         rerun_with_record=command_again("--record") if wants_record else "",
         state=ota_state(cache_dir, reply.node, parsed.fields) if is_ota else None,
         has_pages=reply.command is DmCommand.DIRECTS and parsed.parser is not None,
+        result=_after_result(cache_dir, reply.node, reply.parts, typed_node(reply.node), Route()),
     )
     print_next(ctx, hints, json_output=json_output)
 
@@ -283,22 +332,45 @@ def next_after_show(
     ]
     unread = replies[-1].id if replies and parsed[-1].parser is None else ""
     state = ota_state(cache_dir, node, ota[-1][1], told_at=ota[-1][0]) if ota else None
-    hints = after_show(typed_node(node), has_replies=bool(replies), state=state, unread_id=unread)
+    newest = replies[-1].parts if replies else ()
+    hints = after_show(
+        typed_node(node),
+        has_replies=bool(replies),
+        state=state,
+        unread_id=unread,
+        result=_after_result(cache_dir, node, newest, typed_node(node), Route()),
+    )
     print_next(ctx, hints)
 
 
-def next_after_listen(ctx: CliContext, nodes: Sequence[NodeId], *, ignored: int) -> None:
+def next_after_listen(
+    ctx: CliContext,
+    cache_dir: Path,
+    replies: Sequence[StoredReply],
+    *,
+    gateway: NodeId,
+    ignored: int,
+) -> None:
     """Say what to do after listening.
 
     Args:
         ctx: The shared CLI context.
-        nodes: The nodes whose answers were stored, in the order stored.
+        cache_dir: The cache directory, once it passed the trust check.
+        replies: The answers stored, in that order.
+        gateway: The node connected to.
         ignored: How many packets were left alone.
     """
+    route = Route(gateway.hex, reach_options())
+    ended = next((reply for reply in reversed(replies) if seed_results(reply.parts)), None)
+    result: tuple[Hint, ...] = ()
+    if ended is not None:
+        sender = ended.node
+        result = _after_result(cache_dir, sender, ended.parts, sender.hex, route, gateway)
     hints = after_listen(
-        [node.hex for node in dict.fromkeys(nodes)],
+        [node.hex for node in dict.fromkeys(reply.node for reply in replies)],
         ignored=0 if is_verbose() else ignored,  # with -v each reason was printed
         retry=command_again(),
         verbose=command_again(before=("-v",)),
+        result=result,
     )
     print_next(ctx, hints)

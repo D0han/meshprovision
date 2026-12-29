@@ -2,9 +2,9 @@
 
 The note is written before ``!seed`` is sent, as the airtime charge is, so that a run cut off
 right after it still leaves one. Afterwards :meth:`SeedLog.settle` takes it back when the
-command never left the gateway, marks it when the node answered ``OK``, and leaves it as it
-is when nobody can tell. A ``!seed stop`` answered with ``OK``, or with that no transfer runs,
-removes it. The other commands of
+command never left the gateway or the node declined it, marks it when the node answered that it
+sends the image, and leaves it as it is when nobody can tell. A ``!seed stop`` answered with
+``OK seed stopped``, or with that no transfer runs, removes it. The other commands of
 ``mesh dm`` pass through without effect, but whichever stores a reply calls
 :func:`note_finish`, so that a finished transfer stays finished when the reply is deleted.
 """
@@ -16,13 +16,14 @@ from typing import TYPE_CHECKING, Final
 
 from meshprovision.db.locking import exclusive_lock
 from meshprovision.dm.airtime import JOURNAL_FILENAME
-from meshprovision.dm.ask import says_none_running, says_ok
+from meshprovision.dm.answers import DECLINED, STARTED, act_answer
 from meshprovision.dm.parse import DmCommand
+from meshprovision.dm.seed_lines import ActAnswer
 from meshprovision.dm.seeds import (
     SEEDS_FILENAME,
     active_seeds,
+    end_state,
     finished_by,
-    finishes,
     read_seeds,
     with_finishes,
     write_seeds,
@@ -31,7 +32,7 @@ from meshprovision.errors import DbError
 from meshprovision.remote.plan_types import SeedNote
 
 if TYPE_CHECKING:
-    from collections.abc import Sequence
+    from collections.abc import Mapping
     from pathlib import Path
 
     from meshprovision.cli.common import CliContext
@@ -39,31 +40,13 @@ if TYPE_CHECKING:
     from meshprovision.dm.store import StoredReply
     from meshprovision.remote.dm_plan import DmInputs, DmPlan
 
-__all__ = ["SEED_COMMANDS", "SeedLog", "note_finish", "report_seed", "seed_result"]
+__all__ = ["SEED_COMMANDS", "SeedLog", "note_finish", "report_seed"]
 
 _LOCK_SECONDS: Final[float] = 5.0
 """How long :func:`note_finish` waits for another run of mesh."""
 
 SEED_COMMANDS: Final[tuple[DmCommand, ...]] = (DmCommand.SEED, DmCommand.SEED_STOP)
 """The commands that change what a node does."""
-
-
-def seed_result(command: DmCommand, parts: Sequence[str]) -> str | None:
-    """Return what the answer to a seed command says, for ``--json``.
-
-    Args:
-        command: The command.
-        parts: The text of the answer, one item per message.
-
-    Returns:
-        ``ok``, ``none_running`` when a node asked to stop sends nothing, ``unknown`` for text
-        of any other form, or ``None`` without an answer or for another command.
-    """
-    if command not in SEED_COMMANDS or not parts:
-        return None
-    if command is DmCommand.SEED_STOP and says_none_running(parts):
-        return "none_running"
-    return "ok" if says_ok(parts) else "unknown"
 
 
 class SeedLog:
@@ -128,12 +111,14 @@ class SeedLog:
         """
         if self._settled:
             return
-        result = None if answer is None else seed_result(self._command, answer.parts)
-        confirmed = handed_over and result in ("ok", "none_running")
+        parts = [] if answer is None or not handed_over else answer.parts
+        result = act_answer(self._command, parts, target=self._target)
         out = handed_over and not (answer is not None and answer.never_left)
         if self._command is DmCommand.SEED:
-            wanted = self._note is not None and (confirmed or not out)
+            confirmed = result in STARTED
+            wanted = self._note is not None and (confirmed or not out or result in DECLINED)
         else:
+            confirmed = result in (ActAnswer.OK, ActAnswer.NONE_RUNNING)
             wanted = confirmed and self._command is DmCommand.SEED_STOP
         if wanted and not self._update(confirmed=confirmed, timeout=timeout):
             ctx.warn(
@@ -163,6 +148,12 @@ class SeedLog:
             return False
 
 
+def _finished(note: SeedNote, reply: StoredReply) -> SeedNote:
+    """Return the note, ended by the reply if that says so and the note does not yet."""
+    state = None if note.finished_at is not None else end_state(note, reply)
+    return note if state is None else finished_by(note, reply, state)
+
+
 def note_finish(ctx: CliContext, cache_dir: Path, reply: StoredReply) -> None:
     """Write to a transfer's note that it is over, if a reply just stored says so.
 
@@ -176,7 +167,7 @@ def note_finish(ctx: CliContext, cache_dir: Path, reply: StoredReply) -> None:
     """
 
     def is_over(note: SeedNote) -> bool:
-        return note.finished_at is None and finishes(note, reply)
+        return note.finished_at is None and end_state(note, reply) is not None
 
     if not any(map(is_over, read_seeds(cache_dir) or ())):
         return
@@ -185,7 +176,7 @@ def note_finish(ctx: CliContext, cache_dir: Path, reply: StoredReply) -> None:
         with exclusive_lock(cache_dir / JOURNAL_FILENAME, timeout=_LOCK_SECONDS):
             notes = read_seeds(cache_dir)
             if notes is not None:
-                after = [finished_by(note, reply) if is_over(note) else note for note in notes]
+                after = [_finished(note, reply) for note in notes]
                 written = write_seeds(cache_dir, after)
     except (OSError, DbError):
         pass  # told below
@@ -194,6 +185,15 @@ def note_finish(ctx: CliContext, cache_dir: Path, reply: StoredReply) -> None:
             f"That the transfer of {reply.node.display} is over could not be written to "
             f"{cache_dir / SEEDS_FILENAME}, so mesh knows it only while it keeps this reply."
         )
+
+
+_NOT_STARTED: Final[Mapping[ActAnswer, str]] = {
+    ActAnswer.NO_IMAGE: "it holds no image that it can send on",
+    ActAnswer.BUSY: "it is busy with another transfer, in either direction, or with an install",
+    ActAnswer.NOT_DIRECT: "{target} is no direct neighbour of it",
+    ActAnswer.BAD_ID: "it does not take the id {target}",
+}
+"""Why a node that declined ``!seed`` sends nothing, by its answer."""
 
 
 def report_seed(ctx: CliContext, plan: DmPlan, answer: Answer, *, hinted: bool) -> None:
@@ -207,35 +207,70 @@ def report_seed(ctx: CliContext, plan: DmPlan, answer: Answer, *, hinted: bool) 
     """
     if plan.command not in SEED_COMMANDS:
         return
-    node = plan.destination
-    ids = node.removeprefix("!"), plan.gateway.removeprefix("!")
-    ask = f"`mesh dm ask {ids[0]} ota --gateway {ids[1]} --transmit`"
-    starting = plan.command is DmCommand.SEED
-    parts = answer.parts
+    node, starting = plan.destination, plan.command is DmCommand.SEED
     if answer.never_left:
         left = "does not know of it" if starting else "goes on if it was sending"
         ctx.warn(f"The gateway reports that it did not send {plan.text}, so {node} {left}.")
         return
-    result = seed_result(plan.command, parts)
-    if result == "none_running":
+    result = act_answer(plan.command, answer.parts, target=plan.seed_target)
+    if starting:
+        _report_start(ctx, plan, result, hinted=hinted)
+    elif result is ActAnswer.NONE_RUNNING:
         ctx.info(
             f"{node} answered that it sends no image. mesh counts no transfer of it as running."
         )
-        return
-    if result == "ok":
-        if starting:
-            then = (
-                f": {ask} shows how far it is, and `mesh dm seed-stop {ids[0]} --gateway "
-                f"{ids[1]} --transmit` ends it."
-            )
-            ctx.info(
-                f"{node} answered OK. What it does from here on mesh does not see"
-                f"{'.' if hinted else then}"
-            )
-        else:
-            ctx.info(f"{node} answered OK. mesh counts no transfer of it as running any more.")
-        return
-    said = "The answer does not begin with OK" if parts else "Without an answer"
-    doubt = "sends the image it holds" if starting else "has stopped"
-    then = "" if hinted else f" Ask it in a minute: {ask}."
-    ctx.warn(f"{said}, so whether {node} {doubt} is not known.{then}")
+    elif result is ActAnswer.OK:
+        ctx.info(f"{node} answered OK. mesh counts no transfer of it as running any more.")
+    else:
+        _report_doubt(ctx, plan, result, "has stopped", hinted=hinted)
+
+
+def _report_start(ctx: CliContext, plan: DmPlan, result: ActAnswer | None, *, hinted: bool) -> None:
+    """Say what the answer to ``!seed`` means."""
+    node, target = plan.destination, plan.seed_target
+    gateway, id_ = plan.gateway.removeprefix("!"), node.removeprefix("!")
+    ask = _ask(plan)
+    if result in STARTED:
+        then = (
+            f" {ask} shows how far it is, and `mesh dm seed-stop {id_} --gateway "
+            f"{gateway} --transmit` ends it."
+        )
+        said = (
+            f"{node} answered OK: it starts to send the image to {target}"
+            if result is ActAnswer.OK
+            else f"{node} is already sending the image to {target}: it is the same transfer, and "
+            "this command changed nothing"
+        )
+        ctx.info(
+            f"{said}. It writes to the gateway when that ends; mesh sees that only while it "
+            f"listens.{'' if hinted else then}"
+        )
+    elif result is not None and (reason := _NOT_STARTED.get(result)):
+        look = _ask(plan, _LOOK_AT.get(result, "ota"))
+        then = "" if hinted else f" To see more: {look}."
+        ctx.warn(
+            f"{node} did not start it: {reason.format(target=target)}. mesh notes no transfer."
+            f"{then}"
+        )
+    else:
+        _report_doubt(ctx, plan, result, "sends the image it holds", hinted=hinted)
+
+
+_LOOK_AT: Final[Mapping[ActAnswer, str]] = {
+    ActAnswer.NOT_DIRECT: "directs",
+    ActAnswer.BAD_ID: "directs",
+}
+"""What to ask a node that declined, where that is not ``ota``."""
+
+
+def _ask(plan: DmPlan, command: str = "ota") -> str:
+    ids = plan.destination.removeprefix("!"), plan.gateway.removeprefix("!")
+    return f"`mesh dm ask {ids[0]} {command} --gateway {ids[1]} --transmit`"
+
+
+def _report_doubt(
+    ctx: CliContext, plan: DmPlan, result: ActAnswer | None, doubt: str, *, hinted: bool
+) -> None:
+    said = "Without an answer" if result is None else "mesh does not know this answer"
+    then = "" if hinted else f" Ask it in a minute: {_ask(plan)}."
+    ctx.warn(f"{said}, so whether {plan.destination} {doubt} is not known.{then}")

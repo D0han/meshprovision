@@ -339,7 +339,7 @@ def test_ten_minutes_later_and_for_another_node_it_goes_on(
 
 
 @pytest.mark.usefixtures("terminal")
-@pytest.mark.parametrize("answers", [("OK",), ("OK, cannot install",), ("NO copy",), ()])
+@pytest.mark.parametrize("answers", [("OK",), ("OK installing failed",), ("NO copy",), ()])
 def test_any_other_answer_claims_nothing_and_keeps_the_note(
     install: Install, env: dict[str, str], answers: tuple[str, ...]
 ) -> None:
@@ -609,7 +609,7 @@ def test_the_id_is_asked_for_when_the_gateway_has_the_same_name(
     assert right.exit_code == ExitCode.OK, right.stderr
 
 
-def test_an_answer_to_install_cannot_be_imported_and_ask_does_not_offer_it(
+def test_an_answer_to_install_can_be_imported_but_ask_does_not_offer_it(
     env: dict[str, str], runner: CliRunner, tmp_path: Path
 ) -> None:
     pasted = tmp_path / "answer.txt"
@@ -619,8 +619,36 @@ def test_an_answer_to_install_cannot_be_imported_and_ask_does_not_offer_it(
     argv = ["dm", "ask", "deadbe01", "install", "--gateway", "deadbe0a", "--dry-run"]
     asked = invoke(runner, argv, env)
 
-    assert (imported.exit_code, asked.exit_code) == (ExitCode.CONFIG, ExitCode.CONFIG)
-    assert not (_cache(env) / "dm").exists()
+    assert (imported.exit_code, asked.exit_code) == (ExitCode.OK, ExitCode.CONFIG)
+    assert "read as install/1" in imported.stderr
+    assert read_installs(_cache(env)) == ()
+
+
+@pytest.mark.usefixtures("terminal")
+@pytest.mark.parametrize(
+    ("text", "result", "said", "ask"),
+    [
+        ("ALREADY installed (running this image)", "already_installed", "nothing to do", "ver"),
+        ("NOT READY (image incomplete or unverified, see !ota)", "not_ready", "incomplete", "ota"),
+        ("BUSY (transfer or seed running, see !ota)", "busy", "is busy", "ota"),
+    ],
+)
+def test_a_node_that_declines_is_told_as_such_and_leaves_no_note(
+    install: Install, env: dict[str, str], text: str, result: str, said: str, ask: str
+) -> None:
+    _told(env)
+    before = InstallNote("!deadbe01", time.time() - 3000)
+    write_installs(_cache(env), (before,))
+
+    ran = install(_daemon(_reply(text)), "--json")
+
+    assert ran.exit_code == ExitCode.OK, ran.stderr
+    assert _document(ran)["result"] == result
+    assert said in _flat(ran)
+    assert "installs nothing" in _flat(ran)
+    assert "is not known" not in _flat(ran)
+    assert f"`mesh dm ask deadbe01 {ask} " in _flat(ran)
+    assert read_installs(_cache(env)) == (before,)
 
 
 @pytest.mark.usefixtures("terminal")

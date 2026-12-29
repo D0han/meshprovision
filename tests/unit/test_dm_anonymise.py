@@ -162,7 +162,7 @@ def test_every_captured_reply_reads_the_same_once_anonymised() -> None:
     """The point of a fixture: ids and names differ, everything else does not."""
     for path in (Path(__file__).parent / "dm_replies").glob("*.json"):
         item = json.loads(path.read_text(encoding="utf-8"))
-        command = DmCommand(item["command"])
+        command = None if item["command"] is None else DmCommand(item["command"])
         before = parse_reply(command, item["parts"])
 
         after = parse_reply(command, _run(*item["parts"]))
@@ -182,13 +182,27 @@ def _without_names(fields: dict[str, object]) -> dict[str, object]:
     ("line", "expected"),
     [
         (
-            "seed !4e5f6071 sending 274/277 fast 9% x1",
-            "seed !deadbe02 sending 274/277 fast 9% x1",
+            "seed !4e5f6071 sending 274/277",
+            "seed !deadbe02 sending 274/277",
         ),
         (" seed !4e5f6071 verified 277/277", "seed !deadbe02 verified 277/277"),
         # Not a line mesh knows, so any word of it may be a name.
         ("seed !4e5f6071 ZOE 277/277", "N01 !deadbe02 N02 277/277"),
-        ("seed !4e5f6071 sending 274/277 ZOE 9% x1", "N01 !deadbe02 N02 274/277 N03 9% N04"),
+        # A suffix mesh ignores is no word of a known line: it does not leave this computer.
+        ("seed !4e5f6071 sending 274/277 ZOE 9%", "seed !deadbe02 sending 274/277 N01 9%"),
+        ("ALREADY seeding !4e5f6071", "ALREADY seeding !deadbe02"),
+        ("NOT DIRECT !4e5f6071 (see !directs)", "NOT DIRECT !deadbe02 (see !directs)"),
+        ("BAD ID !4e5f6071", "BAD ID !deadbe02"),
+        ("BAD ID ZOE !4e5f6071", "N01 N02 N03 !deadbe02"),
+        ("OTA seed !4e5f6071 no-image 0/277", "OTA seed !deadbe02 no-image 0/277"),
+        (
+            "OK seeding !4e5f6071 at 2% airtime; result follows. !ota shows progress",
+            "OK seeding !deadbe02 at 2% airtime; result follows. !ota shows progress",
+        ),
+        (
+            "OK seeding !4e5f6071 ZOE at 2% airtime; result follows. !ota shows progress",
+            "OK seeding !deadbe02 N01 at 2% airtime; result follows. !ota shows progress",
+        ),
     ],
 )
 def test_a_known_transfer_line_keeps_its_words(line: str, expected: str) -> None:

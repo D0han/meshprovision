@@ -9,6 +9,7 @@ import click
 import pytest
 
 from meshprovision import hints, hints_dm
+from meshprovision.dm.seed_lines import ENDED_STATES, ActAnswer, SeedState
 from meshprovision.hints import Hint, Slot, StaleNode, mesh_line
 from meshprovision.hints_dm import FirmwareRow, OtaState, Route
 from tests.hint_lines import require_runnable
@@ -51,6 +52,16 @@ def _ver(**more: Any) -> tuple[Hint, ...]:
         "image_waits": False,
     }
     return hints_dm.after_ver("deadbe01", _ROUTE, **{**given, **more})
+
+
+def _seeded(answer: ActAnswer) -> tuple[Hint, ...]:
+    return hints_dm.after_seed(
+        "deadbe01", "deadbe02", _ROUTE, answer=answer, target_is_gateway=False
+    )
+
+
+def _ended(state: SeedState, **more: bool) -> tuple[Hint, ...]:
+    return hints_dm.after_seed_result("deadbe01", "deadbe02", _ROUTE, state, **more)
 
 
 _SEED = "mesh dm seed deadbe03 deadbe01 --gateway <GATEWAY> --dry-run"
@@ -201,7 +212,7 @@ _CASES: dict[str, tuple[Callable[[], tuple[Hint, ...]], list[str]]] = {
     "directs": (lambda: hints_dm.after_directs("deadbe01"), ["mesh dm show deadbe01"]),
     "seed": (
         lambda: hints_dm.after_seed(
-            "deadbe01", "deadbe02", _ROUTE, confirmed=True, target_is_gateway=False
+            "deadbe01", "deadbe02", _ROUTE, answer=ActAnswer.OK, target_is_gateway=False
         ),
         [
             _STATUS,
@@ -211,15 +222,102 @@ _CASES: dict[str, tuple[Callable[[], tuple[Hint, ...]], list[str]]] = {
     ),
     "seed to the gateway": (
         lambda: hints_dm.after_seed(
-            "deadbe01", "deadbe0a", _ROUTE, confirmed=True, target_is_gateway=True
+            "deadbe01", "deadbe0a", _ROUTE, answer=ActAnswer.OK, target_is_gateway=True
         ),
         [_STATUS, f"mesh dm seed-stop deadbe01 {_VIA}"],
     ),
     "seed, no OK": (
         lambda: hints_dm.after_seed(
-            "deadbe01", "deadbe02", _ROUTE, confirmed=False, target_is_gateway=False
+            "deadbe01", "deadbe02", _ROUTE, answer=None, target_is_gateway=False
         ),
         [f"mesh dm ask deadbe01 ota {_VIA}", _STATUS],
+    ),
+    "seed, already running": (
+        lambda: _seeded(ActAnswer.ALREADY),
+        [f"mesh dm ask deadbe01 ota {_VIA}", _STATUS, f"mesh dm seed-stop deadbe01 {_VIA}"],
+    ),
+    "seed, busy": (
+        lambda: _seeded(ActAnswer.BUSY),
+        [f"mesh dm ask deadbe01 ota {_VIA}", _STATUS, f"mesh dm seed-stop deadbe01 {_VIA}"],
+    ),
+    "seed, no image": (
+        lambda: _seeded(ActAnswer.NO_IMAGE),
+        [f"mesh dm ask deadbe01 ota {_VIA}"],
+    ),
+    "seed, not direct": (
+        lambda: _seeded(ActAnswer.NOT_DIRECT),
+        [f"mesh dm ask deadbe01 directs {_VIA}"],
+    ),
+    "seed, bad id": (
+        lambda: _seeded(ActAnswer.BAD_ID),
+        [f"mesh dm ask deadbe01 directs {_VIA}"],
+    ),
+    "seed, unknown answer": (
+        lambda: _seeded(ActAnswer.UNKNOWN),
+        [f"mesh dm ask deadbe01 ota {_VIA}", _STATUS],
+    ),
+    "result, verified": (
+        lambda: _ended(SeedState.VERIFIED),
+        ["mesh dm ask deadbe02 ota --gateway deadbe0a --dry-run"],
+    ),
+    "result, verified on the gateway": (
+        lambda: _ended(SeedState.VERIFIED, target_is_gateway=True),
+        [f"mesh dm ask deadbe02 ota {_DRY}"],
+    ),
+    "result, verified and installed there": (
+        lambda: _ended(SeedState.VERIFIED, receiver_installed=True),
+        [],
+    ),
+    "result, sent but not confirmed": (
+        lambda: _ended(SeedState.SENT),
+        [
+            "mesh dm ask deadbe02 ota --gateway deadbe0a --dry-run",
+            "mesh dm ask deadbe01 ota --gateway deadbe0a --dry-run",
+        ],
+    ),
+    **{
+        f"result, {state}": (
+            lambda state=state: _ended(state),  # type: ignore[misc]
+            [
+                "mesh dm seed deadbe01 deadbe02 --gateway deadbe0a --dry-run",
+                "mesh dm ask deadbe01 ota --gateway deadbe0a --dry-run",
+            ],
+        )
+        for state in ENDED_STATES - {SeedState.VERIFIED}
+    },
+    "ota, receiving": (
+        lambda: hints_dm.after_ota("deadbe01", _ROUTE, OtaState(_ota("rx", 12))),
+        [f"mesh dm ask deadbe01 ota {_VIA}"],
+    ),
+    "ota, checking": (
+        lambda: hints_dm.after_ota("deadbe01", _ROUTE, OtaState(_ota("verify"))),
+        [f"mesh dm ask deadbe01 ota {_VIA}"],
+    ),
+    "ota, image failed": (
+        lambda: hints_dm.after_ota("deadbe01", _ROUTE, OtaState(_ota("failed"))),
+        ["mesh dm seed <NODE> deadbe01 --gateway deadbe0a --dry-run"],
+    ),
+    "ota, no image": (
+        lambda: hints_dm.after_ota("deadbe01", _ROUTE, OtaState({"ota_state": "none"})),
+        [],
+    ),
+    "ota, its transfer failed": (
+        lambda: hints_dm.after_ota(
+            "deadbe01", _ROUTE, OtaState(_ota("installed", **_seed("failed", 5))), _VERSION
+        ),
+        ["mesh dm seed deadbe01 deadbe02 --gateway deadbe0a --dry-run"],
+    ),
+    "install, already there": (
+        lambda: hints_dm.after_install("deadbe01", _ROUTE, answer=ActAnswer.ALREADY_INSTALLED),
+        [f"mesh dm ask deadbe01 ver {_VIA} --record"],
+    ),
+    "install, not ready": (
+        lambda: hints_dm.after_install("deadbe01", _ROUTE, answer=ActAnswer.NOT_READY),
+        [f"mesh dm ask deadbe01 ota {_VIA}"],
+    ),
+    "install, busy": (
+        lambda: hints_dm.after_install("deadbe01", _ROUTE, answer=ActAnswer.BUSY),
+        [f"mesh dm ask deadbe01 ota {_VIA}"],
     ),
     "seed-stop": (
         lambda: hints_dm.after_seed_stop("deadbe01", _ROUTE, confirmed=True),
@@ -239,7 +337,7 @@ _CASES: dict[str, tuple[Callable[[], tuple[Hint, ...]], list[str]]] = {
         [],
     ),
     "install": (
-        lambda: hints_dm.after_install("deadbe01", _ROUTE, confirmed=True),
+        lambda: hints_dm.after_install("deadbe01", _ROUTE, answer=ActAnswer.OK),
         [f"mesh dm ask deadbe01 ver {_VIA} --record"],
     ),
     "seed-status, running": (
@@ -419,8 +517,8 @@ def test_a_long_list_of_names_is_cut_short() -> None:
 
 
 def test_an_install_nobody_confirmed_is_not_told_as_one() -> None:
-    [sure] = hints_dm.after_install("deadbe01", _ROUTE, confirmed=True)
-    [unsure] = hints_dm.after_install("deadbe01", _ROUTE, confirmed=False)
+    [sure] = hints_dm.after_install("deadbe01", _ROUTE, answer=ActAnswer.OK)
+    [unsure] = hints_dm.after_install("deadbe01", _ROUTE, answer=None)
 
     assert "to install and reboot" in sure.text
     assert "not known" in unsure.text
@@ -445,3 +543,15 @@ def test_the_retry_of_record_says_that_it_stores_the_answer_again() -> None:
     [hint] = hints_dm.after_import("deadbe01", rerun_with_record="mesh x", state=None)
 
     assert "stores the answer once more" in hint.text
+
+
+def test_a_node_that_does_not_count_the_receiver_as_a_neighbour_is_told_as_such() -> None:
+    [hint] = _seeded(ActAnswer.NOT_DIRECT)
+
+    assert "deadbe02 must be a direct neighbour of deadbe01" in hint.text
+
+
+def test_nothing_is_said_to_be_left_to_do_after_an_image_that_already_runs() -> None:
+    [hint] = hints_dm.after_install("deadbe01", _ROUTE, answer=ActAnswer.ALREADY_INSTALLED)
+
+    assert "nothing to install" in hint.text

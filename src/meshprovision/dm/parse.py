@@ -10,7 +10,11 @@ A line is read only when the whole of it has the known form. Every other
 line is returned as it came, in :attr:`ParsedReply.unparsed`: text nobody
 has seen before is a normal result, never an error and never a guess.
 
-Pure: the standard library and :mod:`meshprovision.firmware` only.
+The words of ``ota/1`` and of the answers about transfers and installs (their lines are in
+:mod:`meshprovision.dm.seed_lines`) are complete by the source of the fork, so they include
+some that no node was seen to send.
+
+Pure: the standard library, that module and :mod:`meshprovision.firmware` only.
 """
 
 from __future__ import annotations
@@ -21,12 +25,20 @@ from dataclasses import dataclass, field
 from enum import StrEnum
 from typing import Final
 
+from meshprovision.dm.seed_lines import (
+    ActAnswer,
+    read_install_answer,
+    read_seed_answer,
+    read_seed_result,
+    read_stop_answer,
+    read_transfer,
+)
 from meshprovision.firmware import bootloader_version_text, build_env_text, fork_build_time
 
 __all__ = [
     "NEIGHBOR_RE",
     "RECOGNISERS",
-    "SEED_LINE_RE",
+    "SEED_RESULT_PARSER",
     "DmCommand",
     "ParsedReply",
     "Recogniser",
@@ -97,13 +109,14 @@ class Recogniser:
 
     Attributes:
         id: ``<command>/<number>``.
-        command: The command it reads the replies of.
+        command: The command it reads the replies of; ``None`` for a message a node sends
+            without having been asked, which can come after any command.
         seen_on: The firmware versions the format was captured from.
         read: Reads the lines; ``None`` when they are not this format.
     """
 
     id: str
-    command: DmCommand
+    command: DmCommand | None
     seen_on: tuple[str, ...]
     read: Callable[[tuple[str, ...]], _Read | None]
 
@@ -126,15 +139,15 @@ _UPTIME_RE: Final[re.Pattern[str]] = re.compile(
     r"up ([0-9]{1,5})d ([01][0-9]|2[0-3])h([0-5][0-9])m, reset (\S.*)"
 )
 _OTA_RE: Final[re.Pattern[str]] = re.compile(
-    rf"OTA (installed|ready) ({_FORK_VERSION}) ([0-9]{{1,6}})/([0-9]{{1,6}}) seed"
+    rf"OTA (none|rx|verify|ready|failed|installed) ({_FORK_VERSION}) "
+    r"([0-9]{1,6})/([0-9]{1,6})( seed)?"
 )
-SEED_LINE_RE: Final[re.Pattern[str]] = re.compile(
-    r"seed !([0-9a-f]{8}) (?:(sending) ([0-9]{1,6})/([0-9]{1,6}) (fast) ([0-9]{1,3})% "
-    r"x([0-9]{1,3})|(verified) ([0-9]{1,6})/([0-9]{1,6}))"
-)
-"""A transfer to another node, on the node that sends: the id is the receiver's."""
+_OTA_NONE: Final[str] = "OTA none"
+"""The whole line of a node that never held an image."""
 
-_NODE_READY: Final[str] = "node ready"
+_NODE_PHASE_RE: Final[re.Pattern[str]] = re.compile(
+    r"node (idle|receiving|verifying|ready|failed|installing)"
+)
 _RESUMES_RE: Final[re.Pattern[str]] = re.compile(
     r"resumes: seed ([0-9]{1,6}) \(nodeinfo ([0-9]{1,6})\), rx ([0-9]{1,6}); "
     r"keys restored ([0-9]{1,6})"
@@ -187,6 +200,8 @@ def _uptime(line: str) -> _Fields | None:
 
 
 def _ota_copy(line: str) -> _Fields | None:
+    if line == _OTA_NONE:
+        return {"ota_state": "none"}
     match = _OTA_RE.fullmatch(line)
     if match is None or fork_build_time(match[2]) is None:
         return None
@@ -198,35 +213,13 @@ def _ota_copy(line: str) -> _Fields | None:
         "ota_version": match[2],
         "ota_done": done,
         "ota_total": total,
+        "ota_seedable": match[5] is not None,
     }
 
 
-def _transfer(line: str) -> _Fields | None:
-    match = SEED_LINE_RE.fullmatch(line)
-    if match is None:
-        return None
-    sending = match[2] is not None
-    done, total = (int(match[3]), int(match[4])) if sending else (int(match[9]), int(match[10]))
-    if not 0 < total >= done:
-        return None
-    fields: _Fields = {
-        "seed_target": match[1],
-        "seed_state": match[2] or match[8],
-        "seed_done": done,
-        "seed_total": total,
-    }
-    if sending:
-        # As written: what the percentage and the "x1" count is documented nowhere.
-        fields |= {
-            "seed_mode": match[5],
-            "seed_percent": int(match[6]),
-            "seed_times": int(match[7]),
-        }
-    return fields
-
-
-def _node_ready(line: str) -> _Fields | None:
-    return {"node_ready": True} if line == _NODE_READY else None
+def _node_phase(line: str) -> _Fields | None:
+    match = _NODE_PHASE_RE.fullmatch(line)
+    return None if match is None else {"node_phase": match[1]}
 
 
 def _resumes(line: str) -> _Fields | None:
@@ -268,9 +261,22 @@ def _read_ver(lines: tuple[str, ...]) -> _Read | None:
 
 
 def _read_ota(lines: tuple[str, ...]) -> _Read | None:
-    read = _read_kinds(lines, (_ota_copy, _transfer, _node_ready, _resumes, _seed_duty))
+    read = _read_kinds(lines, (_ota_copy, read_transfer, _node_phase, _resumes, _seed_duty))
     # "node ready" alone is as likely a person's text.
-    return read if read is not None and read[0].keys() - {"node_ready"} else None
+    return read if read is not None and read[0].keys() - {"node_phase"} else None
+
+
+def _one_line(reader: _LineReader) -> Callable[[tuple[str, ...]], _Read | None]:
+    """Read replies of a single line of a known form; the same line again says nothing new."""
+
+    def read(lines: tuple[str, ...]) -> _Read | None:
+        found = [(line, fields) for line in dict.fromkeys(lines) if (fields := reader(line))]
+        if len(found) != 1:
+            return None
+        [(known, fields)] = found
+        return fields, tuple(line for line in lines if line != known)
+
+    return read
 
 
 def _read_help(lines: tuple[str, ...]) -> _Read | None:
@@ -339,6 +345,12 @@ def _read_directs(lines: tuple[str, ...]) -> _Read | None:
 _CAPTURED_ON: Final[tuple[str, ...]] = ("2.8.4.2612262108",)
 _CAPTURED_LATER_TOO: Final[tuple[str, ...]] = (*_CAPTURED_ON, "2.8.4.2612281054")
 
+_FROM_SOURCE: Final[tuple[str, ...]] = ("dc1a0f4",)
+"""Read in the fork's source at this commit; some of the answers were captured too."""
+
+SEED_RESULT_PARSER: Final[str] = "seed-result/1"
+"""The id of the recogniser of what a node writes by itself when a transfer has ended."""
+
 _VER_1: Final = Recogniser("ver/1", DmCommand.VER, _CAPTURED_LATER_TOO, _read_ver)
 _DIRECTS_1: Final = Recogniser("directs/1", DmCommand.DIRECTS, _CAPTURED_LATER_TOO, _read_directs)
 
@@ -347,8 +359,12 @@ RECOGNISERS: Final[tuple[Recogniser, ...]] = (
     Recogniser("ota/1", DmCommand.OTA, _CAPTURED_LATER_TOO, _read_ota),
     _DIRECTS_1,
     Recogniser("help/1", DmCommand.HELP, _CAPTURED_ON, _read_help),
+    Recogniser("seed/1", DmCommand.SEED, _FROM_SOURCE, _one_line(read_seed_answer)),
+    Recogniser("seed-stop/1", DmCommand.SEED_STOP, _FROM_SOURCE, _one_line(read_stop_answer)),
+    Recogniser("install/1", DmCommand.INSTALL, _FROM_SOURCE, _one_line(read_install_answer)),
+    Recogniser(SEED_RESULT_PARSER, None, _FROM_SOURCE, _one_line(read_seed_result)),
 )
-"""Every known format. The first one of a command that fits is used."""
+"""Every known format. The first one of a command that fits is used, then one of no command."""
 
 _FACTS: Final[tuple[str, ...]] = ("firmware_version", "build_env", "bootloader_version")
 
@@ -370,12 +386,16 @@ def parse_reply(command: DmCommand | None, parts: Sequence[str]) -> ParsedReply:
     stripped = (line.strip(" \t") for part in parts for line in _LINE_BREAK_RE.split(part))
     lines = tuple(line for line in stripped if line)
     for recogniser in RECOGNISERS:
-        if command is not None and recogniser.command is not command:
+        if command is not None and recogniser.command not in (command, None):
             continue
         read = recogniser.read(lines)
         if read is not None:
             fields, unparsed = read
-            if command is None and unparsed:
+            # Commands mesh does not know answer "BAD ID" too.
+            is_vague = fields.get("answer") == ActAnswer.BAD_ID
+            if (command is None and is_vague) or (
+                unparsed and None in (command, recogniser.command)
+            ):
                 continue
             return ParsedReply(parser=recogniser.id, fields=fields, unparsed=unparsed)
     return ParsedReply(unparsed=lines)

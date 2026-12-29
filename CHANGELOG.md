@@ -9,6 +9,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- `mesh dm seed`, `seed-stop` and `install` know what the node answers, by the fork's source:
+  `result` in `--json` is `ok`, `already`, `no_image`, `busy`, `not_direct`, `bad_id`,
+  `none_running`, `already_installed`, `not_ready` or `unknown` (see `docs/commands.md`). Only
+  the exact `OK ...` text counts as started, stopped or installing. When the node declines,
+  mesh says why, notes nothing and names what to ask next. The message a node sends by itself
+  when a transfer has ended is recognised, by `mesh dm listen` too, and ends the transfer's
+  note, as does a failed state in an answer to `!ota`. `mesh dm import` takes the answers to
+  `seed`, `seed-stop` and `install`, and `seed-status --json` has the `state` a transfer ended in.
 - A [cookbook](docs/cookbook.md): the usual jobs step by step, from first setup to a
   firmware update over LoRa, with real output. The README starts with "Which command do
   I use?". A test checks that every command shown there exists.
@@ -47,12 +55,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   transfer while one is noted as running. It installs nothing. `mesh dm
   seed-stop NODE` ends a transfer (`!seed stop`), and the offline `mesh dm
   seed-status` shows the ones started. The command is sent, charged and answered
-  as with `mesh dm ask`; both have `--dry-run` too. An
-  answer that begins with `OK` counts as confirmed, which is provisional: none was
-  captured yet. `NO seed running`, a real node's answer to `seed-stop` while it sent
-  nothing, clears the note too (`result` `none_running`). Neither the hour's airtime budget nor
-  a busy node holds `seed-stop` back, but it is charged. `seed` was not yet
-  tried on a real node. An older mesh does not show these stored replies, and
+  as with `mesh dm ask`; both have `--dry-run` too. Neither the hour's airtime budget nor
+  a busy node holds `seed-stop` back, but it is charged. An older mesh does not show these stored replies, and
   counts them as unusable.
 - `mesh dm ask NODE ver|help|ota|directs --gateway NODE --transmit`: send the command over
   the gateway's radio and wait for the reply (see `docs/commands.md`, Sending a
@@ -96,8 +100,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `mesh dm import`, `show` and `fixture`: keep the replies a node on the
   nightly fork gives to the admin commands `!ver`, `!ota`, `!directs` and
   `!help`, pasted from the phone app (see `docs/commands.md`, `mesh dm`). mesh
-  reads the four formats captured so far, for `!ota` also the lines about a
-  transfer to or from another node and for `!directs` both forms seen, and
+  reads their formats, for `!ota` also every state of an image and the lines about a
+  transfer to or from another node (a plain `sending 5/277` was not read before), and for `!directs` both forms seen, and
   always keeps the raw text; a line or a reply it does not know is shown as such, not guessed at and no error.
   `import --record` writes the firmware version, build and bootloader version
   of a recognised `ver` reply to the node's row, after asking. `fixture`

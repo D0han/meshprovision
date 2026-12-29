@@ -1,0 +1,8 @@
+{
+  "version": 1,
+  "command": "seed-stop",
+  "parser": "seed-stop/1",
+  "parts": [
+    "OK seed stopped"
+  ]
+}

@@ -499,7 +499,15 @@ warning: !deadbe01 (HILL) is to send the firmware image it holds to !deadbe02 (M
 Type MILL to start it, anything else to stop: MILL
 ```
 
-What a real node answers here is not known yet; mesh shows the text as it came.
+The sender answers at once, and works on alone from then on:
+
+```text
+    OK seeding !deadbe02 at 2% airtime; result follows. !ota shows progress
+```
+
+`ALREADY seeding !deadbe02` means that this transfer runs already: nothing is wrong. After
+`NOT DIRECT`, `NO IMAGE` or `BUSY` nothing was started, and mesh says what to ask next. For
+`NOT DIRECT`: the receiver must be in the sender's `directs` list.
 
 ### 3. Watch it
 
@@ -516,7 +524,7 @@ mesh dm ask deadbe01 ota --gateway deadbe0a --host 192.0.2.10 --transmit
 ```
 
 ```text
-    seed !deadbe02 sending 100/277 fast 9% x1
+    seed !deadbe02 sending 100/277
 ```
 
 It is done when that line says `verified`:
@@ -525,14 +533,30 @@ It is done when that line says `verified`:
     seed !deadbe02 verified 277/277
 ...
 Next:
-  - !deadbe02 has the whole image. Before it can be installed there, it has to say so itself. See whether you may ask it:
+  - !deadbe02 has the whole image. Before it can be installed there, it has to say so itself. See whether you may ask it, and install it after that:
       mesh dm ask deadbe02 ota --gateway deadbe0a --dry-run
+```
+
+The "result" that follows is a private message the sender writes to the gateway at the end. mesh
+gets it only while it listens:
+
+```bash
+mesh dm listen --gateway deadbe0a --host 192.0.2.10 --for 1h
+```
+
+```text
+!deadbe01: seed-result/1, 1 message(s), 14:02:11 UTC, stored as deadbe01-20261229T140211Z
+  Its transfer to !deadbe02 ended: verified, 277 of 277 parts confirmed.
 ```
 
 To end it early:
 
 ```bash
 mesh dm seed-stop deadbe01 --gateway deadbe0a --host 192.0.2.10 --transmit
+```
+
+```text
+    OK seed stopped
 ```
 
 ### 4. Install and check
@@ -559,12 +583,14 @@ warning: !deadbe02 (MILL) is to install the firmware image it holds, and reboot.
 ...
 Type MILL to install it, anything else to stop: MILL
 ...
-    OK installing
+    OK installing, rebooting in a few seconds
 ...
 !deadbe02 answered that it installs the image and reboots. mesh does not see whether that works.
 ```
 
-`OK installing` only means that it began. After another minute, ask what runs now:
+`OK installing` only means that it began. (`ALREADY installed` means that nothing is left to
+do, `NOT READY` that the image is not complete: ask for `ota` again.) After another minute,
+ask what runs now:
 
 ```bash
 mesh dm ask deadbe02 ver --gateway deadbe0a --host 192.0.2.10 --transmit --record

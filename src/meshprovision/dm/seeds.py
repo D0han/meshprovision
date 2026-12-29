@@ -12,17 +12,17 @@
                 "version": "2.8.4.2612262108",
                 "confirmed": true,
                 "finished_at": null,
+                "state": "",
             }
         ],
     }
 
 ``mesh dm seed`` writes the note before it sends, under the lock of the airtime journal, and
-``mesh dm seed-stop`` removes it once the node answers ``OK`` or
-``NO seed running``. A transfer also counts as over
-when a later stored answer to ``!ota`` says that the target's copy is verified
-(:func:`finishes`). That is written to the note too, as the store keeps only the newest
-replies. mesh sees nothing of a transfer itself: a note says what was asked,
-not what the node does.
+``mesh dm seed-stop`` removes it once the node answers ``OK seed stopped`` or
+``NO seed running``. A transfer also counts as over when a later stored answer to ``!ota``
+names a state in which it ended, or the node wrote its result by itself (:func:`end_state`).
+That is written to the note too, as the store keeps only the newest replies. mesh sees
+nothing of a transfer itself: a note says what was asked, not what the node does.
 
 A file that is there but cannot be read is not an empty one: :func:`read_seeds` returns
 ``None``, and the plan refuses.
@@ -38,7 +38,8 @@ from pathlib import Path
 from typing import Final
 
 from meshprovision.datasources.json_store import read_json, write_json
-from meshprovision.dm.parse import DmCommand, parse_reply
+from meshprovision.dm.parse import SEED_RESULT_PARSER, DmCommand, parse_reply
+from meshprovision.dm.seed_lines import ENDED_STATES, SeedState, seed_results
 from meshprovision.dm.store import REPLIES_DIRNAME, ReplyStore, StoredReply
 from meshprovision.errors import NodeIdError
 from meshprovision.nodeid import NodeId
@@ -47,8 +48,8 @@ from meshprovision.remote.plan_types import SeedNote
 __all__ = [
     "SEEDS_FILENAME",
     "active_seeds",
+    "end_state",
     "finished_by",
-    "finishes",
     "last_ota_reply",
     "read_seeds",
     "with_finishes",
@@ -63,7 +64,9 @@ SEEDS_VERSION: Final[int] = 1
 
 _WHAT: Final[str] = "transfer notes"
 _MAX_BYTES: Final[int] = 256 * 1024
-_VERIFIED: Final[str] = "verified"
+_RESULT_ENDS: Final[frozenset[SeedState]] = ENDED_STATES | {SeedState.SENT}
+"""A node writes a result only when it is done, also when the receiver did not confirm."""
+
 _OTA_PARSER_PREFIX: Final[str] = f"{DmCommand.OTA}/"
 
 
@@ -115,6 +118,7 @@ def write_seeds(cache_dir: Path, notes: Sequence[SeedNote]) -> bool:
                 "version": note.version,
                 "confirmed": note.confirmed,
                 "finished_at": note.finished_at,
+                "state": note.state,
             }
             for note in notes
         ],
@@ -155,41 +159,49 @@ def _with_finish(note: SeedNote, store: ReplyStore) -> SeedNote:
     if note.finished_at is not None:
         return note
     for reply in store.of_node(NodeId.from_hex(note.node.removeprefix("!"))).replies:
-        if finishes(note, reply):
-            return finished_by(note, reply)
+        if (state := end_state(note, reply)) is not None:
+            return finished_by(note, reply, state)
     return note
 
 
-def finished_by(note: SeedNote, reply: StoredReply) -> SeedNote:
+def finished_by(note: SeedNote, reply: StoredReply, state: SeedState) -> SeedNote:
     """Return the note of a transfer that is over, by the reply that says so.
 
     Args:
         note: The note.
-        reply: The reply, one that :func:`finishes` the transfer.
+        reply: The reply.
+        state: The :func:`end_state` it names.
     """
-    return dataclasses.replace(note, finished_at=reply.stored_at.timestamp())
+    return dataclasses.replace(note, finished_at=reply.stored_at.timestamp(), state=state.value)
 
 
-def finishes(note: SeedNote, reply: StoredReply) -> bool:
-    """Tell whether a stored reply says that a transfer is over.
+def end_state(note: SeedNote, reply: StoredReply) -> SeedState | None:
+    """Tell in which state a transfer ended, if a stored reply says that it did.
 
     Args:
         note: The transfer.
         reply: A stored reply of any node.
 
     Returns:
-        ``True`` for an answer of the sending node to ``!ota``, stored after it was asked,
-        that calls the target's copy verified and names the version noted. One that names
-        another version may show the line of an earlier transfer.
+        The state in a reply of the sending node, stored after it was asked: in the result it
+        wrote by itself for that target, or in an answer to ``!ota`` that also names the
+        version noted. One that names another version may show the line of an earlier transfer.
+        ``None`` for any other reply, and while the transfer goes on.
     """
+    if reply.node.display != note.node or reply.stored_at.timestamp() <= note.asked_at:
+        return None
+    for result in reversed(seed_results(reply.parts)):
+        if result.target == note.target and result.state in _RESULT_ENDS:
+            return result.state
     fields = parse_reply(reply.command, reply.parts).fields
-    return (
-        reply.node.display == note.node
-        and reply.stored_at.timestamp() > note.asked_at
-        and fields.get("seed_state") == _VERIFIED
-        and fields.get("seed_target") == note.target.removeprefix("!")
-        and fields.get("ota_version") == note.version
-    )
+    state = fields.get("seed_state")
+    if (
+        state not in ENDED_STATES
+        or fields.get("seed_target") != note.target.removeprefix("!")
+        or fields.get("ota_version") != note.version
+    ):
+        return None
+    return SeedState(str(state))
 
 
 def last_ota_reply(store: ReplyStore, node: NodeId) -> StoredReply | None:
@@ -203,9 +215,11 @@ def last_ota_reply(store: ReplyStore, node: NodeId) -> StoredReply | None:
         Also one mesh received without having asked, when it can tell that it is one.
     """
     for reply in reversed(store.of_node(node).replies):
+        parser = parse_reply(reply.command, reply.parts).parser
+        if parser == SEED_RESULT_PARSER:
+            continue  # about a transfer that ended, not about the image it holds
         if reply.command is DmCommand.OTA:
             return reply
-        parser = parse_reply(reply.command, reply.parts).parser
         if parser is not None and parser.startswith(_OTA_PARSER_PREFIX):
             return reply
     return None
@@ -224,10 +238,12 @@ def _note(entry: object) -> SeedNote | None:
         return None
     if "finished_at" not in entry:
         return None
-    finished_at = _time(entry["finished_at"])
+    finished_at, state = _time(entry["finished_at"]), entry.get("state", "")
+    if not isinstance(state, str):
+        return None
     if finished_at is None and entry["finished_at"] is not None:
         return None
-    return SeedNote(node, target, asked_at, version, confirmed, finished_at)
+    return SeedNote(node, target, asked_at, version, confirmed, finished_at, state)
 
 
 def _label(value: object) -> str | None:

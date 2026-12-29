@@ -142,8 +142,8 @@ COMMAND_REPLIES: Final[Mapping[DmCommand, CommandReply]] = MappingProxyType(
 as many as it needs: two were captured, of 151 B and 59 B for eight neighbours. How many come
 is known only afterwards and a charge is never lowered, so the most assumed are charged, each
 as the larger one; of any beyond those, some are charged afterwards
-(:func:`extra_pages`). No answer to ``seed`` was captured, and to ``seed-stop`` only that of a
-node that sent nothing, so each is charged as the largest packet there is.
+(:func:`extra_pages`). The answers to ``seed`` and ``seed-stop`` are at most about 80 B, but the
+result of a transfer may come right after one, so each is charged as the largest packet there is.
 [measured: the texts of real answers over the air from *-tiny-router*
 builds, versions 2.8.4.2612262108 and 2.8.4.2612281054; the largest seen of each. policy: three
 pages at most, an assumption: the full page captured held six neighbours, so a node with more
@@ -487,16 +487,7 @@ def _answer_notes(inputs: DmInputs, support: LoraOta | None) -> list[Finding]:
     findings = []
     if not firmware_traits(inputs.destination.firmware).admin_key_fallback:
         findings.append(_key_fallback_note(node))
-    if inputs.command in (DmCommand.SEED, DmCommand.SEED_STOP):
-        whose = " of a node that is sending" if inputs.command is DmCommand.SEED_STOP else ""
-        findings.append(
-            Finding(
-                DmNoteCode.ANSWER_NOT_SEEN,
-                f"the answer{whose} to {inputs.command.text} was never captured, so mesh does not "
-                "know its form: it is shown and stored as it comes.",
-            )
-        )
-    elif support is not LoraOta.NODE:
+    if support is not LoraOta.NODE:
         build = f"{node}'s is {inputs.build_env}" if inputs.build_env else "no build is recorded"
         findings.append(
             Finding(

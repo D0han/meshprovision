@@ -19,6 +19,7 @@ _COPY_FIELDS: Final[dict[str, object]] = {
     "ota_version": "2.8.4.2612281054",
     "ota_done": 277,
     "ota_total": 277,
+    "ota_seedable": True,
 }
 
 
@@ -34,9 +35,6 @@ def test_a_node_sending_its_image() -> None:
         "seed_state": "sending",
         "seed_done": 274,
         "seed_total": 277,
-        "seed_mode": "fast",
-        "seed_percent": 9,
-        "seed_times": 1,
         "seed_duty_percent": 2.0,
     }
 
@@ -56,7 +54,7 @@ def test_a_node_ready_to_install() -> None:
     assert parse_reply(DmCommand.OTA, _parts("ota-1-ready")).fields == {
         **_COPY_FIELDS,
         "ota_state": "ready",
-        "node_ready": True,
+        "node_phase": "ready",
         "resumes_seed": 0,
         "resumes_nodeinfo": 0,
         "resumes_rx": 1,
@@ -68,15 +66,17 @@ def test_a_node_ready_to_install() -> None:
 @pytest.mark.parametrize(
     "line",
     [
-        "seed !deadbe02 sending 278/277 fast 9% x1",
-        "seed !deadbe02 sending 0/0 fast 9% x1",
-        "seed !deadbe02 sending 274/277",
-        "seed !deadbe02 sending 274/277 slow 9% x1",
-        "seed !deadbe02 sending 274/277 fast 9% x1 more",
-        f"seed !deadbe02 sending 274/277 fast {'9' * 5000}% x1",
+        "seed !deadbe02 sending 278/277",
+        "seed !deadbe02 sending 0/0",
+        f"seed !deadbe02 sending 274/277 {'x' * 5000}",
+        f"seed !deadbe02 sending {'9' * 5000}/277",
         "seed !deadbe02 verified 278/277",
-        "seed !deadbe02 verified 277/277 fast 9% x1",
-        "seed !deadbe02 failed 3/277",
+        "seed !deadbe02 verified 277/277 suffix",
+        "seed !deadbe02 paused 3/277",
+        "OTA seed !deadbe02 verified 277/277",
+        "OTA none at all",
+        "OTA paused 2.8.4.2612281054 3/277",
+        "OTA rx 2.8.4.2612281054 3/277 other",
         "seed deadbe02 verified 277/277",
         "seed !deadbe2 verified 277/277",
         "node waiting",
@@ -94,13 +94,75 @@ def test_a_line_of_another_form_stays_raw_beside_the_ones_read(line: str) -> Non
     assert parsed.unparsed == (line,)
 
 
-@pytest.mark.parametrize("command", [None, *DmCommand])
-def test_the_answer_to_install_is_no_known_reply(command: DmCommand | None) -> None:
-    text = "OK installing, rebooting in a few seconds"
+@pytest.mark.parametrize("state", ["none", "rx", "verify", "ready", "failed", "installed"])
+def test_every_state_of_the_held_image(state: str) -> None:
+    fields = parse_reply(DmCommand.OTA, [f"OTA {state} 2.8.4.2612281054 3/277"]).fields
 
-    parsed = parse_reply(command, [text])
+    assert fields == {
+        "ota_state": state,
+        "ota_version": "2.8.4.2612281054",
+        "ota_done": 3,
+        "ota_total": 277,
+        "ota_seedable": False,
+    }
 
-    assert (parsed.parser, parsed.fields, parsed.unparsed) == (None, {}, (text,))
+
+def test_a_node_without_an_image() -> None:
+    parsed = parse_reply(DmCommand.OTA, _parts("ota-1-none"))
+
+    assert parsed.fields == {"ota_state": "none", "seed_duty_percent": 2.0}
+
+
+@pytest.mark.parametrize(
+    "phase", ["idle", "receiving", "verifying", "ready", "failed", "installing"]
+)
+def test_every_phase_of_the_node(phase: str) -> None:
+    parsed = parse_reply(DmCommand.OTA, [f"{_COPY}\nnode {phase}"])
+
+    assert parsed.fields == {**_COPY_FIELDS, "node_phase": phase}
+
+
+@pytest.mark.parametrize(
+    "state",
+    [
+        "idle",
+        "starting",
+        "sending",
+        "sent",
+        "verified",
+        "failed",
+        "aborted",
+        "timeout",
+        "refused",
+        "no-image",
+        "stopped",
+        "busy",
+    ],
+)
+def test_every_state_of_a_plain_transfer(state: str) -> None:
+    parsed = parse_reply(DmCommand.OTA, [f"{_COPY}\nseed !deadbe02 {state} 5/277"])
+
+    assert parsed.unparsed == ()
+    assert parsed.fields == {
+        **_COPY_FIELDS,
+        "seed_target": "deadbe02",
+        "seed_state": state,
+        "seed_done": 5,
+        "seed_total": 277,
+    }
+
+
+@pytest.mark.parametrize("state", ["starting", "no-image", "busy"])
+def test_a_transfer_that_sent_nothing_may_have_no_parts(state: str) -> None:
+    fields = parse_reply(DmCommand.OTA, [f"seed !deadbe02 {state} 0/0"]).fields
+
+    assert (fields["seed_state"], fields["seed_total"]) == (state, 0)
+
+
+def test_a_suffix_of_a_running_transfer_is_ignored_and_names_no_field() -> None:
+    plain = parse_reply(DmCommand.OTA, [f"{_COPY}\nseed !deadbe02 sending 5/277"])
+
+    assert parse_reply(DmCommand.OTA, [f"{_COPY}\nseed !deadbe02 sending 5/277 zz 1%"]) == plain
 
 
 def test_two_transfers_in_one_reply_are_not_chosen_between() -> None:

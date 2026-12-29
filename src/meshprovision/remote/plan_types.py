@@ -260,9 +260,11 @@ class SeedNote:
         target: The label of the node that receives.
         asked_at: When it was asked, in Unix seconds.
         version: The firmware version recorded for the sending node then.
-        confirmed: Whether it answered ``OK``.
+        confirmed: Whether it answered that it sends the image to that node.
         finished_at: When mesh stored the answer that says the transfer is over, in Unix
             seconds, or ``None``.
+        state: The state it ended in, as the sending node names it; ``""`` while it is not
+            over, and in notes of an older mesh, which knew only ``verified``.
     """
 
     node: str
@@ -271,6 +273,12 @@ class SeedNote:
     version: str
     confirmed: bool = False
     finished_at: float | None = None
+    state: str = ""
+
+    @property
+    def received(self) -> bool:
+        """Whether it is over and the receiving node verified the whole image."""
+        return self.finished_at is not None and self.state in ("", "verified")
 
 
 @dataclass(frozen=True, slots=True)

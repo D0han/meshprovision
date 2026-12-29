@@ -26,6 +26,7 @@ from tests.e2e.test_e2e_dm_seed import (
     _OK as _SEED_OK,
 )
 from tests.e2e.test_e2e_dm_seed import (  # noqa: F401  (fixtures)
+    _STOPPED,
     nodes,
     run,
     seed_nodes,
@@ -53,8 +54,7 @@ __all__ = ["_short_waits"]
 
 _READY = "OTA ready 2.8.4.2612281054 277/277 seed\nnode ready\n!seed duty 2.0%"
 _SENDING = (
-    "OTA installed 2.8.4.2612262108 277/277 seed\n"
-    "seed !deadbe02 sending 100/277 fast 9% x1\n!seed duty 2.0%"
+    "OTA installed 2.8.4.2612262108 277/277 seed\nseed !deadbe02 sending 100/277\n!seed duty 2.0%"
 )
 _VERIFIED = (
     "OTA installed 2.8.4.2612262108 277/277 seed\nseed !deadbe02 verified 277/277\n!seed duty 2.0%"
@@ -307,7 +307,9 @@ def test_a_receiving_gateway_is_not_asked_through_itself(
     run: Callable[..., Result],  # noqa: F811
 ) -> None:
     result = run(
-        _daemon(_reply(_SEED_OK)), command=("seed", "deadbe01", "deadbe0a"), typed="GW0A\n"
+        _daemon(_reply(_SEED_OK.replace("deadbe02", "deadbe0a"))),
+        command=("seed", "deadbe01", "deadbe0a"),
+        typed="GW0A\n",
     )
 
     assert result.exit_code == ExitCode.OK, result.stderr
@@ -395,7 +397,7 @@ def test_an_unclear_end_always_leads_to_asking_the_node(
     assert next_commands(result.stderr) == [_ASK_OTA, "mesh dm seed-status"]
 
 
-@pytest.mark.parametrize("text", ["NO seed running", _SEED_OK])
+@pytest.mark.parametrize("text", ["NO seed running", _STOPPED])
 def test_a_confirmed_stop_is_a_clear_end(
     run: Callable[..., Result],  # noqa: F811
     text: str,

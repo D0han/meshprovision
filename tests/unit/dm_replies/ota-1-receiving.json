@@ -1,0 +1,8 @@
+{
+  "version": 1,
+  "command": "ota",
+  "parser": "ota/1",
+  "parts": [
+    "OTA rx 2.8.4.2612281054 12/277\nnode receiving\n!seed duty 2.0%"
+  ]
+}

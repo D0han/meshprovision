@@ -1,0 +1,8 @@
+{
+  "version": 1,
+  "command": "seed",
+  "parser": "seed/1",
+  "parts": [
+    "ALREADY seeding !deadbe02"
+  ]
+}

@@ -73,8 +73,11 @@ _IMPORTABLE: Final[tuple[DmCommand, ...]] = (
     DmCommand.HELP,
     DmCommand.OTA,
     DmCommand.DIRECTS,
+    DmCommand.SEED,
+    DmCommand.SEED_STOP,
+    DmCommand.INSTALL,
 )
-"""The commands whose answers can be pasted: those of the others tell mesh nothing."""
+"""The commands whose answers can be pasted."""
 
 _json_option = click.option(
     "--json", "json_output", is_flag=True, default=False, help="Emit JSON instead of human text."
@@ -187,7 +190,9 @@ def _field_text(value: object) -> str:
 )
 @click.argument("node_id", metavar="NODE", callback=node_id_callback)
 @click.argument(
-    "command", metavar="COMMAND", type=_CommandType(list(_IMPORTABLE), case_sensitive=False)
+    "command",
+    metavar="COMMAND",
+    type=_CommandType([item.value for item in _IMPORTABLE], case_sensitive=False),
 )
 @click.argument("file", type=click.Path(path_type=Path, allow_dash=True))
 @click.option(
@@ -218,7 +223,8 @@ def dm_import(
     """Store a reply you received in the phone app.
 
     NODE is the node that sent it, COMMAND what you had asked it (ver, help,
-    ota or directs) and FILE the text of its reply, - to read it from STDIN.
+    ota, directs, seed, seed-stop or install) and FILE the text of its reply,
+    - to read it from STDIN.
     If the reply came as several messages, put them all in FILE, in any
     order. Leave out what the app adds, such as names and times.
 

@@ -341,6 +341,8 @@ def test_how_many_packets_each_reply_is_charged_as() -> None:
 def test_no_captured_reply_is_longer_than_what_is_charged() -> None:
     for path in (Path(__file__).parent / "dm_replies").glob("*.json"):
         reply = json.loads(path.read_text(encoding="utf-8"))
+        if reply["command"] is None:
+            continue  # nobody asked for it, so no command is charged for it
         charged = COMMAND_REPLIES[DmCommand(reply["command"])].reply_bytes
 
         assert len(reply["parts"]) <= len(charged), path.name

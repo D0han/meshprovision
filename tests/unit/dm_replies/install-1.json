@@ -1,0 +1,8 @@
+{
+  "version": 1,
+  "command": "install",
+  "parser": "install/1",
+  "parts": [
+    "OK installing, rebooting in a few seconds"
+  ]
+}

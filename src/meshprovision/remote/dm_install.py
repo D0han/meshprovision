@@ -83,8 +83,8 @@ def _state_finding(node: str, ask: str, reply: OtaReply, *, asked: str) -> Findi
         why = f"mesh cannot read a state in the last answer of {node} to {asked}"
     elif reply.state != _READY:
         why = (
-            f"{node} says {reply.state} for {reply.version} in its last answer to {asked}, so no "
-            "image waits to be installed"
+            f"{node} says {reply.state}{f' for {reply.version}' if reply.version else ''} in its "
+            f"last answer to {asked}, so no image waits to be installed"
         )
     else:
         why = f"{node} holds only {reply.done} of the {reply.total} parts of {reply.version}"

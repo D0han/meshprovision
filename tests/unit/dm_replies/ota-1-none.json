@@ -1,0 +1,8 @@
+{
+  "version": 1,
+  "command": "ota",
+  "parser": "ota/1",
+  "parts": [
+    "OTA none\n!seed duty 2.0%"
+  ]
+}

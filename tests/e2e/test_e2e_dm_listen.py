@@ -11,6 +11,7 @@ import re
 import signal
 import socket
 import threading
+import time
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, NoReturn
 
@@ -21,7 +22,9 @@ from meshtastic.protobuf import mesh_pb2, portnums_pb2
 
 from meshprovision.cli import dm_listen
 from meshprovision.db.nodes import NodeRecord
+from meshprovision.dm.seeds import read_seeds, write_seeds
 from meshprovision.errors import ExitCode
+from meshprovision.remote.plan_types import SeedNote
 from tests.e2e.conftest import db_fingerprint, invoke
 from tests.e2e.fake_daemon import FakeDaemon, text_packet
 from tests.hint_lines import next_block, next_commands
@@ -456,3 +459,43 @@ def test_a_verbose_run_is_not_told_to_be_verbose(listen: Callable[..., Result]) 
     words = "dm listen --gateway deadbe0a --host 192.0.2.1 --for 1s"
     assert next_commands(result.stderr) == [f"mesh {words}"]
     assert "this time" not in next_block(result.stderr)
+
+
+@pytest.mark.parametrize(
+    ("state", "first"),
+    [
+        ("verified", "mesh dm ask deadbe02 ota --gateway deadbe0a --dry-run"),
+        ("timeout", "mesh dm seed deadbe01 deadbe02 --gateway deadbe0a --dry-run"),
+    ],
+)
+def test_the_result_of_a_transfer_is_stored_ends_its_note_and_leads_on(
+    listen: Callable[..., Result], env: dict[str, str], state: str, first: str
+) -> None:
+    cache = Path(env["MESHPROVISION_CACHE_DIR"])
+    note = SeedNote("!deadbe01", "!deadbe02", time.time() - 7200, "2.8.4.2612262108", True)
+    assert write_seeds(cache, (note,))
+    text = f"OTA seed !deadbe02 {state} 277/277"
+
+    result = listen(FakeDaemon(packets=lambda: [text_packet(text)]))
+
+    assert result.exit_code == ExitCode.OK, result.stderr
+    assert "seed-result/1" in result.stderr
+    assert f"transfer to !deadbe02 ended: {state}, 277 of 277 parts" in result.stderr
+    assert next_commands(result.stderr)[0] == first
+    assert next_commands(result.stderr)[-1] == "mesh dm show deadbe01"
+    [stored] = _stored(env)
+    assert (stored["command"], stored["parts"]) == (None, [text])
+    [after] = read_seeds(cache) or ()
+    assert after.state == state
+
+
+def test_a_receiving_gateway_is_not_to_be_asked_through_itself(
+    listen: Callable[..., Result],
+) -> None:
+    text = "OTA seed !deadbe0a verified 277/277"
+
+    result = listen(FakeDaemon(packets=lambda: [text_packet(text)]))
+
+    assert next_commands(result.stderr)[0] == (
+        "mesh dm ask deadbe0a ota --gateway <GATEWAY> --dry-run"
+    )

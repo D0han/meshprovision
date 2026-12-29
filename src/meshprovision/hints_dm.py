@@ -14,6 +14,7 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import Final
 
+from meshprovision.dm.seed_lines import ActAnswer, SeedState
 from meshprovision.hints import GATEWAY, NODE, PACKAGE, Hint, Slot, mesh_line, named
 from meshprovision.lora_ota import LoraOta, lora_ota_support
 
@@ -32,6 +33,7 @@ __all__ = [
     "after_listen",
     "after_ota",
     "after_seed",
+    "after_seed_result",
     "after_seed_status",
     "after_seed_stop",
     "after_show",
@@ -231,7 +233,7 @@ def _receiver_hint(route: Route, state: OtaState) -> Hint:
     other = Route() if state.target_is_gateway else route
     return Hint(
         f"!{target} has the whole image. Before it can be installed there, it has to say so "
-        "itself. See whether you may ask it:",
+        "itself. See whether you may ask it, and install it after that:",
         other.plans("ask", target, "ota"),
     )
 
@@ -255,7 +257,7 @@ def after_ota(
     old = f" when it last answered, {state.age / _DAY:.0f} days ago" if is_old else ""
     if state.can_install:
         hints.append(_install_hint(node, route, state, when))
-    elif state.fields.get("ota_state") == "ready" and done < total:
+    elif state.fields.get("ota_state") in ("ready", "rx") and done < total:
         hints.append(
             Hint(
                 f"{node} {'had' if old else 'has'} {done} of {total} parts of the image"
@@ -263,8 +265,24 @@ def after_ota(
                 again("ask", node, "ota"),
             )
         )
+    elif state.fields.get("ota_state") == "verify":
+        hints.append(
+            Hint(
+                f"{node} {'was checking' if old else 'is checking'} the image it received{old}. "
+                "Ask again in some minutes:",
+                again("ask", node, "ota"),
+            )
+        )
+    elif state.fields.get("ota_state") == "failed":
+        hints.append(
+            Hint(
+                f"The image {node} received did not pass its check. See whether a neighbour that "
+                "holds one may send it again:",
+                route.plans("seed", NODE, node),
+            )
+        )
     sending = state.fields.get("seed_state")
-    if sending == "sending":
+    if sending in ("starting", "sending", "sent"):
         sent, parts = state.number("seed_done"), state.number("seed_total")
         left = "" if old else remaining_text(sent, parts, state.elapsed)
         hints.append(
@@ -277,8 +295,11 @@ def after_ota(
         hints.append(
             Hint("What mesh noted of it, without the radio:", mesh_line("dm", "seed-status"))
         )
-    elif sending == "verified" and not state.receiver_installed:
+    elif sending == SeedState.VERIFIED and not state.receiver_installed:
         hints.append(_receiver_hint(route, state))
+    elif sending in _ENDS:
+        target = str(state.fields.get("seed_target", ""))
+        hints.append(_retry_hint(node, target, route, SeedState(str(sending))))
     installed = str(state.fields.get("ota_version", ""))
     is_installed = state.fields.get("ota_state") == "installed"
     if is_installed and installed != recorded_version and not isinstance(route.gateway, Slot):
@@ -334,7 +355,7 @@ def after_seed(
     target: str,
     route: Route,
     *,
-    confirmed: bool,
+    answer: ActAnswer | None,
     target_is_gateway: bool,
     when: str = SOON,
 ) -> tuple[Hint, ...]:
@@ -344,19 +365,39 @@ def after_seed(
         node: The node that sends the image, as typed.
         target: The node that receives it, as typed.
         route: How the command was sent.
-        confirmed: Whether the node answered ``OK``.
+        answer: What the node answered, ``None`` for nothing.
         target_is_gateway: Whether the receiving node is the gateway.
         when: When the next command may go out.
     """
     status = Hint("See what mesh noted, without the radio:", mesh_line("dm", "seed-status"))
-    if not confirmed:
+    stop = Hint("To end it before it is done:", route.sends("seed-stop", node))
+    if answer in (ActAnswer.NOT_DIRECT, ActAnswer.BAD_ID):
+        why = (
+            f"{target} must be a direct neighbour of {node}, which does not count it as one"
+            if answer is ActAnswer.NOT_DIRECT
+            else f"{node} does not take the id of {target}"
+        )
+        text = f"{why}. {when} ask {node} which nodes it hears directly:"
+        return (Hint(text, route.sends("ask", node, "directs")),)
+    if answer is ActAnswer.NO_IMAGE:
+        text = f"{node} holds no image that it can send on. {when} ask what it holds:"
+        return (Hint(text, route.sends("ask", node, "ota")),)
+    if answer is ActAnswer.BUSY:
+        text = f"{node} sends, receives or installs another image. {when} ask it which:"
+        end = Hint("If it sends one you no longer want, end that:", route.sends("seed-stop", node))
+        return (Hint(text, route.sends("ask", node, "ota")), status, end)
+    if answer is ActAnswer.ALREADY:
+        text = (
+            f"The transfer to {target} was running already. In an hour or more, ask how far it is:"
+        )
+        return (Hint(text, route.sends("ask", node, "ota")), status, stop)
+    if answer is not ActAnswer.OK:
         ask = Hint(f"{when} ask {node} whether it sends:", route.sends("ask", node, "ota"))
         return (ask, status)
     receiver = Hint(
         f"In some hours, see whether you may ask {target} how much it has:",
         route.plans("ask", target, "ota"),
     )
-    stop = Hint("To end it before it is done:", route.sends("seed-stop", node))
     return (status, *(() if target_is_gateway else (receiver,)), stop)
 
 
@@ -376,17 +417,86 @@ def after_seed_stop(
     return (status,) if confirmed else (ask, status)
 
 
-def after_install(node: str, route: Route, *, confirmed: bool) -> tuple[Hint, ...]:
+_ENDS: Final[Mapping[SeedState, str]] = {
+    SeedState.FAILED: "failed",
+    SeedState.ABORTED: "was broken off",
+    SeedState.TIMEOUT: "ended because no answer came from the receiving node any more",
+    SeedState.REFUSED: "was refused, for example because none of the receiving node's admin keys "
+    "signed the image",
+    SeedState.NO_IMAGE: "ended because the sending node holds no image that it can send on",
+    SeedState.STOPPED: "was stopped",
+    SeedState.BUSY: "did not start because a node was busy with another image",
+}
+"""What the states mean in which a transfer ended without the image being there."""
+
+
+def _retry_hint(node: str, target: str, route: Route, state: SeedState) -> Hint:
+    return Hint(
+        f"The transfer to !{target} {_ENDS[state]}. See whether you may start it again:",
+        route.plans("seed", node, target),
+    )
+
+
+def after_seed_result(
+    node: str,
+    target: str,
+    route: Route,
+    state: SeedState,
+    *,
+    target_is_gateway: bool = False,
+    receiver_installed: bool = False,
+) -> tuple[Hint, ...]:
+    """Return what follows the result a node wrote by itself when a transfer ended.
+
+    Args:
+        node: The node that sent the image, as typed or its hex digits.
+        target: The hex digits of the node that was to receive it.
+        route: How the sending node is reached.
+        state: The state the transfer ended in.
+        target_is_gateway: Whether the receiving node is the gateway.
+        receiver_installed: Whether that node was seen to run the image already, or was asked
+            to install it.
+    """
+    if state is SeedState.VERIFIED:
+        if receiver_installed:
+            return ()
+        fields = OtaState({"seed_target": target}, target_is_gateway=target_is_gateway)
+        return (_receiver_hint(route, fields),)
+    ask = Hint(f"Or see whether you may ask {node} for more:", route.plans("ask", node, "ota"))
+    if state in _ENDS:
+        return (_retry_hint(node, target, route, state), ask)
+    other = Route() if target_is_gateway else route
+    text = (
+        f"{node} sent all it had to, but !{target} did not confirm the whole image. See whether "
+        "you may ask it what it holds:"
+    )
+    return (Hint(text, other.plans("ask", target, "ota")), ask)
+
+
+def after_install(
+    node: str, route: Route, *, answer: ActAnswer | None, when: str = SOON
+) -> tuple[Hint, ...]:
     """Return what follows an ``!install`` that may have reached the node.
 
     Args:
         node: The node, as typed.
         route: How the command was sent.
-        confirmed: Whether it answered that it installs.
+        answer: What it answered, ``None`` for nothing.
+        when: When the next command may go out.
     """
+    if answer in (ActAnswer.NOT_READY, ActAnswer.BUSY):
+        why = (
+            f"The image {node} holds is incomplete or not verified"
+            if answer is ActAnswer.NOT_READY
+            else f"{node} is busy with a transfer or an install"
+        )
+        return (Hint(f"{why}. {when} ask what it holds:", route.sends("ask", node, "ota")),)
+    if answer is ActAnswer.ALREADY_INSTALLED:
+        text = f"{node} runs that image already: nothing to install. {when} record what it runs:"
+        return (Hint(text, route.sends("ask", node, "ver", record=True)),)
     text = (
         f"Give {node} about a minute to install and reboot, then see what it runs and record it:"
-        if confirmed
+        if answer is ActAnswer.OK
         else f"Whether {node} installs the image is not known. In about a minute, see what it "
         "runs and record it:"
     )
@@ -420,7 +530,12 @@ def after_seed_status(
 
 
 def after_import(
-    node: str, *, rerun_with_record: str, state: OtaState | None, has_pages: bool = False
+    node: str,
+    *,
+    rerun_with_record: str,
+    state: OtaState | None,
+    has_pages: bool = False,
+    result: tuple[Hint, ...] = (),
 ) -> tuple[Hint, ...]:
     """Return what follows a pasted answer that was stored.
 
@@ -430,7 +545,10 @@ def after_import(
             was not recorded; else ``""``.
         state: What an answer to ``!ota`` says, else ``None``.
         has_pages: Whether it is a list of neighbours.
+        result: What follows the result of a transfer in it, if there is one.
     """
+    if result:
+        return result
     if rerun_with_record:
         return (
             Hint(
@@ -445,7 +563,12 @@ def after_import(
 
 
 def after_show(
-    node: str, *, has_replies: bool, state: OtaState | None, unread_id: str = ""
+    node: str,
+    *,
+    has_replies: bool,
+    state: OtaState | None,
+    unread_id: str = "",
+    result: tuple[Hint, ...] = (),
 ) -> tuple[Hint, ...]:
     """Return what follows the stored answers of a node.
 
@@ -454,7 +577,10 @@ def after_show(
         has_replies: Whether there is any.
         state: What its newest answer to ``!ota`` says, when it has one.
         unread_id: The id of the newest answer when mesh does not know its format, else ``""``.
+        result: What follows the result of a transfer, if the newest answer is one.
     """
+    if result:
+        return result
     route = Route()
     if not has_replies:
         return (
@@ -476,7 +602,12 @@ def after_show(
 
 
 def after_listen(
-    nodes: Sequence[str], *, ignored: int, retry: str, verbose: str
+    nodes: Sequence[str],
+    *,
+    ignored: int,
+    retry: str,
+    verbose: str,
+    result: tuple[Hint, ...] = (),
 ) -> tuple[Hint, ...]:
     """Return what follows listening.
 
@@ -485,11 +616,13 @@ def after_listen(
         ignored: How many packets were left alone.
         retry: The same command line.
         verbose: The same with ``-v``, which names why each packet was left alone.
+        result: What follows the result of a transfer that was stored, if there is one.
     """
     if nodes:
-        return tuple(
-            Hint(f"Read what {node} answered:", mesh_line("dm", "show", node)) for node in nodes[:3]
+        read = (
+            Hint(f"Read what {node} answered:", mesh_line("dm", "show", node)) for node in nodes
         )
+        return (*result, *read)[:3]
     wait = (
         "Nothing came in. Only a private message from a node in the database to this gateway "
         "counts, sent while mesh listens. Send the command from the phone app meanwhile, and "

@@ -1,0 +1,8 @@
+{
+  "version": 1,
+  "command": "seed",
+  "parser": "seed/1",
+  "parts": [
+    "OK seeding !deadbe02 at 2% airtime; result follows. !ota shows progress"
+  ]
+}
