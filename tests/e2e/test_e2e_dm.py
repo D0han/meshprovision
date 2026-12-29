@@ -282,6 +282,20 @@ def test_what_a_reply_does_not_say_is_not_erased(
     assert _row(env).bootloader_version == "2.6.1"
 
 
+def test_the_lora_ota_that_follows_from_the_build_is_shown_with_the_changes(
+    mesh: Callable[..., Result], database: Path, env: dict[str, str]
+) -> None:
+    argv = ("import", "deadbe01", "ver", "-", "--record", "--yes")
+
+    first = mesh(*argv, stdin=_reply("ver-1"))
+    second = mesh(*argv, stdin=_reply("ver-1").replace("@b91ac37 seeed", "@b91ac37 other"))
+
+    assert "  lora_ota: (empty) -> node (follows from build_env)" in first.stderr.splitlines()
+    assert "build_env: " in second.stderr
+    assert "lora_ota" not in second.stderr  # still "node"
+    assert _row(env).to_row()["lora_ota"] == "node"
+
+
 def test_recording_what_is_already_there_writes_nothing(
     mesh: Callable[..., Result], database: Path
 ) -> None:

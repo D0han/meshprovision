@@ -9,7 +9,9 @@
    cannot be written, nothing is sent;
 3. hand the command to the gateway with one ``sendData``, unless the library has made the
    connection again since step 1: whatever answers then was not checked;
-4. wait for the reply, store it, disconnect, and print it.
+4. wait for the reply, store it, disconnect, and print it; with ``--record``, write what it
+   states to the database, as ``mesh dm import --record`` does. The database is locked only
+   then, not while waiting.
 
 There is no second attempt. The firmware repeats an unacknowledged packet by itself, which
 the estimate includes. The library keeps a packet only until it has written it. When the
@@ -36,7 +38,7 @@ from typing import TYPE_CHECKING, Any, Final
 
 from meshprovision import enums
 from meshprovision.cli.common import echo_json
-from meshprovision.cli.dm import _print_parsed, _print_parts
+from meshprovision.cli.dm import _print_parsed, _print_parts, _record_reply, _Recorded
 from meshprovision.cli.dm_listen import received_packet
 from meshprovision.cli.signals import terminate_as_interrupt
 from meshprovision.cli.transport import TransportOptions, connected_with_progress, resolve_backend
@@ -63,7 +65,7 @@ if TYPE_CHECKING:
     from meshprovision.dm.store import StoredReply
     from meshprovision.provisioning.fromradio_capture import PacketLog
 
-__all__ = ["AskRequest", "not_sent_json", "transmit_command"]
+__all__ = ["AskRequest", "RecordOptions", "not_sent_json", "transmit_command"]
 
 _POLL_SECONDS: Final[float] = 0.5
 _LOCK_SECONDS: Final[float] = 5.0
@@ -73,6 +75,8 @@ _MAX_HOP_LIMIT: Final[int] = 7
 
 _NO_SOCKET: Final[object] = object()
 """Stands for the socket of a transport that has none."""
+
+_NOTHING_RECORDED: Final[_Recorded] = _Recorded()
 
 
 @dataclass(frozen=True, slots=True)
@@ -88,6 +92,19 @@ class AskRequest:
     inputs: DmInputs
     gateway: Peer
     target: Peer
+
+
+@dataclass(frozen=True, slots=True)
+class RecordOptions:
+    """How to write a reply's facts to the database, with ``--record``.
+
+    Attributes:
+        yes: Whether to do it without asking.
+        discard_extra_content: Whether to save over content mesh does not keep.
+    """
+
+    yes: bool
+    discard_extra_content: bool
 
 
 def not_sent_json(plan: DmPlan) -> dict[str, object]:
@@ -106,6 +123,7 @@ def _document(
     outcome: Outcome,
     answer: Answer | None = None,
     stored: StoredReply | None = None,
+    recorded: _Recorded = _NOTHING_RECORDED,
 ) -> dict[str, object]:
     """Return the plan's document with how the command ended."""
     parts = [] if answer is None else answer.parts
@@ -121,6 +139,7 @@ def _document(
             None if answer is None or answer.missing_pages is None else [*answer.missing_pages]
         ),
         "parsed": parse_reply(plan.command, parts).to_json_dict() if parts else None,
+        **recorded.to_json_dict(),
     }
 
 
@@ -149,12 +168,14 @@ class _Run:
         answer: What came, once the command is sent.
         stored: The reply, once it is stored.
         failure: Why it could not be stored.
+        recorded: What ``--record`` wrote of it to the database.
     """
 
     step: _Step = _Step.CHECKING
     answer: Answer | None = None
     stored: StoredReply | None = None
     failure: CacheError | None = None
+    recorded: _Recorded = _NOTHING_RECORDED
 
     def store_reply(self, store: ReplyStore, request: AskRequest) -> None:
         """Store what has come of the reply, unless that was done or tried already."""
@@ -237,7 +258,12 @@ def _told_on_interrupt(
 
 
 def transmit_command(
-    ctx: CliContext, request: AskRequest, options: TransportOptions, *, json_output: bool
+    ctx: CliContext,
+    request: AskRequest,
+    options: TransportOptions,
+    *,
+    json_output: bool,
+    record: RecordOptions | None = None,
 ) -> None:
     """Send the command through the gateway, and store and print the reply.
 
@@ -248,8 +274,11 @@ def transmit_command(
         request: The command, which no offline rule refuses.
         options: How to reach the gateway.
         json_output: Whether to emit JSON.
+        record: Also write what the reply states to the database; ``None`` not to.
 
     Raises:
+        MeshprovisionError: If the database cannot be written; the reply is printed first.
+        click.Abort: If the operator declines to record; the reply is printed first.
         ConnectionFailedError: If the gateway cannot be reached, its connection was made
             again after the checks, or the connection fails while the command is sent.
         CacheError: If the reply cannot be stored; it is printed first.
@@ -278,7 +307,9 @@ def transmit_command(
         if run.answer is None:
             _report_refusal(ctx, plan, json_output=json_output)
         else:
-            _report_answer(ctx, plan, run.answer, run, json_output=json_output)
+            _report_answer(
+                ctx, request, plan, run.answer, run, json_output=json_output, record=record
+            )
     if run.answer is None or run.answer.outcome is not Outcome.REPLY:
         raise SystemExit(int(ExitCode.PROVISIONING))
 
@@ -498,28 +529,59 @@ def _report_refusal(ctx: CliContext, plan: DmPlan, *, json_output: bool) -> None
 
 def _report_answer(
     ctx: CliContext,
+    request: AskRequest,
     plan: DmPlan,
     answer: Answer,
     run: _Run,
     *,
     json_output: bool,
+    record: RecordOptions | None,
 ) -> None:
-    """Print how the command ended.
+    """Print how the command ended, and record what the reply states.
+
+    The JSON document says what was recorded, so it comes last, but it comes also when
+    recording fails. A reply that could not be stored is not recorded either.
 
     Raises:
         CacheError: If the reply could not be stored, once it is printed.
     """
+
+    def record_facts() -> None:
+        if record is not None and answer.parts and run.failure is None:
+            run.recorded = _record_reply(
+                ctx.with_assume_yes(record.yes),
+                request.target.node,
+                parse_reply(plan.command, answer.parts),
+                discard_extra_content=record.discard_extra_content,
+            )
+
+    def print_document() -> None:
+        echo_json(
+            _document(
+                plan,
+                sent=True,
+                outcome=answer.outcome,
+                answer=answer,
+                stored=run.stored,
+                recorded=run.recorded,
+            )
+        )
+
     if answer.rejected:
         counts = ", ".join(f"{count} {reason}" for reason, count in answer.rejected.items())
         ctx.warn(f"Ignored text(s) from {plan.destination}: {counts}.")
     _warn_of_pages(ctx, plan, answer)
     if json_output:
-        echo_json(
-            _document(plan, sent=True, outcome=answer.outcome, answer=answer, stored=run.stored)
-        )
+        try:
+            record_facts()
+        except Exception:
+            print_document()
+            raise
+        print_document()
     else:
         _print_answer(ctx, plan, answer, run.stored)
         ctx.require_report_written()
+        record_facts()
     if run.failure is not None:
         raise run.failure
 

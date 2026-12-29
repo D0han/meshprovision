@@ -2595,6 +2595,7 @@ recorded key signed it) and `nodes` (the active nodes that list the key, each `n
 ```bash
 mesh dm ask deadbe01 ver --gateway deadbe0a --dry-run   # an estimate; sends nothing
 mesh dm ask deadbe01 ver --gateway deadbe0a --host 192.0.2.10 --transmit  # sends it
+mesh dm ask deadbe01 ver --gateway deadbe0a --host 192.0.2.10 --transmit --record  # and updates the row
 mesh dm import deadbe01 ver reply.txt
 mesh dm import deadbe01 directs -                    # paste, then Ctrl-D
 mesh dm import deadbe01 ver reply.txt --record       # also update the node's row
@@ -2649,8 +2650,8 @@ tell which one holds.
 
 **`--record`** also writes `firmware_version`, `build_env` and
 `bootloader_version` to the node's row, for a `ver` reply that `ver/1` read. It
-shows what changes and asks first (`-y` skips the question; needed when the
-text comes from STDIN). A fact the reply does not state leaves its cell as it
+shows what changes, with the `lora_ota` that follows from a new build, and asks
+first (`-y` skips the question; needed when the text comes from STDIN). A fact the reply does not state leaves its cell as it
 is, and no other cell changes, `last_updated_ts` included. The reply is stored
 before the database is opened, so it is kept also when recording fails. If the
 format is not known, nothing is recorded, STDERR says so and `recorded` is
@@ -2689,10 +2690,10 @@ the newest 50 of a node and 1000 in all. They stay under the id you gave;
 |---|---|
 | `0` | Stored, shown or written, whether or not the format is known; `ask --dry-run`: allowed; `ask --transmit`: a reply came; `listen`: ran to its end, also without a reply |
 | `1` | The result could not be written to STDERR or STDOUT |
-| `2` | `FILE` cannot be read, or is empty or too long; no reply has that `ID`; `--out` exists or cannot be created; the cache directory is not safe to use; a usage error, such as `--record` for another command than `ver`; `ask` without exactly one of `--dry-run` and `--transmit`, or with `--transmit` on a system without file locks, before anything is read, or with a template that is not valid |
+| `2` | `FILE` cannot be read, or is empty or too long; no reply has that `ID`; `--out` exists or cannot be created; the cache directory is not safe to use; a usage error, such as `--record` for another command than `ver`, or with `ask` without `--transmit`; `ask` without exactly one of `--dry-run` and `--transmit`, or with `--transmit` on a system without file locks, before anything is read, or with a template that is not valid |
 | `3` | The reply could not be stored (`listen` stops then; `ask` prints the reply first); with `--record`, the node is not in the database |
 | `4` | `--record`, `fixture`, `ask` or `listen`: the database is missing, locked or cannot be read or written |
-| `5` | `--record`: the node is archived, or nobody can answer the question; `ask`: a rule refuses the command (the report is printed first), the gateway cannot be reached, the connection was lost or made again before or while the command was sent, or no reply came; `listen`: the gateway cannot be reached, is another node than `--gateway`, or the connection was down for a minute (what was received is stored) |
+| `5` | `--record`: the node is archived, or nobody can answer the question (`ask` then sends nothing); `ask`: a rule refuses the command (the report is printed first), the gateway cannot be reached, the connection was lost or made again before or while the command was sent, or no reply came; `listen`: the gateway cannot be reached, is another node than `--gateway`, or the connection was down for a minute (what was received is stored) |
 | `130` | You declined to record; the reply is stored. `listen` and `ask --transmit`: stopped by Ctrl-C, SIGTERM or SIGHUP; what was received is stored |
 
 ### Listening for replies
@@ -2780,6 +2781,9 @@ needed; otherwise it stops with exit code `2` before anything is read.
 | `--gateway` NODE | Required. The database node whose radio sends the command. Checks that the asked node's recorded admin keys include its key. With `--transmit`, mesh connects to it, and refuses another one. |
 | `--dry-run` | Estimate only; nothing is opened and nothing is sent. |
 | `--transmit` | Send the command over the radio, once, and wait for the reply. |
+| `--record` | With `--transmit`, for `ver` only: also write what the reply states to NODE's row (see [Recording the reply](#recording-the-reply)). |
+| `--yes`, `-y` | With `--record`: write it without asking. |
+| `--discard-extra-content` | With `--record`: save even though the database holds content mesh does not keep (see [Content mesh does not keep](#content-mesh-does-not-keep)). |
 | `--json` | Emit JSON instead of text. |
 
 The transport options, used with `--transmit` only, are those of
@@ -2884,7 +2888,7 @@ What happens, in this order:
 1. Every refusal of [Planning a command](#planning-a-command) applies first.
    When one does, nothing is opened.
 2. mesh connects to the gateway and compares it with the database. A mismatch
-   only refuses the command: mesh changes no database row, contact or key. The
+   only refuses the command: it changes no database row, contact or key. The
    plan is made again with the gateway's own region, preset and hop limit in
    place of the template's.
 3. The estimated relay cost is written to the airtime journal. It is never taken
@@ -2902,7 +2906,7 @@ What happens, in this order:
    says how many pages it has: mesh stops as soon as all are there, and while one
    is missing it waits until no new page has come for 20 s, also past the
    deadline. Then it stores the reply, for `mesh dm show`, disconnects, and
-   prints it.
+   prints it. With `--record` it then [updates NODE's row](#recording-the-reply).
 
 These refusals come after connecting, in addition to the ones above. Exit code
 `5`, nothing sent and nothing charged:
@@ -2937,6 +2941,9 @@ to the fork, may change with any build, and one mesh does not know is no error.
 | `parts` | The raw text of each message. |
 | `missing_pages` | For `directs`, the numbers of the pages that did not come, `[]` when all did; `null` when the reply is not one with pages. |
 | `parsed` | As in `mesh dm show`, or `null` without a reply. |
+| `recorded` | With `--record`, the facts the reply states, else `null`; also `null` when recording failed or was declined. |
+| `changed` | The columns `--record` changed. |
+| `discarded_extra_content` | What `--discard-extra-content` let the save delete (`places`, `backup`), or `null`. |
 
 Exit code `0` when a reply came, whether or not mesh knows its format, and also
 when pages of it are missing: STDERR names them, and what came is stored. `5` when
@@ -2944,6 +2951,25 @@ the command was refused or no reply came. When the connection is lost before or
 while the command is sent, or on Ctrl-C, there is no document; STDERR says whether
 the command was charged, and whether it was sent or may have been. If the reply
 cannot be stored, it is printed all the same, with exit code `3`.
+
+#### Recording the reply
+
+With `--record`, a `ver` reply that `ver/1` read is also written to NODE's row,
+the way `mesh dm import --record` does it (see [above](#mesh-dm)):
+`firmware_version`, `build_env` and `bootloader_version`, and with the build the
+derived `lora_ota`. No key, name or other cell changes. STDERR shows each
+change, and mesh asks before it writes, unless `--yes` is given. Only a reply
+that counts (from NODE, under its recorded key) is used; if mesh does not know its
+format, nothing is written, STDERR says so and the exit code is `0`.
+
+What can be known before is checked before sending: `--record` without
+`--transmit` or for another command is a usage error (exit code `2`), a run in
+which nobody can answer the question needs `--yes` (`5`), and a database with
+content mesh does not keep needs `--discard-extra-content` (`4`). The database is
+locked only once the reply is there, so another `mesh` command may hold it just
+then: exit code `4`. Then, and when you decline (`130`), the reply is printed and
+stored all the same; do not ask again, but paste it into `mesh dm import NODE ver -
+--record --yes`.
 
 **Before you use it:**
 
@@ -3235,7 +3261,7 @@ document, in ASCII. A UTF-8 STDOUT is unaffected.
 (From `meshprovision.errors.ExitCode`.)
 
 Answering no when `mesh provision`, `mesh adopt`, `mesh db forget`, `mesh
-db renumber`, `mesh db restore`, `mesh fleet add`, `mesh fleet set` or `mesh dm import --record` asks to confirm prints `Aborted.` and
+db renumber`, `mesh db restore`, `mesh fleet add`, `mesh fleet set`, `mesh dm import --record` or `mesh dm ask --record` asks to confirm prints `Aborted.` and
 exits 130 as well, with nothing changed in the database.
 
 Exit code 130 (`INTERRUPTED`) also covers SIGTERM (`kill`) and SIGHUP (a

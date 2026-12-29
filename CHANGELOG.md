@@ -23,6 +23,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   when a reply came, else 5. `directs` is answered in pages: three are charged,
   mesh waits until all have come or none has for 20 s, and names the ones
   missing. Only `ver` was tried on a real gateway so far.
+- `mesh dm ask NODE ver --transmit --record`: also write the firmware version,
+  build and bootloader version of the reply to the node's row, as `mesh dm import
+  --record` does, after showing the changes and asking (`--yes` skips that). A
+  run that could not finish this stops before it sends. Both commands now also
+  show the LoRaOTA support that follows from a new build.
 - `mesh dm listen --gateway NODE [--for 10m]`: connect to a node of yours,
   normally with `--host`, and store the replies other nodes send to it (see
   `docs/commands.md`, Listening for replies). Only private, PKI-encrypted texts

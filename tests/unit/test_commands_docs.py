@@ -258,7 +258,7 @@ def test_every_dm_ask_option_has_a_row() -> None:
         for param in ask.params
         if isinstance(param, click.Option)
         for name in param.opts
-        if name not in transport
+        if name not in transport and name.startswith("--")
     )
 
 

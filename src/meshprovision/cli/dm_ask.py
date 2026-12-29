@@ -21,8 +21,14 @@ from meshprovision.cli.common import (
     node_id_callback,
     pass_cli,
 )
-from meshprovision.cli.dm import _CommandType, _json_option
-from meshprovision.cli.dm_transmit import AskRequest, not_sent_json, transmit_command
+from meshprovision.cli.db_discard import discard_extra_content_option
+from meshprovision.cli.dm import _CommandType, _json_option, _require_record_use, _yes_option
+from meshprovision.cli.dm_transmit import (
+    AskRequest,
+    RecordOptions,
+    not_sent_json,
+    transmit_command,
+)
 from meshprovision.cli.help_format import MeshCommand
 from meshprovision.cli.remote_facts import air_util_tx, destination_facts, gateway_facts
 from meshprovision.cli.transport import TransportOptions, transport_options
@@ -30,7 +36,7 @@ from meshprovision.db.locking import is_lock_available
 from meshprovision.dm.airtime import read_journal
 from meshprovision.dm.ask import Peer
 from meshprovision.dm.parse import DmCommand
-from meshprovision.errors import ExitCode, SettingsError
+from meshprovision.errors import ExitCode, NonInteractiveError, SettingsError
 from meshprovision.health.store import HISTORY_DIRNAME, HistoryStore
 from meshprovision.provisioning.connection import Transport
 from meshprovision.remote.dm_plan import DmInputs, plan_dm
@@ -65,6 +71,24 @@ def _require_mode(*, dry_run: bool, transmit: bool) -> None:
         )
 
 
+def _require_recordable(ctx: CliContext, *, transmit: bool, yes: bool) -> None:
+    """Refuse a ``--record`` that could not finish, before any airtime is spent on it.
+
+    Raises:
+        click.UsageError: Without ``--transmit``: there is no reply to record then.
+        NonInteractiveError: If nobody could answer its question.
+    """
+    if not transmit:
+        raise click.UsageError("--record needs --transmit: without it there is no reply.")
+    if (ctx.non_interactive or ctx.stderr_closed) and not yes:
+        raise NonInteractiveError(
+            "--record asks before it writes to the database, and nobody can answer here. "
+            "Nothing was sent.",
+            prompt="Record this?",
+            hint="Pass --yes to record without asking.",
+        )
+
+
 @click.command(name="ask", cls=MeshCommand, context_settings=CONTEXT_SETTINGS)
 @click.argument("node_id", metavar="NODE", callback=node_id_callback)
 @click.argument(
@@ -92,6 +116,17 @@ def _require_mode(*, dry_run: bool, transmit: bool) -> None:
     default=False,
     help="Send the command over the radio, once, and wait for the reply.",
 )
+@click.option(
+    "--record",
+    is_flag=True,
+    default=False,
+    help=(
+        "With --transmit, for ver: also write the firmware version, build and bootloader "
+        "version that the reply states to NODE's row in the database, after asking."
+    ),
+)
+@_yes_option
+@discard_extra_content_option
 @_json_option
 @transport_options
 @pass_cli
@@ -104,6 +139,9 @@ def dm_ask(
     gateway: NodeId,
     dry_run: bool,
     transmit: bool,
+    record: bool,
+    yes: bool,
+    discard_extra_content: bool,
     json_output: bool,
     port: str | None,
     ble_address: str | None,
@@ -126,7 +164,8 @@ def dm_ask(
     you share with others: it connects to the gateway, normally with --host,
     checks it, sends the command once, and stores and prints the reply.
     Connecting over TCP may disconnect another program, such as the phone
-    app, from the gateway.
+    app, from the gateway. With --record, what a ver reply states about the
+    firmware is then written to NODE's row, after asking.
 
     Exit code 5 when a rule refuses the command, or no reply came.
 
@@ -138,6 +177,10 @@ def dm_ask(
         gateway: The node whose radio sends it, from ``--gateway``.
         dry_run: Estimate only, from ``--dry-run``.
         transmit: Send it, from ``--transmit``.
+        record: Write what the reply states to the database, from ``--record``.
+        yes: Whether to assume yes to the confirmation, from ``-y``/``--yes``.
+        discard_extra_content: Whether to save over content mesh does not
+            keep, from ``--discard-extra-content``.
         json_output: Whether to emit JSON, from ``--json``.
         port: Serial port, from ``--port``.
         ble_address: BLE address, from ``--ble-address``.
@@ -148,6 +191,13 @@ def dm_ask(
         ble_scan_timeout: BLE scan duration, from ``--ble-scan-timeout``.
 
     Raises:
+        click.UsageError: If ``--record`` is given without ``--transmit`` or
+            for another command than ver, or an option of it without it.
+        NonInteractiveError: With ``--record``, if nobody could answer its
+            question (exit code 5), before anything is read.
+        DbIntegrityError: With ``--record``, if saving the database would
+            delete content mesh does not keep (exit code 4); nothing is sent.
+        click.Abort: If the operator declines to record; the reply is kept.
         SettingsError: Without exactly one of ``--dry-run`` and ``--transmit``,
             or with ``--transmit`` on a system without file locks (exit code 2),
             before anything is read.
@@ -161,34 +211,39 @@ def dm_ask(
     """
     asked = DmCommand(command)
     _require_mode(dry_run=dry_run, transmit=transmit)
+    _require_record_use(asked, record=record, needs_record=yes or discard_extra_content)
+    if record:
+        _require_recordable(ctx, transmit=transmit, yes=yes)
     lora = ctx.load_template().lora
     with ctx.open_database() as db:
-        record = db.nodes.find(node_id)
+        if record and not discard_extra_content:
+            db.db.refuse_if_save_would_delete_content()
+        target_record = db.nodes.find(node_id)
         gateway_record = db.nodes.find(gateway)
         public_keys = db.keys.public_key_map()
     cache_dir = ctx.trusted_cache_dir(create=False)
     now = time.time()
     reading = air_util_tx(HistoryStore(cache_dir / HISTORY_DIRNAME).load(node_id), now=now)
     inputs = DmInputs(
-        destination=destination_facts(node_id, record, public_keys, reading),
+        destination=destination_facts(node_id, target_record, public_keys, reading),
         gateway=gateway_facts(gateway, gateway_record, public_keys),
         region=lora.region,
         preset=lora.modem_preset if lora.use_preset else None,
         hop_limit=lora.hop_limit,
         override_duty_cycle=lora.override_duty_cycle,
         command=asked,
-        build_env="" if record is None else record.build_env,
+        build_env="" if target_record is None else target_record.build_env,
         journal=read_journal(cache_dir),
         now=now,
     )
     plan = plan_dm(inputs)
-    if transmit and not plan.refusals and record is not None and gateway_record is not None:
+    if transmit and not plan.refusals and target_record is not None and gateway_record is not None:
         transmit_command(
             ctx,
             AskRequest(
                 inputs=inputs,
                 gateway=Peer(gateway, public_keys[gateway_record.public_key_ref]),
-                target=Peer(node_id, public_keys[record.public_key_ref]),
+                target=Peer(node_id, public_keys[target_record.public_key_ref]),
             ),
             TransportOptions(
                 interface=Transport(interface) if interface is not None else None,
@@ -200,6 +255,7 @@ def dm_ask(
                 ble_scan_timeout=ble_scan_timeout,
             ),
             json_output=json_output,
+            record=RecordOptions(yes, discard_extra_content) if record else None,
         )
         return
     if json_output:
