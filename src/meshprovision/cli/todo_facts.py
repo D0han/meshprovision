@@ -30,13 +30,20 @@ from meshprovision.config.template import load_template
 from meshprovision.db.fleet_select import select_fleets
 from meshprovision.db.schema import ManagementMode
 from meshprovision.db.verify import DbProblemKind, ProblemSeverity, verify_database
-from meshprovision.dm.installs import install_facts, is_installed
+from meshprovision.dm.airtime import JOURNAL_FILENAME, read_journal
+from meshprovision.dm.installs import (
+    INSTALLS_FILENAME,
+    install_facts,
+    is_installed,
+    read_installs,
+)
 from meshprovision.dm.parse import DmCommand, device_facts, parse_reply
 from meshprovision.dm.progress import node_progress, transfer_of
-from meshprovision.dm.seed_lines import SeedState
+from meshprovision.dm.seed_lines import ENDED_STATES, ActAnswer, SeedState
 from meshprovision.dm.seeds import read_seeds, with_finishes
 from meshprovision.dm.store import REPLIES_DIRNAME, ReplyStore, until
-from meshprovision.errors import MeshprovisionError
+from meshprovision.errors import MeshprovisionError, SettingsError
+from meshprovision.firmware import fork_build_number
 from meshprovision.fleet import Watch
 from meshprovision.fleet_firmware import report_firmware
 from meshprovision.health.store import HISTORY_DIRNAME, HistoryStore
@@ -63,6 +70,22 @@ if TYPE_CHECKING:
 __all__ = ["Findings", "Stored", "find_todos"]
 
 _OTA_BUILDS = (LoraOta.NODE, LoraOta.HUB)
+_NOT_OFFERED_AGAIN = frozenset({SeedState.STOPPED, SeedState.BUSY})
+"""The states of a transfer somebody ended, or that never was one."""
+
+_INSTALL_SAID = {
+    ActAnswer.OK: todo.InstallSaid.INSTALLS,
+    ActAnswer.ALREADY_INSTALLED: todo.InstallSaid.RUNS_IT,
+    ActAnswer.NOT_READY: todo.InstallSaid.NOT_READY,
+}
+
+
+def _is_at_least(runs: str, version: str) -> bool:
+    """Whether a node that runs one version has nothing to gain from another."""
+    mine, other = fork_build_number(runs), fork_build_number(version)
+    if mine is None or other is None:
+        return bool(version) and runs == version
+    return mine >= other
 
 
 @dataclass(frozen=True, slots=True)
@@ -128,9 +151,11 @@ def find_todos(ctx: CliContext, *, only: tuple[str, ...], now: float) -> Finding
             items.append(todo.not_loaded("The template", exc.user_message, "template", "validate"))
             codes.append(int(exc.exit_code))
     fleets: Fleets | None = None
+    has_broken_fleets = False
     try:
         fleets = read_fleets(ctx.settings.template_path)
     except MeshprovisionError as exc:
+        has_broken_fleets = True
         items.append(todo.not_loaded("fleets.yaml", exc.user_message, "template", "validate"))
         codes.append(int(exc.exit_code))
     book: _Book | None = None
@@ -145,10 +170,16 @@ def find_todos(ctx: CliContext, *, only: tuple[str, ...], now: float) -> Finding
     if template is None or book is None:
         return Findings(todo.in_order(items), Stored(), broken, is_partial=True)
     has_contact = ctx.settings.contact is not None and not contact_problem(ctx.settings.contact)
-    desk = _Desk(
-        ctx.trusted_cache_dir(create=False), now, template, fleets, book, only, has_contact
-    )
-    items += [*_database_items(book), *desk.items()]
+    cache_dir = ctx.trusted_cache_dir(create=False)
+    items += _database_items(book)
+    try:
+        desk = _Desk(cache_dir, now, template, fleets, book, only, has_contact)
+    except SettingsError:
+        if not has_broken_fleets:
+            raise
+        # The fleet asked for may be in the file that does not load, which is listed.
+        return Findings(todo.in_order(items), Stored(), broken, is_partial=True)
+    items += desk.items()
     return Findings(todo.in_order(items), desk.stored(ctx.settings.db_path), broken)
 
 
@@ -217,6 +248,7 @@ class _Desk:
         self._book = book
         self._has_contact = has_contact
         self._rows = {record.node_id: record for record in book.records}
+        self._runs: dict[str, str] = {}
         rules = {} if fleets is None else fleets.rules
         self._scope = FleetScope(
             defined=frozenset(rules), watch={name: rule.watch for name, rule in rules.items()}
@@ -236,6 +268,7 @@ class _Desk:
         installs = [item for record in self._chosen for item in self._install(record)]
         served = {item.target for item in transfers} | {item.node for item in installs}
         return [
+            *self._unreadable(),
             *transfers,
             *installs,
             *self._critical(),
@@ -305,6 +338,36 @@ class _Desk:
         nearest = min(plans, key=lambda plan: len(plan.refusals))
         return todo.Access(blocked_by=tuple(finding.code.value for finding in nearest.refusals))
 
+    def _unreadable(self) -> Iterator[Todo]:
+        if read_journal(self._cache_dir) is None:
+            yield todo.journal_unreadable(str(self._cache_dir / JOURNAL_FILENAME))
+        if read_installs(self._cache_dir) is None:
+            yield todo.install_notes_unreadable(str(self._cache_dir / INSTALLS_FILENAME))
+
+    def _version_of(self, node: str) -> str:
+        """Return what a node runs, by the newer of its row and its own answers; ``""`` if unknown.
+
+        Every advice to send or install an image goes by this, never by what a note says of the
+        time when it was written.
+        """
+        if node not in self._runs:
+            self._runs[node] = self._newest_version(node)
+        return self._runs[node]
+
+    def _newest_version(self, node: str) -> str:
+        row = self._rows.get(node)
+        updated = None if row is None else row.last_updated_ts
+        for reply in reversed(self._of(NodeId.from_hex(node))):
+            if updated is not None and reply.stored_at <= updated:
+                break
+            fields = parse_reply(reply.command, reply.parts).fields
+            said = fields.get("firmware_version")
+            if said is None and fields.get("ota_state") == "installed":
+                said = fields.get("ota_version")
+            if said:
+                return str(said)
+        return "" if row is None else row.firmware_version
+
     def _transfers(self) -> Iterator[Todo]:
         notes = read_seeds(self._cache_dir)
         if notes is None:
@@ -322,8 +385,14 @@ class _Desk:
 
     def _running(self, note: SeedNote, node: str, target: str) -> Todo:
         is_busy = note.state == SeedState.BUSY
-        sender = None if is_busy else transfer_of(self._cache_dir, note, now=self._now).sender
+        both = transfer_of(self._cache_dir, note, now=self._now)
+        sender = None if is_busy else both.sender
         facts = todo.Running(node, target, self._ago(note.asked_at), is_busy)
+        if (holds := both.receiver) is not None and holds.total and not both.is_other_image:
+            received = todo.Received(
+                self._ago(holds.at), holds.state, holds.done, holds.total, holds.estimate
+            )
+            facts = dataclasses.replace(facts, received=received)
         if sender is not None:
             facts = dataclasses.replace(
                 facts,
@@ -338,24 +407,36 @@ class _Desk:
     def _over(self, note: SeedNote, node: str, target: str) -> Todo | None:
         """What follows a transfer that ended, unless the receiver was seen to since."""
         receiver, ended = NodeId.from_hex(target), note.finished_at or 0.0
-        row = self._rows.get(target)
-        runs = "" if row is None else row.firmware_version
         if is_installed(self._cache_dir, receiver, note.version, since=ended):
-            return None
-        if note.version and runs == note.version:
             return None
         if any(reply.stored_at.timestamp() > ended for reply in self._answers(receiver)):
             return None  # what it said itself is looked at, not what its sender said of it
-        state = SeedState.VERIFIED if note.received else SeedState(note.state)
-        words = todo.follow_up(node, target, state)
-        access = (
-            self._access(DmCommand.SEED, node, target)
-            if words[0] == "seed"
-            else self._access(DmCommand.OTA, target)
-        )
-        if DmRefusalCode.SEED_ACTIVE in access.blocked_by:
-            return None  # the transfer that runs has an item
-        return todo.transfer_over(node, target, state, access)
+        runs = self._version_of(target)
+        if _is_at_least(runs, note.version) or (
+            not note.received and note.state in _NOT_OFFERED_AGAIN
+        ):
+            return None
+        if note.received or note.state == SeedState.SENT:
+            row = self._rows.get(target)
+            if row is not None and row.management is not ManagementMode.TEMPLATE:
+                return None  # it is for its owner to install
+            state = SeedState.VERIFIED if note.received else SeedState.SENT
+            return todo.transfer_over(node, target, state, self._access(DmCommand.OTA, target))
+        return self._retry(note, node, target)
+
+    def _retry(self, note: SeedNote, node: str, target: str) -> Todo | None:
+        """Offer a failed transfer again, if the sender runs something newer now."""
+        sends, runs = self._version_of(node), self._version_of(target)
+        if note.state not in ENDED_STATES or None in map(fork_build_number, (sends, runs)):
+            return todo.transfer_unclear(node, target, note.state)
+        if _is_at_least(runs, sends):
+            return None
+        access = self._access(DmCommand.SEED, node, target)
+        # Another transfer that runs has an item; and with one version recorded for both, what
+        # a node runs has to be recorded first.
+        if {DmRefusalCode.SEED_ACTIVE, DmRefusalCode.SAME_VERSION} & set(access.blocked_by):
+            return None
+        return todo.transfer_over(node, target, SeedState(note.state), access)
 
     def _answers(self, node: NodeId) -> list[StoredReply]:
         """Return the replies in which a node says what it runs or holds."""
@@ -371,6 +452,8 @@ class _Desk:
 
     def _install(self, record: NodeRecord) -> Iterator[Todo]:
         """What an image that waits, or an install nobody saw the end of, asks for."""
+        if record.management is not ManagementMode.TEMPLATE:
+            return  # it is for its owner to install
         node, label = record.node_id, record.node.display
         facts = install_facts(self._cache_dir, record.node)
         noted = max((n.asked_at for n in facts.notes or () if n.node == label), default=None)
@@ -380,12 +463,16 @@ class _Desk:
             told += [] if updated is None else [updated.timestamp()]
             if all(at <= noted for at in told):
                 ago = self._ago(noted)
-                access = self._access(DmCommand.VER, node)
+                said = self._said_to_install(record.node, noted)
+                is_not_ready = said is todo.InstallSaid.NOT_READY
+                access = self._access(DmCommand.OTA if is_not_ready else DmCommand.VER, node)
                 recent = ago < INSTALL_GAP_SECONDS
-                yield todo.install_noted(node, ago, access, is_recent=recent)
+                yield todo.install_noted(node, ago, access, is_recent=recent, said=said)
                 return
         reply = facts.reply
-        if reply is None or reply.stored_at > self._now or reply.version == record.firmware_version:
+        if reply is None or reply.stored_at > self._now:
+            return
+        if _is_at_least(self._version_of(node), reply.version):
             return
         # Judged as of then: whether the answer said that an image waits, not whether it is new.
         then = install_findings(label, label, facts, reply.stored_at)
@@ -399,6 +486,17 @@ class _Desk:
             yield todo.image_may_wait(node, reply.version, age, may_ask)
         else:
             yield todo.image_waits(node, reply.version, access)
+
+    def _said_to_install(self, node: NodeId, since: float) -> todo.InstallSaid:
+        """Return what a node last answered to an install, by the replies stored since then."""
+        for reply in reversed(self._of(node)):
+            parsed = parse_reply(reply.command, reply.parts)
+            if reply.stored_at.timestamp() < since:
+                break
+            if (parsed.parser or "").startswith(f"{DmCommand.INSTALL}/"):
+                answer = ActAnswer(str(parsed.fields["answer"]))
+                return _INSTALL_SAID.get(answer, todo.InstallSaid.NOTHING)
+        return todo.InstallSaid.NOTHING
 
     def _critical(self) -> Iterator[Todo]:
         """The critical nodes that are late, and those of which only old data is stored."""
@@ -454,7 +552,11 @@ class _Desk:
 
     def _behind(self, served: set[str]) -> Iterator[Todo]:
         """The one transfer to start next; a node that has or gets an image is left out."""
-        nodes = report_firmware(self._book.records, self._book.records).nodes
+        records = [
+            record.model_copy(update={"firmware_version": self._version_of(record.node_id)})
+            for record in self._book.active
+        ]
+        nodes = report_firmware(records, records).nodes
         targets = [
             node.record
             for node in nodes
@@ -468,8 +570,10 @@ class _Desk:
             if node.behind is False and lora_ota_support(node.record.build_env) in _OTA_BUILDS
         ]
         best = self._best_pair(sources, targets)
-        if best is None or DmRefusalCode.SEED_ACTIVE in best[2].blocked_by:
-            return  # without the notes, or while a transfer runs, mesh starts none
+        if best is None or {DmRefusalCode.SEED_ACTIVE, DmRefusalCode.SAME_VERSION} & set(
+            best[2].blocked_by
+        ):
+            return  # while a transfer runs mesh starts none, and it goes by the versions on record
         source, target, access = best
         others = [record.node_id for record in targets if record is not target]
         versions = source.firmware_version, target.firmware_version

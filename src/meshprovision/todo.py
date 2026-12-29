@@ -39,7 +39,9 @@ from meshprovision.hints_dm import OtaState, Route, after_ota, after_seed_result
 __all__ = [
     "MAX_SHOWN",
     "Access",
+    "InstallSaid",
     "Kind",
+    "Received",
     "Running",
     "Todo",
     "admin_keys_missing",
@@ -56,6 +58,8 @@ __all__ = [
     "image_waits",
     "in_order",
     "install_noted",
+    "install_notes_unreadable",
+    "journal_unreadable",
     "node_behind",
     "not_loaded",
     "notes_unreadable",
@@ -63,11 +67,16 @@ __all__ = [
     "shown",
     "transfer_over",
     "transfer_running",
+    "transfer_unclear",
     "watch_gap",
 ]
 
 MAX_SHOWN: Final[int] = 7
 """How many items are listed without ``--all``."""
+
+_QUESTION: Final[str] = "mesh dm ask "
+_STATE_LENGTH: Final[int] = 40
+"""How much of a state mesh does not know is quoted."""
 
 
 class Kind(StrEnum):
@@ -120,7 +129,10 @@ class Access:
 
 
 def in_order(items: Iterable[Todo]) -> tuple[Todo, ...]:
-    """Sort by urgency, and keep only the first item that names a command.
+    """Sort by urgency, and list one question to a node once, by its most urgent item.
+
+    Any other command two items share, such as one that shows what is stored, stays with both:
+    they say different things.
 
     Args:
         items: The items; those of one kind stay in the order given.
@@ -129,7 +141,7 @@ def in_order(items: Iterable[Todo]) -> tuple[Todo, ...]:
     kept: list[Todo] = []
     commands: set[str] = set()
     for item in sorted(items, key=lambda item: order.index(item.kind)):
-        if item.command and item.command in commands:
+        if item.command.startswith(_QUESTION) and item.command in commands:
             continue
         commands.add(item.command)
         kept.append(item)
@@ -241,7 +253,44 @@ def first_node() -> Todo:
     return Todo(Kind.SETUP, text, plan.command)
 
 
+def journal_unreadable(file: str) -> Todo:
+    """Say why mesh refuses every command over the radio.
+
+    Args:
+        file: The airtime journal.
+    """
+    text = (
+        f"The airtime journal ({file}) cannot be read, so mesh refuses every command over the "
+        "radio. Delete the file once an hour has passed since the last one."
+    )
+    return Todo(Kind.SETUP, text)
+
+
 # Transfers
+
+
+@dataclass(frozen=True, slots=True)
+class Received:
+    """What the receiver of a transfer said of the image since the transfer was asked for.
+
+    Attributes:
+        age: How old that is, in seconds.
+        state: The state it names.
+        done: The parts it has.
+        total: The parts there are.
+        estimate: What its answers say of the speed.
+    """
+
+    age: float
+    state: str
+    done: int
+    total: int
+    estimate: Estimate | None = None
+
+    @property
+    def is_whole(self) -> bool:
+        """Whether it has the whole image and checked it."""
+        return self.state in ("ready", "installed") and 0 < self.total <= self.done
 
 
 @dataclass(frozen=True, slots=True)
@@ -258,6 +307,7 @@ class Running:
         done: The parts it counts.
         total: The parts there are.
         estimate: What its answers say of the speed.
+        received: What the receiver said, for when the sender said nothing.
     """
 
     node: str
@@ -269,14 +319,17 @@ class Running:
     done: int = 0
     total: int = 0
     estimate: Estimate | None = None
+    received: Received | None = None
 
     @property
     def is_due(self) -> bool:
         """Whether it is time to ask again, by the estimate."""
-        found = self.estimate
-        if self.answer_age is None or found is None or found.basis is Basis.NOT_RUNNING:
+        age, found = self.answer_age, self.estimate
+        if age is None and self.received is not None:
+            age, found = self.received.age, self.received.estimate
+        if age is None or found is None or found.basis is Basis.NOT_RUNNING:
             return True
-        return self.answer_age >= found.ask_again_seconds
+        return age >= found.ask_again_seconds
 
 
 def transfer_running(facts: Running, access: Access) -> Todo:
@@ -295,10 +348,16 @@ def transfer_running(facts: Running, access: Access) -> Todo:
             f"{node} was asked {asked} to send its image to {target} and was busy with another. "
             "mesh starts no transfer until it says that none runs. Ask it:"
         )
+    elif facts.answer_age is None and (received := facts.received) is not None:
+        text = f"{_received_text(target, received)} No answer of {node} says how the transfer is. "
+        if not facts.is_due:
+            text += f"{ask_again_text(received.estimate, received.age)}. Until then:"
+            return Todo(Kind.TRANSFER, text, progress, node, target)
+        text += "Ask it:"
     elif facts.answer_age is None:
         text = (
-            f"{node} was asked {asked} to send its image to {target}, and nothing is stored of it "
-            "since. Ask how far it is:"
+            f"{node} was asked {asked} to send its image to {target}, and no answer stored since "
+            "tells of that transfer. Ask how far it is:"
         )
     else:
         text = (
@@ -312,6 +371,29 @@ def transfer_running(facts: Running, access: Access) -> Todo:
         text += "Ask again:"
     asking = Todo(Kind.TRANSFER, text, "", node, target)
     return _asks(asking, access, "ask", node, "ota", instead=item.command)
+
+
+def _received_text(target: str, received: Received) -> str:
+    said = f"{target} said {span_text(received.age)} ago that it has"
+    if received.is_whole:
+        return f"{said} the whole image."
+    share = percent(received.done, received.total)
+    failed = " Its check failed." if received.state == "failed" else ""
+    parts = f"{received.done} of {received.total} parts ({share} %)"
+    return f"{said} {parts}{speed_text(received.estimate)}.{failed}"
+
+
+def transfer_unclear(node: str, target: str, state: str) -> Todo:
+    """Say that a transfer ended, where mesh cannot tell what should follow.
+
+    Args:
+        node: The hex digits of the node that sent.
+        target: Those of the node that was to receive.
+        state: The state noted, as it stands in the file.
+    """
+    ended = " ".join(state.split())[:_STATE_LENGTH]
+    text = f"The transfer from {node} to {target} ended: {ended}. See what both ends said last:"
+    return Todo(Kind.TRANSFER, text, mesh_line("dm", "progress", node), node, target)
 
 
 def transfer_over(node: str, target: str, state: SeedState, access: Access) -> Todo:
@@ -385,22 +467,62 @@ def image_may_wait(node: str, version: str, age: float, access: Access) -> Todo:
     return _asks(item, access, "ask", node, "ota", instead=mesh_line("dm", "show", node))
 
 
-def install_noted(node: str, ago: float, access: Access, *, is_recent: bool) -> Todo:
+class InstallSaid(StrEnum):
+    """What a node answered to ``!install``, as far as that matters for what to ask next."""
+
+    NOTHING = "nothing"
+    INSTALLS = "installs"
+    RUNS_IT = "runs_it"
+    NOT_READY = "not_ready"
+
+
+def install_notes_unreadable(file: str) -> Todo:
+    """Say why mesh refuses every install.
+
+    Args:
+        file: The notes of installs.
+    """
+    text = (
+        f"The notes of installs ({file}) cannot be read, so mesh refuses every install. Delete "
+        "the file if none was sent in the last 10 minutes."
+    )
+    return Todo(Kind.INSTALL, text)
+
+
+def install_noted(
+    node: str,
+    ago: float,
+    access: Access,
+    *,
+    is_recent: bool,
+    said: InstallSaid = InstallSaid.NOTHING,
+) -> Todo:
     """Say that an install was asked for and nobody knows yet how it went.
 
     Args:
         node: The hex digits of the node.
         ago: How long ago that was, in seconds.
-        access: Whether it may be asked for ``ver``.
+        access: Whether it may be asked for ``ver``, or for ``ota`` when it said that the image
+            is not ready.
         is_recent: Whether mesh would still refuse another install.
+        said: What it answered.
     """
-    wait = "Give it a few minutes to install and reboot, then ask" if is_recent else "Ask"
-    text = (
-        f"{node} was asked to install its image {span_text(ago)} ago, and nothing it said since is "
-        f"stored. {wait} what it runs:"
-    )
-    item = Todo(Kind.INSTALL, text, "", node)
-    return _asks(item, access, "ask", node, "ver", instead=mesh_line("dm", "show", node))
+    lead = f"{node} was asked to install its image {span_text(ago)} ago"
+    show = mesh_line("dm", "show", node)
+    if said is InstallSaid.NOT_READY:
+        text = f"{lead} and answered that the image is not ready. Ask what it holds:"
+        return _asks(Todo(Kind.INSTALL, text, "", node), access, "ask", node, "ota", instead=show)
+    if said is InstallSaid.RUNS_IT:
+        text = f"{lead} and answered that it runs it already. Ask what it runs:"
+    else:
+        wait = "Give it a few minutes to install and reboot, then ask" if is_recent else "Ask"
+        what = (
+            " and answered that it installs it"
+            if said is InstallSaid.INSTALLS
+            else ", and no answer stored since says what it runs"
+        )
+        text = f"{lead}{what}. {wait} what it runs:"
+    return _asks(Todo(Kind.INSTALL, text, "", node), access, "ask", node, "ver", instead=show)
 
 
 # Critical nodes
@@ -445,7 +567,8 @@ def critical_unheard(node: str, age: float | None, access: Access | None) -> Tod
         hint = after_stale((StaleNode(node, answers_commands=False),), from_status=False)[0]
         return Todo(Kind.CRITICAL, f"{text} If it is off on purpose:", hint.command, node)
     item = Todo(Kind.CRITICAL, f"{text} Ask it over the radio:", "", node)
-    return _asks(item, access, "ask", node, "ver", instead=mesh_line("health", node))
+    stored = mesh_line("health", node, "--no-fetch")
+    return _asks(item, access, "ask", node, "ver", instead=stored)
 
 
 def critical_image_failed(node: str, age: float) -> Todo:

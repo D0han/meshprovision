@@ -8,6 +8,7 @@ Names no transport and no send API (``tests/unit/test_readonly_dm_boundary.py``)
 
 from __future__ import annotations
 
+import shlex
 import time
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING
@@ -109,7 +110,8 @@ def _print(
         if item.command:
             ctx.info(f"      {_line(item)}")
     if more:
-        ctx.info(f"and {more} more (`mesh next --all`)")
+        words = ["next", *(word for name in fleets for word in ("--fleet", name)), "--all"]
+        ctx.info(f"and {more} more (`{mesh_command(shlex.join(words))}`)")
     if found.is_partial:
         ctx.info("What else there is to do shows once that is done.")
 

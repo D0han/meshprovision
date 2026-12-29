@@ -286,7 +286,7 @@ def test_a_running_transfer_waits_until_it_is_time_to_ask(
     waits = page()
 
     assert asked.commands == [f"mesh dm ask deadbe01 ota {_VIA}"]
-    assert "nothing is stored of it since" in asked.text
+    assert "no answer stored since tells of that transfer" in asked.text
     assert waits.commands == ["mesh dm progress deadbe01"]
     assert "sending 30 min ago, with 104 of 277 parts (37 %), about 17 h more" in waits.text
     assert "Ask again in about 2 h. Until then:" in waits.text

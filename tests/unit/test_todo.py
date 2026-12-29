@@ -96,11 +96,20 @@ def test_the_most_urgent_kind_comes_first_and_a_kind_keeps_its_order() -> None:
     assert [item.command for item in ordered] == [f"{kind} {n}" for kind in order for n in "12"]
 
 
-def test_a_command_is_named_once_by_the_most_urgent_item() -> None:
-    late, early = Todo(Kind.FLEET, "late", "mesh x"), Todo(Kind.SETUP, "early", "mesh x")
-    texts = [Todo(Kind.SETUP, "a"), Todo(Kind.SETUP, "b")]
+def test_a_question_is_listed_once_by_the_most_urgent_item() -> None:
+    ask = "mesh dm ask deadbe01 ota --gateway deadbe0a --dry-run"
+    late, early = Todo(Kind.INSTALL, "late", ask), Todo(Kind.TRANSFER, "early", ask)
 
-    assert in_order([late, early, *texts]) == (early, *texts)
+    assert in_order([late, early]) == (early,)
+
+
+@pytest.mark.parametrize(
+    "command", ["mesh template validate", "mesh dm show deadbe01", "mesh fleet firmware", ""]
+)
+def test_two_items_with_another_command_in_common_are_both_listed(command: str) -> None:
+    both = Todo(Kind.INSTALL, "a", command), Todo(Kind.CRITICAL, "b", command)
+
+    assert in_order(both) == both
 
 
 @pytest.mark.parametrize(
@@ -150,3 +159,17 @@ def test_the_hint_of_an_error_stays_a_sentence_of_its_own() -> None:
     item = todo.not_loaded("The database", "no zip file\nHint: Run: mesh x.", "db", "verify")
 
     assert item.text.startswith("The database does not load: no zip file. Hint: Run: mesh x. Once")
+
+
+@pytest.mark.parametrize(
+    ("state", "done", "is_whole"),
+    [("ready", 277, True), ("ready", 276, False), ("failed", 277, False), ("verify", 277, False)],
+)
+def test_only_a_checked_and_complete_image_is_whole(state: str, done: int, is_whole: bool) -> None:
+    received = todo.Received(60.0, state, done, 277)
+
+    item = todo.transfer_running(Running(_A, _B, 9e4, received=received), _ONE)
+
+    assert received.is_whole is is_whole
+    assert ("the whole image" in item.text) is is_whole
+    assert ("Its check failed" in item.text) is (state == "failed")
