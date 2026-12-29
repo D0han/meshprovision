@@ -59,6 +59,7 @@ from meshprovision.errors import ConnectionFailedError
 from meshprovision.nodeid import NodeId, key_derived_id
 from meshprovision.provisioning import connection, discovery
 from tests.conftest import real_set_owner_or_exit, real_write_config_or_exit
+from tests.hint_lines import next_commands, require_runnable
 
 if TYPE_CHECKING:
     from meshtastic.mesh_interface import MeshInterface
@@ -1147,9 +1148,13 @@ def invoke(
         input: Simulated stdin text, for an interactive prompt.
 
     Returns:
-        The invocation :class:`~click.testing.Result`.
+        The invocation :class:`~click.testing.Result`. Every command that its hints name
+        was checked to exist, with these options.
     """
-    return runner.invoke(cli, list(args), env=dict(env), input=input, catch_exceptions=False)
+    result = runner.invoke(cli, list(args), env=dict(env), input=input, catch_exceptions=False)
+    for line in next_commands(result.stderr):
+        require_runnable(line)
+    return result
 
 
 _LORANET_FILLER_KEY: Final[str] = NodeId.from_int(1).decimal

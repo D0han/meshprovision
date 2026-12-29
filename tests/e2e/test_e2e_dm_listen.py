@@ -24,6 +24,7 @@ from meshprovision.db.nodes import NodeRecord
 from meshprovision.errors import ExitCode
 from tests.e2e.conftest import db_fingerprint, invoke
 from tests.e2e.fake_daemon import FakeDaemon, text_packet
+from tests.hint_lines import next_block, next_commands
 from tests.library_sends import mesh_senders
 
 if TYPE_CHECKING:
@@ -431,3 +432,17 @@ def test_a_closed_stderr_fails_the_run_after_storing(
 
     assert result.exit_code == ExitCode.ERROR
     assert [d["parts"] for d in _stored(env)] == [["text"]]
+
+
+def test_listening_in_vain_says_why_and_repeats_the_command(
+    listen: Callable[..., Result],
+) -> None:
+    silent = listen(FakeDaemon())
+    ignored = listen(FakeDaemon(packets=lambda: [text_packet("hush", sender=0xDEADBE77)]))
+    came = listen(FakeDaemon(packets=lambda: [text_packet(part) for part in _parts("ver-1")]))
+
+    words = "dm listen --gateway deadbe0a --host 192.0.2.1 --for 1s"
+    assert next_commands(silent.stderr) == [f"mesh {words}"]
+    assert "Nothing came in" in next_block(silent.stderr)
+    assert next_commands(ignored.stderr) == [f"mesh -v {words}"]
+    assert next_commands(came.stderr) == ["mesh dm show deadbe01"]
