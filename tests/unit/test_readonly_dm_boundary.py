@@ -40,6 +40,9 @@ CLI_TRANSMIT: Final[Path] = _PACKAGE / "cli" / "dm_transmit.py"
 CLI_PROGRESS: Final[Path] = _PACKAGE / "cli" / "dm_progress.py"
 CLI_DM_NEXT: Final[Path] = _PACKAGE / "cli" / "dm_next.py"
 CLI_NEXT_STEPS: Final[Path] = _PACKAGE / "cli" / "next_steps.py"
+CLI_INPUTS: Final[Path] = _PACKAGE / "cli" / "dm_inputs.py"
+CLI_TODO: Final[Path] = _PACKAGE / "cli" / "todo.py"
+CLI_TODO_FACTS: Final[Path] = _PACKAGE / "cli" / "todo_facts.py"
 
 _TRANSPORT: Final[frozenset[str]] = _FORBIDDEN_IDENTIFIERS | {
     "transport_options",
@@ -104,7 +107,17 @@ def test_ask_seed_and_install_themselves_only_declare_the_transport_options(path
 
 @pytest.mark.parametrize(
     "path",
-    [CLI_CONFIRM, CLI_SEED_LOG, CLI_INSTALL_LOG, CLI_PROGRESS, CLI_DM_NEXT, CLI_NEXT_STEPS],
+    [
+        CLI_CONFIRM,
+        CLI_SEED_LOG,
+        CLI_INSTALL_LOG,
+        CLI_PROGRESS,
+        CLI_DM_NEXT,
+        CLI_NEXT_STEPS,
+        CLI_INPUTS,
+        CLI_TODO,
+        CLI_TODO_FACTS,
+    ],
 )
 def test_the_helpers_of_seed_and_install_name_no_transport(path: Path) -> None:
     assert _identifiers(_tree(path)) & _TRANSPORT == set()

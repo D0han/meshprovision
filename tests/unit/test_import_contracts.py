@@ -64,6 +64,7 @@ CLI_COMMAND_MODULES: Final[frozenset[str]] = frozenset(
         "remote",
         "status",
         "template_cmd",
+        "todo",
     }
 )
 """``cli/`` modules that define (or, for ``main``, assemble) ``mesh`` commands."""
@@ -100,6 +101,7 @@ CLI_HELPER_MODULES: Final[frozenset[str]] = frozenset(
         "setup",
         "signals",
         "streams",
+        "todo_facts",
         "transport",
     }
 )
@@ -175,6 +177,16 @@ provisioning or database-write module, by its own imports (what ``cli.common`` o
 template loader load transitively is not covered; the e2e tests check at run time that no
 device connection and no socket is opened)."""
 
+_TODO_FACTS_FORBIDDEN: Final[tuple[str, ...]] = (
+    *(name for name in _REMOTE_CLI_FORBIDDEN if name != "meshprovision.status"),
+    "meshprovision.status.render",
+    "meshprovision.status.report",
+    "meshprovision.status.timefmt",
+    "meshprovision.status.trend",
+    "meshprovision.status.watch",
+)
+"""``mesh next`` shares the age rules of ``mesh status``, which are pure, and nothing that asks."""
+
 _OTA_CLI_FORBIDDEN: Final[tuple[str, ...]] = (
     "meshtastic",
     "serial",
@@ -236,6 +248,8 @@ FORBIDDEN_IMPORTS: Final[tuple[tuple[str, tuple[str, ...]], ...]] = (
     ),
     ("cli/dm_progress.py", _REMOTE_CLI_FORBIDDEN),
     ("cli/dm_inputs.py", (*_CLI_COMMANDS, *_REMOTE_CLI_FORBIDDEN)),
+    ("cli/todo.py", _REMOTE_CLI_FORBIDDEN),
+    ("cli/todo_facts.py", (*_CLI_COMMANDS, *_TODO_FACTS_FORBIDDEN)),
     (
         "dm/seeds.py",
         ("meshtastic", "httpx", "meshprovision.cli", "meshprovision.db", "meshprovision.config"),
@@ -345,6 +359,15 @@ STDLIB_PLUS: Final[tuple[tuple[str, tuple[str, ...]], ...]] = (
             "meshprovision.dm.seed_lines",
             "meshprovision.hints",
             "meshprovision.lora_ota",
+        ),
+    ),
+    (
+        "todo.py",
+        (
+            "meshprovision.dm.estimate",
+            "meshprovision.dm.seed_lines",
+            "meshprovision.hints",
+            "meshprovision.hints_dm",
         ),
     ),
     ("crypto/redact.py", ("meshprovision.termsafe",)),

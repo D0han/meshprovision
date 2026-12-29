@@ -9,6 +9,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- `mesh next` lists what to do now over the whole setup, the most urgent first, each with why and
+  the command to copy: setup files that are missing or do not load, running and ended transfers,
+  images that wait to be installed, critical nodes not heard lately, nodes behind, nodes in no fleet
+  and admins without a key. It goes by what is stored, says how old that is, asks no node and no
+  website and writes nothing, not even the known-good copy of the database. A command of `mesh dm` is
+  named only when its own plan allows it. `--all`, `--fleet`, `--json`; exit code `0`, or that of the
+  error when a file of the setup does not load.
 - `mesh dm progress NODE` shows how far a firmware transfer is, from the stored answers and without
   the radio: the parts and percent at both ends and, from two answers to `!ota`, the parts per
   hour and about how long it still takes. It says how old the newest answer is, how many it rests

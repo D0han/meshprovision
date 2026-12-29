@@ -170,12 +170,13 @@ class TestShouldOfferSetup:
             invoked_subcommand="status",
         )
 
-    def test_false_for_the_init_subcommand(self) -> None:
+    @pytest.mark.parametrize("subcommand", ["init", "next"])
+    def test_false_for_init_and_for_next_which_writes_nothing(self, subcommand: str) -> None:
         assert not should_offer_setup(
             status=self._status(complete=False),
             non_interactive=False,
             help_requested=False,
-            invoked_subcommand="init",
+            invoked_subcommand=subcommand,
         )
 
     def test_false_when_setup_is_already_complete(self) -> None:

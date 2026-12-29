@@ -25,6 +25,7 @@ follows, with your own ids filled in.
 
 | I want to | Recipe |
 |---|---|
+| know what to do now | [What do I do now?](#what-do-i-do-now) |
 | start from nothing | [First-time setup](#first-time-setup) |
 | set up a new node | [Provision a new node](#provision-a-new-node) |
 | record a node that already works, without changing it | [Adopt a deployed node](#adopt-a-deployed-node) |
@@ -35,6 +36,33 @@ follows, with your own ids filled in.
 | know what firmware runs where | [Record firmware versions](#record-firmware-versions) |
 | update a node over LoRa | [Update over LoRa](#update-over-lora) |
 | undo a mistake in the database, retire a node | [Back up, restore, forget](#back-up-restore-forget) |
+
+## What do I do now?
+
+*Any time: after a break, or when you are not sure what is still open.*
+
+```bash
+mesh next
+```
+
+```text
+What to do now, by what is stored here; no node was asked.
+  Stored: newest answer of a node 30 min ago (deadbe02); no health history; database changed 2 h ago.
+  To refresh that: `mesh health` (from the web), or `mesh dm ask NODE ota --gateway GW --transmit` (over the radio).
+1. deadbe02 holds all of 2.8.4.2612262108. Installing it reboots the node. See first whether that is allowed:
+      mesh dm install deadbe02 --gateway deadbe0a --dry-run
+```
+
+The most urgent comes first: the setup, then firmware transfers and installs, critical nodes,
+nodes behind, fleets, admin keys. It asks nobody and changes nothing, so refresh what is stored
+first if it is old:
+
+```bash
+mesh health
+mesh next --all
+```
+
+`Nothing to do.` means: by what is stored. What each item means: [`mesh next`](commands.md#mesh-next).
 
 ## First-time setup
 
@@ -696,7 +724,8 @@ Hint: A known-good copy from 2026-12-29T10:37:16Z is available. Run: mesh db res
 mesh db restore --known-good
 ```
 
-That copy is not an undo: every command that can read the database renews it, so a
+That copy is not an undo: every command that reads the database renews it (only `mesh next`
+does not), so a
 mistake that still loads is in it too.
 
 **A node is gone for good?** Archive it. Reports leave it out; its row and keys stay:

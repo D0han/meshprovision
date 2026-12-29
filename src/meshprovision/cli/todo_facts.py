@@ -1,0 +1,510 @@
+"""Reads what ``mesh next`` goes by, and turns it into the items of :mod:`meshprovision.todo`.
+
+Everything comes from files that are there: the settings, the template and the fleets beside
+it, the database, and in the cache directory the stored replies, the notes of transfers and
+installs, the airtime journal and the health histories. Nothing is created or changed, not even
+the safety copy that other commands refresh when they load the database, and no node and no
+website is asked. Whether a radio command would be allowed is told by the plan that command
+itself makes (:func:`~meshprovision.cli.dm_inputs.command_inputs`), over every gateway there is.
+Names no transport and no send API (``tests/unit/test_readonly_dm_boundary.py``).
+"""
+
+from __future__ import annotations
+
+import contextlib
+import dataclasses
+from collections.abc import Iterator, Mapping
+from dataclasses import dataclass
+from datetime import timedelta
+from pathlib import Path
+from typing import TYPE_CHECKING
+
+from meshprovision import todo
+from meshprovision.cli.common import template_hints
+from meshprovision.cli.dm_inputs import Asking, command_inputs
+from meshprovision.cli.remote_facts import gateway_facts
+from meshprovision.cli.setup import inspect_setup
+from meshprovision.config.fleets import read_fleets
+from meshprovision.config.settings import contact_problem
+from meshprovision.config.template import load_template
+from meshprovision.db.fleet_select import select_fleets
+from meshprovision.db.schema import ManagementMode
+from meshprovision.db.verify import DbProblemKind, ProblemSeverity, verify_database
+from meshprovision.dm.installs import install_facts, is_installed
+from meshprovision.dm.parse import DmCommand, device_facts, parse_reply
+from meshprovision.dm.progress import node_progress, transfer_of
+from meshprovision.dm.seed_lines import SeedState
+from meshprovision.dm.seeds import read_seeds, with_finishes
+from meshprovision.dm.store import REPLIES_DIRNAME, ReplyStore, until
+from meshprovision.errors import MeshprovisionError
+from meshprovision.fleet import Watch
+from meshprovision.fleet_firmware import report_firmware
+from meshprovision.health.store import HISTORY_DIRNAME, HistoryStore
+from meshprovision.lora_ota import LoraOta, lora_ota_support
+from meshprovision.nodeid import NodeId
+from meshprovision.remote.dm_install import INSTALL_GAP_SECONDS, install_findings
+from meshprovision.remote.dm_plan import plan_dm
+from meshprovision.remote.plan_types import DmNoteCode, DmRefusalCode, RefusalCode
+from meshprovision.status.cadence import CadenceHint, learned_interval, resolve_cadence
+from meshprovision.status.fleets import FleetScope
+from meshprovision.status.merge import Availability, Thresholds, classify_age, node_thresholds
+
+if TYPE_CHECKING:
+    from meshprovision.cli.common import CliContext
+    from meshprovision.config.fleets import Fleets
+    from meshprovision.config.template import TemplateConfig
+    from meshprovision.db.nodes import NodeRecord
+    from meshprovision.db.verify import VerifyReport
+    from meshprovision.dm.store import StoredReply
+    from meshprovision.health.history import NodeHistory
+    from meshprovision.remote.plan_types import SeedNote
+    from meshprovision.todo import Access, Todo
+
+__all__ = ["Findings", "Stored", "find_todos"]
+
+_OTA_BUILDS = (LoraOta.NODE, LoraOta.HUB)
+
+
+@dataclass(frozen=True, slots=True)
+class Stored:
+    """How new what is stored is, in Unix seconds; ``None`` for what is not there.
+
+    Attributes:
+        answer_at: When the newest answer of a node was stored.
+        answer_node: The hex digits of that node, or ``""``.
+        health_at: When ``mesh health`` last asked the web about a node.
+        database_at: When the database file was last changed.
+        has_nodes: Whether there is a node to ask about.
+    """
+
+    answer_at: float | None = None
+    answer_node: str = ""
+    health_at: float | None = None
+    database_at: float | None = None
+    has_nodes: bool = False
+
+
+@dataclass(frozen=True, slots=True)
+class Findings:
+    """What there is to do.
+
+    Attributes:
+        items: The items, the most urgent first.
+        stored: How new the facts are.
+        broken: The exit code of the first file of the setup that does not load, else 0.
+        is_partial: Whether a missing or broken file kept the rest from being looked at.
+    """
+
+    items: tuple[Todo, ...]
+    stored: Stored
+    broken: int = 0
+    is_partial: bool = False
+
+
+def find_todos(ctx: CliContext, *, only: tuple[str, ...], now: float) -> Findings:
+    """Look at everything that is stored.
+
+    Args:
+        ctx: The shared CLI context.
+        only: The fleets from ``--fleet``; empty for every node.
+        now: The time, in Unix seconds.
+
+    Raises:
+        SettingsError: If a fleet is not known, or the cache directory is not to be trusted.
+    """
+    status = inspect_setup(ctx.settings, env_file=ctx.env_file)
+    items: list[Todo] = []
+    codes: list[int] = []
+    if status.missing:
+        items.append(todo.files_missing([_shown(item.path) for item in status.missing]))
+    if status.env.present and (note := status.env.note):
+        items.append(todo.contact_unusable(note))
+
+    template: TemplateConfig | None = None
+    if status.template.present:
+        try:
+            template = load_template(ctx.settings.template_path)
+        except MeshprovisionError as exc:
+            items.append(todo.not_loaded("The template", exc.user_message, "template", "validate"))
+            codes.append(int(exc.exit_code))
+    fleets: Fleets | None = None
+    try:
+        fleets = read_fleets(ctx.settings.template_path)
+    except MeshprovisionError as exc:
+        items.append(todo.not_loaded("fleets.yaml", exc.user_message, "template", "validate"))
+        codes.append(int(exc.exit_code))
+    book: _Book | None = None
+    if status.database.present:
+        try:
+            book = _read_book(ctx, template)
+        except MeshprovisionError as exc:
+            items.append(todo.not_loaded("The database", exc.user_message, "db", "verify"))
+            codes.append(int(exc.exit_code))
+
+    broken = codes[0] if codes else 0
+    if template is None or book is None:
+        return Findings(todo.in_order(items), Stored(), broken, is_partial=True)
+    has_contact = ctx.settings.contact is not None and not contact_problem(ctx.settings.contact)
+    desk = _Desk(
+        ctx.trusted_cache_dir(create=False), now, template, fleets, book, only, has_contact
+    )
+    items += [*_database_items(book), *desk.items()]
+    return Findings(todo.in_order(items), desk.stored(ctx.settings.db_path), broken)
+
+
+def _shown(path: Path) -> str:
+    """Return a path from the working directory where it is below that."""
+    cwd = Path.cwd()
+    return str(path.relative_to(cwd) if path.is_relative_to(cwd) else path)
+
+
+@dataclass(frozen=True, slots=True)
+class _Book:
+    """The database, read once."""
+
+    records: tuple[NodeRecord, ...]
+    public_keys: Mapping[str, bytes]
+    report: VerifyReport
+
+    @property
+    def active(self) -> tuple[NodeRecord, ...]:
+        return tuple(record for record in self.records if not record.is_archived)
+
+
+def _read_book(ctx: CliContext, template: TemplateConfig | None) -> _Book:
+    with ctx.open_database(refresh_copy=False) as db:
+        report = verify_database(
+            path=db.path,
+            warnings=db.db.warnings,
+            nodes=db.nodes,
+            keys=db.keys,
+            template=template,
+            known_bad=ctx.known_bad_keys(),
+        )
+        return _Book(db.nodes.all(), db.keys.public_key_map(), report)
+
+
+def _database_items(book: _Book) -> Iterator[Todo]:
+    """What the checks of ``mesh db verify`` found, missing admin keys apart."""
+    errors = [p for p in book.report.problems if p.severity is not ProblemSeverity.WARNING]
+    missing = [p.ref or "" for p in errors if p.kind is DbProblemKind.UNRESOLVED_TEMPLATE_REF]
+    others = [p for p in errors if p.kind is not DbProblemKind.UNRESOLVED_TEMPLATE_REF]
+    if others:
+        yield todo.db_problems(len(others), others[0].message)
+    if missing:
+        yield todo.admin_keys_missing(missing)
+    elif not book.active:
+        yield todo.first_node()
+
+
+class _Desk:
+    """What is stored of the nodes, and the items that follow from it."""
+
+    def __init__(
+        self,
+        cache_dir: Path,
+        now: float,
+        template: TemplateConfig,
+        fleets: Fleets | None,
+        book: _Book,
+        only: tuple[str, ...],
+        has_contact: bool,
+    ) -> None:
+        self._cache_dir = cache_dir
+        self._now = now
+        self._template = template
+        self._fleets = fleets
+        self._book = book
+        self._has_contact = has_contact
+        self._rows = {record.node_id: record for record in book.records}
+        rules = {} if fleets is None else fleets.rules
+        self._scope = FleetScope(
+            defined=frozenset(rules), watch={name: rule.watch for name, rule in rules.items()}
+        )
+        chosen = (
+            select_fleets(book.records, only, defined=self._scope.defined) if only else book.records
+        )
+        self._chosen = [record for record in chosen if not record.is_archived]
+        self._ids = {record.node_id for record in self._chosen}
+        self._is_filtered = bool(only)
+        self._replies = ReplyStore(cache_dir / REPLIES_DIRNAME)
+        self._histories = HistoryStore(cache_dir / HISTORY_DIRNAME, clock=lambda: now)
+
+    def items(self) -> list[Todo]:
+        """Return every item about a node, in no order between kinds."""
+        transfers = list(self._transfers())
+        installs = [item for record in self._chosen for item in self._install(record)]
+        served = {item.target for item in transfers} | {item.node for item in installs}
+        return [
+            *transfers,
+            *installs,
+            *self._critical(),
+            *self._behind(served),
+            *(item for record in self._chosen for item in self._unrecorded(record)),
+            *self._gaps(),
+        ]
+
+    def stored(self, database: Path) -> Stored:
+        """Say how new the facts are."""
+        newest = max(
+            (replies[-1] for record in self._book.active if (replies := self._of(record.node))),
+            key=lambda reply: reply.stored_at,
+            default=None,
+        )
+        fetched = (self._histories.load(record.node).fetched_at for record in self._book.active)
+        try:
+            changed: float | None = database.stat().st_mtime
+        except OSError:
+            changed = None
+        return Stored(
+            answer_at=None if newest is None else newest.stored_at.timestamp(),
+            answer_node="" if newest is None else newest.node.hex,
+            health_at=max((at for at in fetched if at is not None), default=None),
+            database_at=changed,
+            has_nodes=bool(self._book.active),
+        )
+
+    def _of(self, node: NodeId) -> tuple[StoredReply, ...]:
+        """Return a node's replies, the oldest first, without those dated in the future."""
+        return until(self._replies.of_node(node).replies, self._now)
+
+    def _in_scope(self, *nodes: str) -> bool:
+        return not self._is_filtered or any(node in self._ids for node in nodes)
+
+    def _access(self, command: DmCommand, node: str, target: str = "") -> Access:
+        """Plan a command through every gateway, as the command itself would."""
+        asking = Asking(
+            command,
+            NodeId.from_hex(node),
+            self._rows.get(node),
+            NodeId.from_hex(target) if target else None,
+            self._rows.get(target),
+        )
+        keys = self._book.public_keys
+        gateways = [record for record in self._book.active if record.node_id != node]
+        if not gateways:
+            return todo.Access(blocked_by=(RefusalCode.GATEWAY_NOT_IN_DATABASE.value,))
+        inputs = command_inputs(
+            self._cache_dir,
+            self._template.lora,
+            asking,
+            gateway=gateways[0].node,
+            gateway_record=gateways[0],
+            public_keys=keys,
+            now=self._now,
+        )
+        plans = [
+            plan_dm(dataclasses.replace(inputs, gateway=gateway_facts(record.node, record, keys)))
+            for record in gateways
+        ]
+        allowed = [plan for plan in plans if not plan.refusals]
+        if allowed:
+            listed = [
+                plan
+                for plan in allowed
+                if all(note.code is not DmNoteCode.TARGET_NOT_LISTED for note in plan.notes)
+            ]
+            names = tuple(plan.gateway.removeprefix("!") for plan in listed or allowed)
+            return todo.Access(gateways=names)
+        nearest = min(plans, key=lambda plan: len(plan.refusals))
+        return todo.Access(blocked_by=tuple(finding.code.value for finding in nearest.refusals))
+
+    def _transfers(self) -> Iterator[Todo]:
+        notes = read_seeds(self._cache_dir)
+        if notes is None:
+            yield todo.notes_unreadable()
+            return
+        ended = with_finishes(self._cache_dir, notes)
+        for note in ended:
+            node, target = note.node.removeprefix("!"), note.target.removeprefix("!")
+            if not self._in_scope(node, target):
+                continue
+            if note.finished_at is None:
+                yield self._running(note, node, target)
+            elif (item := self._over(note, node, target)) is not None:
+                yield item
+
+    def _running(self, note: SeedNote, node: str, target: str) -> Todo:
+        is_busy = note.state == SeedState.BUSY
+        sender = None if is_busy else transfer_of(self._cache_dir, note, now=self._now).sender
+        facts = todo.Running(node, target, self._ago(note.asked_at), is_busy)
+        if sender is not None:
+            facts = dataclasses.replace(
+                facts,
+                answer_age=self._ago(sender.at),
+                state=sender.state,
+                done=sender.done,
+                total=sender.total,
+                estimate=sender.estimate,
+            )
+        return todo.transfer_running(facts, self._access(DmCommand.OTA, node))
+
+    def _over(self, note: SeedNote, node: str, target: str) -> Todo | None:
+        """What follows a transfer that ended, unless the receiver was seen to since."""
+        receiver, ended = NodeId.from_hex(target), note.finished_at or 0.0
+        row = self._rows.get(target)
+        runs = "" if row is None else row.firmware_version
+        if is_installed(self._cache_dir, receiver, note.version, since=ended):
+            return None
+        if note.version and runs == note.version:
+            return None
+        if any(reply.stored_at.timestamp() > ended for reply in self._answers(receiver)):
+            return None  # what it said itself is looked at, not what its sender said of it
+        state = SeedState.VERIFIED if note.received else SeedState(note.state)
+        words = todo.follow_up(node, target, state)
+        access = (
+            self._access(DmCommand.SEED, node, target)
+            if words[0] == "seed"
+            else self._access(DmCommand.OTA, target)
+        )
+        if DmRefusalCode.SEED_ACTIVE in access.blocked_by:
+            return None  # the transfer that runs has an item
+        return todo.transfer_over(node, target, state, access)
+
+    def _answers(self, node: NodeId) -> list[StoredReply]:
+        """Return the replies in which a node says what it runs or holds."""
+        return [
+            reply
+            for reply in self._of(node)
+            if {"ota_state", "firmware_version"}
+            & parse_reply(reply.command, reply.parts).fields.keys()
+        ]
+
+    def _ago(self, at: float) -> float:
+        return max(0.0, self._now - at)
+
+    def _install(self, record: NodeRecord) -> Iterator[Todo]:
+        """What an image that waits, or an install nobody saw the end of, asks for."""
+        node, label = record.node_id, record.node.display
+        facts = install_facts(self._cache_dir, record.node)
+        noted = max((n.asked_at for n in facts.notes or () if n.node == label), default=None)
+        updated = record.last_updated_ts
+        if noted is not None:
+            told = [reply.stored_at.timestamp() for reply in self._answers(record.node)]
+            told += [] if updated is None else [updated.timestamp()]
+            if all(at <= noted for at in told):
+                ago = self._ago(noted)
+                access = self._access(DmCommand.VER, node)
+                recent = ago < INSTALL_GAP_SECONDS
+                yield todo.install_noted(node, ago, access, is_recent=recent)
+                return
+        reply = facts.reply
+        if reply is None or reply.stored_at > self._now or reply.version == record.firmware_version:
+            return
+        # Judged as of then: whether the answer said that an image waits, not whether it is new.
+        then = install_findings(label, label, facts, reply.stored_at)
+        codes = {finding.code for finding in then} - {DmRefusalCode.INSTALL_RECENT}
+        if any(isinstance(code, DmRefusalCode) for code in codes):
+            return
+        access = self._access(DmCommand.INSTALL, node)
+        if DmRefusalCode.NO_FRESH_OTA_REPLY in access.blocked_by:
+            age = self._ago(reply.stored_at)
+            may_ask = self._access(DmCommand.OTA, node)
+            yield todo.image_may_wait(node, reply.version, age, may_ask)
+        else:
+            yield todo.image_waits(node, reply.version, access)
+
+    def _critical(self) -> Iterator[Todo]:
+        """The critical nodes that are late, and those of which only old data is stored."""
+        unlooked: list[tuple[str, float | None]] = []
+        for record in self._chosen:
+            if self._scope.watch_of(record) is not Watch.CRITICAL:
+                continue
+            node, history = record.node_id, self._histories.load(record.node)
+            thresholds = self._thresholds(record, history)
+            heard = [at for at in (history.last_heard,) if at is not None and at <= self._now]
+            heard += [reply.stored_at.timestamp() for reply in self._of(record.node)]
+            age = self._ago(max(heard)) if heard else None
+            state = classify_age(None if age is None else timedelta(seconds=age), thresholds)
+            if state is not Availability.ONLINE:
+                asked = history.fetched_at
+                limit = thresholds.stale_after.total_seconds()
+                if asked is None or self._ago(asked) > limit:
+                    unlooked.append((node, age))
+                else:
+                    yield todo.critical_unheard(node, age, self._may_ask(record))
+            holds = node_progress(self._cache_dir, record.node, now=self._now).holds
+            if holds is not None and holds.state == "failed":
+                yield todo.critical_image_failed(node, self._ago(holds.at))
+        if unlooked:
+            ages = [age for _, age in unlooked if age is not None]
+            oldest = max(ages) if len(ages) == len(unlooked) else None
+            nodes = [node for node, _ in unlooked]
+            yield todo.critical_unlooked(nodes, oldest, has_contact=self._has_contact)
+
+    def _may_ask(self, record: NodeRecord) -> Access | None:
+        """Plan ``ver`` for a node of ours with LoRaOTA; another answers no command of mesh."""
+        is_ours = record.management is ManagementMode.TEMPLATE
+        if not is_ours or lora_ota_support(record.build_env) not in _OTA_BUILDS:
+            return None
+        return self._access(DmCommand.VER, record.node_id)
+
+    def _thresholds(self, record: NodeRecord, history: NodeHistory) -> Thresholds:
+        """Return after what time ``mesh status`` would call the node stale and offline."""
+        hours = ((bucket.hour, bucket.receptions) for bucket in history.hours)
+        hint = CadenceHint(
+            learned=learned_interval(hours, now=self._now),
+            configured=self._scope.hints_for(record, self._hints(record))[0],
+        )
+        return node_thresholds(Thresholds(), resolve_cadence(hint, record.role))
+
+    def _hints(self, record: NodeRecord) -> tuple[timedelta | None, str | None]:
+        template = self._template
+        if self._fleets is not None and record.fleet in self._fleets.rules:
+            # One that does not load leaves the template's own settings, as in mesh status.
+            with contextlib.suppress(MeshprovisionError):
+                template = self._fleets.template_for(record.fleet, template)
+        return template_hints(template)
+
+    def _behind(self, served: set[str]) -> Iterator[Todo]:
+        """The one transfer to start next; a node that has or gets an image is left out."""
+        nodes = report_firmware(self._book.records, self._book.records).nodes
+        targets = [
+            node.record
+            for node in nodes
+            if node.behind
+            and node.record.node_id in self._ids - served
+            and lora_ota_support(node.record.build_env) is LoraOta.NODE
+        ]
+        sources = [
+            node.record
+            for node in nodes
+            if node.behind is False and lora_ota_support(node.record.build_env) in _OTA_BUILDS
+        ]
+        pairs = [
+            (source, target, self._access(DmCommand.SEED, source.node_id, target.node_id))
+            for target in targets
+            for source in sources
+            if source.build_env.strip() == target.build_env.strip()
+        ]
+        if not pairs or any(DmRefusalCode.SEED_ACTIVE in a.blocked_by for *_, a in pairs):
+            return  # without the notes, or while a transfer runs, mesh starts none
+        source, target, access = min(pairs, key=lambda pair: len(pair[2].blocked_by))
+        others = [record.node_id for record in targets if record is not target]
+        versions = source.firmware_version, target.firmware_version
+        yield todo.node_behind(source.node_id, target.node_id, versions, access, others=others)
+
+    def _unrecorded(self, record: NodeRecord) -> Iterator[Todo]:
+        if lora_ota_support(record.build_env) is not None:
+            return
+        for reply in reversed(self._of(record.node)):
+            build = device_facts(parse_reply(reply.command, reply.parts)).get("build_env", "")
+            if build:
+                if lora_ota_support(build) in _OTA_BUILDS:
+                    access = self._access(DmCommand.VER, record.node_id)
+                    yield todo.ota_not_recorded(record.node_id, build, access)
+                return
+
+    def _gaps(self) -> Iterator[Todo]:
+        """Nodes nobody sorted yet, unless they are grouped by nothing at all."""
+        loose = [r for r in self._chosen if not r.fleet and not r.watch]
+        ours = [r.node_id for r in loose if r.management is ManagementMode.TEMPLATE]
+        observed = [r.node_id for r in loose if r.management is not ManagementMode.TEMPLATE]
+        rules = {} if self._fleets is None else self._fleets.rules
+        managed = [name for name, rule in rules.items() if rule.manage]
+        if ours and managed:
+            yield todo.fleet_gap(ours, managed)
+        if observed and rules:
+            yield todo.fleet_gap(observed, list(rules))
+        elif observed:
+            yield todo.watch_gap(observed)

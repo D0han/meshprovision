@@ -301,12 +301,12 @@ def should_offer_setup(
 
     Returns:
         ``False`` when non-interactive, help-only, running ``mesh init``
-        itself (which does its own inspection), or setup is already
-        complete; ``True`` otherwise.
+        itself (which does its own inspection) or ``mesh next`` (which
+        writes nothing), or setup is already complete; ``True`` otherwise.
     """
     if non_interactive or help_requested:
         return False
-    if invoked_subcommand == "init":
+    if invoked_subcommand in ("init", "next"):
         return False
     return not status.complete
 

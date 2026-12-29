@@ -949,7 +949,7 @@ class OdsDatabase:
         """
         self.unlock()
 
-    def load(self, *, force: bool = False) -> None:
+    def load(self, *, force: bool = False, refresh_copy: bool = True) -> None:
         """Load the database from disk, unless already loaded.
 
         Also records this read's on-disk identity (device/inode/mtime/
@@ -960,6 +960,8 @@ class OdsDatabase:
         Args:
             force: When true, reload even if already loaded, discarding
                 any unsaved in-memory changes.
+            refresh_copy: Whether to refresh the known-good safety copy; false
+                for a command that writes no file at all.
 
         Raises:
             DbReadError: If the file cannot be opened or read (permissions, I/O).
@@ -982,7 +984,8 @@ class OdsDatabase:
         # load_database()'s own public signature returns only a
         # LoadedDatabase, with no way to also hand back the bytes/stat
         # this session needs for its own identity bookkeeping below.
-        refresh_known_good(self._path, content=data, source_stat=stat_result)
+        if refresh_copy:
+            refresh_known_good(self._path, content=data, source_stat=stat_result)
         self._rows = {schema.NODES_SHEET: loaded.nodes, schema.KEYS_SHEET: loaded.keys}
         self._warnings = loaded.warnings
         self._loaded = True

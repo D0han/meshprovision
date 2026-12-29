@@ -17,7 +17,7 @@ the `mesh remote diff --dry-run` report, those of `mesh dm ask`, `seed`,
 `--dry-run` change lines and the
 `mesh db backup --list` listing. Logging, prompts, warnings and errors go
 to STDERR, and so does the human-readable result of `mesh init`, `mesh db list`, `mesh fleet list`,
-`mesh fleet firmware`, `mesh ota inspect`, `mesh dm show`, `mesh dm fixture`, `mesh dm listen`,
+`mesh fleet firmware`, `mesh next`, `mesh ota inspect`, `mesh dm show`, `mesh dm fixture`, `mesh dm listen`,
 `mesh dm seed-status`, `mesh dm progress`, `mesh dm ask`, `seed`, `seed-stop` and `install` with `--transmit` once
 they have sent the command,
 `mesh admin list`, `mesh db verify`
@@ -26,7 +26,7 @@ STDOUT). So `mesh status --json | jq .` never needs filtering. A STDERR
 that closes mid-run (`mesh provision --yes 2>&1 | head`) never stops a
 write in progress: its remaining messages are dropped and the run, device
 writes and database save included, finishes. Two things still fail: a
-command whose result is printed on STDERR (the fifteen above, `mesh adopt
+command whose result is printed on STDERR (those above, `mesh adopt
 --dry-run` and `mesh peers` without `--apply`) exits `1` when it could not
 print it, and a confirmation, prompt or choice refuses with exit code `5`,
 as `--non-interactive` does, since nobody can see it. A STDOUT that cannot
@@ -42,7 +42,7 @@ error goes to STDERR and the exit code says which kind it was (see
 (the `--json` document, or the change lines) before they ask, so a
 non-interactive run without `--yes` prints it and then refuses with exit
 code `5`, having written nothing. A non-zero exit code that reports findings
-comes after the document: `7` from `mesh status` and `mesh health`, `3`
+comes after the document: `2` or `4` from `mesh next` when a file of the setup does not load, `7` from `mesh status` and `mesh health`, `3`
 (no data for any selected region; STDERR says so), `6` and `7` from
 `mesh network`, `4` and `6` from `mesh db verify`, `6` from `mesh ota
 inspect`, `5` from a `mesh remote
@@ -135,6 +135,66 @@ Next:
   `--no-hints` before the subcommand (`mesh --no-hints status`), or set
   `MESHPROVISION_NO_HINTS=1` in the environment or in `.env`. That also
   leaves out the list `mesh init` prints after it created files.
+- For everything that is open, not only what follows the last command: [`mesh next`](#mesh-next).
+
+## `mesh next`
+
+```bash
+mesh next                      # what to do now, the most urgent first
+mesh next --all                # every item, not only the first 7
+mesh next --fleet hilltops     # the setup, and the nodes of one fleet
+mesh next --json
+```
+
+Goes through everything that is stored and lists what is open: one line that says why, and
+the command to copy.
+
+```text
+$ mesh next
+What to do now, by what is stored here; no node was asked.
+  Stored: newest answer of a node 30 min ago (deadbe02); no health history; database changed 2 h ago.
+  To refresh that: `mesh health` (from the web), or `mesh dm ask NODE ota --gateway GW --transmit` (over the radio).
+1. deadbe02 holds all of 2.8.4.2612262108. Installing it reboots the node. See first whether that is allowed:
+      mesh dm install deadbe02 --gateway deadbe0a --dry-run
+```
+
+**It is offline and read-only.** It asks no node and no website, writes no file, not even the
+known-good copy of the database, and charges no airtime. So it cannot know what changed since:
+the second line says how old its newest facts are.
+
+| Order | `kind` | Listed when |
+|---|---|---|
+| 1 | `setup` | A file of the setup is missing or does not load, the contact address is not usable, `mesh db verify` would report an error, or there is no active node yet |
+| 2 | `transfer` | A transfer started with `mesh dm seed` runs (ask when it is time to, until then `mesh dm progress`), its sender was busy, or it ended and nobody looked at the receiver since |
+| 3 | `install` | A node said that a whole image waits, or was asked to install one and has not said what it runs since |
+| 4 | `critical` | A node watched as [`critical`](#watch-levels) was last heard longer ago than `mesh status` allows it, or the image it received failed its check |
+| 5 | `firmware` | A node is behind the newest nightly fork version in the database and one with the same build could send it, or a node named a build with LoRaOTA that is not recorded. One transfer at a time |
+| 6 | `fleet` | Nodes without a fleet and a watch level: your own when `fleets.yaml` has a fleet for them, observed ones always |
+| 7 | `admin_key` | An admin label of the template has no key |
+
+- **Commands of `mesh dm` are planned first**, by [the same rules](#planning-a-command) as the
+  command itself, with every node of the database that has a key as the gateway. One that may send
+  it is filled in; for several it is `<GATEWAY>` and the text names them. Which of them is
+  connected mesh cannot know. The `--dry-run` form is named, except to record what a node runs.
+- **What would be refused now is not named.** The text then gives the reasons, as in the table of
+  refusals, and the command shows what is stored instead. Other rules can still refuse later.
+- A transfer or install started from the phone app has no note, so it is not listed.
+- With the template or the database missing or broken, only the setup is listed.
+
+| Option | Meaning |
+|---|---|
+| `--all` | List every item. Without it the list ends after 7 with `and N more` |
+| `--fleet` | Only what is about the active nodes of this fleet, or the setup and admin keys (repeatable). An unknown name is refused with exit code `2` |
+| `--json` | Emit JSON, with every item |
+
+`--json` prints `generated_at`, `stored` (`answer_at`, `answer_node_id`, `health_at`, `database_at`,
+each or `null`), `setup_loads`, `partial` (whether a missing or broken file kept it from looking at
+the nodes) and `items`, in order, each with `kind`, `node_id`, `target_id`, `text`, `command` (`null`
+for a step outside mesh) and `blocked_by` (the codes by which mesh would refuse the radio command now).
+A new `kind` may be added.
+
+The exit code is `0`, also with things to do. When the template or `fleets.yaml` does not load it is
+`2`, for the database `4`; the list is printed first and starts with that.
 
 ## `mesh init`
 
@@ -150,7 +210,7 @@ schema-writer `mesh db restore` uses, **never** copied from
 Any `mesh` command run interactively offers this same wizard whenever
 setup is incomplete, before the command it was actually asked to run gets
 a chance to fail with a "file not found" error. That offer never fires
-for a help-only invocation, for `mesh init` itself, or when
+for a help-only invocation, for `mesh init` itself, for `mesh next`, or when
 `--non-interactive`/a non-TTY stdin applies — a non-interactive run with
 missing setup keeps failing exactly as it always has, with the same hint.
 
@@ -3690,6 +3750,9 @@ adds `NodeIdentityError` to this same code: its node id could not be
 resolved at all, or resolved ambiguously without `--force` (see
 [Adopting from a config backup](#mesh-adopt) above). It is also the exit code of a refusal by `mesh remote diff --dry-run`
 or `mesh dm ask`, `seed`, `seed-stop` or `install` with `--dry-run`, which print their report first.
+
+Exit codes 2 and 4 of [`mesh next`](#mesh-next) mean that a file of the setup does not load; its list is printed
+all the same.
 
 Exit code 2 (`CONFIG`) also covers `mesh adopt --from-backup`'s
 `BackupParseError`: an unreadable path, a file matching none of the

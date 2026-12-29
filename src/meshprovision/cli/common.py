@@ -1079,6 +1079,7 @@ class CliContext:
         must_exist: bool = True,
         for_write: bool = False,
         discard_extra_content: bool = False,
+        refresh_copy: bool = True,
     ) -> DbSession:
         """Open (and load) the configured ODS database.
 
@@ -1120,6 +1121,8 @@ class CliContext:
                 ``--discard-extra-content``: content a save would delete is
                 backed up and warned about instead of refused (see
                 :mod:`meshprovision.cli.db_discard`).
+            refresh_copy: Whether a successful load refreshes the known-good
+                safety copy; false for ``mesh next``, which writes no file.
 
         Returns:
             A :class:`DbSession` bundling the open database and its two
@@ -1203,7 +1206,7 @@ class CliContext:
                 self._warn_if_libreoffice_lock_marker_present(path)
         try:
             if database_file_present(path):
-                db.load()
+                db.load(refresh_copy=refresh_copy)
             elif must_exist:
                 raise database_not_found(path)
             else:

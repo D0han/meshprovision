@@ -7,7 +7,7 @@ wrapper. Declares every global option, builds the layered
 :class:`~meshprovision.cli.common.Settings` and the shared
 :class:`~meshprovision.cli.common.CliContext`, and registers the
 subcommands: ``provision``, ``status``, ``health``, ``network``, ``remote``, ``admin``,
-``db``, ``adopt``, ``template``, ``init``, ``peers``, ``fleet``, ``ota``.
+``db``, ``adopt``, ``template``, ``init``, ``peers``, ``fleet``, ``ota``, ``dm``, ``next``.
 
 The group callback does no I/O beyond building settings and configuring
 logging on a help-only invocation -- ``mesh --help`` and ``mesh <cmd>
@@ -58,6 +58,7 @@ from meshprovision.cli.remote import remote
 from meshprovision.cli.status import status
 from meshprovision.cli.streams import replace_unencodable
 from meshprovision.cli.template_cmd import template
+from meshprovision.cli.todo import next_command
 from meshprovision.errors import SettingsError
 
 __all__ = ["cli"]
@@ -94,6 +95,10 @@ Start here, in this order
   mesh db verify             check the database
   mesh provision --dry-run   see what would change on a connected device
   mesh status                see which of your nodes are online
+
+\b
+At any time
+  mesh next                  see what to do now; asks no node and changes nothing
 
 Most commands then say what to do next. The usual jobs, step by step:
   https://github.com/D0han/meshprovision/blob/master/docs/cookbook.md
@@ -316,5 +321,6 @@ for command in (
     fleet,
     ota,
     dm,
+    next_command,
 ):
     cli.add_command(command)
