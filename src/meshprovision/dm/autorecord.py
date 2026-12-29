@@ -1,10 +1,10 @@
 """Whether a stored reply may update its node's row in the database, and what it changes there.
 
 A reply to ``!ver`` states what a node runs: its firmware version, build and bootloader version.
-:func:`decide` compares that with the row and says why nothing is to be written, if so. A row
-holds what was last seen, so a reply counts only when it is newer than the row, the newest of its
-kind and surely the node's own. A version older than the recorded one is no reason to leave it
-out: the node says so itself.
+:func:`decide` compares that with the row and says why nothing is to be written, if so. It adds
+to the rules every source follows (:mod:`meshprovision.learn.decide`) what is special to a
+reply: it must be read in full, come under the node's key and be the newest of its kind. A
+version older than the recorded one is no reason to leave it out: the node says so itself.
 
 Pure: no I/O and no clock. The caller reads and writes the database
 (:mod:`meshprovision.cli.dm_record`).
@@ -14,78 +14,31 @@ from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
-from datetime import datetime
-from enum import StrEnum
-from typing import TYPE_CHECKING, Protocol
+from types import MappingProxyType
+from typing import TYPE_CHECKING, Final
 
 from meshprovision.dm.parse import device_facts, parse_reply
 from meshprovision.dm.store import until
-from meshprovision.dm.versions import VersionOrder, compare_versions
+from meshprovision.learn.decide import Change, Fact, Known, Observation, Row, Skip, Trust
+from meshprovision.learn.decide import decide as decide_observation
 
 if TYPE_CHECKING:
     from meshprovision.dm.store import StoredReply
 
-__all__ = ["Change", "Decision", "Row", "Skip", "decide", "is_unproven", "latest_facts_reply"]
+__all__ = [
+    "REPLY_SOURCE",
+    "Change",
+    "Decision",
+    "Row",
+    "Skip",
+    "decide",
+    "is_unproven",
+    "known_from_replies",
+    "latest_facts_reply",
+]
 
-
-class Row(Protocol):
-    """What of a ``NodeRecord`` counts here; this module does not know the database."""
-
-    @property
-    def is_archived(self) -> bool:
-        """Whether it is archived."""
-
-    @property
-    def last_updated_ts(self) -> datetime | None:
-        """When it was last updated from the device, ``None`` when that is not known."""
-
-    def to_row(self) -> Mapping[str, str]:
-        """Return its cells by column."""
-
-
-class Skip(StrEnum):
-    """Why a reply was not recorded, as ``--json`` names it.
-
-    The first group is decided here, the second by whoever writes the database.
-    """
-
-    NOT_READ = "not_read"
-    NOT_IN_DATABASE = "not_in_database"
-    ARCHIVED = "archived"
-    NO_KEY = "no_key"
-    WRONG_KEY = "wrong_key"
-    PARTLY_READ = "partly_read"
-    FUTURE_DATED = "future_dated"
-    NOT_NEWEST = "not_newest"
-    ROW_IS_NEWER = "row_is_newer"
-
-    TURNED_OFF = "turned_off"
-    NO_DATABASE = "no_database"
-    DATABASE_BUSY = "database_busy"
-    DATABASE_ERROR = "database_error"
-
-
-@dataclass(frozen=True, slots=True)
-class Change:
-    """One cell that a reply changes.
-
-    Attributes:
-        column: The column.
-        before: What is recorded now, ``""`` for nothing.
-        after: What the reply states.
-    """
-
-    column: str
-    before: str
-    after: str
-
-    @property
-    def is_older(self) -> bool:
-        """Whether the node now runs an older firmware than the recorded one."""
-        return (
-            self.column == "firmware_version"
-            and compare_versions(self.after, self.before) is VersionOrder.OLDER
-        )
+REPLY_SOURCE: Final[str] = "reply"
+"""What the journal calls a reply of the node itself."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -96,11 +49,19 @@ class Decision:
         facts: What it states, by column.
         changes: The cells that differ; empty also without a row to compare with.
         skip: Why it must not be written, ``None`` when it may be.
+        outdated: The columns left out of a reply that may be written, as something newer was
+            recorded there.
     """
 
     facts: Mapping[str, str] = field(default_factory=dict)
     changes: tuple[Change, ...] = ()
     skip: Skip | None = None
+    outdated: frozenset[str] = frozenset()
+
+    @property
+    def settled(self) -> Mapping[str, str]:
+        """The facts the row has once the changes are written."""
+        return {name: value for name, value in self.facts.items() if name not in self.outdated}
 
 
 def latest_facts_reply(replies: Sequence[StoredReply], *, now: float) -> StoredReply | None:
@@ -118,6 +79,20 @@ def latest_facts_reply(replies: Sequence[StoredReply], *, now: float) -> StoredR
         ),
         None,
     )
+
+
+def known_from_replies(replies: Sequence[StoredReply], *, now: float) -> Mapping[str, Known]:
+    """Return when the node last answered about each column, recorded or not.
+
+    Args:
+        replies: The stored replies of one node, the oldest first.
+        now: The time, in Unix seconds. A reply dated after it does not count.
+    """
+    return {
+        column: Known(reply.stored_at, Trust.DIRECT)
+        for reply in until(replies, now)
+        for column in device_facts(parse_reply(reply.command, reply.parts))
+    }
 
 
 def is_unproven(reply: StoredReply, recorded_key: bytes) -> bool:
@@ -143,6 +118,7 @@ def decide(
     sender_key: bytes | None = None,
     recorded_key: bytes = b"",
     allow_partly_read: bool = False,
+    known: Mapping[str, Sequence[Known]] = MappingProxyType({}),
 ) -> Decision:
     """Say what a stored reply changes in its node's row, and whether it may.
 
@@ -155,6 +131,7 @@ def decide(
             reply that a person says is the node's.
         recorded_key: The node's key in the database, ``b""`` when it has none.
         allow_partly_read: Whether a reply counts of which mesh reads only some lines.
+        known: What was recorded of each column by itself before, by the journal.
 
     Returns:
         The decision. ``changes`` is filled in also when the reply must not be written.
@@ -163,26 +140,19 @@ def decide(
     facts = device_facts(parsed)
     if not facts:
         return Decision(skip=Skip.NOT_READ)
-    if row is None:
-        return Decision(facts, skip=Skip.NOT_IN_DATABASE)
-    cells = row.to_row()
-    changes = tuple(
-        Change(name, cells[name], value) for name, value in facts.items() if cells[name] != value
-    )
     newest = latest_facts_reply(replies, now=now)
-    skip = None
-    if row.is_archived:
-        skip = Skip.ARCHIVED
-    elif sender_key is not None and not (sender_key and recorded_key):
-        skip = Skip.NO_KEY
+    doubt = None
+    if sender_key is not None and not (sender_key and recorded_key):
+        doubt = Skip.NO_KEY
     elif sender_key is not None and sender_key != recorded_key:
-        skip = Skip.WRONG_KEY
+        doubt = Skip.WRONG_KEY
     elif parsed.unparsed and not allow_partly_read:
-        skip = Skip.PARTLY_READ
-    elif not until((reply,), now):
-        skip = Skip.FUTURE_DATED
-    elif newest is not None and newest.stored_at > reply.stored_at:
-        skip = Skip.NOT_NEWEST
-    elif row.last_updated_ts is not None and reply.stored_at <= row.last_updated_ts:
-        skip = Skip.ROW_IS_NEWER
-    return Decision(facts, changes, skip)
+        doubt = Skip.PARTLY_READ
+    elif until((reply,), now) and newest is not None and newest.stored_at > reply.stored_at:
+        doubt = Skip.NOT_NEWEST
+    stated = {name: Fact(value, REPLY_SOURCE, reply.stored_at) for name, value in facts.items()}
+    found = decide_observation(row, Observation(Trust.DIRECT, stated, doubt), now=now, known=known)
+    if found.skip is None:
+        outdated = frozenset(held.change.column for held in found.held)
+        return Decision(facts, found.changes, outdated=outdated)
+    return Decision(facts, tuple(held.change for held in found.held), found.skip)

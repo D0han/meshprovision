@@ -2,9 +2,8 @@
 
 The one place where ``mesh dm`` writes the database. ``ask --transmit``, ``listen`` and
 ``import`` call :func:`record_reply` once a reply is stored. Whether the reply may change the
-row is decided in :mod:`meshprovision.dm.autorecord`; here the file is read, without a lock, and
-only when something is to change opened again to write, under the lock and with the same
-decision made anew. So the lock is held for one save, also while ``listen`` runs for an hour.
+row is decided in :mod:`meshprovision.dm.autorecord`; :mod:`meshprovision.cli.recording` writes
+it, under the lock for one save only, also while ``listen`` runs for an hour.
 
 :func:`record_reply` never fails for the database's sake: the reply is stored already, and
 ``mesh dm record NODE`` writes what it states later. That command does the same on request, with
@@ -37,10 +36,17 @@ from meshprovision.cli.db_discard import (
     discarded_json,
 )
 from meshprovision.cli.help_format import MeshCommand, examples
+from meshprovision.cli.recording import (
+    Judged,
+    has_database,
+    print_changes,
+    record_observations,
+    row_name,
+    save_changes,
+)
 from meshprovision.db.fleets import require_active_node
-from meshprovision.db.schema import ManagementMode
 from meshprovision.dm.autorecord import (
-    Change,
+    REPLY_SOURCE,
     Decision,
     Skip,
     decide,
@@ -49,7 +55,9 @@ from meshprovision.dm.autorecord import (
 )
 from meshprovision.dm.parse import DmCommand, device_facts, parse_reply
 from meshprovision.dm.store import REPLIES_DIRNAME, ReplyStore
-from meshprovision.errors import DatabaseLockedError, DmReplyError, MeshprovisionError
+from meshprovision.errors import DmReplyError, MeshprovisionError
+from meshprovision.learn.decide import Fact, Known, Trust
+from meshprovision.learn.journal import database_name, known_by_column, read_entries
 from meshprovision.termsafe import terminal_safe
 
 if TYPE_CHECKING:
@@ -71,15 +79,6 @@ __all__ = [
     "say_interrupted",
 ]
 
-_LOCK_SECONDS: Final[float] = 5.0
-"""How long :func:`record_reply` waits for another run of mesh: ``listen`` has more to receive."""
-
-_LABELS: Final[Mapping[str, str]] = {
-    "firmware_version": "firmware",
-    "build_env": "build",
-    "bootloader_version": "bootloader",
-}
-
 _WHY: Final[Mapping[Skip, str]] = {
     Skip.NOT_READ: "this is no ver reply in a format mesh knows",
     Skip.NOT_IN_DATABASE: "{name} is not in the database",
@@ -92,6 +91,7 @@ _WHY: Final[Mapping[Skip, str]] = {
     Skip.ROW_IS_NEWER: "the row of {name} was updated later than the reply was stored",
     Skip.NO_DATABASE: "there is no database",
     Skip.DATABASE_BUSY: "database busy",
+    Skip.DATABASE_ERROR: "the database could not be read or written",
 }
 
 _CAN_FOLLOW: Final[frozenset[Skip]] = frozenset(
@@ -207,49 +207,42 @@ def record_reply(
             return Recorded()
         return _not_recorded(ctx, reply.node.display, reply.node, Skip.NOT_READ)
 
-    def judge(db: DbSession) -> tuple[NodeRecord | None, Decision]:
+    seen: list[tuple[NodeRecord | None, Decision]] = []  # what each look at the database found
+
+    def judge(db: DbSession) -> tuple[Judged, ...]:
         row = db.nodes.find(reply.node)
         ref = "" if row is None else row.public_key_ref
-        return row, decide(
+        decision = decide(
             row,
             reply,
             ReplyStore(cache_dir / REPLIES_DIRNAME).of_node(reply.node).replies,
             now=time.time(),
             sender_key=sender_key,
             recorded_key=db.keys.public_key_map().get(ref, b""),
+            known=_known(ctx, cache_dir, reply.node),
         )
+        seen.append((row, decision))
+        return () if row is None else (_judged(row, reply, decision),)
 
-    name = reply.node.display
     try:
-        if not _has_database(ctx):
-            return _not_recorded(ctx, name, reply.node, Skip.NO_DATABASE)
-        with ctx.open_database(refresh_copy=False, is_quiet=True) as db:
-            row, decision = judge(db)
-        name = _name(row, reply.node)
-        if row is not None and not decision.changes:
-            is_there = decision.skip is None
-            return Recorded(decision.facts if is_there else {}, skip=decision.skip)
-        if decision.skip is not None:
-            return _not_recorded(ctx, name, reply.node, decision.skip)
-        with ctx.open_database(
-            for_write=True,
-            discard_extra_content=mode.discard_extra_content,
-            lock_timeout=_LOCK_SECONDS,
-        ) as db:
-            row, decision = judge(db)
-            if row is None or decision.skip is not None:
-                skip = decision.skip or Skip.NOT_IN_DATABASE
-                return _not_recorded(ctx, name, reply.node, skip)
-            after = _save(db, row, decision)
+        outcome = record_observations(
+            ctx, cache_dir, judge, discard_extra_content=mode.discard_extra_content
+        )
     except KeyboardInterrupt:
         say_interrupted(ctx, reply, mode)
         raise
-    except DatabaseLockedError:
-        return _not_recorded(ctx, name, reply.node, Skip.DATABASE_BUSY)
-    except (MeshprovisionError, OSError, ValueError) as exc:
-        return _not_recorded(ctx, name, reply.node, Skip.DATABASE_ERROR, str(exc))
-    _print_changes(ctx, "recorded", row, after, decision.changes)
-    return Recorded(decision.facts, tuple(c.column for c in decision.changes), db.discarded)
+    row, decision = seen[-1] if seen else (None, Decision())
+    name = _name(row, reply.node)
+    if outcome.skip is not None:
+        return _not_recorded(ctx, name, reply.node, outcome.skip, outcome.why)
+    if row is None or (decision.skip is not None and decision.changes):
+        return _not_recorded(ctx, name, reply.node, decision.skip or Skip.NOT_IN_DATABASE)
+    if decision.skip is not None:
+        return Recorded(skip=decision.skip)
+    for judged, after in outcome.written:
+        print_changes(ctx, "recorded", judged.row, after, judged.changes)
+    changed = tuple(c.column for judged, _ in outcome.written for c in judged.changes)
+    return Recorded(decision.settled, changed, outcome.discarded)
 
 
 def say_interrupted(ctx: CliContext, reply: StoredReply, mode: RecordMode) -> None:
@@ -267,25 +260,23 @@ def say_interrupted(ctx: CliContext, reply: StoredReply, mode: RecordMode) -> No
         )
 
 
-def _has_database(ctx: CliContext) -> bool:
-    from meshprovision.db.ods import database_file_present
+def _known(ctx: CliContext, cache_dir: Path, node: NodeId) -> Mapping[str, tuple[Known, ...]]:
+    """Return what mesh recorded of a node's cells by itself before."""
+    return known_by_column(read_entries(cache_dir, database_name(ctx.settings.db_path)), node.hex)
 
-    return database_file_present(ctx.settings.db_path)
+
+def _judged(row: NodeRecord, reply: StoredReply, decision: Decision) -> Judged:
+    """Put a decision in the form the writer takes; with a skip nothing is to be written."""
+    facts = {
+        name: Fact(value, REPLY_SOURCE, reply.stored_at) for name, value in decision.facts.items()
+    }
+    changes = decision.changes if decision.skip is None else ()
+    return Judged(row, Trust.DIRECT, facts, changes)
 
 
 def _name(row: NodeRecord | None, node: NodeId) -> str:
     """Return what a line calls a node, on one line."""
-    return terminal_safe((row and (row.long_name or row.short_name)) or node.display)
-
-
-def _save(db: DbSession, row: NodeRecord, decision: Decision) -> NodeRecord:
-    """Write the changed cells, and return the row as it is now; the caller holds the lock."""
-    if not decision.changes:
-        return row
-    after = row.with_updates(**{change.column: change.after for change in decision.changes})
-    db.nodes.upsert(after, touch=False)
-    db.db.save()
-    return after
+    return terminal_safe(node.display) if row is None else row_name(row)
 
 
 def _not_recorded(ctx: CliContext, name: str, node: NodeId, skip: Skip, why: str = "") -> Recorded:
@@ -301,7 +292,7 @@ def _note_unknown_build(ctx: CliContext, node: NodeId) -> None:
     """Say so when a node answered about LoRaOTA and its row does not name its build."""
     # Only a remark: without a database that loads there is nothing to compare with.
     with contextlib.suppress(MeshprovisionError, OSError, ValueError):
-        if not _has_database(ctx):
+        if not has_database(ctx):
             return
         with ctx.open_database(refresh_copy=False, is_quiet=True) as db:
             row = db.nodes.find(node)
@@ -318,26 +309,6 @@ def _print_doubts(ctx: CliContext, name: str, reply: StoredReply, recorded_key: 
         ctx.warn(f"Nothing proves that {name} sent it: the node has no recorded key ({reply.id}).")
     if parse_reply(reply.command, reply.parts).unparsed:
         ctx.warn(f"mesh cannot read all of it; the lines it cannot read are left out ({reply.id}).")
-
-
-def _print_changes(
-    ctx: CliContext, verb: str, row: NodeRecord, after: NodeRecord, changes: tuple[Change, ...]
-) -> None:
-    """Print one line for each cell that changes, the derived ``lora_ota`` included."""
-    name = _name(row, row.node)
-    if row.management is ManagementMode.OBSERVED:
-        name += " (only observed)"
-    for change in changes:
-        flag = " (older than before)" if change.is_older else ""
-        ctx.info(
-            f"{verb}: {name} {_LABELS[change.column]} "
-            f"{terminal_safe(change.before) or '(empty)'} -> {change.after}{flag}"
-        )
-    if row.lora_ota is not after.lora_ota:
-        ctx.info(
-            f"{verb}: {name} LoRaOTA {row.lora_ota or '(empty)'} -> "
-            f"{after.lora_ota or '(empty)'} (follows from the build)"
-        )
 
 
 @click.command(
@@ -390,7 +361,8 @@ def dm_record(
         NodeArchivedError: If it is archived (exit code 5).
         DbError: If the database cannot be read or written (exit code 4).
     """
-    store = ReplyStore(ctx.trusted_cache_dir(create=False) / REPLIES_DIRNAME)
+    cache_dir = ctx.trusted_cache_dir(create=False)
+    store = ReplyStore(cache_dir / REPLIES_DIRNAME)
     with ctx.open_database(
         for_write=not dry_run, discard_extra_content=discard_extra_content and not dry_run
     ) as db:
@@ -406,15 +378,15 @@ def dm_record(
                 ),
             )
         key = db.keys.public_key_map().get(row.public_key_ref, b"")
-        decision = decide(row, reply, replies, now=now, allow_partly_read=True)
+        known = _known(ctx, cache_dir, node_id)
+        decision = decide(row, reply, replies, now=now, allow_partly_read=True, known=known)
         if decision.changes and decision.skip is not None:
             why = _WHY[decision.skip].format(name=_name(row, node_id))
             raise DmReplyError(f"Not recorded: {why}.")
-        if dry_run:
-            after = row.with_updates(**{c.column: c.after for c in decision.changes})
-        else:
-            after = _save(db, row, decision)
-    _print_changes(ctx, "would record" if dry_run else "recorded", row, after, decision.changes)
+        after = row.with_updates(**{c.column: c.after for c in decision.changes})
+        if not dry_run:
+            save_changes(ctx, cache_dir, db, (_judged(row, reply, decision),))
+    print_changes(ctx, "would record" if dry_run else "recorded", row, after, decision.changes)
     if decision.changes:
         _print_doubts(ctx, _name(row, node_id), reply, key)
     else:

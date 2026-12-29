@@ -91,12 +91,17 @@ def test_every_plan_warning_code_has_a_row() -> None:
 
 _JSON_KEY_WRITERS: dict[str, tuple[str, ...]] = {
     "## `mesh status`": (
+        "db/nodes.py",
         "status/render.py",
         "status/merge.py",
         "health/render.py",
         "network/render_keycheck.py",
     ),
-    "## `mesh health`": ("health/render.py", "health/drift.py", "network/render_keycheck.py"),
+    "## `mesh health`": (
+        "health/render.py",
+        "health/drift.py",
+        "network/render_keycheck.py",
+    ),
     "## `mesh network`": (
         "network/render.py",
         "network/render_common.py",
@@ -270,8 +275,11 @@ _DM_INPUTS = DmInputs(
 
 def test_every_reason_for_not_recording_a_reply_is_documented() -> None:
     section = _between(_DOCS, "#### What a reply changes in the database", "**To switch it off**")
+    of_websites = {Skip.DIRECT_IS_NEWER, Skip.NOT_DATED}
 
-    assert set(re.findall(r"`(\w+)`(?=[^|\n]*\| )", section)) >= {skip.value for skip in Skip}
+    assert set(re.findall(r"`(\w+)`(?=[^|\n]*\| )", section)) >= {
+        skip.value for skip in set(Skip) - of_websites
+    }
 
 
 def test_every_dm_ask_option_has_a_row() -> None:

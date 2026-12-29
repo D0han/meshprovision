@@ -1,0 +1,288 @@
+"""Whether what was observed of a node may update its row, and what it changes there.
+
+The one set of rules for every source: a node's stored reply, the device itself, or a website
+that passes on what it heard (loranet, lorastats). A row holds what was last seen, so a fact
+counts only when it is newer than the row and than what was recorded since. A website is
+trusted less than the node: it never replaces what the node said later, and what it does not
+date only fills an empty cell.
+
+Pure: no I/O and no clock.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass, field
+from datetime import UTC, datetime, timedelta
+from enum import IntEnum, StrEnum
+from types import MappingProxyType
+from typing import Final, Protocol
+
+from meshprovision.dm.versions import VersionOrder, compare_versions
+
+__all__ = [
+    "CLOCK_GRACE",
+    "RECORDABLE",
+    "Change",
+    "Decision",
+    "Fact",
+    "Held",
+    "Known",
+    "Observation",
+    "Row",
+    "Skip",
+    "Trust",
+    "decide",
+    "is_future",
+]
+
+RECORDABLE: Final[frozenset[str]] = frozenset(
+    {"firmware_version", "build_env", "bootloader_version", "hw_model"}
+)
+"""The columns an observation may change. ``main_chipset`` and ``lora_ota`` follow from them.
+
+Never here: the node's id, names, role, region, keys, PIN and position, nor what a person
+decided (management, fleet, watch, notes, firmware type, archived)."""
+
+FUTURE_SLACK: Final[timedelta] = timedelta(minutes=5)
+"""How far ahead of the clock a time may be before it must be wrong."""
+
+CLOCK_GRACE: Final[timedelta] = timedelta(minutes=5)
+"""How much newer a website's fact must be: its clock is not this computer's."""
+
+
+class Row(Protocol):
+    """What of a ``NodeRecord`` counts here; this module does not know the database."""
+
+    @property
+    def is_archived(self) -> bool:
+        """Whether it is archived."""
+
+    @property
+    def last_updated_ts(self) -> datetime | None:
+        """When it was last updated from the device, ``None`` when that is not known."""
+
+    def to_row(self) -> Mapping[str, str]:
+        """Return its cells by column."""
+
+
+class Trust(IntEnum):
+    """How near to the node a source is; the greater one wins."""
+
+    AGGREGATOR = 1
+    DIRECT = 2
+
+
+class Skip(StrEnum):
+    """Why something was not recorded, as ``--json`` names it.
+
+    The first group is decided from the facts, the second by whoever writes the database.
+    """
+
+    NOT_READ = "not_read"
+    NOT_IN_DATABASE = "not_in_database"
+    ARCHIVED = "archived"
+    NO_KEY = "no_key"
+    WRONG_KEY = "wrong_key"
+    PARTLY_READ = "partly_read"
+    FUTURE_DATED = "future_dated"
+    NOT_NEWEST = "not_newest"
+    ROW_IS_NEWER = "row_is_newer"
+    DIRECT_IS_NEWER = "direct_is_newer"
+    NOT_DATED = "not_dated"
+
+    TURNED_OFF = "turned_off"
+    NO_DATABASE = "no_database"
+    DATABASE_BUSY = "database_busy"
+    DATABASE_ERROR = "database_error"
+
+
+@dataclass(frozen=True, slots=True)
+class Fact:
+    """One value a source states.
+
+    Attributes:
+        value: The value, valid for its column and not empty.
+        source: Who states it, for example ``"loranet"``.
+        at: When it was so, in UTC.
+        is_dated: Whether ``at`` is the time of the value itself, not only of the last sign of
+            the node.
+    """
+
+    value: str
+    source: str
+    at: datetime
+    is_dated: bool = True
+
+
+@dataclass(frozen=True, slots=True)
+class Observation:
+    """What was observed of one node.
+
+    Attributes:
+        trust: How near to the node its source is.
+        facts: What it states, by column.
+        doubt: What the source itself has against recording it, such as a wrong key.
+    """
+
+    trust: Trust
+    facts: Mapping[str, Fact]
+    doubt: Skip | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class Known:
+    """What was said of one cell before: recorded from there, or stored and not recorded yet.
+
+    Attributes:
+        at: When it was so, in UTC.
+        trust: Who said it.
+    """
+
+    at: datetime
+    trust: Trust
+
+
+@dataclass(frozen=True, slots=True)
+class Change:
+    """One cell that an observation changes.
+
+    Attributes:
+        column: The column.
+        before: What is recorded now, ``""`` for nothing.
+        after: What was observed.
+    """
+
+    column: str
+    before: str
+    after: str
+
+    @property
+    def is_older(self) -> bool:
+        """Whether the node now runs an older firmware than the recorded one."""
+        return (
+            self.column == "firmware_version"
+            and compare_versions(self.after, self.before) is VersionOrder.OLDER
+        )
+
+
+@dataclass(frozen=True, slots=True)
+class Held:
+    """A difference that is not recorded.
+
+    Attributes:
+        change: What it would change.
+        skip: Why it does not.
+    """
+
+    change: Change
+    skip: Skip
+
+
+@dataclass(frozen=True, slots=True)
+class Decision:
+    """What to do with an observation.
+
+    Attributes:
+        changes: The cells to write.
+        held: The cells that differ and must not be written.
+        skip: Why no fact of it counts, ``None`` when one does.
+    """
+
+    changes: tuple[Change, ...] = ()
+    held: tuple[Held, ...] = ()
+    skip: Skip | None = None
+
+
+_NOTHING_KNOWN: Final[Mapping[str, Sequence[Known]]] = MappingProxyType({})
+
+
+@dataclass(frozen=True, slots=True)
+class _Judge:
+    """The rules for one fact, with what they go by."""
+
+    row: Row
+    trust: Trust
+    now: float
+    known: Mapping[str, Sequence[Known]] = field(default=_NOTHING_KNOWN)
+
+    def __call__(self, column: str, fact: Fact, recorded: str) -> Skip | None:
+        """Return why a fact must not be written, ``None`` when it may be."""
+        if is_future(fact.at, self.now):
+            return Skip.FUTURE_DATED
+        grace = CLOCK_GRACE if self.trust is Trust.AGGREGATOR else timedelta()
+        updated = self.row.last_updated_ts
+        if updated is not None and fact.at <= updated + grace:
+            return Skip.ROW_IS_NEWER
+        said = self.known.get(column, ())
+        if any(k.trust > self.trust and fact.at <= k.at + grace for k in said):
+            return Skip.DIRECT_IS_NEWER
+        # The same reply may be recorded again on request; a website's same report may not
+        # undo what a person typed after it was recorded.
+        if any(
+            fact.at < k.at or (fact.at == k.at and self.trust is Trust.AGGREGATOR) for k in said
+        ):
+            return Skip.ROW_IS_NEWER
+        if recorded and not fact.is_dated:
+            return Skip.NOT_DATED
+        return None
+
+
+def is_future(at: datetime, now: float) -> bool:
+    """Whether a time lies so far ahead that a clock must be wrong.
+
+    Args:
+        at: The time.
+        now: The time now, in Unix seconds.
+    """
+    return at > datetime.fromtimestamp(now, tz=UTC) + FUTURE_SLACK
+
+
+def decide(
+    row: Row | None,
+    observation: Observation,
+    *,
+    now: float,
+    known: Mapping[str, Sequence[Known]] = _NOTHING_KNOWN,
+) -> Decision:
+    """Say what an observation changes in its node's row, and whether it may.
+
+    Args:
+        row: The node's row, ``None`` when it has none.
+        observation: What was observed.
+        now: The time, in Unix seconds.
+        known: What was said of each cell before, by column.
+
+    Returns:
+        The decision.
+    """
+    facts = {name: fact for name, fact in observation.facts.items() if name in RECORDABLE}
+    if not facts:
+        return Decision(skip=observation.doubt or Skip.NOT_READ)
+    if row is None:
+        return Decision(skip=Skip.NOT_IN_DATABASE)
+    whole = Skip.ARCHIVED if row.is_archived else observation.doubt
+    judge = _Judge(row, observation.trust, now, known)
+    cells = row.to_row()
+    changes: list[Change] = []
+    held: list[Held] = []
+    reasons: list[Skip | None] = []
+    for column, fact in facts.items():
+        reason = whole or judge(column, fact, cells[column])
+        reasons.append(reason)
+        if _says_the_same(cells[column], fact.value, observation.trust):
+            continue
+        change = Change(column, cells[column], fact.value)
+        if reason is None:
+            changes.append(change)
+        else:
+            held.append(Held(change, reason))
+    skip = None if None in reasons else reasons[0]
+    return Decision(tuple(changes), tuple(held), skip)
+
+
+def _says_the_same(recorded: str, stated: str, trust: Trust) -> bool:
+    """Whether a value adds nothing: it is the recorded one, or a website cut that short."""
+    if recorded == stated or not stated:
+        return True
+    return trust is Trust.AGGREGATOR and recorded.startswith(f"{stated}.")

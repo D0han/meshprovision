@@ -8,7 +8,7 @@ from typing import TYPE_CHECKING, Any
 
 import pytest
 
-from meshprovision.cli import dm_record
+from meshprovision.cli import recording
 from meshprovision.db import locking, ods
 from meshprovision.db.nodes import NodeRecord
 from meshprovision.dm.airtime import JOURNAL_FILENAME
@@ -235,7 +235,7 @@ def test_a_database_another_run_holds_loses_no_reply(
     database: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    monkeypatch.setattr(dm_record, "_LOCK_SECONDS", 0.1)
+    monkeypatch.setattr(recording, "LOCK_SECONDS", 0.1)
     before = db_fingerprint(database)
     with locking.exclusive_lock(database, timeout=1):
         result = ask(_ver(), "--transmit", "--json")

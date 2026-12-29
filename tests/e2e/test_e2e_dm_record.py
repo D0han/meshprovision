@@ -13,7 +13,7 @@ from typing import TYPE_CHECKING, Any
 
 import pytest
 
-from meshprovision.cli import dm_record
+from meshprovision.cli import dm_record, recording
 from meshprovision.db import locking, ods
 from meshprovision.db.keys import KeyRecord
 from meshprovision.db.nodes import NodeRecord, NodeRepository
@@ -188,7 +188,7 @@ def test_a_busy_database_does_not_end_listening(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     path = seed()
-    monkeypatch.setattr(dm_record, "_LOCK_SECONDS", 0.1)
+    monkeypatch.setattr(recording, "LOCK_SECONDS", 0.1)
 
     with locking.exclusive_lock(path, timeout=1):
         result = listen(_FW)

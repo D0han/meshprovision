@@ -12,6 +12,7 @@ from meshprovision.db.nodes import NodeRecord
 from meshprovision.dm.autorecord import Change, Skip, decide, latest_facts_reply
 from meshprovision.dm.parse import DmCommand
 from meshprovision.dm.store import CLOCK_SLACK_SECONDS, StoredReply
+from meshprovision.learn.decide import Known, Trust
 from meshprovision.nodeid import NodeId
 
 pytestmark = pytest.mark.unit
@@ -97,6 +98,16 @@ def test_what_keeps_a_reply_out_of_the_row(
     skip: Skip,
 ) -> None:
     assert decide(row, reply, (reply, *others), now=_NOW, **more).skip is skip
+
+
+def test_a_cell_recorded_from_a_later_time_keeps_its_value() -> None:
+    row = _row(bootloader_version="2.6.1")
+    known = {"firmware_version": (Known(_THEN + timedelta(seconds=1), Trust.AGGREGATOR),)}
+
+    decision = decide(row, _reply(), (), now=_NOW, known=known)
+
+    assert [change.column for change in decision.changes] == ["bootloader_version"]
+    assert set(decision.settled) == {"build_env", "bootloader_version"}
 
 
 def test_an_operator_may_take_a_reply_of_which_mesh_reads_only_a_part() -> None:

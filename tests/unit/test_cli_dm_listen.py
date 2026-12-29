@@ -9,7 +9,7 @@ from typing import TYPE_CHECKING
 
 import pytest
 
-from meshprovision.cli import dm_listen, dm_record
+from meshprovision.cli import dm_listen, dm_record, recording
 from meshprovision.cli.dm_record import RecordMode
 from meshprovision.dm.listen import ReplyCollector
 from meshprovision.dm.store import REPLIES_DIRNAME, ReplyStore
@@ -100,7 +100,7 @@ def test_an_interrupt_while_recording_loses_no_reply_and_names_what_is_left(
         tries.append(len(list((tmp_path / REPLIES_DIRNAME).iterdir())))
         raise KeyboardInterrupt
 
-    monkeypatch.setattr(dm_record, "_has_database", _interrupted)
+    monkeypatch.setattr(recording, "has_database", _interrupted)
     monkeypatch.setattr(ReplyCollector, "due", lambda self, **_: self.waiting())
     packets.add(text_packet(_FW))
     packets.add(text_packet(_FW, sender=int(_OTHER)))

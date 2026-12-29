@@ -97,6 +97,7 @@ CLI_HELPER_MODULES: Final[frozenset[str]] = frozenset(
         "provision_apply",
         "provision_fleet",
         "provision_keys",
+        "recording",
         "remote_facts",
         "renumber_follow",
         "setup",
@@ -249,6 +250,8 @@ FORBIDDEN_IMPORTS: Final[tuple[tuple[str, tuple[str, ...]], ...]] = (
     ),
     ("cli/dm_progress.py", _REMOTE_CLI_FORBIDDEN),
     ("cli/dm_record.py", (*_WAYS_OUT, "meshprovision.provisioning", "meshprovision.cli.dm")),
+    ("cli/recording.py", (*_CLI_COMMANDS, *_WAYS_OUT, "meshprovision.provisioning")),
+    ("learn/journal.py", ("meshtastic", "httpx", "meshprovision.cli", "meshprovision.config")),
     ("cli/dm_inputs.py", (*_CLI_COMMANDS, *_REMOTE_CLI_FORBIDDEN)),
     ("cli/todo.py", _REMOTE_CLI_FORBIDDEN),
     ("cli/todo_facts.py", (*_CLI_COMMANDS, *_TODO_FACTS_FORBIDDEN)),
@@ -389,8 +392,17 @@ STDLIB_PLUS: Final[tuple[tuple[str, tuple[str, ...]], ...]] = (
         (
             "meshprovision.dm.parse",
             "meshprovision.dm.store",
-            "meshprovision.dm.versions",
-            "datetime",
+            "meshprovision.learn.decide",
+        ),
+    ),
+    ("learn/decide.py", ("meshprovision.dm.versions",)),
+    (
+        "learn/sources.py",
+        (
+            "meshprovision.datasources.base",
+            "meshprovision.datasources.models",
+            "meshprovision.enums",
+            "meshprovision.learn.decide",
         ),
     ),
     (
