@@ -12,7 +12,13 @@ import pytest
 import meshprovision
 from meshprovision.cli.dm_transmit import not_sent_json
 from meshprovision.cli.main import cli
-from meshprovision.dm.ask import CLOCK_TOLERANCE_SECONDS, QUIET_SECONDS, Outcome
+from meshprovision.dm.ask import (
+    CLOCK_TOLERANCE_SECONDS,
+    PAGE_QUIET_SECONDS,
+    PAGES_EXTRA_SECONDS,
+    QUIET_SECONDS,
+    Outcome,
+)
 from meshprovision.dm.listen import IgnoreReason
 from meshprovision.dm.parse import DmCommand
 from meshprovision.lora_regions import REGION_BANDS
@@ -273,6 +279,8 @@ def test_what_transmit_adds_is_documented() -> None:
     assert set(re.findall(r"^\| `(\w+)` \|", document, flags=re.MULTILINE)) == added | {"sent"}
     assert [outcome.value for outcome in Outcome if f"`{outcome}`" not in document] == []
     assert f"quiet for {QUIET_SECONDS:.0f} s" in text
+    assert f"no new page has come for {PAGE_QUIET_SECONDS:.0f} s" in text
+    assert f"at most {PAGES_EXTRA_SECONDS:.0f} s past the deadline" in text
     assert f"up to {CLOCK_TOLERANCE_SECONDS} s before" in text
 
 

@@ -12,8 +12,11 @@ import ast
 from pathlib import Path
 from typing import Final
 
+import click
 import pytest
 
+from meshprovision.cli.dm_ask import dm_ask
+from meshprovision.remote.dm_plan import COMMAND_REPLIES
 from tests.library_sends import mesh_senders
 from tests.unit.test_remote_write_free import (
     _FORBIDDEN_IDENTIFIERS,
@@ -119,6 +122,15 @@ def test_ask_checks_its_mode_before_anything_is_read() -> None:
 
     assert ast.unparse(asked) == "asked = DmCommand(command)"
     assert ast.unparse(guard) == "_require_mode(dry_run=dry_run, transmit=transmit)"
+
+
+def test_ask_offers_only_commands_that_change_nothing() -> None:
+    """A command added to ``DmCommand``, to read its replies, is not sent by that alone."""
+    argument = next(param for param in dm_ask.params if param.name == "command")
+
+    assert isinstance(argument.type, click.Choice)
+    assert list(argument.type.choices) == ["ver", "help", "ota", "directs"]
+    assert {command.value for command in COMMAND_REPLIES} == {*argument.type.choices}
 
 
 def test_ask_opens_the_database_read_only() -> None:

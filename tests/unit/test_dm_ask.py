@@ -8,6 +8,7 @@ from meshprovision.dm.ask import (
     CLOCK_TOLERANCE_SECONDS,
     MAX_RETRANSMIT,
     PAGE_QUIET_SECONDS,
+    PAGES_EXTRA_SECONDS,
     QUIET_SECONDS,
     Answer,
     LiveGateway,
@@ -215,3 +216,47 @@ def test_only_directs_has_pages() -> None:
 
     assert answer.missing_pages is None
     assert answer.remaining(now=10.0) == 8.0
+
+
+def test_a_node_that_never_stops_sending_pages_is_cut_off_a_minute_after_the_deadline() -> None:
+    assert PAGES_EXTRA_SECONDS == 60.0
+    answer = _pages()
+    now, page = 90.0, 0
+    while answer.remaining(now=now) > 0 and page < 999:
+        page += 1
+        answer.add(_packet(f"DIR {page}/999 n=0"), now=now)
+        assert answer.remaining(now=now) <= 160.0 - now
+        now += 19.0
+
+    assert now < 180.0
+    assert answer.remaining(now=159.0) == 1.0
+    assert answer.remaining(now=160.0) == 0.0
+
+
+def test_the_same_page_under_another_id_is_a_repeat() -> None:
+    answer = _pages()
+    answer.add(_packet("DIR 1/2 n=0", packet_id=5), now=10.0)
+    answer.add(_packet("DIR 1/2 n=0", packet_id=6), now=20.0)
+
+    assert answer.parts == ["DIR 1/2 n=0"]
+    assert answer.rejected == {Rejected.REPEATED: 1}
+    assert answer.missing_pages == (2,)
+    assert answer.remaining(now=20.0) == 10.0
+
+
+def test_a_text_that_is_no_page_may_come_twice() -> None:
+    answer = _pages()
+    answer.add(_packet("hello"), now=10.0)
+    answer.add(_packet("hello"), now=11.0)
+
+    assert answer.parts == ["hello", "hello"]
+
+
+def test_the_page_count_is_kept_when_the_reply_can_no_longer_be_read() -> None:
+    answer = _pages()
+    assert answer.pages == 0
+    answer.add(_packet("DIR 1/5 n=0"), now=10.0)
+    answer.add(_packet("DIR 1/5 n=0\nchanged"), now=11.0)
+
+    assert answer.missing_pages is None
+    assert answer.pages == 5

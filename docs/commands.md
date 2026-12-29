@@ -2806,9 +2806,14 @@ They come from `*-tiny-router*` builds of two versions, `2.8.4.2612262108` and
 `directs` answers in pages, as many as the node's direct neighbours need: two
 came for eight neighbours, the first with six. The node decides how many, and
 the relays pay for each, so three are always charged, also when fewer come: a
-charge is made before sending and never corrected. That three are enough is an
-assumption: a node with more than about 18 neighbours would send more, which
-`--transmit` then says and the journal does not hold. The report also shows
+charge is made before sending and never lowered. That three are enough is an
+assumption: a node with more than about 18 neighbours would send more. Then
+`--transmit` adds a second charge for the others once the wait is over, and says
+so. It goes by the number of pages the node states, whether or not they came, may
+bring the hour over the 36 s, and holds back later commands. If it cannot be
+written, that is a warning and the reply is kept.
+The longest text captured is not the longest possible: a node both sending and
+receiving an image may answer `ota` with more. The report also shows
 the cost of the largest answer assumed, the last column in packets of 255 B. On `LONG_FAST` a `ver` costs each relay
 2.55 s. The deadline shown is for the first packet of the answer.
 
@@ -2904,8 +2909,8 @@ What happens, in this order:
 5. mesh waits for the reply: at most the longest deadline of the estimate, and
    once a part has come, until NODE has been quiet for 8 s. A `directs` reply
    says how many pages it has: mesh stops as soon as all are there, and while one
-   is missing it waits until no new page has come for 20 s, also past the
-   deadline. Then it stores the reply, for `mesh dm show`, disconnects, and
+   is missing it waits until no new page has come for 20 s, but ends at most 60 s
+   past the deadline, however many pages the node announces. Then it stores the reply, for `mesh dm show`, disconnects, and
    prints it. With `--record` it then [updates NODE's row](#recording-the-reply).
 
 These refusals come after connecting, in addition to the ones above. Exit code
@@ -2924,7 +2929,8 @@ These refusals come after connecting, in addition to the ones above. Exit code
 PKI-encrypted, whose key is the recorded one, that came after the command. The
 receive time is by the gateway's clock and may be up to 2 s before the
 command's; if that clock is further behind, a real reply is ignored. A message
-the gateway delivers a second time, with the same packet id, counts once. Texts
+the gateway delivers a second time, with the same packet id, counts once, and so
+does a page of `directs` that comes again word for word. Texts
 from NODE that do not count are reported with their number and the reason. A person at
 NODE who writes to the gateway meanwhile is taken for the reply too. The text is
 kept as it came and printed with control characters escaped; the formats belong

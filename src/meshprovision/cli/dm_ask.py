@@ -10,7 +10,7 @@ the one module that connects and sends. This one names no send API and opens no 
 from __future__ import annotations
 
 import time
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Final
 
 import click
 
@@ -47,6 +47,15 @@ if TYPE_CHECKING:
     from meshprovision.nodeid import NodeId
 
 __all__ = ["dm_ask"]
+
+_ASKABLE: Final[tuple[DmCommand, ...]] = (
+    DmCommand.VER,
+    DmCommand.HELP,
+    DmCommand.OTA,
+    DmCommand.DIRECTS,
+)
+"""The commands offered, all of which change nothing. Named one by one, so that a command added
+to ``DmCommand`` to read its replies cannot be sent by that alone."""
 
 
 def _require_mode(*, dry_run: bool, transmit: bool) -> None:
@@ -92,7 +101,7 @@ def _require_recordable(ctx: CliContext, *, transmit: bool, yes: bool) -> None:
 @click.command(name="ask", cls=MeshCommand, context_settings=CONTEXT_SETTINGS)
 @click.argument("node_id", metavar="NODE", callback=node_id_callback)
 @click.argument(
-    "command", metavar="COMMAND", type=_CommandType(list(DmCommand), case_sensitive=False)
+    "command", metavar="COMMAND", type=_CommandType(list(_ASKABLE), case_sensitive=False)
 )
 @click.option(
     "--gateway",

@@ -20,9 +20,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   is sent. Not available without POSIX file locks. The command is sent once,
   encrypted to NODE's recorded key, and never repeated by mesh. Only texts under
   that key count as the reply, which is stored for `mesh dm show`. Exit code 0
-  when a reply came, else 5. `directs` is answered in pages: three are charged,
-  mesh waits until all have come or none has for 20 s, and names the ones
-  missing. Only `ver` was tried on a real gateway so far.
+  when a reply came, else 5. `directs` is answered in pages: three are charged
+  before sending and any further ones afterwards; mesh waits until all have come
+  or none has for 20 s, at most 60 s past the deadline, and names the missing
+  ones. Only `ver` was tried on a real gateway so far.
 - `mesh dm ask NODE ver --transmit --record`: also write the firmware version,
   build and bootloader version of the reply to the node's row, as `mesh dm import
   --record` does, after showing the changes and asking (`--yes` skips that). A

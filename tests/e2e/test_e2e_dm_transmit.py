@@ -734,16 +734,152 @@ def test_the_missing_pages_are_in_the_document(ask: Callable[..., Result]) -> No
     assert "Page(s) 1, 3 of the reply did not come" in " ".join(result.stderr.split())
 
 
-@pytest.mark.parametrize(("pages", "told"), [(3, False), (4, True)])
-def test_more_pages_than_charged_are_told(
-    ask: Callable[..., Result], pages: int, told: bool
+def _all_pages(pages: int) -> FakeDaemon:
+    return _daemon(*(_reply(f"DIR {page}/{pages} n=0") for page in range(1, pages + 1)))
+
+
+_PAGE = 0.162944
+"""What a page of 199 B costs a relay on SHORT_FAST, in seconds."""
+
+
+@pytest.mark.parametrize("pages", [3, 4, 9])
+def test_pages_beyond_the_three_charged_are_charged_afterwards(
+    ask: Callable[..., Result], env: dict[str, str], pages: int
 ) -> None:
-    parts = [f"DIR {page}/{pages} n=0" for page in range(1, pages + 1)]
+    result = ask(_all_pages(pages), command="directs")
 
-    result = ask(_daemon(*map(_reply, parts)), command="directs")
-
+    assert result.exit_code == ExitCode.OK, result.stderr
+    first, *extra = _journal(env)
+    assert first["relay_seconds"] == pytest.approx(0.544256, abs=5e-6)
+    assert [c["relay_seconds"] for c in extra] == (
+        [pytest.approx((pages - 3) * _PAGE, abs=5e-6)] if pages > 3 else []
+    )
+    assert all((c["node_id"], c["time"] >= first["time"]) == ("deadbe01", True) for c in extra)
     flat = " ".join(result.stderr.split())
-    assert (f"answers in {pages} pages, but 3 were charged" in flat) is told
+    assert (f"answers in {pages} pages: {pages - 3} more than" in flat) is (pages > 3)
+    assert ("These are charged to the airtime journal now" in flat) is (pages > 3)
+    assert "cannot be written" not in flat
+
+
+def test_a_failed_extra_charge_is_told_once_also_when_interrupted_later(
+    ask: Callable[..., Result], env: dict[str, str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    path = Path(env["MESHPROVISION_CACHE_DIR"]) / JOURNAL_FILENAME
+    monkeypatch.setattr(
+        "meshprovision.cli.dm_transmit.echo_json", lambda _: _interrupt(signal.SIGINT)
+    )
+
+    def _break(_: mesh_pb2.MeshPacket) -> mesh_pb2.FromRadio:
+        path.write_text("{")
+        return _reply("DIR 1/4 n=0")
+
+    result = ask(_daemon(_break), "--json", command="directs")
+
+    assert result.exit_code == ExitCode.INTERRUPTED
+    assert " ".join(result.stderr.split()).count("cannot be written, so") == 1
+
+
+def test_a_page_that_did_not_come_is_charged_too(
+    ask: Callable[..., Result], env: dict[str, str]
+) -> None:
+    ask(_daemon(_reply("DIR 1/5 n=0")), command="directs")
+
+    assert _journal(env)[1]["relay_seconds"] == pytest.approx(2 * _PAGE, abs=5e-6)
+
+
+def test_the_extra_charge_joins_what_another_run_wrote_meanwhile(
+    ask: Callable[..., Result], env: dict[str, str]
+) -> None:
+    path = Path(env["MESHPROVISION_CACHE_DIR"]) / JOURNAL_FILENAME
+    other = {"time": time.time(), "node_id": "deadbe02", "relay_seconds": 1.0}
+
+    def _meanwhile(_: mesh_pb2.MeshPacket) -> mesh_pb2.FromRadio:
+        document = json.loads(path.read_text())
+        document["charges"].append(other)
+        path.write_text(json.dumps(document))
+        return _reply("DIR 1/4 n=0")
+
+    ask(_daemon(_meanwhile), command="directs")
+
+    assert [c["node_id"] for c in _journal(env)] == ["deadbe01", "deadbe02", "deadbe01"]
+
+
+@pytest.mark.parametrize("how", ["write", "lock", "unreadable"])
+def test_an_extra_charge_that_cannot_be_written_is_a_warning(
+    ask: Callable[..., Result], env: dict[str, str], monkeypatch: pytest.MonkeyPatch, how: str
+) -> None:
+    from meshprovision.cli import dm_transmit
+
+    monkeypatch.setattr(dm_transmit, "_LOCK_SECONDS", 0.1)
+    path = Path(env["MESHPROVISION_CACHE_DIR"]) / JOURNAL_FILENAME
+
+    def _break(_: mesh_pb2.MeshPacket) -> mesh_pb2.FromRadio:
+        if how == "write":
+            monkeypatch.setattr("meshprovision.dm.airtime.write_json", lambda *_, **__: False)
+        elif how == "lock":
+            monkeypatch.setattr(dm_transmit, "exclusive_lock", _no_lock)
+        else:
+            path.write_text("{")
+        return _reply("DIR 1/4 n=0")
+
+    def _no_lock(*_: Any, **__: Any) -> None:
+        raise OSError("no lock")
+
+    result = ask(_daemon(_break), "--json", command="directs")
+
+    assert result.exit_code == ExitCode.OK, result.stderr
+    assert _document(result)["parts"] == ["DIR 1/4 n=0"]
+    assert len(_stored(env)) == 1
+    flat = " ".join(result.stderr.split())
+    assert "cannot be written, so 1 page(s) are missing from it" in flat
+    assert "charged to the airtime journal now" not in flat
+    if how == "unreadable":
+        assert path.read_text() == "{"  # not replaced by one without the other charges
+    else:
+        assert len(_journal(env)) == 1
+
+
+@pytest.mark.parametrize("when", ["waiting", "before the write", "after the write"])
+def test_an_interrupt_leaves_exactly_one_extra_charge(
+    ask: Callable[..., Result], env: dict[str, str], monkeypatch: pytest.MonkeyPatch, when: str
+) -> None:
+    from meshprovision.dm.ask import Answer
+
+    add, calls = Answer.add, []
+
+    def _add(self: Answer, *args: Any, **kwargs: Any) -> None:
+        add(self, *args, **kwargs)
+        _interrupt(signal.SIGINT)
+
+    def _write(*args: Any) -> bool:
+        calls.append(1)
+        if len(calls) == 2 and when == "before the write":
+            _interrupt(signal.SIGINT)
+        written = airtime.write_journal(*args)
+        if len(calls) == 2:
+            _interrupt(signal.SIGINT)
+        return written
+
+    if when == "waiting":
+        monkeypatch.setattr(Answer, "add", _add)
+    else:
+        monkeypatch.setattr("meshprovision.cli.dm_transmit.write_journal", _write)
+
+    result = ask(_daemon(_reply("DIR 1/4 n=0")), command="directs")
+
+    assert result.exit_code == ExitCode.INTERRUPTED, result.stderr
+    assert len(_stored(env)) == 1
+    assert [c["relay_seconds"] for c in _journal(env)] == [
+        pytest.approx(0.544256, abs=5e-6),
+        pytest.approx(_PAGE, abs=5e-6),
+    ]
+
+
+def test_the_wait_announced_for_directs_includes_its_pages(ask: Callable[..., Result]) -> None:
+    directs = ask(_all_pages(1), command="directs", before=("-v",))
+
+    flat = " ".join(directs.stderr.split())
+    assert "Waiting up to 1 s for the reply, and up to 60 s more for its pages" in flat
 
 
 @pytest.mark.parametrize(("build", "recorded"), [("rak4631", "no LoRaOTA"), ("", "unknown")])

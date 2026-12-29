@@ -24,6 +24,7 @@ from meshprovision.remote.dm_plan import (
     AirtimeCharge,
     DmInputs,
     DmPlan,
+    extra_pages_seconds,
     plan_dm,
     seconds_since_command,
     spent_seconds,
@@ -480,3 +481,17 @@ def test_a_target_key_nobody_looked_up_counts_as_unknown() -> None:
     )
 
     assert _refusals(_plan(destination=destination)) == ["target_key_unknown"]
+
+
+@pytest.mark.parametrize("preset", ["SHORT_FAST", "LONG_FAST", "LONG_MODERATE"])
+def test_a_page_beyond_the_charged_ones_costs_what_a_charged_one_does(preset: str) -> None:
+    plan = _plan(command=DmCommand.DIRECTS, preset=preset)
+    page = {"SHORT_FAST": 0.162944, "LONG_FAST": 1.746944, "LONG_MODERATE": 8.423472}[preset]
+
+    assert [extra_pages_seconds(plan, pages) for pages in (0, 1, 3)] == [0.0, 0.0, 0.0]
+    assert extra_pages_seconds(plan, 4) == pytest.approx(page, abs=5e-6)
+    assert extra_pages_seconds(plan, 9) == pytest.approx(6 * page, abs=5e-6)
+
+
+def test_without_an_estimate_no_page_has_a_cost() -> None:
+    assert extra_pages_seconds(_plan(command=DmCommand.DIRECTS, region="US"), 9) == 0.0

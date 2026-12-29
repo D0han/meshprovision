@@ -34,6 +34,7 @@ from meshprovision.remote.budget import (
     PRESET_RADIO,
     TYPICAL_CW,
     WORST_CASE_CW,
+    air_time_seconds,
     deadline_seconds,
     slot_ms,
 )
@@ -73,6 +74,7 @@ __all__ = [
     "DmInputs",
     "DmPlan",
     "ReplyTiming",
+    "extra_pages_seconds",
     "plan_dm",
     "seconds_since_command",
     "spent_seconds",
@@ -116,8 +118,9 @@ COMMAND_REPLIES: Final[Mapping[DmCommand, CommandReply]] = MappingProxyType(
 )
 """What each command's answer is charged as. ``directs`` lists the direct neighbours in pages,
 as many as it needs: two were captured, of 151 B and 59 B for eight neighbours. How many come
-is known only afterwards and a charge is never corrected, so the most assumed are charged, each
-as the larger one. [measured: the texts of real answers over the air from *-tiny-router*
+is known only afterwards and a charge is never lowered, so the most assumed are charged, each
+as the larger one; any beyond those are charged afterwards (:func:`extra_pages_seconds`).
+[measured: the texts of real answers over the air from *-tiny-router*
 builds, versions 2.8.4.2612262108 and 2.8.4.2612281054; the largest seen of each. policy: three
 pages at most, an assumption: the full page captured held six neighbours, so a node with more
 than about 18 would send a fourth]"""
@@ -328,6 +331,23 @@ def with_charge(
     """
     kept = (c for c in journal if _age(c, charge.time) < WINDOW_SECONDS)
     return (*kept, charge)
+
+
+def extra_pages_seconds(plan: DmPlan, pages: int) -> float:
+    """Return what one relay pays for the pages of an answer beyond the ones charged.
+
+    Args:
+        plan: The plan whose cost was charged.
+        pages: How many pages the node says its answer has.
+
+    Returns:
+        Seconds of airtime, at the size and contention window the others were charged at.
+    """
+    extra = pages - len(plan.reply.reply_bytes)
+    if extra <= 0 or plan.estimate is None:
+        return 0.0
+    page = air_time_seconds(plan.estimate.preset, max(plan.reply.reply_bytes))
+    return extra * page * plan.estimate.ledger.spurious_factor
 
 
 def _record_hint(node: str) -> str:

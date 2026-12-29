@@ -30,6 +30,7 @@ if TYPE_CHECKING:
 __all__ = [
     "CLOCK_TOLERANCE_SECONDS",
     "MAX_RETRANSMIT",
+    "PAGES_EXTRA_SECONDS",
     "PAGE_QUIET_SECONDS",
     "QUIET_SECONDS",
     "Answer",
@@ -49,6 +50,11 @@ PAGE_QUIET_SECONDS: Final[float] = LISTEN_QUIET_SECONDS
 The pages of a captured one came 6 s apart, over one link; over several, one page may take
 much longer than another. Waiting costs no airtime, asking again does. ``mesh dm listen``
 allows the same between the parts of one reply."""
+
+PAGES_EXTRA_SECONDS: Final[float] = 3 * PAGE_QUIET_SECONDS
+"""How long past the deadline the wait for pages may go on at most: 20 s for each of the three
+pages charged. Without an end, a node that goes on sending pages would hold the gateway's
+only connection for hours."""
 
 CLOCK_TOLERANCE_SECONDS: Final[int] = 2
 """How far before the command a reply may be dated.
@@ -187,6 +193,7 @@ class Answer:
         self._command = command
         self._last_page: float = 0.0
         self.missing_pages: tuple[int, ...] | None = None
+        self.pages = 0  # how many the node says it has, the most it ever said
         self._gateway = gateway
         self._target = target
         self._earliest = int(sent_at) - CLOCK_TOLERANCE_SECONDS
@@ -215,7 +222,7 @@ class Answer:
             or packet.to != int(self._gateway)
         ):
             return
-        reason = self._reject(packet)
+        reason = self._reject(packet) or self._repeated_page(packet.text)
         if reason is not None:
             self.rejected[reason] += 1
             return
@@ -224,7 +231,9 @@ class Answer:
         self.parts.append(packet.text)
         self._last = now
         if self._command is DmCommand.DIRECTS:
-            missing = missing_pages(parse_reply(self._command, self.parts))
+            parsed = parse_reply(self._command, self.parts)
+            missing = missing_pages(parsed)
+            self.pages = max(self.pages, int(str(parsed.fields.get("pages", 0))))
             if missing != self.missing_pages:
                 self.missing_pages, self._last_page = missing, now
 
@@ -240,6 +249,13 @@ class Answer:
         if packet.packet_id in self._taken:
             return Rejected.REPEATED
         return None
+
+    def _repeated_page(self, text: str) -> Rejected | None:
+        """Find a page that came before word for word: its new packet id says nothing new."""
+        if self._command is not DmCommand.DIRECTS or text not in self.parts:
+            return None
+        is_page = missing_pages(parse_reply(self._command, [text])) is not None
+        return Rejected.REPEATED if is_page else None
 
     def add_routing(self, sender: int, error: str) -> None:
         """Note what the mesh says about the command: delivered, or an error.
@@ -262,7 +278,8 @@ class Answer:
         """Return for how many seconds more to wait, ``0`` when it is over.
 
         The deadline is for the first part. A reply known to miss a page is waited for past
-        it, and one whose pages are all there is over at once.
+        it, by :data:`PAGES_EXTRA_SECONDS` at most, and one whose pages are all there is over
+        at once.
 
         Args:
             now: The time.
@@ -274,6 +291,7 @@ class Answer:
             end = min(end, self._last + QUIET_SECONDS)
         if self.missing_pages:
             end = max(end, self._last_page + PAGE_QUIET_SECONDS)
+            end = min(end, self._deadline + PAGES_EXTRA_SECONDS)
         return max(0.0, end - now)
 
     @property

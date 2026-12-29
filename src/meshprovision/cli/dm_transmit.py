@@ -11,7 +11,8 @@
    connection again since step 1: whatever answers then was not checked;
 4. wait for the reply, store it, disconnect, and print it; with ``--record``, write what it
    states to the database, as ``mesh dm import --record`` does. The database is locked only
-   then, not while waiting.
+   then, not while waiting. When the node says that its reply has more pages than were
+   charged, a charge for the others is added to the journal first.
 
 There is no second attempt. The firmware repeats an unacknowledged packet by itself, which
 the estimate includes. The library keeps a packet only until it has written it. When the
@@ -45,12 +46,26 @@ from meshprovision.cli.transport import TransportOptions, connected_with_progres
 from meshprovision.datasources.json_store import make_private_dirs
 from meshprovision.db.locking import exclusive_lock
 from meshprovision.dm.airtime import JOURNAL_FILENAME, read_journal, write_journal
-from meshprovision.dm.ask import Answer, LiveGateway, Outcome, Peer, live_findings
-from meshprovision.dm.parse import parse_reply
+from meshprovision.dm.ask import (
+    PAGES_EXTRA_SECONDS,
+    Answer,
+    LiveGateway,
+    Outcome,
+    Peer,
+    live_findings,
+)
+from meshprovision.dm.parse import DmCommand, parse_reply
 from meshprovision.dm.store import REPLIES_DIRNAME, ReplyStore
 from meshprovision.errors import CacheError, ConnectionFailedError, DbError, ExitCode
 from meshprovision.provisioning.fromradio_capture import MAX_PACKETS, collect_packets
-from meshprovision.remote.dm_plan import AirtimeCharge, DmInputs, DmPlan, plan_dm, with_charge
+from meshprovision.remote.dm_plan import (
+    AirtimeCharge,
+    DmInputs,
+    DmPlan,
+    extra_pages_seconds,
+    plan_dm,
+    with_charge,
+)
 from meshprovision.remote.dm_render import dm_plan_to_json, render_dm_text
 from meshprovision.remote.plan_types import DmLiveRefusalCode, Finding
 
@@ -165,17 +180,23 @@ class _Run:
 
     Attributes:
         step: How far it is.
+        plan: The plan that was charged.
         answer: What came, once the command is sent.
         stored: The reply, once it is stored.
         failure: Why it could not be stored.
         recorded: What ``--record`` wrote of it to the database.
+        extra: The charge for pages beyond the ones charged before sending, if any.
+        extra_written: Whether that is in the journal; ``None`` while it was not tried.
     """
 
     step: _Step = _Step.CHECKING
+    plan: DmPlan | None = None
     answer: Answer | None = None
     stored: StoredReply | None = None
     failure: CacheError | None = None
     recorded: _Recorded = _NOTHING_RECORDED
+    extra: AirtimeCharge | None = None
+    extra_written: bool | None = None
 
     def store_reply(self, store: ReplyStore, request: AskRequest) -> None:
         """Store what has come of the reply, unless that was done or tried already."""
@@ -185,6 +206,41 @@ class _Run:
             self.stored = store.add(request.target.node, request.inputs.command, self.answer.parts)
         except CacheError as exc:
             self.failure = exc
+
+    def charge_extra_pages(self, ctx: CliContext, plan: DmPlan, cache_dir: Path) -> None:
+        """Charge the pages beyond the ones charged before sending, once; warn when it fails.
+
+        The relays pay for every page the node sends, also for one that did not come here.
+        An interrupt can cut this off after the write, and then it is called again: the
+        charge is kept, so that a second one is not added.
+        """
+        if self.answer is None or self.extra_written is not None:
+            return
+        if self.extra is None:
+            seconds = extra_pages_seconds(plan, self.answer.pages)
+            if not seconds:
+                return
+            self.extra = AirtimeCharge(time.time(), plan.destination, seconds)
+        written = _add_charge(cache_dir, self.extra)
+        self.extra_written = written
+        if not written:
+            missing = self.answer.pages - len(plan.reply.reply_bytes)
+            ctx.warn(
+                f"The airtime journal ({cache_dir / JOURNAL_FILENAME}) cannot be written, so "
+                f"{missing} page(s) are missing from it: the relays paid more than it says."
+            )
+
+
+def _add_charge(cache_dir: Path, charge: AirtimeCharge) -> bool:
+    """Add a charge to the journal under its lock, unless it is there; say whether it is."""
+    try:
+        with exclusive_lock(cache_dir / JOURNAL_FILENAME, timeout=_LOCK_SECONDS):
+            journal = read_journal(cache_dir)
+            if journal is None:
+                return False
+            return charge in journal or write_journal(cache_dir, with_charge(journal, charge))
+    except (OSError, DbError):
+        return False
 
 
 class _Link:
@@ -241,13 +297,15 @@ class _Link:
 
 @contextmanager
 def _told_on_interrupt(
-    ctx: CliContext, run: _Run, store: ReplyStore, request: AskRequest
+    ctx: CliContext, run: _Run, store: ReplyStore, request: AskRequest, cache_dir: Path
 ) -> Iterator[None]:
     """On an interrupt, store what had come and say whether the command was sent and charged."""
     try:
         yield
     except KeyboardInterrupt:
         run.store_reply(store, request)
+        if run.plan is not None:
+            run.charge_extra_pages(ctx, run.plan, cache_dir)
         if run.step is not _Step.CHECKING:
             ctx.warn(f"!{request.inputs.command.value} {run.step}")
         if run.failure is not None:
@@ -292,18 +350,20 @@ def transmit_command(
     with (
         collect_packets() as packets,
         terminate_as_interrupt(),
-        _told_on_interrupt(ctx, run, store, request),
+        _told_on_interrupt(ctx, run, store, request, cache_dir),
     ):
         with connected_with_progress(ctx, backend) as iface:
             link = _Link(iface, packets)
             plan, wait = _check_and_charge(iface, request, cache_dir, link=link, run=run)
             if wait is not None:
+                run.plan = plan
                 try:
                     _send_and_wait(
                         ctx, iface, packets, request, plan, wait=wait, link=link, run=run
                     )
                 finally:
                     run.store_reply(store, request)
+                    run.charge_extra_pages(ctx, plan, cache_dir)
         if run.answer is None:
             _report_refusal(ctx, plan, json_output=json_output)
         else:
@@ -426,9 +486,12 @@ def _send_and_wait(
         deadline=time.monotonic() + wait,
         command=request.inputs.command,
     )
+    pages = ""
+    if request.inputs.command is DmCommand.DIRECTS:
+        pages = f", and up to {PAGES_EXTRA_SECONDS:.0f} s more for its pages"
     ctx.info(
         f"Sent {plan.text} to {plan.destination} through {plan.gateway}. "
-        f"Waiting up to {wait:.0f} s for the reply..."
+        f"Waiting up to {wait:.0f} s for the reply{pages}..."
     )
     while (left := answer.remaining(now=time.monotonic())) > 0:
         message = packets.take(timeout=min(_POLL_SECONDS, left))
@@ -570,7 +633,7 @@ def _report_answer(
     if answer.rejected:
         counts = ", ".join(f"{count} {reason}" for reason, count in answer.rejected.items())
         ctx.warn(f"Ignored text(s) from {plan.destination}: {counts}.")
-    _warn_of_pages(ctx, plan, answer)
+    _warn_of_pages(ctx, plan, answer, run)
     if json_output:
         try:
             record_facts()
@@ -586,19 +649,17 @@ def _report_answer(
         raise run.failure
 
 
-def _warn_of_pages(ctx: CliContext, plan: DmPlan, answer: Answer) -> None:
+def _warn_of_pages(ctx: CliContext, plan: DmPlan, answer: Answer, run: _Run) -> None:
     """Say which pages did not come, and when the node has more than were charged."""
-    if answer.missing_pages is None:
-        return
     if answer.missing_pages:
         pages = ", ".join(map(str, answer.missing_pages))
         ctx.warn(f"Page(s) {pages} of the reply did not come. What came is kept.")
-    total = parse_reply(plan.command, answer.parts).fields["pages"]
-    charged = len(plan.reply.reply_bytes)
-    if isinstance(total, int) and total > charged:
+    if run.extra is not None:
+        charged = len(plan.reply.reply_bytes)
+        done = " These are charged to the airtime journal now." if run.extra_written else ""
         ctx.warn(
-            f"{plan.destination} answers in {total} pages, but {charged} were charged: the "
-            "relays paid more than the airtime journal says."
+            f"{plan.destination} answers in {answer.pages} pages: {answer.pages - charged} more "
+            f"than the {charged} charged before sending.{done}"
         )
 
 
