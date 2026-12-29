@@ -42,7 +42,8 @@ from meshprovision.remote.budget import (
     slot_ms,
 )
 from meshprovision.remote.dm_install import install_findings
-from meshprovision.remote.dm_seed import record_hint, seed_findings
+from meshprovision.remote.dm_seed import seed_findings
+from meshprovision.remote.dm_versions import record_hint
 from meshprovision.remote.firmware import firmware_traits
 from meshprovision.remote.ledger import WINDOW_SECONDS, Ledger, command_ledger
 from meshprovision.remote.plan import (

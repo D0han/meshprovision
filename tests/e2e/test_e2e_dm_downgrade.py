@@ -11,10 +11,12 @@ from typing import TYPE_CHECKING, Any
 import pytest
 
 from meshprovision.cli.common import CliContext
+from meshprovision.db.schema import ManagementMode
 from meshprovision.dm.parse import DmCommand
 from meshprovision.dm.store import REPLIES_DIRNAME, ReplyStore
 from meshprovision.errors import ExitCode
 from meshprovision.nodeid import NodeId
+from tests.e2e.conftest import invoke
 from tests.e2e.test_e2e_dm_seed import (
     _OK,
     _assert_nothing_happened,
@@ -28,7 +30,7 @@ from tests.e2e.test_e2e_dm_seed import (
 from tests.e2e.test_e2e_dm_transmit import _daemon, _document, _packets, _reply, _short_waits
 
 if TYPE_CHECKING:
-    from click.testing import Result
+    from click.testing import CliRunner, Result
 
 pytestmark = pytest.mark.e2e
 
@@ -195,7 +197,8 @@ def test_an_unknown_version_names_the_command_that_records_it(
     assert result.exit_code == ExitCode.OK
     assert (
         "  image_age_unknown: mesh cannot tell whether this is a downgrade: what !deadbe02 runs is "
-        "not known. To learn it: `mesh dm ask deadbe02 ver --gateway deadbe0a --transmit --record`."
+        "not known; record it first with `mesh dm import deadbe02 ver FILE --record`, from an "
+        "answer you got in the phone app, or with `mesh adopt`."
     ) in result.stdout
 
 
@@ -236,3 +239,61 @@ def test_an_install_of_a_newer_image_warns_of_nothing(run: Run, env: dict[str, s
     assert result.exit_code == ExitCode.OK
     assert "image_" not in result.stdout
     assert "downgrade" not in _flat(result)
+
+
+# An answer to !ota tells the state of the image, which can be older than what runs
+
+
+@pytest.mark.usefixtures("terminal")
+@pytest.mark.parametrize("by_row", [True, False])
+def test_an_older_installed_image_of_the_receiver_does_not_silence_the_warning(
+    run: Run, env: dict[str, str], seed_nodes: Callable[..., Path], by_row: bool
+) -> None:
+    updated = datetime.now(tz=UTC) - timedelta(days=2, minutes=1)
+    seed_nodes(firmware_version=_C if by_row else _A, last_updated_ts=updated)
+    if not by_row:
+        _told(env, "deadbe02", 80, _ver(_C))
+    _told(env, "deadbe01", 180, _holds(_B))
+    _told(env, "deadbe02", 60, _holds(_A))
+
+    dry = run(_daemon(), mode="--dry-run", typed=None)
+    asked = run(_daemon(), typed="no\n")
+
+    said = f"its answer to !ota, 1 h ago, says that !deadbe02 installed {_A}"
+    for text in (dry.stdout, asked.stderr):
+        assert "this is a downgrade" in text
+        assert f"runs now, {_C}" in text
+        assert said in text
+
+
+def test_an_older_installed_image_does_not_silence_the_warning_of_an_install(
+    run: Run, env: dict[str, str]
+) -> None:
+    _told(env, "deadbe01", 50, _ver(_C))
+    _told(env, "deadbe01", 40, _holds("2.8.4.2611010000"))
+    _told(env, "deadbe01", 2, _holds(_A, "ready"))
+
+    result = run(_daemon(), command=_INSTALL, mode="--dry-run", typed=None)
+
+    assert "image_older: this is a downgrade" in result.stdout
+    assert "The sources disagree" in result.stdout
+
+
+@pytest.mark.parametrize("management", list(ManagementMode))
+def test_the_way_named_to_record_a_version_works(
+    runner: CliRunner,
+    env: dict[str, str],
+    seed_nodes: Callable[..., Path],
+    tmp_path: Path,
+    management: ManagementMode,
+) -> None:
+    seed_nodes(firmware_version="", management=management)
+    file = tmp_path / "reply.txt"
+    file.write_text(_ver(_C), encoding="utf-8")
+    words = ["dm", "import", "deadbe02", "ver", str(file), "--record", "--yes"]
+
+    result = invoke(runner, words, env)
+
+    assert result.exit_code == ExitCode.OK, result.stderr
+    dry = ["dm", "seed", "deadbe01", "deadbe02", "--gateway", "deadbe0a", "--dry-run"]
+    assert "image_older" in invoke(runner, dry, env).stdout

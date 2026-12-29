@@ -7,6 +7,7 @@ other end, a file that another version of mesh wrote.
 from __future__ import annotations
 
 import json
+import os
 from datetime import timedelta
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Final
@@ -164,6 +165,70 @@ def test_a_sender_that_holds_nothing_newer_is_not_named(
 
     named = [f"mesh dm seed deadbe01 deadbe02 {_VIA}"]
     assert _seeds(page()) == (named if is_named else [])
+
+
+def test_an_older_installed_image_does_not_make_a_node_run_less(
+    page: Show, fleet: Fleet, answer: Answer
+) -> None:
+    fleet(second={"firmware_version": _NEWEST, "last_updated_ts": _NOW - timedelta(days=2)})
+    answer("deadbe02", 1, f"OTA installed {_OLD} 277/277 seed")
+
+    shown = page()
+
+    # Neither is told to send: one would send a downgrade, the other holds the older image.
+    assert _seeds(shown) == []
+    assert f"deadbe01 runs {_NEW}, and deadbe02 has the same build and runs {_NEWEST}" in shown.text
+
+
+@pytest.mark.parametrize(
+    ("hours", "row_hours", "command"),
+    [
+        (90 * 24, 1, "mesh dm ask deadbe01 ota --gateway deadbe0a --dry-run"),
+        (30, 40, "mesh dm ask deadbe01 ota --gateway deadbe0a --dry-run"),
+        (5, 1, "mesh dm ask deadbe01 ota --gateway deadbe0a --dry-run"),
+        (5, 40, "mesh fleet firmware"),
+    ],
+)
+def test_a_node_behind_is_told_also_when_the_sender_holds_no_update(
+    page: Show, fleet: Fleet, answer: Answer, hours: float, row_hours: float, command: str
+) -> None:
+    fleet(first={"last_updated_ts": _NOW - timedelta(hours=row_hours)})
+    answer("deadbe01", hours, f"OTA installed {_OLD} 277/277 seed")
+
+    shown = page()
+
+    assert shown.commands == [command]
+    assert f"deadbe02 runs {_OLD}" in shown.text
+    assert f"holds {_OLD}" in shown.text
+    assert "Nothing to do" not in shown.text
+
+
+def test_the_image_held_is_named_when_it_is_not_what_the_sender_runs(
+    page: Show, fleet: Fleet, answer: Answer
+) -> None:
+    fleet(first={"firmware_version": _NEWEST, "last_updated_ts": _NOW - timedelta(hours=1)})
+    answer("deadbe01", 5, f"OTA installed {_NEW} 277/277 seed")
+
+    shown = page()
+
+    assert len(_seeds(shown)) == 1
+    assert f"runs {_NEWEST} and holds the image {_NEW}" in shown.text
+
+
+@pytest.mark.parametrize(("days", "is_old"), [(0.5, False), (3, True)])
+def test_nothing_to_do_by_old_facts_is_said_as_such(
+    page: Show, fleet: Fleet, days: float, is_old: bool
+) -> None:
+    database = fleet(second={"firmware_version": _NEW})
+    then = _ago(days * 24)
+    os.utime(database, (then, then))
+
+    shown = page()
+
+    assert shown.items == []
+    old = "Nothing to do by what is stored here, but the newest of that is 3 days old."
+    assert (old in shown.text) is is_old
+    assert ("\nNothing to do.\n" in shown.text) is not is_old
 
 
 @pytest.mark.parametrize("hours", [0.5, 5])

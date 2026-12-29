@@ -55,6 +55,7 @@ __all__ = [
     "fleet_gap",
     "follow_up",
     "image_may_wait",
+    "image_no_update",
     "image_waits",
     "in_order",
     "install_noted",
@@ -589,7 +590,13 @@ def critical_image_failed(node: str, age: float) -> Todo:
 
 
 def node_behind(
-    source: str, target: str, versions: tuple[str, str], access: Access, *, others: Sequence[str]
+    source: str,
+    target: str,
+    versions: tuple[str, str],
+    access: Access,
+    *,
+    others: Sequence[str],
+    holds: str = "",
 ) -> Todo:
     """Say that a node could get newer firmware from another.
 
@@ -599,15 +606,47 @@ def node_behind(
         versions: What each of them runs.
         access: Whether the transfer is allowed.
         others: The other nodes that are behind; mesh allows one transfer at a time.
+        holds: The version of the image the source would send, if that is known.
     """
+    image = f" and holds the image {holds}" if holds and holds != versions[0] else ""
     more = f" Also behind: {named(others)}, one at a time." if others else ""
     text = (
-        f"{target} runs {versions[1]}, and {source} has the same build and runs {versions[0]}."
-        f"{more} If the two are direct neighbours, see whether it may send its image:"
+        f"{target} runs {versions[1]}, and {source} has the same build and runs {versions[0]}"
+        f"{image}.{more} If the two are direct neighbours, see whether it may send its image:"
     )
     item = Todo(Kind.FIRMWARE, text, "", source, target)
     firmware = mesh_line("fleet", "firmware")
     return _asks(item, access, "seed", source, target, instead=firmware)
+
+
+def image_no_update(
+    source: str,
+    target: str,
+    versions: tuple[str, str],
+    holds: str,
+    age: float,
+    access: Access | None,
+) -> Todo:
+    """Say that a node is behind, but the one that could send to it holds no newer image.
+
+    Args:
+        source: The hex digits of the node that runs something newer.
+        target: Those of the node behind.
+        versions: What each of them runs.
+        holds: The version of the image the source said it holds.
+        age: How old that answer is, in seconds.
+        access: Whether the source may be asked for ``ota``; ``None`` when its answer is new
+            enough to go by.
+    """
+    text = (
+        f"{target} runs {versions[1]}, and {source} has the same build and runs {versions[0]}, "
+        f"but said {span_text(age)} ago that it holds {holds}, which is no update for {target}."
+    )
+    if access is None:
+        command = mesh_line("fleet", "firmware")
+        return Todo(Kind.FIRMWARE, f"{text} See what runs where:", command, source, target)
+    item = Todo(Kind.FIRMWARE, f"{text} Ask what it holds now:", "", source, target)
+    return _asks(item, access, "ask", source, "ota", instead=mesh_line("dm", "show", source))
 
 
 def ota_not_recorded(node: str, build: str, access: Access) -> Todo:

@@ -47,6 +47,8 @@ _FLIPPED = {
         ("2.8.4.9634bd4", B, "unknown"),
         ("2.8.4.9634bd4", "2.8.4.54e0d8d", "unknown"),
         ("2.8.4.26122810541", B, "unknown"),
+        # No date, so not the newest build there is.
+        ("2.8.4.9999999999", B, "unknown"),
         ("", B, "unknown"),
         ("", "", "unknown"),
         ("  ", "  ", "unknown"),
@@ -97,6 +99,40 @@ def test_what_a_node_runs(replies: list[StoredReply], expected: KnownVersion) ->
     assert running_version(replies, A, _ROW_AT) == expected
 
 
+def _installed(version: str, *, days: float) -> StoredReply:
+    return _reply(f"OTA installed {version} 277/277 seed", days=days)
+
+
+@pytest.mark.parametrize(
+    ("replies", "recorded", "version", "disputed"),
+    [
+        # Older than the row or a ver answer: the state of the image, not what runs.
+        ([_installed(A, days=1)], C, C, A),
+        ([_ver(C), _installed(A, days=2)], B, C, A),
+        ([_ver(C), _installed(A, days=2), _reply("what?", days=3)], B, C, A),
+        # Newer, equal, or more exact than the row: it counts.
+        ([_installed(C, days=1)], B, C, ""),
+        ([_installed(B, days=1)], B, B, ""),
+        ([_installed(B, days=1)], "2.8.4", B, ""),
+        # Two of them: the newer version stands until ver or the row says otherwise.
+        ([_installed(C, days=1), _installed(A, days=2)], B, C, A),
+        ([_installed(A, days=1), _installed(C, days=2)], B, C, ""),
+        # What was said before the last ver answer or the row is over, also a newer version.
+        ([_installed(C, days=1), _ver(A, days=2)], B, A, ""),
+        ([_installed(C, days=-1)], A, A, ""),
+        # A row without a version hides nothing.
+        ([_ver(B, days=-1)], "", B, ""),
+    ],
+)
+def test_an_installed_image_never_hides_a_newer_version_that_runs(
+    replies: list[StoredReply], recorded: str, version: str, disputed: str
+) -> None:
+    runs = running_version(replies, recorded, _ROW_AT)
+
+    assert runs.version == version
+    assert ("" if runs.disputed_by is None else runs.disputed_by.version) == disputed
+
+
 def test_a_row_without_a_date_yields_to_any_answer() -> None:
     assert running_version([], A, None) == KnownVersion(A, VersionSource.DATABASE)
     assert running_version([_ver(B, days=-900)], A, None).version == B
@@ -123,6 +159,10 @@ def test_a_row_without_a_date_yields_to_any_answer() -> None:
         ),
         ([_reply(f"OTA rx {B} 5/277")], _known("", "ota", 1, state="rx")),
         ([_reply(f"OTA failed {B} 277/277")], _known("", "ota", 1, state="failed")),
+        (
+            [_reply(f"OTA installed {B} 277/277")],
+            _known("", "ota", 1, state="installed, but not that it can send it"),
+        ),
         ([_reply("OTA none")], _known("", "ota", 1, state="none")),
     ],
 )

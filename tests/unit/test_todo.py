@@ -43,6 +43,7 @@ def _items(access: Access) -> list[Todo]:
         todo.critical_unheard(_A, None, None),
         todo.critical_image_failed(_A, 60.0),
         todo.node_behind(_A, _B, ("2.8.5", "2.8.4"), access, others=["deadbe03"]),
+        todo.image_no_update(_A, _B, ("2.8.5", "2.8.4"), "2.8.3", 9e5, access),
         todo.ota_not_recorded(_A, "x-tiny-router", access),
         todo.fleet_gap([_A, _B], ["hilltops", "town"]),
         todo.watch_gap([_A]),

@@ -68,10 +68,16 @@ if TYPE_CHECKING:
     from meshprovision.db.verify import VerifyReport
     from meshprovision.dm.store import StoredReply
     from meshprovision.health.history import NodeHistory
-    from meshprovision.remote.plan_types import SeedNote
+    from meshprovision.remote.plan_types import KnownVersion, SeedNote
     from meshprovision.todo import Access, Todo
 
-__all__ = ["Findings", "Stored", "find_todos"]
+__all__ = ["OLD_SECONDS", "Findings", "Stored", "find_todos"]
+
+OLD_SECONDS = 24 * 3600
+"""From what age on mesh does not go by a stored fact without saying so."""
+
+_NOT_NOW = frozenset({DmRefusalCode.SEED_ACTIVE, DmRefusalCode.SAME_VERSION})
+"""While a transfer runs mesh starts none, and it goes by the versions on record."""
 
 _OTA_BUILDS = (LoraOta.NODE, LoraOta.HUB)
 _NOT_OFFERED_AGAIN = frozenset({SeedState.STOPPED, SeedState.BUSY})
@@ -255,7 +261,7 @@ class _Desk:
         self._has_contact = has_contact
         self._rows = {record.node_id: record for record in book.records}
         self._runs: dict[str, str] = {}
-        self._holds: dict[str, str] = {}
+        self._holds: dict[str, KnownVersion] = {}
         rules = {} if fleets is None else fleets.rules
         self._scope = FleetScope(
             defined=frozenset(rules), watch={name: rule.watch for name, rule in rules.items()}
@@ -366,10 +372,14 @@ class _Desk:
 
     def _has_nothing_newer(self, source: NodeRecord, target: str) -> bool:
         """Whether the image a node would send is known to be no newer than what another runs."""
-        node = source.node_id
+        return _is_at_least(self._version_of(target), self._held_by(source.node_id).version)
+
+    def _held_by(self, node: str) -> KnownVersion:
+        """Return the image a node of the database would send."""
         if node not in self._holds:
-            self._holds[node] = held_version(self._of(source.node), *_on_record(source)).version
-        return _is_at_least(self._version_of(target), self._holds[node])
+            replies = self._of(NodeId.from_hex(node))
+            self._holds[node] = held_version(replies, *_on_record(self._rows[node]))
+        return self._holds[node]
 
     def _transfers(self) -> Iterator[Todo]:
         notes = read_seeds(self._cache_dir)
@@ -438,7 +448,7 @@ class _Desk:
         access = self._access(DmCommand.SEED, node, target)
         # Another transfer that runs has an item; and with one version recorded for both, what
         # a node runs has to be recorded first.
-        if {DmRefusalCode.SEED_ACTIVE, DmRefusalCode.SAME_VERSION} & set(access.blocked_by):
+        if _NOT_NOW & set(access.blocked_by):
             return None
         return todo.transfer_over(node, target, SeedState(note.state), access)
 
@@ -574,14 +584,40 @@ class _Desk:
             if node.behind is False and lora_ota_support(node.record.build_env) in _OTA_BUILDS
         ]
         best = self._best_pair(sources, targets)
-        if best is None or {DmRefusalCode.SEED_ACTIVE, DmRefusalCode.SAME_VERSION} & set(
-            best[2].blocked_by
-        ):
+        if best is None:
+            yield from self._no_update(sources, targets)
+            return
+        if _NOT_NOW & set(best[2].blocked_by):
             return  # while a transfer runs mesh starts none, and it goes by the versions on record
         source, target, access = best
         others = [record.node_id for record in targets if record is not target]
         versions = source.firmware_version, target.firmware_version
-        yield todo.node_behind(source.node_id, target.node_id, versions, access, others=others)
+        holds = self._held_by(source.node_id).version
+        yield todo.node_behind(
+            source.node_id, target.node_id, versions, access, others=others, holds=holds
+        )
+
+    def _no_update(self, sources: list[NodeRecord], targets: list[NodeRecord]) -> Iterator[Todo]:
+        """Say that a node is behind when every possible sender said that its image is no newer."""
+        for source in sources:
+            build = source.build_env.strip()
+            target = next((t for t in targets if t.build_env.strip() == build), None)
+            if target is None:
+                continue
+            node = source.node_id
+            if _NOT_NOW & set(self._access(DmCommand.SEED, node, target.node_id).blocked_by):
+                return
+            holds, updated = self._held_by(node), self._rows[node].last_updated_ts
+            at = holds.at or 0.0
+            is_outdated = self._ago(at) > OLD_SECONDS or (
+                updated is not None and at < updated.timestamp()
+            )
+            access = self._access(DmCommand.OTA, node) if is_outdated else None
+            versions = source.firmware_version, target.firmware_version
+            yield todo.image_no_update(
+                node, target.node_id, versions, holds.version, self._ago(at), access
+            )
+            return
 
     def _best_pair(
         self, sources: list[NodeRecord], targets: list[NodeRecord]

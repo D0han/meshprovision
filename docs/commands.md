@@ -179,9 +179,12 @@ the second line says how old its newest facts are.
 - **What would be refused now is not named.** The text then gives the reasons, as in the table of
   refusals, and the command shows what is stored instead. Other rules can still refuse later.
 - **What a node runs** is what its row says, or its own answer to `ver` or `ota` if that is newer than
-  the row's `last_updated_ts`. A note of an old transfer never leads to sending an older version,
-  and a node whose last answer names an image no newer than what the receiver runs is not named as
-  its sender.
+  the row's `last_updated_ts`. `installed` in an answer to `ota` counts only when that is no older
+  version. A note of an old transfer never leads to sending an older version. When every possible
+  sender said that its image is no update, the list says so, and how old the answer is: one over
+  24 h old, or older than the sender's row, leads to asking again.
+- **`Nothing to do`** goes by what is stored. When even the newest of that is over 24 h old, the
+  line says how old it is.
 - One question to a node is listed once, for its most urgent reason.
 - A transfer or install started from the phone app has no note, so it is not listed.
 - With the template or the database missing or broken, only the setup is listed.
@@ -3021,7 +3024,7 @@ cases you can delete the file once an hour has passed since the last command.
 | `page_count_unknown` | `directs`: how many pages will come is not known. |
 | `image_older` | `seed` and `install`: the image is older than what the node that gets it runs now, so this is a downgrade. Both versions are shown, with where mesh has them from and how old that is. A warning, also before the question of `--transmit`. See [An older image](#an-older-image). |
 | `image_same` | `seed` and `install`: the image is the version that node runs already, so there is nothing to gain. |
-| `image_age_unknown` | `seed` and `install`: the two versions cannot be compared. Says which one is missing, and the command that gets it. |
+| `image_age_unknown` | `seed` and `install`: the two versions cannot be compared. Says which one is missing, and how to get it. |
 | `seed_airtime` | `seed`, always: what the transfer costs beyond the command, and how to end it. |
 | `target_not_listed` | `seed`: NODE's newest stored answer to `directs` is at most 24 h old, has all its neighbours, and TARGET is not one of them. NODE refuses such a TARGET (`NOT DIRECT`). The list can be out of date, so mesh only warns, also before the question of `--transmit`, and names the command that gets a new one. Without such an answer it says nothing. |
 | `target_is_gateway` | `seed`: TARGET is the gateway itself. Allowed, but it is busy receiving while it serves mesh. |
@@ -3319,13 +3322,17 @@ and TARGET's name still has to be typed. The versions come from what is stored; 
 
 - **The image**: NODE's newest stored answer to `ota` (or to `ver`, when a later one names the
   image). Without one mesh takes it to be what NODE runs, and says so.
-- **What TARGET runs**: TARGET's row, or its own answer to `ver` or `ota` if that is newer than
-  the row's `last_updated_ts`, as in [`mesh next`](#mesh-next).
+  An answer whose line does not end in `seed` names no image that NODE can send.
+- **What TARGET runs**: TARGET's row, or its own answer to `ver` if that is newer than the row's
+  `last_updated_ts`, as in [`mesh next`](#mesh-next). `installed` in a later answer to `ota` counts
+  too, unless it names an older version: it tells the state of the image, which can stay when a node
+  is updated in another way. Then mesh goes by the newer version and says that the sources disagree.
 
 So look at the ages: an old answer may no longer be true. Two builds of the nightly fork are
 compared by the time at the end of the version, any others by the first three numbers. When a
-version is missing or that does not tell, mesh says so and names the command that helps, usually
-`mesh dm ask TARGET ver --gateway GW --transmit --record`. When both are the same it says that there
+version is missing or that does not tell, mesh says so and how to get it. For TARGET that is `mesh dm import TARGET ver FILE --record`, from an
+answer you got in the phone app, or `mesh adopt`: `mesh dm ask` is refused while no fork version
+is recorded. When both are the same it says that there
 is nothing to gain.
 
 ### Following a transfer

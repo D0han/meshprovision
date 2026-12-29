@@ -15,7 +15,7 @@ from typing import Final
 
 from meshprovision.lora_ota import LoraOta, lora_ota_support
 from meshprovision.remote.budget import HOUR_SECONDS
-from meshprovision.remote.dm_versions import seed_version_findings
+from meshprovision.remote.dm_versions import record_hint, seed_version_findings
 from meshprovision.remote.plan_types import (
     Destination,
     DirectsList,
@@ -31,7 +31,6 @@ __all__ = [
     "DIRECTS_MAX_AGE_SECONDS",
     "SEED_DUTY_PERCENT",
     "SEED_SECONDS_PER_HOUR",
-    "record_hint",
     "seed_findings",
 ]
 
@@ -48,21 +47,6 @@ a node not heard for that long is no direct neighbour any more]"""
 
 _NOTES_FILE: Final[str] = "dm/seeds.json in the cache directory"
 _MINUTE: Final[int] = 60
-
-
-def record_hint(node: str) -> str:
-    """Say how to record what a node runs.
-
-    Args:
-        node: The node's ``!hex`` label.
-
-    Returns:
-        The end of a sentence.
-    """
-    return (
-        f"record it first with `mesh dm import {node.removeprefix('!')} ver FILE --record`, from "
-        "an answer you got in the phone app, or with `mesh adopt`"
-    )
 
 
 def _target_findings(target: SeedTarget) -> list[Finding]:

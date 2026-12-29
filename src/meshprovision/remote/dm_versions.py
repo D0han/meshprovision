@@ -13,7 +13,7 @@ from typing import Final
 from meshprovision.dm.versions import VersionOrder, compare_versions
 from meshprovision.remote.plan_types import DmNoteCode, Finding, KnownVersion, VersionSource
 
-__all__ = ["install_version_findings", "seed_version_findings"]
+__all__ = ["install_version_findings", "record_hint", "seed_version_findings"]
 
 _MINUTE: Final[int] = 60
 _HOUR: Final[int] = 60 * _MINUTE
@@ -58,26 +58,44 @@ def _compared(
     order = compare_versions(holds.version, runs.version)
     if order is VersionOrder.OLDER:
         message = f"this is a downgrade: {held}, older than what {runner} runs now, {now_runs}."
+        message += _doubt(runner, runs, now)
         return Finding(DmNoteCode.IMAGE_OLDER, message)
     if order is VersionOrder.EQUAL:
         message = f"same version, nothing to gain: {held}, and {runner} runs {now_runs}."
+        message += _doubt(runner, runs, now)
         return Finding(DmNoteCode.IMAGE_SAME, message)
     if order is VersionOrder.UNKNOWN:
         message = (
             f"mesh cannot tell whether this is a downgrade: {held}, and {runner} runs "
-            f"{now_runs}, which do not say which one is newer."
+            f"{now_runs}, which do not say which one is newer; {record_hint(runner)}."
         )
         return Finding(DmNoteCode.IMAGE_AGE_UNKNOWN, message)
     return None
 
 
-def _ask(node: str, command: str, gateway: str) -> str:
-    """Say how to learn a version from the node; a gateway cannot ask itself."""
-    ids = node.removeprefix("!"), gateway.removeprefix("!")
-    if node == gateway:
-        return f"To learn it, connect {node}, which is the gateway, and run `mesh adopt`."
-    return f"To learn it: `mesh dm ask {ids[0]} {command} --gateway {ids[1]} --transmit" + (
-        " --record`." if command == "ver" else "`."
+def _doubt(runner: str, runs: KnownVersion, now: float) -> str:
+    """Say that a later answer names an older version than the one gone by; blank without one."""
+    other = runs.disputed_by
+    if other is None:
+        return ""
+    return (
+        f" The sources disagree: {_by(other, now)}, says that {runner} installed {other.version}. "
+        "A new answer to !ver tells what it runs."
+    )
+
+
+def record_hint(node: str) -> str:
+    """Say how to record what a node runs.
+
+    Args:
+        node: The node's ``!hex`` label.
+
+    Returns:
+        The end of a sentence.
+    """
+    return (
+        f"record it first with `mesh dm import {node.removeprefix('!')} ver FILE --record`, from "
+        "an answer you got in the phone app, or with `mesh adopt`"
     )
 
 
@@ -105,15 +123,16 @@ def seed_version_findings(
     if holds is None or runs is None:
         return ()
     if not runs.version:
-        what = f"what {target} runs is not known. {_ask(target, 'ver', gateway)}"
+        what = f"what {target} runs is not known; {record_hint(target)}."
     elif not holds.version:
         said = f", as {_by(holds, now)}, says {holds.state}" if holds.state else ""
-        what = f"which image {sender} can send is not known{said}. {_ask(sender, 'ota', gateway)}"
+        ids = sender.removeprefix("!"), gateway.removeprefix("!")
+        what = (
+            f"which image {sender} can send is not known{said}. To learn it: `mesh dm ask "
+            f"{ids[0]} ota --gateway {ids[1]} --transmit`, with the options that reach the gateway."
+        )
     else:
         finding = _compared(sender, holds, target, runs, now)
-        if finding is not None and finding.code is DmNoteCode.IMAGE_AGE_UNKNOWN:
-            message = f"{finding.message} {_ask(target, 'ver', gateway)}"
-            finding = Finding(finding.code, message)
         return () if finding is None else (finding,)
     message = f"mesh cannot tell whether this is a downgrade: {what}"
     return (Finding(DmNoteCode.IMAGE_AGE_UNKNOWN, message),)

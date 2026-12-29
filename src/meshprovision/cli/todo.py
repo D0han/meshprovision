@@ -19,7 +19,7 @@ from meshprovision.cli.command_text import mesh_command
 from meshprovision.cli.common import CONTEXT_SETTINGS, echo_json, handle_cli_errors, pass_cli
 from meshprovision.cli.fleet_views import fleet_filter_option, fleet_text
 from meshprovision.cli.help_format import MeshCommand, examples
-from meshprovision.cli.todo_facts import find_todos
+from meshprovision.cli.todo_facts import OLD_SECONDS, find_todos
 from meshprovision.dm.estimate import span_text
 from meshprovision.todo import MAX_SHOWN, shown
 
@@ -104,7 +104,7 @@ def _print(
             )
     listed, more = shown(found.items, show_all=show_all)
     if not listed:
-        ctx.info(f"Nothing to do{about}.")
+        ctx.info(_nothing_text(found.stored, now, about))
     for number, item in enumerate(listed, start=1):
         ctx.info(f"{number}. {item.text}")
         if item.command:
@@ -114,6 +114,18 @@ def _print(
         ctx.info(f"and {more} more (`{mesh_command(shlex.join(words))}`)")
     if found.is_partial:
         ctx.info("What else there is to do shows once that is done.")
+
+
+def _nothing_text(stored: Stored, now: float, about: str) -> str:
+    """Say that there is nothing to do, and by how old facts when none of them is new."""
+    known = (stored.answer_at, stored.health_at, stored.database_at)
+    age = now - max((at for at in known if at is not None), default=now)
+    if age <= OLD_SECONDS:
+        return f"Nothing to do{about}."
+    return (
+        f"Nothing to do{about} by what is stored here, but the newest of that is {span_text(age)} "
+        "old. What changed since is not seen: refresh it first."
+    )
 
 
 def _line(item: Todo) -> str:

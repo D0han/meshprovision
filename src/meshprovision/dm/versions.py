@@ -8,7 +8,7 @@ from __future__ import annotations
 
 from enum import StrEnum
 
-from meshprovision.firmware import fork_build_number, parse_firmware_version
+from meshprovision.firmware import fork_build_time, parse_firmware_version
 
 __all__ = ["VersionOrder", "compare_versions"]
 
@@ -34,11 +34,11 @@ def compare_versions(version: str, other: str) -> VersionOrder:
         other: The one to compare it with.
 
     Returns:
-        ``UNKNOWN`` also for text that is no version, blank included. Never raises.
+        ``UNKNOWN`` also for text that is no version, blank included. No text makes it raise.
     """
-    mine, theirs = fork_build_number(version), fork_build_number(other)
-    if mine is not None and theirs is not None:
-        return _order((mine,), (theirs,))
+    built, other_built = fork_build_time(version), fork_build_time(other)
+    if built is not None and other_built is not None:
+        return _order((built.timestamp(),), (other_built.timestamp(),))
     parts, other_parts = parse_firmware_version(version), parse_firmware_version(other)
     if parts is None or other_parts is None:
         return VersionOrder.UNKNOWN
@@ -51,7 +51,7 @@ def _bare(version: str) -> str:
     return version.strip().removeprefix("v")
 
 
-def _order(mine: tuple[int, ...], theirs: tuple[int, ...]) -> VersionOrder:
+def _order(mine: tuple[float, ...], theirs: tuple[float, ...]) -> VersionOrder:
     if mine == theirs:
         return VersionOrder.EQUAL
     return VersionOrder.OLDER if mine < theirs else VersionOrder.NEWER

@@ -387,6 +387,7 @@ STDLIB_PLUS: Final[tuple[tuple[str, tuple[str, ...]], ...]] = (
         (
             "meshprovision.dm.parse",
             "meshprovision.dm.store",
+            "meshprovision.dm.versions",
             "meshprovision.remote.plan_types",
             "datetime",
         ),
@@ -417,6 +418,7 @@ STDLIB_PLUS: Final[tuple[tuple[str, tuple[str, ...]], ...]] = (
             "meshprovision.lora_ota",
             "meshprovision.remote.budget",
             "meshprovision.remote.dm_install",
+            "meshprovision.remote.dm_versions",
             "meshprovision.remote.dm_seed",
             "meshprovision.remote.firmware",
             "meshprovision.remote.ledger",

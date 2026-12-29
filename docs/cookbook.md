@@ -62,7 +62,7 @@ mesh health
 mesh next --all
 ```
 
-`Nothing to do.` means: by what is stored. What each item means: [`mesh next`](commands.md#mesh-next).
+`Nothing to do.` means: by what is stored. When that is over a day old, the line says so. What each item means: [`mesh next`](commands.md#mesh-next).
 
 ## First-time setup
 

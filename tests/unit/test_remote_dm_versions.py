@@ -122,9 +122,26 @@ def test_what_is_missing_is_named_with_the_command_to_learn_it() -> None:
 
     assert f"what {TARGET} runs is not known" in runs
     for message in (runs, short):
-        assert message.endswith(f"To learn it: `mesh dm ask deadbe02 ver {via} --record`.")
+        assert "mesh dm ask" not in message  # refused without a fork version on record
+        assert "`mesh dm import deadbe02 ver FILE --record`" in message
+        assert "`mesh adopt`" in message
     assert "as its answer to !ota, 1 min ago, says failed" in holds
-    assert holds.endswith(f"To learn it: `mesh dm ask {NODE.removeprefix('!')} ota {via}`.")
+    assert holds.endswith(
+        f"To learn it: `mesh dm ask {NODE.removeprefix('!')} ota {via}`, with the options that "
+        "reach the gateway."
+    )
+
+
+def test_sources_that_disagree_are_told_with_both() -> None:
+    said = _known(A, VersionSource.OTA, 3 * _HOUR, state="installed")
+    runs = _known(FORK, age=50 * _HOUR, disputed_by=said)
+
+    message = _message(_seed(_known(A, VersionSource.OTA), runs), "image_older")
+
+    assert message.endswith(
+        f"{FORK} (the database, updated 2 d ago). The sources disagree: its answer to !ota, 3 h "
+        f"ago, says that {TARGET} installed {A}. A new answer to !ver tells what it runs."
+    )
 
 
 def test_a_gateway_is_not_told_to_ask_itself() -> None:

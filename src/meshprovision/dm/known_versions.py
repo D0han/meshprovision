@@ -6,11 +6,13 @@ and ``mesh next`` all go by this.
 
 from __future__ import annotations
 
+import dataclasses
 from collections.abc import Sequence
 from datetime import datetime
 from typing import TYPE_CHECKING, Final
 
 from meshprovision.dm.parse import DmCommand, parse_reply
+from meshprovision.dm.versions import VersionOrder, compare_versions
 from meshprovision.remote.plan_types import KnownVersion, VersionSource
 
 if TYPE_CHECKING:
@@ -28,6 +30,11 @@ def running_version(
 ) -> KnownVersion:
     """Return what a node runs, by the newer of its row and its own answers.
 
+    Its row and ``FW`` in an answer to ``!ver`` tell what runs, and the newest of them ends what
+    was said before. ``installed`` tells the state of the image the node holds, which can stay
+    when the node is updated in another way. So it counts only when it is not older than what the
+    node is otherwise known to run; else it is kept beside that, as a doubt.
+
     Args:
         replies: Its stored replies, the oldest first, without those dated in the future.
         recorded: The firmware version in its row, or ``""``.
@@ -36,17 +43,26 @@ def running_version(
     Returns:
         The version, blank when nothing says it.
     """
-    for reply in reversed(replies):
-        if updated is not None and reply.stored_at <= updated:
-            break
-        parsed = parse_reply(reply.command, reply.parts)
-        said = parsed.fields.get("firmware_version")
-        if said is None and parsed.fields.get("ota_state") == "installed":
-            said = parsed.fields.get("ota_version")
-        if said:
-            return KnownVersion(str(said), _source(parsed.parser), reply.stored_at.timestamp())
     at = None if updated is None else updated.timestamp()
-    return KnownVersion(recorded.strip(), VersionSource.DATABASE, at)
+    runs = KnownVersion(recorded.strip(), VersionSource.DATABASE, at)
+    has_row = bool(runs.version)
+    installed: list[KnownVersion] = []
+    for reply in replies:
+        if has_row and updated is not None and reply.stored_at <= updated:
+            continue
+        parsed = parse_reply(reply.command, reply.parts)
+        stored_at, source = reply.stored_at.timestamp(), _source(parsed.parser)
+        if said := parsed.fields.get("firmware_version"):
+            runs, installed = KnownVersion(str(said), source, stored_at), []
+        elif parsed.fields.get("ota_state") == "installed":
+            version = str(parsed.fields.get("ota_version", ""))
+            installed.append(KnownVersion(version, source, stored_at))
+    for image in installed:
+        if compare_versions(image.version, runs.version) is VersionOrder.OLDER:
+            runs = dataclasses.replace(runs, disputed_by=image)
+        else:
+            runs = image
+    return runs
 
 
 def held_version(
@@ -69,6 +85,8 @@ def held_version(
         if not state:
             continue
         version = str(parsed.fields.get("ota_version", "")) if state in _CAN_BE_SENT else ""
+        if version and not parsed.fields.get("ota_seedable"):
+            version, state = "", f"{state}, but not that it can send it"
         at = reply.stored_at.timestamp()
         return KnownVersion(version, _source(parsed.parser), at, state=state)
     runs = running_version(replies, recorded, updated)

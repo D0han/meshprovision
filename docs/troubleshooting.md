@@ -143,9 +143,11 @@ Part of the meshprovision docs — see the [README](../README.md).
   sender that hears it.
 - `mesh dm seed` or `mesh dm install` warns `this is a downgrade`? The image is older than what
   the node that gets it runs now, by what is stored. Often the two nodes are the wrong way
-  round: the first one sends. If a version in the warning is wrong or old, ask the nodes again:
-  `mesh dm ask NODE ota --gateway GW --transmit` for the image, `mesh dm ask TARGET ver
-  --gateway GW --transmit --record` for what runs. If you do want the older version, type the
+  round: the first one sends. If a version in the warning is wrong or old, or it says that the
+  sources disagree, ask the nodes again: `mesh dm ask NODE ota --gateway GW --transmit` for the
+  image, `mesh dm ask TARGET ver --gateway GW --transmit --record` for what runs. If mesh refuses
+  the second one, as for a node that is only observed, record an answer from the phone app:
+  `mesh dm import TARGET ver FILE --record`. If you do want the older version, type the
   name: it is only a warning. See [An older image](commands.md#an-older-image).
 - `mesh dm progress` shows no estimate? It needs two answers of the same node to `ota` about the
   same transfer, some time apart, and says what is missing. Ask once, wait as long as it
