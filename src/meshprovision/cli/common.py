@@ -800,8 +800,8 @@ class CliContext:
         ``mesh db list``, ``mesh fleet list``, ``mesh fleet firmware``, ``mesh
         ota inspect``, ``mesh admin list``, ``mesh db verify``, ``mesh template
         validate``, ``mesh dm show``, ``mesh dm fixture``, ``mesh dm listen``,
-        ``mesh dm seed-status``, ``mesh dm ask``, ``seed`` and ``seed-stop`` with
-        ``--transmit``, and ``mesh init`` print their result there, not on
+        ``mesh dm seed-status``, ``mesh dm ask``, ``seed``, ``seed-stop`` and
+        ``install`` with ``--transmit``, and ``mesh init`` print their result there, not on
         STDOUT; dropping it like a progress line would exit 0 having reported nothing.
 
         Raises:

@@ -26,9 +26,12 @@ __all__ = [
     "Finding",
     "Gateway",
     "GatewayAuthorization",
+    "InstallFacts",
+    "InstallNote",
     "LinkTiming",
     "MeshFacts",
     "NoteCode",
+    "OtaReply",
     "RefusalCode",
     "ReplySize",
     "Request",
@@ -129,6 +132,9 @@ class DmRefusalCode(StrEnum):
     BUILD_MISMATCH = "build_mismatch"
     SAME_VERSION = "same_version"
     SEED_ACTIVE = "seed_active"
+    NO_FRESH_OTA_REPLY = "no_fresh_ota_reply"
+    NOT_READY_TO_INSTALL = "not_ready_to_install"
+    INSTALL_RECENT = "install_recent"
     BUDGET_SPENT = "budget_spent"
     TOO_SOON = "too_soon"
 
@@ -151,6 +157,7 @@ class DmNoteCode(StrEnum):
     PAGE_COUNT_UNKNOWN = "page_count_unknown"
     SEED_AIRTIME = "seed_airtime"
     TARGET_IS_GATEWAY = "target_is_gateway"
+    INSTALL_REBOOTS = "install_reboots"
 
 
 @dataclass(frozen=True, slots=True)
@@ -277,6 +284,58 @@ class SeedFacts:
 
     target: SeedTarget
     notes: tuple[SeedNote, ...] | None
+
+
+@dataclass(frozen=True, slots=True)
+class OtaReply:
+    """The newest stored answer of a node to ``!ota``.
+
+    Attributes:
+        id: Its id in the reply store.
+        stored_at: When it was stored, in Unix seconds.
+        parts: Its raw text, one item per message.
+        state: What the node says of the image it holds, such as ``ready``; ``""`` when mesh
+            cannot read it.
+        version: The version of that image, or ``""``.
+        done: How many parts of it the node has.
+        total: How many there are.
+    """
+
+    id: str
+    stored_at: float
+    parts: tuple[str, ...]
+    state: str
+    version: str
+    done: int
+    total: int
+
+
+@dataclass(frozen=True, slots=True)
+class InstallNote:
+    """One node was asked to install the image it holds.
+
+    Attributes:
+        node: The node's ``!hex`` label.
+        asked_at: When it was asked, in Unix seconds.
+    """
+
+    node: str
+    asked_at: float
+
+
+@dataclass(frozen=True, slots=True)
+class InstallFacts:
+    """What the plan of ``!install`` needs besides the facts of every command.
+
+    Attributes:
+        reply: The node's newest stored answer to ``!ota``, or ``None``.
+        notes: The installs asked for lately, or ``None`` when that cannot be read.
+        confirmed_id: The id of the answer a person was shown and confirmed, ``""`` before.
+    """
+
+    reply: OtaReply | None
+    notes: tuple[InstallNote, ...] | None
+    confirmed_id: str = ""
 
 
 @dataclass(frozen=True, slots=True)

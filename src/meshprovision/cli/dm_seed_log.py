@@ -81,6 +81,7 @@ class SeedLog:
         self._note: SeedNote | None = None
         self._replaced: tuple[SeedNote, ...] = ()
         self._settled = False
+        self.what = f"the note of the transfer ({cache_dir / SEEDS_FILENAME})"
 
     def refreshed(self, inputs: DmInputs) -> DmInputs:
         """Return the inputs with the transfers noted by now. The caller holds the lock."""

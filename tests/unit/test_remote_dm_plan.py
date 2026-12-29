@@ -290,8 +290,12 @@ def test_notes_are_in_report_order() -> None:
         journal=(_charge(600, 5.0),),
     )
 
-    seed_only = {DmNoteCode.SEED_AIRTIME, DmNoteCode.TARGET_IS_GATEWAY}
-    assert _notes(plan) == [code.value for code in DM_NOTE_ORDER if code not in seed_only]
+    others = {
+        DmNoteCode.SEED_AIRTIME,
+        DmNoteCode.TARGET_IS_GATEWAY,
+        DmNoteCode.INSTALL_REBOOTS,
+    }
+    assert _notes(plan) == [code.value for code in DM_NOTE_ORDER if code not in others]
 
 
 # --- airtime ----------------------------------------------------------------------
@@ -330,6 +334,7 @@ def test_how_many_packets_each_reply_is_charged_as() -> None:
         "directs": (3, 3),
         "seed": (1, 1),
         "seed-stop": (1, 1),
+        "install": (1, 1),
     }
 
 

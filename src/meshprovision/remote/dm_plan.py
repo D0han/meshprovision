@@ -1,11 +1,12 @@
 """An offline plan for one admin command sent to a node as a private message.
 
-A node on the nightly fork obeys ``!ver``, ``!help``, ``!ota``, ``!directs``, ``!seed`` and
-``!seed stop`` from a sender whose key is one of its admin keys. This module says which rules
-refuse such a command, and what it would cost the relays: one request, answered by one or
-more packets.
+A node on the nightly fork obeys ``!ver``, ``!help``, ``!ota``, ``!directs``, ``!seed``,
+``!seed stop`` and ``!install`` from a sender whose key is one of its admin keys. This module
+says which rules refuse such a command, and what it would cost the relays: one request,
+answered by one or more packets.
 The facts, the timing model and most rules are those of :mod:`~meshprovision.remote.plan`;
-what only ``!seed`` needs is in :mod:`~meshprovision.remote.dm_seed`.
+what only ``!seed`` needs is in :mod:`~meshprovision.remote.dm_seed`, and what only
+``!install`` does in :mod:`~meshprovision.remote.dm_install`.
 
 What a relay pays is one budget over every gateway and target, since they share the relays.
 The commands already sent are in the airtime journal, which the caller reads; the functions
@@ -40,6 +41,7 @@ from meshprovision.remote.budget import (
     deadline_seconds,
     slot_ms,
 )
+from meshprovision.remote.dm_install import install_findings
 from meshprovision.remote.dm_seed import record_hint, seed_findings
 from meshprovision.remote.firmware import firmware_traits
 from meshprovision.remote.ledger import WINDOW_SECONDS, Ledger, command_ledger
@@ -59,6 +61,7 @@ from meshprovision.remote.plan_types import (
     DmRefusalCode,
     Finding,
     GatewayAuthorization,
+    InstallFacts,
     MeshFacts,
     NoteCode,
     RefusalCode,
@@ -132,14 +135,15 @@ COMMAND_REPLIES: Final[Mapping[DmCommand, CommandReply]] = MappingProxyType(
         DmCommand.DIRECTS: _reply(151, packets=3, max_packets=3),
         DmCommand.SEED: _reply(MAX_REPLY_BYTES - MESSAGE_FRAMING_BYTES),
         DmCommand.SEED_STOP: _reply(MAX_REPLY_BYTES - MESSAGE_FRAMING_BYTES),
+        DmCommand.INSTALL: _reply(41),
     }
 )
 """What each command's answer is charged as. ``directs`` lists the direct neighbours in pages,
 as many as it needs: two were captured, of 151 B and 59 B for eight neighbours. How many come
 is known only afterwards and a charge is never lowered, so the most assumed are charged, each
 as the larger one; of any beyond those, some are charged afterwards
-(:func:`extra_pages`). No answer to ``seed`` and ``seed-stop`` was captured, so each is charged
-as the largest packet there is.
+(:func:`extra_pages`). No answer to ``seed`` was captured, and to ``seed-stop`` only that of a
+node that sent nothing, so each is charged as the largest packet there is.
 [measured: the texts of real answers over the air from *-tiny-router*
 builds, versions 2.8.4.2612262108 and 2.8.4.2612281054; the largest seen of each. policy: three
 pages at most, an assumption: the full page captured held six neighbours, so a node with more
@@ -158,6 +162,9 @@ DM_REFUSAL_ORDER: Final[tuple[RefusalCode | DmRefusalCode, ...]] = (
     DmRefusalCode.BUILD_MISMATCH,
     DmRefusalCode.SAME_VERSION,
     DmRefusalCode.SEED_ACTIVE,
+    DmRefusalCode.NO_FRESH_OTA_REPLY,
+    DmRefusalCode.NOT_READY_TO_INSTALL,
+    DmRefusalCode.INSTALL_RECENT,
     RefusalCode.REGION_NOT_MODELLED,
     RefusalCode.PRESET_NOT_MODELLED,
     RefusalCode.OVERRIDE_DUTY_CYCLE,
@@ -182,6 +189,7 @@ DM_NOTE_ORDER: Final[tuple[NoteCode | DmNoteCode, ...]] = (
     DmNoteCode.PAGE_COUNT_UNKNOWN,
     DmNoteCode.SEED_AIRTIME,
     DmNoteCode.TARGET_IS_GATEWAY,
+    DmNoteCode.INSTALL_REBOOTS,
     NoteCode.LARGEST_REPLIES_OVER_SHARE,
     NoteCode.WORST_CASE_OVER_SHARE,
 )
@@ -221,6 +229,7 @@ class DmInputs(MeshFacts):
         journal: The charges in the airtime journal, or ``None`` when it cannot be read.
         now: The time, in Unix seconds.
         seed: For ``seed`` only, the receiving node and the transfers noted.
+        install: For ``install`` only, the node's last answer to ``!ota`` and the installs noted.
     """
 
     command: DmCommand
@@ -228,6 +237,7 @@ class DmInputs(MeshFacts):
     journal: tuple[AirtimeCharge, ...] | None
     now: float
     seed: SeedFacts | None = None
+    install: InstallFacts | None = None
 
     @property
     def seed_target(self) -> str:
@@ -456,7 +466,7 @@ def _destination_findings(inputs: DmInputs) -> tuple[Finding, ...]:
     support = lora_ota_support(inputs.build_env)
     fork = _fork_finding(node, dest.firmware)
     findings.append(fork)
-    if inputs.command in (DmCommand.OTA, DmCommand.SEED):
+    if inputs.command in (DmCommand.OTA, DmCommand.SEED, DmCommand.INSTALL):
         findings.append(_ota_finding(node, inputs.build_env, support))
     if not dest.key_recorded:
         findings.append(
@@ -478,11 +488,12 @@ def _answer_notes(inputs: DmInputs, support: LoraOta | None) -> list[Finding]:
     if not firmware_traits(inputs.destination.firmware).admin_key_fallback:
         findings.append(_key_fallback_note(node))
     if inputs.command in (DmCommand.SEED, DmCommand.SEED_STOP):
+        whose = " of a node that is sending" if inputs.command is DmCommand.SEED_STOP else ""
         findings.append(
             Finding(
                 DmNoteCode.ANSWER_NOT_SEEN,
-                f"the answer to {inputs.command.text} was never captured, so mesh does not know "
-                "its form: it is shown and stored as it comes.",
+                f"the answer{whose} to {inputs.command.text} was never captured, so mesh does not "
+                "know its form: it is shown and stored as it comes.",
             )
         )
     elif support is not LoraOta.NODE:
@@ -664,6 +675,8 @@ def plan_dm(inputs: DmInputs) -> DmPlan:
         raise ValueError("a command must have a gateway")
     if inputs.command is DmCommand.SEED and inputs.seed is None:
         raise ValueError("seed must have a target")
+    if inputs.command is DmCommand.INSTALL and inputs.install is None:
+        raise ValueError("install must have its facts")
     dest = inputs.destination
     region_ok = inputs.region == MODELLED_REGION
     authorization, attempts, gateway_findings = _gateway_findings(inputs)
@@ -678,6 +691,10 @@ def plan_dm(inputs: DmInputs) -> DmPlan:
     if inputs.seed is not None and inputs.command is DmCommand.SEED:
         findings.extend(
             seed_findings(dest, inputs.build_env, inputs.gateway.label, inputs.seed, inputs.now)
+        )
+    if inputs.install is not None and inputs.command is DmCommand.INSTALL:
+        findings.extend(
+            install_findings(dest.label, inputs.gateway.label, inputs.install, inputs.now)
         )
     exempt = inputs.command in LOAD_EXEMPT
     if exempt:

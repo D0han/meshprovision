@@ -10,13 +10,13 @@ subcommand** — for example `mesh --no-cache status --json`, not
 
 **Output contract:** STDOUT carries only what a script reads: `--json`
 documents, the `mesh status`, `mesh health` and `mesh network` reports,
-the `mesh remote diff --dry-run` report, those of `mesh dm ask`, `seed` and
-`seed-stop` with `--dry-run`,
+the `mesh remote diff --dry-run` report, those of `mesh dm ask`, `seed`,
+`seed-stop` and `install` with `--dry-run`,
 `--dry-run` change lines and the
 `mesh db backup --list` listing. Logging, prompts, warnings and errors go
 to STDERR, and so does the human-readable result of `mesh init`, `mesh db list`, `mesh fleet list`,
 `mesh fleet firmware`, `mesh ota inspect`, `mesh dm show`, `mesh dm fixture`, `mesh dm listen`,
-`mesh dm seed-status`, `mesh dm ask`, `seed` and `seed-stop` with `--transmit` once
+`mesh dm seed-status`, `mesh dm ask`, `seed`, `seed-stop` and `install` with `--transmit` once
 they have sent the command,
 `mesh admin list`, `mesh db verify`
 and `mesh template validate` (with `--json`, their document goes to
@@ -44,7 +44,7 @@ comes after the document: `7` from `mesh status` and `mesh health`, `3`
 (no data for any selected region; STDERR says so), `6` and `7` from
 `mesh network`, `4` and `6` from `mesh db verify`, `6` from `mesh ota
 inspect`, `5` from a `mesh remote
-diff --dry-run` or `mesh dm ask`, `seed` or `seed-stop` refusal, from their `--transmit` without a reply and from `mesh peers` when a change failed or did
+diff --dry-run` or `mesh dm ask`, `seed`, `seed-stop` or `install` refusal, from their `--transmit` without a reply and from `mesh peers` when a change failed or did
 not survive the read-back, `2` from `mesh admin list` for a template admin
 missing from `Keys`.
 
@@ -2606,12 +2606,13 @@ mesh dm fixture deadbe01-20261228T200000Z --out ver.json
 mesh dm listen --gateway deadbe0a --host 192.0.2.10  # receive replies; sends nothing
 mesh dm seed deadbe01 deadbe02 --gateway deadbe0a --dry-run  # may it send on the image it holds?
 mesh dm seed-status                                  # which transfers were started
+mesh dm install deadbe02 --gateway deadbe0a --dry-run  # may it install what it received?
 ```
 
 A node running the nightly fork answers admin commands sent to it as a private
 message: `!ver`, `!ota`, `!directs`, `!help`. These commands keep such answers
 and read them, estimate what asking would cost, and can ask. **Only
-`--transmit`, with `ask`, `seed` or `seed-stop`, sends anything**, one command at
+`--transmit`, with `ask`, `seed`, `seed-stop` or `install`, sends anything**, one command at
 a time; only those and `listen` connect to a node.
 You can also ask in the phone app, from an account whose key is one of the
 node's admin keys, and paste what comes back.
@@ -2628,6 +2629,9 @@ command](#sending-a-command). None of its commands changes anything on the node.
 firmware image it holds to a neighbour over LoRa, end that, and show what was started.
 **That takes a shared channel for hours to days**; read [Sending a firmware
 image to a neighbour](#sending-a-firmware-image-to-a-neighbour) first.
+
+**`install NODE`** makes a node install the image it received, and **reboots it**;
+see [Installing a received image](#installing-a-received-image).
 
 **`import NODE COMMAND FILE`** stores a reply. `NODE` is the node that sent it
 (mesh cannot check that: the text does not say; it need not be in the
@@ -2697,13 +2701,13 @@ the newest 50 of a node and 1000 in all. They stay under the id you gave;
 
 | Exit code | When |
 |---|---|
-| `0` | Stored, shown or written, whether or not the format is known; `ask --dry-run`: allowed; `ask`, `seed` or `seed-stop` with `--transmit`: a reply came; `listen`: ran to its end, also without a reply |
+| `0` | Stored, shown or written, whether or not the format is known; `ask --dry-run`: allowed; `ask`, `seed`, `seed-stop` or `install` with `--transmit`: a reply came; `listen`: ran to its end, also without a reply |
 | `1` | The result could not be written to STDERR or STDOUT |
 | `2` | `FILE` cannot be read, or is empty or too long; no reply has that `ID`; `--out` exists or cannot be created; the cache directory is not safe to use; a usage error, such as `--record` for another command than `ver`, or with `ask` without `--transmit`; `ask` without exactly one of `--dry-run` and `--transmit`, or with `--transmit` on a system without file locks, before anything is read, or with a template that is not valid |
 | `3` | The reply could not be stored (`listen` stops then; `ask` prints the reply first); `seed-status`: the notes cannot be read; with `--record`, the node is not in the database |
 | `4` | `--record`, `fixture`, `ask` or `listen`: the database is missing, locked or cannot be read or written |
-| `5` | `--record`: the node is archived, or nobody can answer the question (`ask` then sends nothing); `seed --transmit`: no terminal to confirm on; `ask`, `seed`, `seed-stop`: a rule refuses the command (the report is printed first), the gateway cannot be reached, the connection was lost or made again before or while the command was sent, or no reply came; `listen`: the gateway cannot be reached, is another node than `--gateway`, or the connection was down for a minute (what was received is stored) |
-| `130` | You declined to record; the reply is stored. `seed`: the name typed was not TARGET's; nothing was sent. `listen` and `--transmit`: stopped by Ctrl-C, SIGTERM or SIGHUP; what was received is stored |
+| `5` | `--record`: the node is archived, or nobody can answer the question (`ask` then sends nothing); `seed` or `install` with `--transmit`: no terminal to confirm on; `ask`, `seed`, `seed-stop`, `install`: a rule refuses the command (the report is printed first), the gateway cannot be reached, the connection was lost or made again before or while the command was sent, or no reply came; `listen`: the gateway cannot be reached, is another node than `--gateway`, or the connection was down for a minute (what was received is stored) |
+| `130` | You declined to record; the reply is stored. `seed` or `install`: the name typed was not the one asked for; nothing was sent. `listen` and `--transmit`: stopped by Ctrl-C, SIGTERM or SIGHUP; what was received is stored |
 
 ### Listening for replies
 
@@ -2811,10 +2815,12 @@ captured, with 48 B a packet for everything but the text:
 | `directs` | 3 | 151 B | 3 |
 | `seed` | 1 | 207 B | 1 |
 | `seed-stop` | 1 | 207 B | 1 |
+| `install` | 1 | 41 B | 1 |
 
 They come from `*-tiny-router*` builds of two versions, `2.8.4.2612262108` and
-`2.8.4.2612281054`. No answer to `!seed` or `!seed stop` was captured, so those
-are charged as the longest text a packet holds.
+`2.8.4.2612281054`. No answer to `!seed` was captured, and to `!seed stop` only that of
+a node that sent nothing, so those are charged as the longest text a packet
+holds. For `install` only the answer of a node that did install was captured.
 `directs` answers in pages, as many as the node's direct neighbours need: two
 came for eight neighbours, the first with six. The node decides how many, and
 the relays pay for each, so three are always charged, also when fewer come: a
@@ -2849,7 +2855,7 @@ cases you can delete the file once an hour has passed since the last command.
 | `archived` | NODE is archived. |
 | `not_template_managed` | NODE's `management` is `observed`. |
 | `not_a_fork_build` | NODE's recorded firmware version is not one of the nightly fork (`X.Y.Z.` and ten digits), or none is recorded. Upstream firmware would show the command to a person as a message. If it does run the fork, record that first, with `mesh dm import NODE ver FILE --record` or `mesh adopt`. |
-| `no_lora_ota` | `ota` and `seed`: NODE's recorded build has no LoRaOTA, or no build is recorded. |
+| `no_lora_ota` | `ota`, `seed` and `install`: NODE's recorded build has no LoRaOTA, or no build is recorded. |
 | `target_key_unknown` | The database records no public key for NODE. The command is encrypted to it; `mesh adopt` or `mesh provision` records it. |
 | `target_is_node` | `seed`: TARGET is NODE. |
 | `target_not_in_database` | `seed`: TARGET is not in the database, or is archived. |
@@ -2857,6 +2863,9 @@ cases you can delete the file once an hour has passed since the last command.
 | `build_mismatch` | `seed`: the recorded builds of NODE and TARGET differ. An image fits one build only. |
 | `same_version` | `seed`: both nodes run the same recorded version, so mesh takes it that there is nothing to send. It cannot see whether NODE holds a newer image than it runs, and refuses then too. |
 | `seed_active` | `seed`: a transfer started earlier is not known to be over, from this node or another, or the notes cannot be read. |
+| `no_fresh_ota_reply` | `install`: no answer of NODE to `!ota` is stored, the newest one is over 60 minutes old or dated in the future, or another one came after you confirmed. |
+| `not_ready_to_install` | `install`: NODE's newest stored `!ota` answer does not say `ready` with every part there (`277/277`), or mesh cannot read it. |
+| `install_recent` | `install`: NODE was asked to install under 10 minutes ago, or the notes of that cannot be read. |
 | `region_not_modelled` | The template's region is not `EU_868`. |
 | `preset_not_modelled` | The template runs no modem preset, or one the model lacks. |
 | `override_duty_cycle` | The template sets `lora.override_duty_cycle: true`. |
@@ -2878,10 +2887,11 @@ cases you can delete the file once an hour has passed since the last command.
 | `admin_key_fallback` | NODE runs a version below 2.8: it answers only once it has heard the gateway's node info. |
 | `two_frequency_slots` | `LONG_MODERATE` or `LONG_SLOW`: the gateway reaches NODE only on its own frequency slot. |
 | `busy_unknown` | No air-utilization reading for NODE from the last day (`mesh health` refreshes it). |
-| `answer_not_seen` | NODE's build is not a `*-tiny-router*` one, or not recorded: no other was seen to answer yet. For `seed` and `seed-stop` always: no answer to them was captured. |
+| `answer_not_seen` | NODE's build is not a `*-tiny-router*` one, or not recorded: no other was seen to answer yet. For `seed` and `seed-stop` always: their answers were not captured, except that of a node that sent nothing to `seed-stop`. |
 | `page_count_unknown` | `directs`: how many pages will come is not known. |
 | `seed_airtime` | `seed`, always: what the transfer costs beyond the command, and how to end it. |
 | `target_is_gateway` | `seed`: TARGET is the gateway itself. Allowed, but it is busy receiving while it serves mesh. |
+| `install_reboots` | `install`, when a complete copy waits: its version, and what installing it does and risks. |
 | `largest_replies_over_share` | It fits, but would not with the largest answer assumed. |
 | `worst_case_over_share` | It fits, but would not at contention window 8 on every link. |
 
@@ -3043,9 +3053,9 @@ usually the one it runs, but may be a newer one it received and did not install;
 its `!ota` answer names the version. mesh
 sends one private message, `!seed !deadbe02`; `mesh dm seed-stop NODE` sends
 `!seed stop`. The two nodes do the rest. **Nothing is installed**: TARGET only
-keeps the image, and mesh has no command to install it.
+keeps the image, until you [install it](#installing-a-received-image).
 
-This is the one, narrow exception to two rules of mesh. The airtime policy: the
+This is a narrow exception to two rules of mesh. The airtime policy: the
 transfer's own airtime is not in the airtime journal and does not count
 against the 36 s; only the command and its answer do. And that a remote node's
 firmware is updated on a site visit: that stays true of the firmware's own
@@ -3124,7 +3134,67 @@ The 60 s after the last command to NODE apply. If you cannot wait, send `!seed
 stop` from the phone app; the note then stays until `seed-stop` is answered. A
 journal that cannot be read refuses it too, as it could not be charged.
 
-Neither command was tried on a real node with mesh yet.
+`seed` was not tried on a real node with mesh yet.
+
+### Installing a received image
+
+```bash
+mesh dm ask deadbe02 ota --gateway deadbe0a --host 192.0.2.10 --transmit   # does it say ready?
+mesh dm install deadbe02 --gateway deadbe0a --dry-run                      # is it allowed?
+mesh dm install deadbe02 --gateway deadbe0a --host 192.0.2.10 --transmit   # asks, then sends
+mesh dm ask deadbe02 ver --gateway deadbe0a --host 192.0.2.10 --transmit --record  # a minute later
+```
+
+> **Warning: this replaces the firmware of a node and reboots it.** NODE cannot
+> be reached for about a minute. If the install fails, it may stay silent until
+> somebody goes there with a USB cable. Do it first with a node on your desk.
+
+`mesh dm install NODE` sends one private message, `!install`, to a node on a build
+of the nightly fork with LoRaOTA. The node then installs the image it received
+over LoRa (see [above](#sending-a-firmware-image-to-a-neighbour)).
+
+**A narrow exception.** "Firmware updates are a site visit" is a rule of mesh
+and stays true of the firmware's own remote administration (`AdminMessage`), which
+mesh never uses for it. Only this command departs from it: for an image the node
+checked and holds complete, by its own word, and for one node at a time that a
+person names.
+
+**What it needs.** NODE's answer to `!ota`, stored in the last 60 minutes by `ask`,
+`listen` or `import`. The newest one counts. It must say `ready`, with every part
+there (`OTA ready ... 277/277`). `installed` means that nothing waits. When it is
+missing, old or says something else, the command is refused, and the refusal names the
+`mesh dm ask` that gets a new one. mesh cannot tell how old a pasted answer is, so do
+not `import` an old one for this. The other rules are those of [Planning a
+command](#planning-a-command), 60 s after the last command to NODE included, so wait
+a minute after asking.
+
+**The question.** With `--transmit`, once no rule refuses the command and before
+anything is opened or charged, mesh shows that answer in full with its age, says
+what the install does, and asks you to type NODE's short name exactly, capitals included. When
+that cannot be typed, or the gateway has the same name, it asks for the id with
+its `!`. Any other answer, and Ctrl-D, stops with exit code `130`. STDIN and STDERR must both be
+a terminal: otherwise the exit code is `5`, also with `--interactive`. There is no `--yes`,
+and no option, variable or pipe answers. If another `!ota` answer is stored
+before the command goes out, nothing is sent.
+
+**Afterwards.** The command is charged and sent as [`ask`](#sending-a-command) does it:
+once, after the same checks of the gateway. An answer that begins with `OK installing` means
+only that NODE has begun; any other text is shown, and mesh says that it does not know
+what it means. **mesh does not connect again and does not check the result.** Wait about a
+minute, then ask for `ver`: the answer names the version that runs, and `--record`
+writes it to the database, which `install` itself never changes. `--json` has the
+keys of `ask --transmit` and `result`: `ok` for `OK installing`, `unknown`, or `null`
+without an answer. The exit code is `0` for any answer, so a script has to read
+`result`.
+
+**The note.** mesh notes when it asked in `dm/installs.json` in the cache directory, before the
+command goes out, and refuses another install on NODE for 10 minutes
+(`install_recent`), also when no answer came. The note is taken back when the
+command was certainly not sent. An install sent from the phone app is not noted.
+
+One node on a desk was updated by `!install` sent by hand: it answered in a second and was
+back about 30 s later, with the same id and key. `mesh dm install` itself was not
+tried on a real node yet.
 
 ## `mesh template`
 
@@ -3399,7 +3469,7 @@ exits 130 as well, with nothing changed in the database.
 
 Exit code 130 (`INTERRUPTED`) also covers SIGTERM (`kill`) and SIGHUP (a
 dropped SSH session) while `mesh provision`, `mesh admin bootstrap`,
-`mesh peers`, `mesh dm listen` or `mesh dm ask`, `seed` or `seed-stop` with `--transmit` has a device connected: they act like Ctrl-C, so an
+`mesh peers`, `mesh dm listen` or `mesh dm ask`, `seed`, `seed-stop` or `install` with `--transmit` has a device connected: they act like Ctrl-C, so an
 open settings transaction is still committed, a pending keypair is still
 reported and the connection is closed, and the command prints
 `Interrupted by SIGTERM.` (or `SIGHUP`). A second signal ends the process at
@@ -3410,7 +3480,7 @@ short. Under `nohup`, SIGHUP stays ignored.
 Exit code 2 (`CONFIG`) also covers command-line usage errors, which
 click reports with a `Usage:` line: an unknown option, a missing
 argument, or a node id that does not parse (`mesh status --node`,
-`mesh adopt --node-id`, `mesh db forget`, `mesh db renumber`, `mesh fleet add`, `mesh fleet set`, `mesh dm`). It also covers `mesh remote diff` without `--dry-run`, and `mesh dm ask`, `seed` and `seed-stop` without exactly one of `--dry-run` and `--transmit`, which stop before reading anything.
+`mesh adopt --node-id`, `mesh db forget`, `mesh db renumber`, `mesh fleet add`, `mesh fleet set`, `mesh dm`). It also covers `mesh remote diff` without `--dry-run`, and `mesh dm ask`, `seed`, `seed-stop` and `install` without exactly one of `--dry-run` and `--transmit`, which stop before reading anything.
 
 Exit code 6 (`CRYPTO`) is also what `mesh ota inspect` ends with unless a key
 in the `Keys` sheet signed the package and an active node lists it as an admin
@@ -3433,7 +3503,7 @@ without a terminal, or with `--non-interactive`, reached a prompt (a
 confirmation, the contact address of `mesh init`, a choice between
 devices). Its hint names the option that answers the prompt; a
 scheduled run must pass it (see [Running from cron](#running-from-cron)).
-`mesh dm seed --transmit` has no such option: it needs a person at a terminal.
+`mesh dm seed --transmit` and `mesh dm install --transmit` have no such option: they need a person at a terminal.
 
 Exit code 5 (`PROVISIONING`) also covers `NodeRenumberedError`: `mesh
 provision`/`mesh adopt` met a database node under the id firmware >= 2.8
@@ -3446,7 +3516,7 @@ disambiguated by message text, not exit code. `mesh adopt --from-backup`
 adds `NodeIdentityError` to this same code: its node id could not be
 resolved at all, or resolved ambiguously without `--force` (see
 [Adopting from a config backup](#mesh-adopt) above). It is also the exit code of a refusal by `mesh remote diff --dry-run`
-or `mesh dm ask`, `seed` or `seed-stop` with `--dry-run`, which print their report first.
+or `mesh dm ask`, `seed`, `seed-stop` or `install` with `--dry-run`, which print their report first.
 
 Exit code 2 (`CONFIG`) also covers `mesh adopt --from-backup`'s
 `BackupParseError`: an unreadable path, a file matching none of the

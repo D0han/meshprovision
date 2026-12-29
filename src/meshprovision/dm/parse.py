@@ -45,6 +45,7 @@ class DmCommand(StrEnum):
     DIRECTS = "directs"
     SEED = "seed"
     SEED_STOP = "seed-stop"
+    INSTALL = "install"
 
     @property
     def text(self) -> str:

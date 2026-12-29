@@ -25,6 +25,7 @@ from meshprovision.lora_regions import REGION_BANDS
 from meshprovision.provisioning.plan import PlanWarningCode
 from meshprovision.remote import render
 from meshprovision.remote.budget import TYPICAL_CW, relay_budget_seconds
+from meshprovision.remote.dm_install import INSTALL_GAP_SECONDS, OTA_REPLY_SECONDS
 from meshprovision.remote.dm_plan import (
     COMMAND_REPLIES,
     DM_NOTE_ORDER,
@@ -290,7 +291,7 @@ def test_what_transmit_adds_is_documented() -> None:
 
 
 def test_the_seed_section_states_the_cost_and_that_nothing_answers_for_a_person() -> None:
-    section = _between(_DOCS, "### Sending a firmware image", "## `mesh template`")
+    section = _between(_DOCS, "### Sending a firmware image", "### Installing a received image")
     text = " ".join(section.replace("> ", "").split())
     group = cli.commands["dm"].commands  # type: ignore[attr-defined]
 
@@ -301,6 +302,20 @@ def test_the_seed_section_states_the_cost_and_that_nothing_answers_for_a_person(
         options = {opt for param in group[name].params for opt in param.opts}
         assert not options & {"--yes", "-y", "--force"}
         assert f"mesh dm {name}" in text
+
+
+def test_the_install_section_states_the_rules_and_the_risk() -> None:
+    section = _between(_DOCS, "### Installing a received image", "## `mesh template`")
+    text = " ".join(section.replace("> ", "").split())
+    install = cli.commands["dm"].commands["install"]  # type: ignore[attr-defined]
+
+    assert not {opt for param in install.params for opt in param.opts} & {"--yes", "-y", "--force"}
+    assert "There is no `--yes`" in text
+    assert "reboots" in text
+    assert "site visit" in text
+    assert "`OK installing`" in text
+    assert f"{OTA_REPLY_SECONDS // 60} minutes" in text
+    assert f"{INSTALL_GAP_SECONDS // 60} minutes" in text
 
 
 def test_every_dm_ask_code_has_a_row_in_report_order() -> None:

@@ -14,8 +14,9 @@
    then, not while waiting. When the node says that its reply has more pages than were
    charged, a charge for some more is added to the journal first.
 
-``!seed`` also leaves a note that a transfer is running, written with the charge and brought
-in line with how the command ended (:mod:`meshprovision.cli.dm_seed_log`). Whether the
+``!seed`` also leaves a note that a transfer is running, and ``!install`` one that the node may
+reboot, written with the charge and brought in line with how the command ended
+(:mod:`meshprovision.cli.dm_seed_log`, :mod:`meshprovision.cli.dm_install_log`). Whether the
 operator confirmed it is asked before this module is reached.
 
 There is no second attempt. The firmware repeats an unacknowledged packet by itself, which
@@ -44,6 +45,7 @@ from typing import TYPE_CHECKING, Any, Final
 from meshprovision import enums
 from meshprovision.cli.common import echo_json
 from meshprovision.cli.dm import _print_parsed, _print_parts, _record_reply, _Recorded
+from meshprovision.cli.dm_install_log import InstallLog, install_result, report_install
 from meshprovision.cli.dm_listen import received_packet
 from meshprovision.cli.dm_seed_log import (
     SEED_COMMANDS,
@@ -66,7 +68,6 @@ from meshprovision.dm.ask import (
     live_findings,
 )
 from meshprovision.dm.parse import DmCommand, parse_reply
-from meshprovision.dm.seeds import SEEDS_FILENAME
 from meshprovision.dm.store import REPLIES_DIRNAME, ReplyStore
 from meshprovision.errors import CacheError, ConnectionFailedError, DbError, ExitCode
 from meshprovision.provisioning.fromradio_capture import MAX_PACKETS, collect_packets
@@ -167,9 +168,16 @@ def _document(
             None if answer is None or answer.missing_pages is None else [*answer.missing_pages]
         ),
         "parsed": parse_reply(plan.command, parts).to_json_dict() if parts else None,
-        **({"result": seed_result(plan.command, parts)} if plan.command in SEED_COMMANDS else {}),
+        **_result(plan.command, parts),
         **recorded.to_json_dict(),
     }
+
+
+def _result(command: DmCommand, parts: list[str]) -> dict[str, object]:
+    """Return what the answer to a command that changes something says, as a key of its own."""
+    if command is DmCommand.INSTALL:
+        return {"result": install_result(parts)}
+    return {"result": seed_result(command, parts)} if command in SEED_COMMANDS else {}
 
 
 class _Step(StrEnum):
@@ -201,7 +209,7 @@ class _Run:
         recorded: What ``--record`` wrote of it to the database.
         extra: The charge for pages beyond the ones charged before sending, if any.
         extra_written: Whether that is in the journal; ``None`` while it was not tried.
-        seeds: The note of a transfer, once the command is about to be charged.
+        note: The note of a transfer or an install, once the command is about to be charged.
     """
 
     step: _Step = _Step.CHECKING
@@ -212,13 +220,13 @@ class _Run:
     recorded: _Recorded = _NOTHING_RECORDED
     extra: AirtimeCharge | None = None
     extra_written: bool | None = None
-    seeds: SeedLog | None = None
+    note: SeedLog | InstallLog | None = None
 
-    def settle_seed(self, ctx: CliContext) -> None:
-        """Bring the note of a transfer in line with how far the command got."""
-        if self.seeds is not None:
+    def settle_note(self, ctx: CliContext) -> None:
+        """Bring the note of a transfer or install in line with how far the command got."""
+        if self.note is not None:
             handed_over = self.step in (_Step.SENDING, _Step.SENT)
-            self.seeds.settle(
+            self.note.settle(
                 ctx, handed_over=handed_over, answer=self.answer, timeout=_LOCK_SECONDS
             )
 
@@ -335,7 +343,7 @@ def _told_on_interrupt(
         run.store_reply(ctx, store, request, cache_dir)
         if run.plan is not None:
             run.charge_extra_pages(ctx, run.plan, cache_dir)
-        run.settle_seed(ctx)
+        run.settle_note(ctx)
         if run.step is not _Step.CHECKING:
             ctx.warn(f"{request.inputs.text} {run.step}")
         if run.failure is not None:
@@ -386,7 +394,7 @@ def transmit_command(
             link = _Link(iface, packets)
             plan, wait = _check_and_charge(iface, request, cache_dir, link=link, run=run)
             if wait is None:
-                run.settle_seed(ctx)
+                run.settle_note(ctx)
             else:
                 run.plan = plan
                 try:
@@ -396,7 +404,7 @@ def transmit_command(
                 finally:
                     run.store_reply(ctx, store, request, cache_dir)
                     run.charge_extra_pages(ctx, plan, cache_dir)
-                    run.settle_seed(ctx)
+                    run.settle_note(ctx)
         if run.answer is None:
             _report_refusal(ctx, plan, json_output=json_output)
         else:
@@ -428,13 +436,14 @@ def _check_and_charge(
         inputs = _with_live_settings(iface, inputs)
     journal_path = cache_dir / JOURNAL_FILENAME
     unwritten = f"the airtime journal ({journal_path})"
-    seeds = run.seeds = SeedLog(cache_dir, request.inputs)
+    log = InstallLog if request.inputs.command is DmCommand.INSTALL else SeedLog
+    note = run.note = log(cache_dir, request.inputs)
     try:
         make_private_dirs(journal_path.parent)
         with exclusive_lock(journal_path, timeout=_LOCK_SECONDS):
             now = time.time()
             journal = read_journal(cache_dir)
-            inputs = seeds.refreshed(dataclasses.replace(inputs, journal=journal, now=now))
+            inputs = note.refreshed(dataclasses.replace(inputs, journal=journal, now=now))
             plan = plan_dm(inputs)
             plan = dataclasses.replace(plan, refusals=(*plan.refusals, *findings))
             estimate = plan.estimate
@@ -442,8 +451,8 @@ def _check_and_charge(
                 return plan, None
             charge = AirtimeCharge(now, plan.destination, estimate.ledger.relay_seconds)
             link.require_same(charged=False)
-            if not seeds.begin(now):
-                unwritten = f"the note of the transfer ({cache_dir / SEEDS_FILENAME})"
+            if not note.begin(now):
+                unwritten = note.what
             elif _write_charge(cache_dir, with_charge(journal, charge), run):
                 run.step = _Step.CHARGED
                 return plan, estimate.timings[-1].deadline_worst_case
@@ -679,6 +688,7 @@ def _report_answer(
     _warn_of_pages(ctx, plan, answer, run)
     if json_output:
         report_seed(ctx, plan, answer)
+        report_install(ctx, plan, answer)
         try:
             record_facts()
         except Exception:
@@ -688,6 +698,7 @@ def _report_answer(
     else:
         _print_answer(ctx, plan, answer, run.stored)
         report_seed(ctx, plan, answer)
+        report_install(ctx, plan, answer)
         ctx.require_report_written()
         record_facts()
     if run.failure is not None:

@@ -16,6 +16,8 @@ from meshprovision.dm.ask import (
     Peer,
     Rejected,
     live_findings,
+    says_installing,
+    says_none_running,
 )
 from meshprovision.dm.listen import GROUP_SIZE, ReceivedPacket
 from meshprovision.dm.parse import DmCommand
@@ -260,3 +262,29 @@ def test_the_page_count_is_kept_when_the_reply_can_no_longer_be_read() -> None:
 
     assert answer.missing_pages is None
     assert answer.pages == 5
+
+
+@pytest.mark.parametrize(
+    ("parts", "stopped", "installing"),
+    [
+        (["NO seed running"], True, False),
+        ([" NO seed running\n"], True, False),
+        (["NO seed running", "NO seed running"], True, False),
+        (["no seed running"], False, False),
+        (["NO seed running yet, starting"], False, False),
+        (["Is there NO seed running"], False, False),
+        (["NO seed running", "hello"], False, False),
+        (["OK installing, rebooting in a few seconds"], False, True),
+        (["OK installing"], False, True),
+        (["OK installingx"], False, False),
+        (["OK"], False, False),
+        (["OK, cannot install"], False, False),
+        (["not OK installing"], False, False),
+        (["OK installing", "hello"], False, False),
+        ([], False, False),
+    ],
+)
+def test_the_captured_answers_to_seed_stop_and_install(
+    parts: list[str], stopped: bool, installing: bool
+) -> None:
+    assert (says_none_running(parts), says_installing(parts)) == (stopped, installing)

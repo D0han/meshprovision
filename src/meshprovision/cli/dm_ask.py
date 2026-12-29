@@ -4,7 +4,7 @@ The plan is offline: the template, the database, the local health history and th
 journal. ``--dry-run`` prints it and stops there. ``--transmit`` applies the same rules
 first; only a command none of them refuses goes on to :mod:`meshprovision.cli.dm_transmit`,
 the one module that connects and sends. :func:`run_command` does the same for ``mesh dm
-seed`` and ``seed-stop``. This module names no send API and opens no connection
+seed``, ``seed-stop`` and ``install``. This module names no send API and opens no connection
 (``tests/unit/test_readonly_dm_boundary.py``).
 """
 
@@ -24,7 +24,7 @@ from meshprovision.cli.common import (
 )
 from meshprovision.cli.db_discard import discard_extra_content_option
 from meshprovision.cli.dm import _CommandType, _json_option, _require_record_use, _yes_option
-from meshprovision.cli.dm_seed_confirm import confirm_seed
+from meshprovision.cli.dm_seed_confirm import confirm_install, confirm_seed
 from meshprovision.cli.dm_transmit import (
     AskRequest,
     RecordOptions,
@@ -42,6 +42,7 @@ from meshprovision.cli.transport import TransportOptions, transport_options
 from meshprovision.db.locking import is_lock_available
 from meshprovision.dm.airtime import read_journal
 from meshprovision.dm.ask import Peer
+from meshprovision.dm.installs import install_facts
 from meshprovision.dm.parse import DmCommand
 from meshprovision.dm.seeds import active_seeds
 from meshprovision.errors import ExitCode, NonInteractiveError, SettingsError
@@ -281,8 +282,9 @@ def run_command(
 ) -> None:
     """Plan a command and print the plan, or send it when nothing refuses it.
 
-    Shared with ``mesh dm seed`` and ``seed-stop``. A ``seed`` that would be sent is always
-    confirmed here first (:func:`~meshprovision.cli.dm_seed_confirm.confirm_seed`).
+    Shared with ``mesh dm seed``, ``seed-stop`` and ``install``. A ``seed`` or ``install``
+    that would be sent is always confirmed here first
+    (:mod:`~meshprovision.cli.dm_seed_confirm`).
 
     Args:
         ctx: The shared CLI context.
@@ -325,6 +327,7 @@ def run_command(
             if seed_target is None
             else seed_facts(seed_target, receiver, active_seeds(cache_dir))
         ),
+        install=install_facts(cache_dir, node_id) if command is DmCommand.INSTALL else None,
     )
     plan = plan_dm(inputs)
     if transmit and not plan.refusals and target_record is not None and gateway_record is not None:
@@ -334,6 +337,14 @@ def run_command(
                 plan,
                 node_name=target_record.short_name,
                 target_name="" if receiver is None else receiver.short_name,
+            )
+        elif command is DmCommand.INSTALL:
+            confirm_install(
+                ctx,
+                inputs,
+                plan,
+                node_name=target_record.short_name,
+                gateway_name=gateway_record.short_name,
             )
         transmit_command(
             ctx,

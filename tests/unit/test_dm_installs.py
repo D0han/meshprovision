@@ -1,0 +1,111 @@
+"""The notes of ``!install``, and the facts read from the stored replies."""
+
+from __future__ import annotations
+
+import json
+from datetime import UTC, datetime
+from pathlib import Path
+
+import pytest
+
+from meshprovision.dm.installs import (
+    INSTALLS_FILENAME,
+    install_facts,
+    read_installs,
+    with_install,
+    write_installs,
+)
+from meshprovision.dm.parse import DmCommand
+from meshprovision.dm.store import REPLIES_DIRNAME, ReplyStore
+from meshprovision.nodeid import NodeId
+from meshprovision.remote.plan_types import InstallNote
+
+pytestmark = pytest.mark.unit
+
+NODE = NodeId.from_hex("deadbe01")
+READY = "OTA ready 2.8.4.2612281054 277/277 seed\nnode ready\n!seed duty 2.0%"
+INSTALLED = "OTA installed 2.8.4.2612281054 277/277 seed\n!seed duty 2.0%"
+
+
+def _store(cache: Path, text: str, *, at: int, command: DmCommand | None = DmCommand.OTA) -> str:
+    clock = datetime.fromtimestamp(at, tz=UTC)
+    store = ReplyStore(cache / REPLIES_DIRNAME, clock=lambda: clock)
+    return store.add(NODE, command, [text]).id
+
+
+def test_notes_are_written_owner_only_and_read_back(tmp_path: Path) -> None:
+    notes = (InstallNote("!deadbe01", 1000.5), InstallNote("!deadbe02", 2000.0))
+
+    assert read_installs(tmp_path) == ()
+    assert write_installs(tmp_path, notes)
+    assert read_installs(tmp_path) == notes
+    assert (tmp_path / INSTALLS_FILENAME).stat().st_mode & 0o777 == 0o600
+
+
+@pytest.mark.parametrize(
+    "document",
+    [
+        "{",
+        "[]",
+        {"version": 2, "installs": []},
+        {"version": 1, "installs": {}},
+        {"version": 1, "installs": [1]},
+        {"version": 1, "installs": [{"node_id": "xyz", "asked_at": 1.0}]},
+        {"version": 1, "installs": [{"node_id": 7, "asked_at": 1.0}]},
+        {"version": 1, "installs": [{"node_id": "deadbe01", "asked_at": True}]},
+        {"version": 1, "installs": [{"node_id": "deadbe01", "asked_at": -1}]},
+        {"version": 1, "installs": [{"node_id": "deadbe01"}]},
+    ],
+)
+def test_a_damaged_file_is_not_an_empty_one(tmp_path: Path, document: object) -> None:
+    path = tmp_path / INSTALLS_FILENAME
+    path.parent.mkdir()
+    path.write_text(document if isinstance(document, str) else json.dumps(document))
+
+    assert read_installs(tmp_path) is None
+
+
+def test_a_new_note_replaces_the_nodes_own_and_drops_the_old_ones() -> None:
+    old, other = InstallNote("!deadbe03", 100.0), InstallNote("!deadbe02", 5000.0)
+    mine, new = InstallNote("!deadbe01", 4999.0), InstallNote("!deadbe01", 5001.0)
+
+    assert with_install((old, other, mine), new) == (other, new)
+
+
+def test_the_facts_are_those_of_the_newest_ota_reply(tmp_path: Path) -> None:
+    _store(tmp_path, INSTALLED, at=1000)
+    newest = _store(tmp_path, READY, at=2000)
+    _store(tmp_path, "OK installing", at=3000, command=DmCommand.INSTALL)
+
+    facts = install_facts(tmp_path, NODE)
+
+    assert facts.reply is not None
+    assert (facts.reply.id, facts.reply.stored_at) == (newest, 2000.0)
+    assert (facts.reply.state, facts.reply.version) == ("ready", "2.8.4.2612281054")
+    assert (facts.reply.done, facts.reply.total) == (277, 277)
+    assert facts.reply.parts == (READY,)
+    assert (facts.notes, facts.confirmed_id) == ((), "")
+
+
+def test_a_reply_nobody_asked_for_counts_when_it_is_an_ota_one(tmp_path: Path) -> None:
+    newest = _store(tmp_path, READY, at=2000, command=None)
+
+    reply = install_facts(tmp_path, NODE).reply
+
+    assert reply is not None
+    assert (reply.id, reply.state) == (newest, "ready")
+
+
+def test_text_of_another_form_hides_an_older_ready_one(tmp_path: Path) -> None:
+    _store(tmp_path, READY, at=1000)
+    _store(tmp_path, "OTA erasing", at=2000)
+
+    reply = install_facts(tmp_path, NODE).reply
+
+    assert reply is not None
+    assert (reply.state, reply.done, reply.total) == ("", 0, 0)
+
+
+def test_without_a_reply(tmp_path: Path) -> None:
+    assert install_facts(tmp_path, NODE).reply is None
+    assert list(tmp_path.iterdir()) == []

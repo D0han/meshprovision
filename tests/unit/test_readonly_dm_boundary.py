@@ -34,6 +34,8 @@ CLI_ASK: Final[Path] = _PACKAGE / "cli" / "dm_ask.py"
 CLI_SEED: Final[Path] = _PACKAGE / "cli" / "dm_seed.py"
 CLI_CONFIRM: Final[Path] = _PACKAGE / "cli" / "dm_seed_confirm.py"
 CLI_SEED_LOG: Final[Path] = _PACKAGE / "cli" / "dm_seed_log.py"
+CLI_INSTALL: Final[Path] = _PACKAGE / "cli" / "dm_install.py"
+CLI_INSTALL_LOG: Final[Path] = _PACKAGE / "cli" / "dm_install_log.py"
 CLI_TRANSMIT: Final[Path] = _PACKAGE / "cli" / "dm_transmit.py"
 
 _TRANSPORT: Final[frozenset[str]] = _FORBIDDEN_IDENTIFIERS | {
@@ -87,16 +89,16 @@ def test_the_dm_commands_import_only_what_they_use_today() -> None:
     assert offending == []
 
 
-@pytest.mark.parametrize("path", [CLI_ASK, CLI_SEED])
-def test_ask_and_seed_themselves_only_declare_the_transport_options(path: Path) -> None:
+@pytest.mark.parametrize("path", [CLI_ASK, CLI_SEED, CLI_INSTALL])
+def test_ask_seed_and_install_themselves_only_declare_the_transport_options(path: Path) -> None:
     """They hand them on; what connects and sends is ``transmit_command``."""
     names = _identifiers(_tree(path))
 
     assert names & _TRANSPORT == {"transport_options"}
 
 
-@pytest.mark.parametrize("path", [CLI_CONFIRM, CLI_SEED_LOG])
-def test_the_helpers_of_seed_name_no_transport(path: Path) -> None:
+@pytest.mark.parametrize("path", [CLI_CONFIRM, CLI_SEED_LOG, CLI_INSTALL_LOG])
+def test_the_helpers_of_seed_and_install_name_no_transport(path: Path) -> None:
     assert _identifiers(_tree(path)) & _TRANSPORT == set()
 
 
@@ -121,6 +123,10 @@ def test_every_way_to_send_goes_through_the_one_place_that_confirms() -> None:
     assert isinstance(question, ast.If)
     assert ast.unparse(question.test) == "command is DmCommand.SEED"
     assert ast.unparse(question.body[0]).startswith("confirm_seed(")
+    [other] = question.orelse
+    assert isinstance(other, ast.If)
+    assert ast.unparse(other.test) == "command is DmCommand.INSTALL"
+    assert ast.unparse(other.body[0]).startswith("confirm_install(")
 
 
 def test_the_confirmation_looks_at_nothing_that_could_answer_for_a_person() -> None:
@@ -169,14 +175,14 @@ def test_ask_offers_only_commands_that_change_nothing() -> None:
 
     assert isinstance(argument.type, click.Choice)
     assert list(argument.type.choices) == ["ver", "help", "ota", "directs"]
-    changing = {"seed", "seed-stop"}
+    changing = {"seed", "seed-stop", "install"}
     assert {command.value for command in COMMAND_REPLIES} == {*argument.type.choices} | changing
 
 
 def test_ask_opens_the_database_read_only() -> None:
     calls = [
         node
-        for path in (CLI_ASK, CLI_SEED, CLI_TRANSMIT)
+        for path in (CLI_ASK, CLI_SEED, CLI_INSTALL, CLI_TRANSMIT)
         for node in ast.walk(_tree(path))
         if isinstance(node, ast.Call)
         and isinstance(node.func, ast.Attribute)

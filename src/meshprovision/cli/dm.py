@@ -8,9 +8,10 @@ such an answer, pasted from the phone app, ``show`` prints the ones kept and
 Everything here is offline: these commands send nothing, receive nothing
 and connect to no device. Those that can are in their own modules, which
 :mod:`meshprovision.cli.main` adds to the group: ``listen`` only receives
-(:mod:`meshprovision.cli.dm_listen`), and ``ask``, ``seed`` and ``seed-stop``
-plan a command and, with ``--transmit``, send it (:mod:`meshprovision.cli.dm_ask`,
-:mod:`meshprovision.cli.dm_seed`). ``import --record``
+(:mod:`meshprovision.cli.dm_listen`), and ``ask``, ``seed``, ``seed-stop``
+and ``install`` plan a command and, with ``--transmit``, send it
+(:mod:`meshprovision.cli.dm_ask`, :mod:`meshprovision.cli.dm_seed`,
+:mod:`meshprovision.cli.dm_install`). ``import --record``
 and ``ask --record``, which uses the same code here, write to the database, the others
 only to the reply store in the cache directory (:mod:`meshprovision.dm.store`), the
 note of a transfer that a stored reply says is over (:mod:`meshprovision.dm.seeds`),
@@ -101,7 +102,8 @@ def dm() -> None:
     Only --transmit sends anything: one command, over the radio of a gateway
     node of yours. ask changes nothing on the node; seed makes it send the
     firmware image it holds to a neighbour, for hours to days, and seed-stop
-    ends that. --dry-run estimates what a command would cost and whether it would
+    ends that; install makes it install an image it received, and reboot.
+    --dry-run estimates what a command would cost and whether it would
     be allowed, and listen only receives.
     """
 

@@ -42,6 +42,8 @@ __all__ = [
     "Peer",
     "Rejected",
     "live_findings",
+    "says_installing",
+    "says_none_running",
     "says_ok",
 ]
 
@@ -71,6 +73,8 @@ MAX_RETRANSMIT: Final[str] = "MAX_RETRANSMIT"
 
 
 _OK_RE: Final[re.Pattern[str]] = re.compile(r"\s*OK(?![A-Za-z0-9])")
+_INSTALLING_RE: Final[re.Pattern[str]] = re.compile(r"\s*OK installing(?![A-Za-z0-9])")
+_NONE_RUNNING: Final[str] = "NO seed running"
 
 
 def says_ok(parts: Sequence[str]) -> bool:
@@ -86,6 +90,34 @@ def says_ok(parts: Sequence[str]) -> bool:
         ``True`` only when every message begins with the word ``OK``.
     """
     return bool(parts) and all(_OK_RE.match(part) for part in parts)
+
+
+def says_installing(parts: Sequence[str]) -> bool:
+    """Tell whether a node says that it installs the image it holds.
+
+    Captured: ``OK installing, rebooting in a few seconds``.
+
+    Args:
+        parts: The text of the answer, one item per message.
+
+    Returns:
+        ``True`` only when every message begins with ``OK installing``.
+    """
+    return bool(parts) and all(_INSTALLING_RE.match(part) for part in parts)
+
+
+def says_none_running(parts: Sequence[str]) -> bool:
+    """Tell whether a node answers ``!seed stop`` with that it sends no image.
+
+    Captured: ``NO seed running``, which is the whole message.
+
+    Args:
+        parts: The text of the answer, one item per message.
+
+    Returns:
+        ``True`` only when every message is that text.
+    """
+    return bool(parts) and all(part.strip() == _NONE_RUNNING for part in parts)
 
 
 class Outcome(StrEnum):

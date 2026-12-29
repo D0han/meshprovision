@@ -32,6 +32,7 @@ _REMOTE_MODULES: Final[frozenset[str]] = frozenset(
         "__init__.py",
         "budget.py",
         "diff.py",
+        "dm_install.py",
         "dm_plan.py",
         "dm_render.py",
         "dm_seed.py",
@@ -265,14 +266,16 @@ def test_no_remote_module_does_io_or_reaches_names_dynamically(module: str) -> N
 
 _IMPORTERS: Final[dict[str, tuple[str, ...]]] = {
     "cli/dm_ask.py": ("dm_plan", "dm_render"),
+    "cli/dm_install_log.py": ("dm_plan", "plan_types"),
     "cli/dm_seed.py": ("plan_types",),
-    "cli/dm_seed_confirm.py": ("dm_plan", "plan_types"),
+    "cli/dm_seed_confirm.py": ("dm_install", "dm_plan", "plan_types"),
     "cli/dm_seed_log.py": ("dm_plan", "plan_types"),
     "cli/dm_transmit.py": ("dm_plan", "dm_render", "plan_types"),
     "cli/remote.py": ("plan", "plan_types", "render"),
     "cli/remote_facts.py": ("plan_types",),
     "dm/airtime.py": ("dm_plan",),
     "dm/ask.py": ("plan_types",),
+    "dm/installs.py": ("dm_install", "plan_types"),
     "dm/seeds.py": ("plan_types",),
 }
 """Who imports the package, and which of its modules; a new importer is deliberate."""
