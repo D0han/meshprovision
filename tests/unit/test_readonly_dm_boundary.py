@@ -60,6 +60,7 @@ _ALLOWED_IMPORTS: Final[tuple[str, ...]] = (
     "click",
     "meshprovision.cli.common",
     "meshprovision.cli.db_discard",
+    "meshprovision.cli.dm_seed_log",  # names no transport either, see below
     "meshprovision.cli.help_format",
     "meshprovision.cli.streams",
     "meshprovision.db.fleets",

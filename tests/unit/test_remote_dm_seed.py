@@ -12,6 +12,7 @@ from meshprovision.remote.budget import MAX_REPLY_BYTES, REQUEST_BYTES
 from meshprovision.remote.dm_plan import MESSAGE_FRAMING_BYTES, DmPlan, plan_dm
 from meshprovision.remote.dm_render import dm_plan_to_json, render_dm_text
 from meshprovision.remote.dm_seed import SEED_DUTY_PERCENT, SEED_SECONDS_PER_HOUR
+from meshprovision.remote.ledger import command_ledger
 from meshprovision.remote.plan_types import SeedFacts, SeedNote, SeedTarget, Verdict
 from tests.unit.test_remote_dm_plan import (
     NODE,
@@ -98,9 +99,9 @@ def test_the_stop_and_its_exact_text() -> None:
         ({"target": _target(firmware="2.8.4.2612262108")}, ["same_version"]),
         ({"target": _target(firmware=" 2.8.4.2612262108 ")}, ["same_version"]),
         ({"notes": None}, ["seed_active"]),
-        ({"notes": (SeedNote(NODE, "!deadbe03", NOW - 90_000),)}, ["seed_active"]),
-        ({"notes": (SeedNote(NODE, TARGET, NOW - 5, confirmed=True),)}, ["seed_active"]),
-        ({"notes": (SeedNote("!deadbe04", TARGET, NOW - 5),)}, ["seed_active"]),
+        ({"notes": (SeedNote(NODE, "!deadbe03", NOW - 90_000, OLDER),)}, ["seed_active"]),
+        ({"notes": (SeedNote(NODE, TARGET, NOW - 5, OLDER, confirmed=True),)}, ["seed_active"]),
+        ({"notes": (SeedNote("!deadbe04", TARGET, NOW - 5, OLDER),)}, ["seed_active"]),
         ({"gateway": _gateway(label=NODE)}, ["gateway_is_destination"]),
         ({"journal": (_charge(5),)}, ["too_soon"]),
         ({"journal": (_charge(600, 36.0),)}, ["budget_spent"]),
@@ -127,7 +128,7 @@ def test_the_refusals_name_what_is_wrong() -> None:
 
     assert TINY in mismatch
     assert "rak4631-tiny-router" in mismatch
-    assert "nothing to send" in same
+    assert f"the image {NODE} holds" in same
     assert "`mesh dm import deadbe02 ver FILE --record`" in unknown
 
 
@@ -136,15 +137,18 @@ def test_the_refusals_name_what_is_wrong() -> None:
     [(-50.0, "0 min ago"), (3_599.0, "59 min ago"), (3_600.0, "1 h ago"), (180_000.0, "50 h ago")],
 )
 def test_a_running_transfer_is_named_with_how_to_end_it(age: float, said: str) -> None:
-    message = _message(_seed(notes=(SeedNote(NODE, "!deadbe03", NOW - age),)), "seed_active")
+    message = _message(_seed(notes=(SeedNote(NODE, "!deadbe03", NOW - age, OLDER),)), "seed_active")
 
-    assert f"{NODE} was asked to send its image to !deadbe03 {said}" in message
+    assert f"{NODE} was asked to send the image it holds to !deadbe03 {said}" in message
     assert "`mesh dm seed-stop deadbe01 " in message
     assert "dm/seeds.json" in message
 
 
 def test_the_nodes_own_transfer_is_named_before_that_of_another() -> None:
-    notes = (SeedNote("!deadbe04", "!deadbe05", NOW), SeedNote(NODE, "!deadbe03", NOW))
+    notes = (
+        SeedNote("!deadbe04", "!deadbe05", NOW, OLDER),
+        SeedNote(NODE, "!deadbe03", NOW, OLDER),
+    )
 
     assert "!deadbe03" in _message(_seed(notes=notes), "seed_active")
 
@@ -170,6 +174,37 @@ def test_a_gateway_as_target_is_allowed_with_a_warning() -> None:
 @pytest.mark.parametrize("build", ["", "rak4631", "rak4631-ota-hub"])
 def test_a_stop_needs_no_recorded_build_and_ignores_the_notes(build: str) -> None:
     assert _refusals(_stop(build_env=build)) == []
+
+
+@pytest.mark.parametrize("spent", [20.0, 36.0, 500.0])
+def test_a_stop_is_not_held_back_by_the_spent_budget(spent: float) -> None:
+    """It ends 72 s of airtime an hour. That it goes over the share is still said."""
+    over = _stop(journal=(_charge(600, spent),))
+
+    assert _refusals(over) == []
+    assert "largest_replies_over_share" in _notes(over) or spent == 20.0
+    assert _refusals(_seed(journal=(_charge(600, 36.0),))) == ["budget_spent"]
+
+
+def test_a_stop_over_the_share_by_itself_is_allowed(monkeypatch: pytest.MonkeyPatch) -> None:
+    def _dear(*args: Any, **kwargs: Any) -> Any:
+        ledger = command_ledger(*args, **kwargs)
+        return dataclasses.replace(ledger, relay_seconds=40.0)
+
+    monkeypatch.setattr("meshprovision.remote.dm_plan.command_ledger", _dear)
+
+    assert _refusals(_stop()) == []
+    assert _refusals(_seed()) == ["over_polite_share"]
+
+
+@pytest.mark.parametrize(
+    ("journal", "code"), [((_charge(59, 0.1),), "too_soon"), (None, "budget_spent")]
+)
+def test_a_stop_still_waits_for_the_gap_and_needs_a_readable_journal(
+    journal: Any, code: str
+) -> None:
+    """Without the journal it could not be charged, and when the last command went is unknown."""
+    assert _refusals(_stop(journal=journal)) == [code]
 
 
 def test_a_seed_without_a_target_is_a_programming_error() -> None:

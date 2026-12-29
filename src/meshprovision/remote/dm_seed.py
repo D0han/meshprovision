@@ -1,7 +1,7 @@
-"""The offline rules of ``!seed``: may a node send its firmware image to a direct neighbour.
+"""The offline rules of ``!seed``: may a node send the image it holds to a neighbour.
 
-``!seed ID`` makes a node of the nightly fork send the image it runs over LoRa, for hours to
-days. That takes twice the airtime this tool allows its own commands, so it is a narrow,
+``!seed ID`` makes a node of the nightly fork send the image it holds over LoRa, for hours
+to days. That takes twice the airtime this tool allows its own commands, so it is a narrow,
 stated exception: one transfer at a time, and only one that can succeed as far as the
 database tells. The rules of every command (:mod:`~meshprovision.remote.dm_plan`) apply too.
 
@@ -92,7 +92,9 @@ def _pair_findings(sender: Destination, build_env: str, target: SeedTarget) -> l
         findings.append(
             Finding(
                 DmRefusalCode.SAME_VERSION,
-                f"both nodes run {versions[0]} (last recorded), so there is nothing to send.",
+                f"both nodes run {versions[0]} (last recorded). mesh cannot see which version "
+                f"the image {sender.label} holds is, and takes it for that one: there would be "
+                "nothing to send.",
             )
         )
     return findings
@@ -116,9 +118,11 @@ def _transfer_findings(
         note = next((n for n in notes if n.node == node), notes[0])
         sender = note.node.removeprefix("!")
         message = (
-            f"{note.node} was asked to send its image to {note.target} {_ago(note, now)}, and "
-            "mesh allows one transfer at a time. It is over for mesh once a stored answer to "
-            f"`mesh dm ask {sender} ota --gateway GW --transmit` says verified, or once "
+            f"{note.node} was asked to send the image it holds to {note.target} "
+            f"{_ago(note, now)}, and mesh allows one transfer at a time. It is over for "
+            "mesh once a stored answer to "
+            f"`mesh dm ask {sender} ota --gateway GW --transmit` says verified for "
+            f"{note.version or 'the version noted'}, or once "
             f"`mesh dm seed-stop {sender} --gateway GW --transmit` is answered with OK. If the "
             f"node is gone for good, delete {_NOTES_FILE}."
         )
@@ -159,7 +163,7 @@ def seed_findings(
     """Judge a transfer by what is recorded of both nodes.
 
     Args:
-        sender: The node that is to send its image.
+        sender: The node that is to send the image it holds.
         build_env: Its recorded firmware build, or ``""``.
         gateway: The gateway's ``!hex`` label.
         facts: The receiving node, and the transfers not known to be over.
@@ -171,7 +175,7 @@ def seed_findings(
     target = facts.target
     transfers = _transfer_findings(sender.label, facts.notes, now)
     if target.label == sender.label:
-        message = f"{target.label} cannot send its image to itself."
+        message = f"{target.label} cannot send an image to itself."
         return (Finding(DmRefusalCode.TARGET_IS_NODE, message), *transfers)
     return (
         *_target_findings(target),

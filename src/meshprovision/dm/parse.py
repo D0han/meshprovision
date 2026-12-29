@@ -131,7 +131,7 @@ SEED_LINE_RE: Final[re.Pattern[str]] = re.compile(
     r"seed !([0-9a-f]{8}) (?:(sending) ([0-9]{1,6})/([0-9]{1,6}) (fast) ([0-9]{1,3})% "
     r"x([0-9]{1,3})|(verified) ([0-9]{1,6})/([0-9]{1,6}))"
 )
-"""A transfer to another node, on the node that sends its image: the id is the receiver's."""
+"""A transfer to another node, on the node that sends: the id is the receiver's."""
 
 _NODE_READY: Final[str] = "node ready"
 _RESUMES_RE: Final[re.Pattern[str]] = re.compile(

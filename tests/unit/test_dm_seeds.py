@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import dataclasses
 import json
 from datetime import UTC, datetime
 from pathlib import Path
@@ -15,9 +16,10 @@ from meshprovision.dm.parse import DmCommand
 from meshprovision.dm.seeds import (
     SEEDS_FILENAME,
     active_seeds,
-    finishing_reply,
+    finishes,
     last_ota_reply,
     read_seeds,
+    with_finishes,
     write_seeds,
 )
 from meshprovision.dm.store import REPLIES_DIRNAME, ReplyStore
@@ -27,12 +29,15 @@ from meshprovision.remote.plan_types import SeedNote
 pytestmark = pytest.mark.unit
 
 _AT = 1_800_000_000.0
-_NOTE = SeedNote("!deadbe01", "!deadbe02", _AT)
+_VERSION = "2.8.4.2612281054"
+_NOTE = SeedNote("!deadbe01", "!deadbe02", _AT, _VERSION)
 _ENTRY: dict[str, Any] = {
     "node_id": "deadbe01",
     "target_id": "deadbe02",
     "asked_at": _AT,
+    "version": _VERSION,
     "confirmed": False,
+    "finished_at": None,
 }
 _NODE = NodeId.from_hex("deadbe01")
 _HEAD = "OTA installed 2.8.4.2612281054 277/277 seed\n"
@@ -58,7 +63,10 @@ def test_no_file_is_no_transfer_and_creates_nothing(tmp_path: Path) -> None:
 
 
 def test_notes_come_back_as_written_owner_only(tmp_path: Path) -> None:
-    notes = (_NOTE, SeedNote("!deadbe03", "!deadbe04", _AT + 1, confirmed=True))
+    notes = (
+        _NOTE,
+        SeedNote("!deadbe03", "!deadbe04", _AT + 1, _VERSION, confirmed=True, finished_at=_AT + 9),
+    )
 
     assert write_seeds(tmp_path, notes)
     assert read_seeds(tmp_path) == notes
@@ -82,6 +90,10 @@ def test_notes_come_back_as_written_owner_only(tmp_path: Path) -> None:
         {"version": 1, "seeds": [{**_ENTRY, "asked_at": 10**400}]},
         {"version": 1, "seeds": [{**_ENTRY, "asked_at": 1e300}]},
         {"version": 1, "seeds": [{**_ENTRY, "confirmed": "yes"}]},
+        {"version": 1, "seeds": [{**_ENTRY, "version": 2}]},
+        {"version": 1, "seeds": [{**_ENTRY, "finished_at": "yesterday"}]},
+        {"version": 1, "seeds": [{k: v for k, v in _ENTRY.items() if k != "version"}]},
+        {"version": 1, "seeds": [{k: v for k, v in _ENTRY.items() if k != "finished_at"}]},
     ],
 )
 def test_a_damaged_file_is_unknown_not_empty(tmp_path: Path, document: object) -> None:
@@ -100,6 +112,9 @@ def test_a_damaged_file_is_unknown_not_empty(tmp_path: Path, document: object) -
         (_VERIFIED.replace("deadbe02", "deadbe09"), 60.0, DmCommand.OTA, False),
         (_SENDING, 60.0, DmCommand.OTA, False),
         (_HEAD, 60.0, DmCommand.OTA, False),  # says nothing about a transfer
+        # Another version, or none named: the line may be left from an earlier transfer.
+        (_VERIFIED.replace("2612281054", "2612262108"), 60.0, DmCommand.OTA, False),
+        (_VERIFIED.removeprefix(_HEAD), 60.0, DmCommand.OTA, False),
         (_VERIFIED, 60.0, DmCommand.VER, False),  # not read as a reply to !ota
     ],
 )
@@ -110,15 +125,27 @@ def test_only_a_later_verified_line_for_the_target_ends_a_transfer(
     store = _store(tmp_path, _AT + after)
     stored = store.add(_NODE, command, [text])
 
-    assert finishing_reply(_NOTE, store) == (stored if over else None)
+    assert finishes(_NOTE, stored) is over
     assert active_seeds(tmp_path) == (() if over else (_NOTE,))
+    [seen] = with_finishes(tmp_path, (_NOTE,))
+    assert seen.finished_at == (_AT + after if over else None)
+
+
+def test_a_finish_in_the_note_needs_no_stored_reply(tmp_path: Path) -> None:
+    done = dataclasses.replace(_NOTE, finished_at=_AT + 60)
+    write_seeds(tmp_path, (done,))
+    _store(tmp_path, _AT + 900).add(_NODE, DmCommand.OTA, [_VERIFIED])
+
+    assert active_seeds(tmp_path) == ()
+    assert with_finishes(tmp_path, (done,)) == (done,)  # the first one counts
 
 
 def test_a_reply_of_another_node_ends_nothing(tmp_path: Path) -> None:
     store = _store(tmp_path, _AT + 60)
-    store.add(NodeId.from_hex("deadbe03"), DmCommand.OTA, [_VERIFIED])
+    stored = store.add(NodeId.from_hex("deadbe03"), DmCommand.OTA, [_VERIFIED])
 
-    assert finishing_reply(_NOTE, store) is None
+    assert not finishes(_NOTE, stored)
+    assert with_finishes(tmp_path, (_NOTE,)) == (_NOTE,)
 
 
 def test_the_last_ota_reply_is_the_newest_mesh_can_tell_is_one(tmp_path: Path) -> None:

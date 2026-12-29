@@ -54,7 +54,7 @@ def confirm_seed(ctx: CliContext, plan: DmPlan, *, node_name: str, target_name: 
     Args:
         ctx: The shared CLI context.
         plan: The plan, which nothing refuses.
-        node_name: The recorded short name of the node that is to send its image.
+        node_name: The recorded short name of the node that is to send the image it holds.
         target_name: The recorded short name of the one that is to receive it.
 
     Raises:
@@ -71,8 +71,8 @@ def confirm_seed(ctx: CliContext, plan: DmPlan, *, node_name: str, target_name: 
             hint="Run it in a terminal. No option answers the question.",
         )
     ctx.warn(
-        f"{plan.destination} ({node_name or 'no short name'}) is to send its firmware image to "
-        f"{plan.seed_target} ({target_name or 'no short name'}) over the radio."
+        f"{plan.destination} ({node_name or 'no short name'}) is to send the firmware image it "
+        f"holds to {plan.seed_target} ({target_name or 'no short name'}) over the radio."
     )
     for note in plan.notes:
         if note.code in _SHOWN:

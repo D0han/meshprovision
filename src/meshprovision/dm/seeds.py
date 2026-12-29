@@ -9,7 +9,9 @@
                 "node_id": "deadbe01",
                 "target_id": "deadbe02",
                 "asked_at": 1798460639.1,
+                "version": "2.8.4.2612262108",
                 "confirmed": true,
+                "finished_at": null,
             }
         ],
     }
@@ -17,7 +19,8 @@
 ``mesh dm seed`` writes the note before it sends, under the lock of the airtime journal, and
 ``mesh dm seed-stop`` removes it once the node answers ``OK``. A transfer also counts as over
 when a later stored answer to ``!ota`` says that the target's copy is verified
-(:func:`finishing_reply`). mesh sees nothing of a transfer itself: a note says what was asked,
+(:func:`finishes`). That is written to the note too, as the store keeps only the newest
+replies. mesh sees nothing of a transfer itself: a note says what was asked,
 not what the node does.
 
 A file that is there but cannot be read is not an empty one: :func:`read_seeds` returns
@@ -26,6 +29,7 @@ A file that is there but cannot be read is not an empty one: :func:`read_seeds` 
 
 from __future__ import annotations
 
+import dataclasses
 import math
 from collections.abc import Sequence
 from datetime import UTC, datetime
@@ -42,9 +46,11 @@ from meshprovision.remote.plan_types import SeedNote
 __all__ = [
     "SEEDS_FILENAME",
     "active_seeds",
-    "finishing_reply",
+    "finished_by",
+    "finishes",
     "last_ota_reply",
     "read_seeds",
+    "with_finishes",
     "write_seeds",
 ]
 
@@ -105,7 +111,9 @@ def write_seeds(cache_dir: Path, notes: Sequence[SeedNote]) -> bool:
                 "node_id": note.node.removeprefix("!"),
                 "target_id": note.target.removeprefix("!"),
                 "asked_at": note.asked_at,
+                "version": note.version,
                 "confirmed": note.confirmed,
+                "finished_at": note.finished_at,
             }
             for note in notes
         ],
@@ -125,30 +133,62 @@ def active_seeds(cache_dir: Path) -> tuple[SeedNote, ...] | None:
     notes = read_seeds(cache_dir)
     if notes is None:
         return None
+    return tuple(note for note in with_finishes(cache_dir, notes) if note.finished_at is None)
+
+
+def with_finishes(cache_dir: Path, notes: Sequence[SeedNote]) -> tuple[SeedNote, ...]:
+    """Fill in when a transfer ended, where a stored answer says so and its note does not yet.
+
+    Args:
+        cache_dir: The cache directory, once it passed the trust check.
+        notes: The notes.
+
+    Returns:
+        The notes, in the same order. Nothing is written.
+    """
     store = ReplyStore(cache_dir / REPLIES_DIRNAME)
-    return tuple(note for note in notes if finishing_reply(note, store) is None)
+    return tuple(_with_finish(note, store) for note in notes)
 
 
-def finishing_reply(note: SeedNote, store: ReplyStore) -> StoredReply | None:
-    """Find the stored answer to ``!ota`` that says a transfer is over.
+def _with_finish(note: SeedNote, store: ReplyStore) -> SeedNote:
+    if note.finished_at is not None:
+        return note
+    for reply in store.of_node(NodeId.from_hex(note.node.removeprefix("!"))).replies:
+        if finishes(note, reply):
+            return finished_by(note, reply)
+    return note
+
+
+def finished_by(note: SeedNote, reply: StoredReply) -> SeedNote:
+    """Return the note of a transfer that is over, by the reply that says so.
+
+    Args:
+        note: The note.
+        reply: The reply, one that :func:`finishes` the transfer.
+    """
+    return dataclasses.replace(note, finished_at=reply.stored_at.timestamp())
+
+
+def finishes(note: SeedNote, reply: StoredReply) -> bool:
+    """Tell whether a stored reply says that a transfer is over.
 
     Args:
         note: The transfer.
-        store: The stored replies.
+        reply: A stored reply of any node.
 
     Returns:
-        The first one stored after the node was asked in which it calls the target's copy
-        verified, or ``None``. One without a line about a transfer proves nothing.
+        ``True`` for an answer of the sending node to ``!ota``, stored after it was asked,
+        that calls the target's copy verified and names the version noted. One that names
+        another version may show the line of an earlier transfer.
     """
-    for reply in store.of_node(NodeId.from_hex(note.node.removeprefix("!"))).replies:
-        fields = parse_reply(reply.command, reply.parts).fields
-        if (
-            reply.stored_at.timestamp() > note.asked_at
-            and fields.get("seed_state") == _VERIFIED
-            and fields.get("seed_target") == note.target.removeprefix("!")
-        ):
-            return reply
-    return None
+    fields = parse_reply(reply.command, reply.parts).fields
+    return (
+        reply.node.display == note.node
+        and reply.stored_at.timestamp() > note.asked_at
+        and fields.get("seed_state") == _VERIFIED
+        and fields.get("seed_target") == note.target.removeprefix("!")
+        and fields.get("ota_version") == note.version
+    )
 
 
 def last_ota_reply(store: ReplyStore, node: NodeId) -> StoredReply | None:
@@ -176,9 +216,17 @@ def _note(entry: object) -> SeedNote | None:
         return None
     node, target = _label(entry.get("node_id")), _label(entry.get("target_id"))
     asked_at, confirmed = _time(entry.get("asked_at")), entry.get("confirmed")
-    if node is None or target is None or asked_at is None or not isinstance(confirmed, bool):
+    version = entry.get("version")
+    if node is None or target is None or asked_at is None:
         return None
-    return SeedNote(node, target, asked_at, confirmed)
+    if not isinstance(version, str) or not isinstance(confirmed, bool):
+        return None
+    if "finished_at" not in entry:
+        return None
+    finished_at = _time(entry["finished_at"])
+    if finished_at is None and entry["finished_at"] is not None:
+        return None
+    return SeedNote(node, target, asked_at, version, confirmed, finished_at)
 
 
 def _label(value: object) -> str | None:

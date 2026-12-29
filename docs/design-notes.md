@@ -85,7 +85,7 @@ documented here rather than buried.
     live remote read of a configuration and no remote write. The first exception is
     `mesh dm ask --transmit`: it sends one `!ver`, `!help`, `!ota` or
     `!directs`, which change nothing, as an encrypted private message. The second is
-    `mesh dm seed` (and `seed-stop`): it makes a node send its firmware image to a
+    `mesh dm seed` (and `seed-stop`): it makes a node send the firmware image it holds to a
     neighbour, at 2 % airtime, twice the policy, for hours to days, and only once a
     person typed the receiver's name. "Firmware updates are a site visit" in
     `remote/refused.py` stays true for `AdminMessage` updates, and mesh installs

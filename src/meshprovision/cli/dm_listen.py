@@ -33,6 +33,7 @@ from meshprovision.cli.common import (
     node_id_callback,
     pass_cli,
 )
+from meshprovision.cli.dm_seed_log import note_finish
 from meshprovision.cli.help_format import MeshCommand
 from meshprovision.cli.signals import terminate_as_interrupt
 from meshprovision.cli.transport import (
@@ -55,6 +56,7 @@ from meshprovision.provisioning.fromradio_capture import (
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
+    from pathlib import Path
 
     from meshtastic.mesh_interface import MeshInterface
     from meshtastic.protobuf import mesh_pb2
@@ -103,7 +105,7 @@ class _Listener:
         ctx: CliContext,
         *,
         packets: PacketLog,
-        store: ReplyStore,
+        cache_dir: Path,
         gateway: NodeId,
         known: Mapping[int, NodeId],
         since: float,
@@ -113,14 +115,15 @@ class _Listener:
         Args:
             ctx: The shared CLI context.
             packets: The packets as they are received.
-            store: Where replies go.
+            cache_dir: The cache directory, where replies go.
             gateway: The node connected to.
             known: The nodes in the database, by number.
             since: When listening began, in epoch seconds.
         """
         self._ctx = ctx
         self._packets = packets
-        self._store = store
+        self._cache_dir = cache_dir
+        self._store = ReplyStore(cache_dir / REPLIES_DIRNAME)
         self._gateway = gateway
         self._known = known
         self._since = since
@@ -221,6 +224,7 @@ class _Listener:
         stored = self._store.add(node, None, parts)
         self._collector.close(node)
         self._stored += 1
+        note_finish(self._ctx, self._cache_dir, stored)
         parser = parse_reply(None, parts).parser or "format not known"
         self._ctx.success(
             f"{node.display}: {parser}, {len(parts)} message(s), "
@@ -336,7 +340,7 @@ def dm_listen(
     """
     with ctx.open_database() as db:
         known = {int(record.node): record.node for record in db.nodes.all()}
-    store = ReplyStore(ctx.trusted_cache_dir(create=True) / REPLIES_DIRNAME)
+    cache_dir = ctx.trusted_cache_dir(create=True)
     backend = resolve_backend(
         ctx,
         TransportOptions(
@@ -351,7 +355,12 @@ def dm_listen(
     )
     with collect_packets() as packets, terminate_as_interrupt():
         listener = _Listener(
-            ctx, packets=packets, store=store, gateway=gateway, known=known, since=time.time()
+            ctx,
+            packets=packets,
+            cache_dir=cache_dir,
+            gateway=gateway,
+            known=known,
+            since=time.time(),
         )
         with connected_with_progress(ctx, backend) as iface:
             _require_gateway(iface, gateway)

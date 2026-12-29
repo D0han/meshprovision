@@ -12,7 +12,8 @@ and connect to no device. Those that can are in their own modules, which
 plan a command and, with ``--transmit``, send it (:mod:`meshprovision.cli.dm_ask`,
 :mod:`meshprovision.cli.dm_seed`). ``import --record``
 and ``ask --record``, which uses the same code here, write to the database, the others
-only to the reply store in the cache directory (:mod:`meshprovision.dm.store`)
+only to the reply store in the cache directory (:mod:`meshprovision.dm.store`), the
+note of a transfer that a stored reply says is over (:mod:`meshprovision.dm.seeds`),
 and the file named (opening the database refreshes its known-good copy, as
 every command does).
 This module names no transport and no send API
@@ -41,6 +42,7 @@ from meshprovision.cli.db_discard import (
     discard_extra_content_option,
     discarded_json,
 )
+from meshprovision.cli.dm_seed_log import note_finish
 from meshprovision.cli.help_format import MeshGroup
 from meshprovision.cli.streams import print_operator_line
 from meshprovision.db.fleets import require_active_node
@@ -97,9 +99,9 @@ def dm() -> None:
     """Keep and read a node's replies to admin commands sent as private messages.
 
     Only --transmit sends anything: one command, over the radio of a gateway
-    node of yours. ask changes nothing on the node; seed makes it send its
-    firmware image to a neighbour, for hours to days, and seed-stop ends
-    that. --dry-run estimates what a command would cost and whether it would
+    node of yours. ask changes nothing on the node; seed makes it send the
+    firmware image it holds to a neighbour, for hours to days, and seed-stop
+    ends that. --dry-run estimates what a command would cost and whether it would
     be allowed, and listen only receives.
     """
 
@@ -233,6 +235,7 @@ def dm_import(
     _require_record_use(asked, record=record, needs_record=yes or discard_extra_content)
     text = _read_reply(file)
     stored = _store(ctx, create=True).add(node_id, asked, [text])
+    note_finish(ctx, ctx.trusted_cache_dir(create=True), stored)
     parsed = parse_reply(asked, stored.parts)
     ctx.success(f"Stored as {stored.id}.")
     _print_parsed(ctx, parsed)

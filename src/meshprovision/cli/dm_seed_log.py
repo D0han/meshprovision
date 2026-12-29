@@ -4,7 +4,8 @@ The note is written before ``!seed`` is sent, as the airtime charge is, so that 
 right after it still leaves one. Afterwards :meth:`SeedLog.settle` takes it back when the
 command never left the gateway, marks it when the node answered ``OK``, and leaves it as it
 is when nobody can tell. A confirmed ``!seed stop`` removes it. The other commands of
-``mesh dm`` pass through without effect.
+``mesh dm`` pass through without effect, but whichever stores a reply calls
+:func:`note_finish`, so that a finished transfer stays finished when the reply is deleted.
 """
 
 from __future__ import annotations
@@ -16,7 +17,15 @@ from meshprovision.db.locking import exclusive_lock
 from meshprovision.dm.airtime import JOURNAL_FILENAME
 from meshprovision.dm.ask import says_ok
 from meshprovision.dm.parse import DmCommand
-from meshprovision.dm.seeds import SEEDS_FILENAME, active_seeds, read_seeds, write_seeds
+from meshprovision.dm.seeds import (
+    SEEDS_FILENAME,
+    active_seeds,
+    finished_by,
+    finishes,
+    read_seeds,
+    with_finishes,
+    write_seeds,
+)
 from meshprovision.errors import DbError
 from meshprovision.remote.plan_types import SeedNote
 
@@ -26,9 +35,13 @@ if TYPE_CHECKING:
 
     from meshprovision.cli.common import CliContext
     from meshprovision.dm.ask import Answer
+    from meshprovision.dm.store import StoredReply
     from meshprovision.remote.dm_plan import DmInputs, DmPlan
 
-__all__ = ["SEED_COMMANDS", "SeedLog", "report_seed", "seed_result"]
+__all__ = ["SEED_COMMANDS", "SeedLog", "note_finish", "report_seed", "seed_result"]
+
+_LOCK_SECONDS: Final[float] = 5.0
+"""How long :func:`note_finish` waits for another run of mesh."""
 
 SEED_COMMANDS: Final[tuple[DmCommand, ...]] = (DmCommand.SEED, DmCommand.SEED_STOP)
 """The commands that change what a node does."""
@@ -64,6 +77,7 @@ class SeedLog:
         self._command = inputs.command
         self._node = inputs.destination.label
         self._target = inputs.seed_target
+        self._version = inputs.destination.firmware.strip()
         self._note: SeedNote | None = None
         self._replaced: tuple[SeedNote, ...] = ()
         self._settled = False
@@ -89,8 +103,9 @@ class SeedLog:
         notes = read_seeds(self._cache_dir)
         if notes is None:
             return False
+        notes = with_finishes(self._cache_dir, notes)
         self._replaced = tuple(note for note in notes if note.node == self._node)
-        self._note = SeedNote(self._node, self._target, now)
+        self._note = SeedNote(self._node, self._target, now, self._version)
         others = (note for note in notes if note.node != self._node)
         return write_seeds(self._cache_dir, (*others, self._note))
 
@@ -143,13 +158,46 @@ class SeedLog:
             return False
 
 
-def report_seed(ctx: CliContext, plan: DmPlan, parts: Sequence[str]) -> None:
+def note_finish(ctx: CliContext, cache_dir: Path, reply: StoredReply) -> None:
+    """Write to a transfer's note that it is over, if a reply just stored says so.
+
+    The store deletes old replies, and the note must not count as running again then. A
+    failure is a warning: while the reply is there, it is read instead.
+
+    Args:
+        ctx: The shared CLI context.
+        cache_dir: The cache directory, once it passed the trust check.
+        reply: The reply.
+    """
+
+    def is_over(note: SeedNote) -> bool:
+        return note.finished_at is None and finishes(note, reply)
+
+    if not any(map(is_over, read_seeds(cache_dir) or ())):
+        return
+    written = False
+    try:
+        with exclusive_lock(cache_dir / JOURNAL_FILENAME, timeout=_LOCK_SECONDS):
+            notes = read_seeds(cache_dir)
+            if notes is not None:
+                after = [finished_by(note, reply) if is_over(note) else note for note in notes]
+                written = write_seeds(cache_dir, after)
+    except (OSError, DbError):
+        pass  # told below
+    if not written:
+        ctx.warn(
+            f"That the transfer of {reply.node.display} is over could not be written to "
+            f"{cache_dir / SEEDS_FILENAME}, so mesh knows it only while it keeps this reply."
+        )
+
+
+def report_seed(ctx: CliContext, plan: DmPlan, answer: Answer) -> None:
     """Say what a seed command came to, and claim no more than the answer does.
 
     Args:
         ctx: The shared CLI context.
-        plan: The plan of the command that was sent.
-        parts: The text of the answer, one item per message; empty when none came.
+        plan: The plan of the command that was handed to the gateway.
+        answer: What came.
     """
     if plan.command not in SEED_COMMANDS:
         return
@@ -157,6 +205,11 @@ def report_seed(ctx: CliContext, plan: DmPlan, parts: Sequence[str]) -> None:
     ids = node.removeprefix("!"), plan.gateway.removeprefix("!")
     ask = f"`mesh dm ask {ids[0]} ota --gateway {ids[1]} --transmit`"
     starting = plan.command is DmCommand.SEED
+    parts = answer.parts
+    if answer.never_left:
+        left = "does not know of it" if starting else "goes on if it was sending"
+        ctx.warn(f"The gateway reports that it did not send {plan.text}, so {node} {left}.")
+        return
     if says_ok(parts):
         if starting:
             ctx.info(
@@ -168,5 +221,5 @@ def report_seed(ctx: CliContext, plan: DmPlan, parts: Sequence[str]) -> None:
             ctx.info(f"{node} answered OK. mesh counts no transfer of it as running any more.")
         return
     said = "The answer does not begin with OK" if parts else "Without an answer"
-    doubt = "sends its image" if starting else "has stopped"
+    doubt = "sends the image it holds" if starting else "has stopped"
     ctx.warn(f"{said}, so whether {node} {doubt} is not known. Ask it in a minute: {ask}.")

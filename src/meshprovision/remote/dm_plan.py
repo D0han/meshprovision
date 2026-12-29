@@ -67,6 +67,7 @@ from meshprovision.remote.plan_types import (
 )
 
 __all__ = [
+    "BUDGET_EXEMPT",
     "COMMAND_REPLIES",
     "DM_NOTE_ORDER",
     "DM_REFUSAL_ORDER",
@@ -88,6 +89,10 @@ __all__ = [
 
 MIN_COMMAND_GAP_SECONDS: Final[int] = 60
 """The least time between two commands to one node. [policy]"""
+
+BUDGET_EXEMPT: Final[frozenset[DmCommand]] = frozenset({DmCommand.SEED_STOP})
+"""The commands the hour's share does not refuse. They are charged like the others. [policy:
+``!seed stop`` ends 72 s of airtime an hour, and costs a few seconds once]"""
 
 MAX_EXTRA_PAGES: Final[int] = 3
 """How many pages beyond the ones charged before sending are charged afterwards at most.
@@ -527,23 +532,26 @@ def _journal_findings(journal: Sequence[AirtimeCharge] | None) -> tuple[Finding,
     )
 
 
-def _share_findings(estimate: DmEstimate, *, ahead: bool) -> tuple[Finding, ...]:
+def _share_findings(
+    estimate: DmEstimate, *, ahead: bool, exempt: bool = False
+) -> tuple[Finding, ...]:
     """Judge the command alone, then with what the last hour's commands left of the share.
 
     Args:
         estimate: The command's cost, and what was spent.
         ahead: The journal has a charge dated in the future.
+        exempt: The share does not refuse this command; the notes still say what it costs.
     """
     ledger, worst, spent = estimate.ledger, estimate.ledger_worst_case, estimate.spent_seconds
     budget = ledger.budget_seconds
     if budget is None:
         return ()
-    if not ledger.fits:
+    if not ledger.fits and not exempt:
         return (_over_share_finding(ledger, budget),)
     if spent is None:
         return ()
     findings = []
-    if spent + ledger.relay_seconds > budget:
+    if spent + ledger.relay_seconds > budget and not exempt:
         remedy = _AHEAD_REMEDY if ahead else "wait until the older ones are an hour old"
         return (
             Finding(
@@ -674,7 +682,8 @@ def plan_dm(inputs: DmInputs) -> DmPlan:
     if region_ok and inputs.preset is not None and inputs.preset in PRESET_RADIO:
         estimate = _estimate(inputs, inputs.preset, attempts)
         ahead = any(_is_ahead(charge, inputs.now) for charge in inputs.journal or ())
-        findings.extend(_share_findings(estimate, ahead=ahead))
+        exempt = inputs.command in BUDGET_EXEMPT
+        findings.extend(_share_findings(estimate, ahead=ahead, exempt=exempt))
         findings.append(_path_note(inputs, len(estimate.timings), shown="deadlines"))
     return DmPlan(
         destination=dest.label,

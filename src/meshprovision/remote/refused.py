@@ -6,8 +6,8 @@ The consequence is deliberate: refusing security writes means revoking a lost ga
 admin key on remote nodes takes a site visit.
 
 Firmware updates by ``AdminMessage`` stay refused too. The narrow exception is the nightly
-fork's own LoRaOTA: ``mesh dm seed`` asks a node, by private message, to send its image to a
-neighbour, once a person confirmed it (:mod:`meshprovision.remote.dm_seed`). It installs
+fork's own LoRaOTA: ``mesh dm seed`` asks a node, by private message, to send the image it
+holds to a neighbour, once a person confirmed it (:mod:`meshprovision.remote.dm_seed`). It installs
 nothing.
 
 Conditional refusals (firmware version, gateway authorisation, management mode,

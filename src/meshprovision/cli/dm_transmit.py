@@ -45,7 +45,13 @@ from meshprovision import enums
 from meshprovision.cli.common import echo_json
 from meshprovision.cli.dm import _print_parsed, _print_parts, _record_reply, _Recorded
 from meshprovision.cli.dm_listen import received_packet
-from meshprovision.cli.dm_seed_log import SEED_COMMANDS, SeedLog, report_seed, seed_result
+from meshprovision.cli.dm_seed_log import (
+    SEED_COMMANDS,
+    SeedLog,
+    note_finish,
+    report_seed,
+    seed_result,
+)
 from meshprovision.cli.signals import terminate_as_interrupt
 from meshprovision.cli.transport import TransportOptions, connected_with_progress, resolve_backend
 from meshprovision.datasources.json_store import make_private_dirs
@@ -216,7 +222,9 @@ class _Run:
                 ctx, handed_over=handed_over, answer=self.answer, timeout=_LOCK_SECONDS
             )
 
-    def store_reply(self, store: ReplyStore, request: AskRequest) -> None:
+    def store_reply(
+        self, ctx: CliContext, store: ReplyStore, request: AskRequest, cache_dir: Path
+    ) -> None:
         """Store what has come of the reply, unless that was done or tried already."""
         if self.answer is None or not self.answer.parts or self.stored or self.failure:
             return
@@ -224,6 +232,8 @@ class _Run:
             self.stored = store.add(request.target.node, request.inputs.command, self.answer.parts)
         except CacheError as exc:
             self.failure = exc
+        else:
+            note_finish(ctx, cache_dir, self.stored)
 
     def charge_extra_pages(self, ctx: CliContext, plan: DmPlan, cache_dir: Path) -> None:
         """Charge the pages beyond the ones charged before sending, once; warn when it fails.
@@ -322,7 +332,7 @@ def _told_on_interrupt(
     try:
         yield
     except KeyboardInterrupt:
-        run.store_reply(store, request)
+        run.store_reply(ctx, store, request, cache_dir)
         if run.plan is not None:
             run.charge_extra_pages(ctx, run.plan, cache_dir)
         run.settle_seed(ctx)
@@ -384,7 +394,7 @@ def transmit_command(
                         ctx, iface, packets, request, plan, wait=wait, link=link, run=run
                     )
                 finally:
-                    run.store_reply(store, request)
+                    run.store_reply(ctx, store, request, cache_dir)
                     run.charge_extra_pages(ctx, plan, cache_dir)
                     run.settle_seed(ctx)
         if run.answer is None:
@@ -668,7 +678,7 @@ def _report_answer(
         ctx.warn(f"Ignored text(s) from {plan.destination}: {counts}.")
     _warn_of_pages(ctx, plan, answer, run)
     if json_output:
-        report_seed(ctx, plan, answer.parts)
+        report_seed(ctx, plan, answer)
         try:
             record_facts()
         except Exception:
@@ -677,7 +687,7 @@ def _report_answer(
         print_document()
     else:
         _print_answer(ctx, plan, answer, run.stored)
-        report_seed(ctx, plan, answer.parts)
+        report_seed(ctx, plan, answer)
         ctx.require_report_written()
         record_facts()
     if run.failure is not None:

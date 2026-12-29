@@ -1,7 +1,7 @@
 """``mesh dm seed``, ``seed-stop`` and ``seed-status`` -- send a firmware image on by LoRa.
 
-``seed`` asks a node to send the image it runs to a direct neighbour, and ``seed-stop`` to end
-that. They are planned, charged and sent as ``mesh dm ask`` sends a question
+``seed`` asks a node to send the image it holds to a direct neighbour, and ``seed-stop`` to
+end that. They are planned, charged and sent as ``mesh dm ask`` sends a question
 (:func:`meshprovision.cli.dm_ask.run_command`), and are the only commands of ``mesh dm`` that
 change what a node does. ``seed-status`` reads the notes and replies mesh stored; it is
 offline. This module names no send API and opens no connection
@@ -11,7 +11,7 @@ offline. This module names no send API and opens no connection
 from __future__ import annotations
 
 from datetime import UTC, datetime
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Final
 
 import click
 
@@ -33,7 +33,7 @@ from meshprovision.cli.dm_ask import (
 from meshprovision.cli.help_format import MeshCommand
 from meshprovision.cli.transport import TransportOptions, transport_options
 from meshprovision.dm.parse import DmCommand
-from meshprovision.dm.seeds import SEEDS_FILENAME, finishing_reply, last_ota_reply, read_seeds
+from meshprovision.dm.seeds import SEEDS_FILENAME, last_ota_reply, read_seeds, with_finishes
 from meshprovision.dm.store import REPLIES_DIRNAME, ReplyStore
 from meshprovision.errors import CacheError
 from meshprovision.nodeid import NodeId
@@ -45,6 +45,8 @@ if TYPE_CHECKING:
     from meshprovision.remote.plan_types import SeedNote
 
 __all__ = ["dm_seed", "dm_seed_status", "dm_seed_stop"]
+
+_TIME: Final[str] = "%Y-%m-%d %H:%M:%S"
 
 
 @click.command(name="seed", cls=MeshCommand, context_settings=CONTEXT_SETTINGS)
@@ -74,9 +76,9 @@ def dm_seed(
     timeout: int,
     ble_scan_timeout: float,
 ) -> None:
-    """Make NODE send its firmware image to TARGET by LoRa, for hours to days.
+    """Make NODE send the firmware image it holds to TARGET, for hours to days.
 
-    NODE then transmits 2 % of the time (72 s per hour) on a channel you
+    It goes by LoRa: NODE then transmits 2 % of the time (72 s per hour) on a channel you
     share with others, twice what mesh allows its own commands, until TARGET
     has the whole image or you run mesh dm seed-stop. TARGET must be a
     direct neighbour of NODE and run the same build. It installs nothing.
@@ -91,7 +93,7 @@ def dm_seed(
     Args:
         ctx: The shared CLI context, injected by :data:`~meshprovision.
             cli.common.pass_cli`.
-        node_id: The node that is to send its image.
+        node_id: The node that is to send the image it holds.
         target: The node that is to receive it.
         gateway: The node whose radio sends the command, from ``--gateway``.
         dry_run: Estimate only, from ``--dry-run``.
@@ -162,11 +164,12 @@ def dm_seed_stop(
     timeout: int,
     ble_scan_timeout: float,
 ) -> None:
-    """Make NODE stop sending its firmware image.
+    """Make NODE stop sending the firmware image it holds.
 
     Sends one command, as mesh dm ask does, and asks nothing first. Once
     NODE answers OK, mesh counts no transfer of it as running, and another
-    mesh dm seed is possible.
+    mesh dm seed is possible. The hour's airtime budget does not hold it
+    back, but the 60 s after the last command to NODE do.
 
     Exit code 5 when a rule refuses the command, or no reply came.
 
@@ -220,7 +223,7 @@ def dm_seed_stop(
 @pass_cli
 @handle_cli_errors
 def dm_seed_status(ctx: CliContext, *, json_output: bool) -> None:
-    """Show which node was asked to send its image to which, and since when.
+    """Show which node was asked to send an image to which, and since when.
 
     With the last stored reply of each to !ota. Reads only the cache
     directory and asks no node: it shows what mesh dm seed noted, not what a
@@ -244,7 +247,8 @@ def dm_seed_status(ctx: CliContext, *, json_output: bool) -> None:
         )
     store = ReplyStore(cache_dir / REPLIES_DIRNAME)
     rows = [
-        (note, finishing_reply(note, store), last_ota_reply(store, _node(note))) for note in notes
+        (note, last_ota_reply(store, NodeId.from_hex(note.node.removeprefix("!"))))
+        for note in with_finishes(cache_dir, notes)
     ]
     if json_output:
         echo_json({"seeds": [_seed_json(*row) for row in rows]})
@@ -256,38 +260,42 @@ def dm_seed_status(ctx: CliContext, *, json_output: bool) -> None:
     ctx.require_report_written()
 
 
-def _node(note: SeedNote) -> NodeId:
-    return NodeId.from_hex(note.node.removeprefix("!"))
+def _utc(time: float) -> datetime:
+    return datetime.fromtimestamp(time, tz=UTC)
 
 
-def _print_seed(
-    ctx: CliContext, note: SeedNote, finished: StoredReply | None, last: StoredReply | None
-) -> None:
+def _print_seed(ctx: CliContext, note: SeedNote, last: StoredReply | None) -> None:
     """Print one transfer and the last thing its sender said about it."""
-    asked = datetime.fromtimestamp(note.asked_at, tz=UTC)
-    if finished is not None:
-        state = f"finished: verified in the reply stored {finished.stored_at:%Y-%m-%d %H:%M:%S} UTC"
+    if note.finished_at is not None:
+        state = f"finished: verified in the reply stored {_utc(note.finished_at):{_TIME}} UTC"
     elif note.confirmed:
         state = f"{note.node} answered OK; not known to be over"
     else:
         state = f"{note.node} did not confirm it with OK; not known to be over"
-    ctx.info(f"{note.node} -> {note.target}, asked {asked:%Y-%m-%d %H:%M:%S} UTC; {state}")
+    ctx.info(
+        f"{note.node} -> {note.target}, asked {_utc(note.asked_at):{_TIME}} UTC with "
+        f"{note.version or 'no version'} recorded; {state}"
+    )
     if last is None:
         ctx.info(f"  No !ota reply of {note.node} is stored.")
         return
-    ctx.info(f"  last !ota reply, stored {last.stored_at:%Y-%m-%d %H:%M:%S} UTC:")
+    older = last.stored_at.timestamp() <= note.asked_at
+    ctx.info(
+        f"  last !ota reply, stored {last.stored_at:{_TIME}} UTC"
+        f"{', from before this transfer' if older else ''}:"
+    )
     _print_parts(ctx, last.parts)
 
 
-def _seed_json(
-    note: SeedNote, finished: StoredReply | None, last: StoredReply | None
-) -> dict[str, object]:
+def _seed_json(note: SeedNote, last: StoredReply | None) -> dict[str, object]:
     """Render one transfer for ``--json``."""
+    finished = note.finished_at
     return {
         "node_id": note.node.removeprefix("!"),
         "target_id": note.target.removeprefix("!"),
-        "asked_at": datetime.fromtimestamp(note.asked_at, tz=UTC).isoformat(),
+        "asked_at": _utc(note.asked_at).isoformat(),
+        "version": note.version,
         "confirmed": note.confirmed,
-        "finished_at": None if finished is None else finished.stored_at.isoformat(),
+        "finished_at": None if finished is None else _utc(finished).isoformat(),
         "last_ota": None if last is None else _reply_json(last),
     }

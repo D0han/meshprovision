@@ -10,7 +10,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 
 - `mesh dm seed NODE TARGET --gateway NODE --transmit`: make a node of the nightly
-  fork send its firmware image to a direct neighbour over LoRa (`!seed`; see
+  fork send the firmware image it holds to a direct neighbour over LoRa (`!seed`; see
   `docs/commands.md`, Sending a firmware image to a neighbour). **The node then
   transmits 2 % of the time, 72 s per hour, for hours to days**: twice what mesh
   allows its own commands, as a documented exception. So it asks you to type the
@@ -21,7 +21,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   seed-stop NODE` ends a transfer (`!seed stop`), and the offline `mesh dm
   seed-status` shows the ones started. The command is sent, charged and answered
   as with `mesh dm ask`; both have `--dry-run` too. No answer to either was
-  captured yet, so only one that begins with `OK` counts as confirmed. Not yet
+  captured yet, so only one that begins with `OK` counts as confirmed; the exact
+  forms follow after the first test. The hour's airtime budget does not hold
+  `seed-stop` back, but it is charged. Not yet
   tried on a real node. An older mesh does not show these stored replies, and
   counts them as unusable.
 - `mesh dm ask NODE ver|help|ota|directs --gateway NODE --transmit`: send the command over

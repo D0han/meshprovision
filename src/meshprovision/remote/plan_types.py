@@ -246,19 +246,24 @@ class SeedTarget:
 
 @dataclass(frozen=True, slots=True)
 class SeedNote:
-    """One node was asked to send its firmware image to another.
+    """One node was asked to send the firmware image it holds to another.
 
     Attributes:
         node: The ``!hex`` label of the node that sends.
         target: The label of the node that receives.
         asked_at: When it was asked, in Unix seconds.
+        version: The firmware version recorded for the sending node then.
         confirmed: Whether it answered ``OK``.
+        finished_at: When mesh stored the answer that says the transfer is over, in Unix
+            seconds, or ``None``.
     """
 
     node: str
     target: str
     asked_at: float
+    version: str
     confirmed: bool = False
+    finished_at: float | None = None
 
 
 @dataclass(frozen=True, slots=True)

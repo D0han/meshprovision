@@ -7,6 +7,7 @@ What was sent is read off the link. The confirmation is checked with a stand-in 
 from __future__ import annotations
 
 import base64
+import dataclasses
 import json
 import signal
 import time
@@ -26,7 +27,7 @@ from meshprovision.db.schema import KeyType, ManagementMode, ref_for
 from meshprovision.dm import airtime
 from meshprovision.dm.airtime import JOURNAL_FILENAME, write_journal
 from meshprovision.dm.parse import DmCommand
-from meshprovision.dm.seeds import SEEDS_FILENAME, read_seeds, write_seeds
+from meshprovision.dm.seeds import SEEDS_FILENAME, active_seeds, read_seeds, write_seeds
 from meshprovision.dm.store import REPLIES_DIRNAME, ReplyStore
 from meshprovision.errors import ExitCode
 from meshprovision.nodeid import NodeId
@@ -34,6 +35,7 @@ from meshprovision.provisioning import connection
 from meshprovision.provisioning.fromradio_capture import PacketLog
 from meshprovision.remote.plan_types import SeedNote
 from tests.e2e.conftest import db_fingerprint, invoke
+from tests.e2e.fake_daemon import FakeDaemon, text_packet
 from tests.e2e.test_e2e_dm_transmit import (
     _GATEWAY,
     _GATEWAY_KEY,
@@ -55,12 +57,11 @@ from tests.e2e.test_e2e_dm_transmit import (
 if TYPE_CHECKING:
     from click.testing import CliRunner, Result
 
-    from tests.e2e.fake_daemon import FakeDaemon
-
 pytestmark = pytest.mark.e2e
 
 __all__ = ["_short_waits"]  # a fixture
 
+_VERSION = "2.8.4.2612262108"
 _BUILD = "rak4631-tiny-router"
 _OK = "OK something nobody captured yet"
 _VERIFIED = (
@@ -134,11 +135,12 @@ def run(
         typed: str | None = "EX02\n",
         before: tuple[str, ...] = (),
         gateway: str = "deadbe0a",
-        mode: str = "--transmit",
+        mode: str | None = "--transmit",
     ) -> Result:
         daemon.install(monkeypatch)
         fingerprint = db_fingerprint(nodes)
-        argv = [*before, "dm", *command, "--gateway", gateway, "--host", "192.0.2.1", mode]
+        argv = [*before, "dm", *command, "--gateway", gateway, "--host", "192.0.2.1"]
+        argv += [] if mode is None else [mode]
         result = invoke(runner, [*argv, *options], env, input=typed)
         assert db_fingerprint(nodes) == fingerprint
         return result
@@ -158,7 +160,7 @@ def _seeds(env: dict[str, str]) -> tuple[SeedNote, ...] | None:
 
 
 def _write_note(env: dict[str, str], *, node: str = "!deadbe01", age: float = 7200.0) -> SeedNote:
-    note = SeedNote(node, "!deadbe02", time.time() - age)
+    note = SeedNote(node, "!deadbe02", time.time() - age, _VERSION)
     assert write_seeds(_cache(env), (note,))
     return note
 
@@ -196,6 +198,7 @@ def test_the_typed_name_sends_exactly_one_command(run: Run, env: dict[str, str])
     [note] = _seeds(env) or ()
     assert (note.node, note.target, note.confirmed) == ("!deadbe01", "!deadbe02", True)
     assert abs(note.asked_at - time.time()) < 60
+    assert (note.version, note.finished_at) == (_VERSION, None)
 
 
 @pytest.mark.usefixtures("terminal")
@@ -506,6 +509,24 @@ def test_a_command_the_gateway_did_not_send_leaves_no_note(run: Run, env: dict[s
     assert result.exit_code == ExitCode.PROVISIONING
     assert len(_journal(env)) == 1
     assert _seeds(env) == ()
+    assert "the gateway reports that it did not send !seed !deadbe02" in _flat(result).lower()
+    assert "is not known" not in _flat(result)
+
+
+def test_a_stop_the_gateway_did_not_send_is_told_as_such(run: Run, env: dict[str, str]) -> None:
+    note = _write_note(env)
+    refused = mesh_pb2.Routing.Error.PKI_FAILED
+
+    result = run(
+        _daemon(lambda packet: _routing(packet, refused, sender=_GATEWAY)),
+        command=_STOP,
+        typed=None,
+    )
+
+    assert result.exit_code == ExitCode.PROVISIONING
+    assert "the gateway reports that it did not send !seed stop" in _flat(result).lower()
+    assert "is not known" not in _flat(result)
+    assert _seeds(env) == (note,)
 
 
 @pytest.mark.usefixtures("terminal")
@@ -627,8 +648,8 @@ def _finished(env: dict[str, str], note: SeedNote) -> None:
 def test_finished_notes_of_other_nodes_stay_and_the_nodes_own_comes_back(
     run: Run, env: dict[str, str], monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    others = SeedNote("!deadbe0a", "!deadbe02", time.time() - 7200)
-    own = SeedNote("!deadbe01", "!deadbe02", time.time() - 7200)
+    others = SeedNote("!deadbe0a", "!deadbe02", time.time() - 7200, _VERSION)
+    own = SeedNote("!deadbe01", "!deadbe02", time.time() - 7200, _VERSION)
     write_seeds(_cache(env), (others, own))
     for note in (others, own):
         _finished(env, note)
@@ -636,13 +657,102 @@ def test_finished_notes_of_other_nodes_stay_and_the_nodes_own_comes_back(
     with monkeypatch.context() as patch:
         patch.setattr("meshprovision.cli.dm_transmit.write_journal", lambda *_: False)
         run(_daemon(_reply(_OK)))
-    assert _seeds(env) == (others, own)
+    back = _seeds(env) or ()
+    assert [dataclasses.replace(note, finished_at=None) for note in back] == [others, own]
+    assert all(note.finished_at for note in back)
+    _forget_replies(env)
     result = run(_daemon(_reply(_OK)))
 
     assert result.exit_code == ExitCode.OK, result.stderr
     kept, new = _seeds(env) or ()
-    assert kept == others
-    assert new.asked_at > own.asked_at
+    assert kept == back[0]
+    assert (new.asked_at > own.asked_at, new.finished_at) == (True, None)
+
+
+def _forget_replies(env: dict[str, str]) -> None:
+    for path in (_cache(env) / REPLIES_DIRNAME).glob("*.json"):
+        path.unlink()
+
+
+@pytest.mark.parametrize("way", ["import", "ask", "listen"])
+def test_a_finished_transfer_stays_finished_without_the_reply(
+    run: Run, env: dict[str, str], runner: CliRunner, tmp_path: Path, way: str
+) -> None:
+    """However the reply came: the store keeps only the newest ones."""
+    note = _write_note(env)
+    if way == "import":
+        (tmp_path / "ota.txt").write_text(_VERIFIED)
+        invoke(runner, ["dm", "import", "deadbe01", "ota", str(tmp_path / "ota.txt")], env)
+    elif way == "ask":
+        run(_daemon(_reply(_VERIFIED)), command=("ask", "deadbe01", "ota"), typed=None)
+    else:
+        daemon = FakeDaemon(packets=lambda: [text_packet(_VERIFIED)])
+        run(daemon, "--for", "1s", command=("listen",), typed=None, mode=None)
+    [stored] = _stored(env)
+    _forget_replies(env)
+
+    [after] = _seeds(env) or ()
+    assert stored["parts"] == [_VERIFIED]
+    assert after.finished_at is not None
+    assert dataclasses.replace(after, finished_at=None) == note
+    assert active_seeds(_cache(env)) == ()
+    assert "; finished: " in _flat(_status(runner, env))
+
+
+def test_a_reply_that_finishes_nothing_leaves_the_note(
+    env: dict[str, str], runner: CliRunner, tmp_path: Path
+) -> None:
+    """The old line of an earlier transfer: NODE holds another version by now."""
+    note = _write_note(env)
+    pasted = tmp_path / "ota.txt"
+    pasted.write_text(_VERIFIED.replace(_VERSION, "2.8.4.2612010000"))
+
+    result = invoke(runner, ["dm", "import", "deadbe01", "ota", str(pasted)], env)
+
+    assert result.exit_code == ExitCode.OK
+    assert _seeds(env) == (note,)
+    assert not (_cache(env) / f"{JOURNAL_FILENAME}.lock").exists()  # nothing to write
+
+
+@pytest.mark.parametrize("damage", ["write", "lock"])
+def test_a_finish_that_cannot_be_noted_is_a_warning(
+    env: dict[str, str],
+    runner: CliRunner,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    damage: str,
+) -> None:
+    note = _write_note(env)
+    if damage == "write":
+        monkeypatch.setattr("meshprovision.cli.dm_seed_log.write_seeds", lambda *_: False)
+    else:
+
+        def _locked(*_: object, **__: object) -> None:
+            raise OSError("locked")
+
+        monkeypatch.setattr("meshprovision.cli.dm_seed_log.exclusive_lock", _locked)
+    pasted = tmp_path / "ota.txt"
+    pasted.write_text(_VERIFIED)
+
+    result = invoke(runner, ["dm", "import", "deadbe01", "ota", str(pasted)], env)
+
+    assert result.exit_code == ExitCode.OK
+    assert "seeds.json" in _flat(result)
+    assert (_seeds(env), len(_stored(env))) == ((note,), 1)
+    assert active_seeds(_cache(env)) == ()  # by the reply, while it is there
+
+
+@pytest.mark.parametrize("command", ["seed", "seed-stop"])
+def test_an_answer_to_a_seed_command_cannot_be_imported(
+    env: dict[str, str], runner: CliRunner, tmp_path: Path, command: str
+) -> None:
+    pasted = tmp_path / "answer.txt"
+    pasted.write_text(_OK)
+
+    result = invoke(runner, ["dm", "import", "deadbe01", command, str(pasted)], env)
+
+    assert result.exit_code == ExitCode.CONFIG
+    assert not (_cache(env) / "dm").exists()
 
 
 @pytest.mark.usefixtures("terminal")
@@ -679,8 +789,8 @@ def test_a_note_that_cannot_be_removed_is_told_once_also_when_interrupted_later(
 
 
 def test_a_confirmed_stop_removes_the_note_of_that_node_only(run: Run, env: dict[str, str]) -> None:
-    other = SeedNote("!deadbe0a", "!deadbe02", time.time())
-    write_seeds(_cache(env), (SeedNote("!deadbe01", "!deadbe02", time.time()), other))
+    other = SeedNote("!deadbe0a", "!deadbe02", time.time(), _VERSION)
+    write_seeds(_cache(env), (SeedNote("!deadbe01", "!deadbe02", time.time(), _VERSION), other))
     daemon = _daemon(_reply(_OK))
 
     result = run(daemon, "--json", command=_STOP, typed=None)
@@ -737,7 +847,22 @@ def test_a_note_that_cannot_be_removed_is_a_warning(
     assert _flat(result).count("seeds.json") == 1
 
 
-def test_a_stop_is_refused_by_the_same_rules(run: Run, env: dict[str, str]) -> None:
+def test_a_stop_goes_out_with_the_budget_spent_and_is_charged(
+    run: Run, env: dict[str, str]
+) -> None:
+    earlier = airtime.AirtimeCharge(time.time() - 600, "!deadbe01", 36.0)
+    write_journal(_cache(env), (earlier,))
+    daemon = _daemon(_reply(_OK))
+
+    result = run(daemon, "--json", command=_STOP, typed=None)
+
+    assert result.exit_code == ExitCode.OK, result.stderr
+    assert (len(_packets(daemon)), len(_journal(env))) == (1, 2)
+
+
+def test_a_stop_is_refused_within_a_minute_of_the_last_command(
+    run: Run, env: dict[str, str]
+) -> None:
     write_journal(_cache(env), (airtime.AirtimeCharge(time.time(), "!deadbe01", 1.0),))
     daemon = _daemon(_reply(_OK))
 
@@ -786,9 +911,26 @@ def test_the_status_shows_who_sends_to_whom_and_the_last_ota_reply(
         False,
     )
     assert seed["asked_at"].endswith("+00:00")
-    assert seed["finished_at"] is not None
+    assert seed["finished_at"].endswith("+00:00")
+    assert seed["version"] == _VERSION
     assert seed["last_ota"]["parsed"]["fields"]["seed_state"] == "verified"
-    assert _seeds(env) == (note,)  # it only reads
+    [kept] = _seeds(env) or ()
+    assert dataclasses.replace(kept, finished_at=None) == note
+
+
+@pytest.mark.parametrize(("age", "older"), [(60.0, False), (-60.0, True)])
+def test_an_ota_reply_older_than_the_transfer_is_marked(
+    runner: CliRunner, env: dict[str, str], age: float, older: bool
+) -> None:
+    _write_note(env, age=age)
+    ReplyStore(_cache(env) / REPLIES_DIRNAME).add(
+        NodeId.from_hex("deadbe01"), DmCommand.OTA, [_VERIFIED]
+    )
+
+    result = _flat(_status(runner, env))
+
+    assert ("from before this transfer" in result) is older
+    assert ("; finished: " in result) is not older
 
 
 def test_an_unreadable_status_is_an_error_not_an_empty_one(

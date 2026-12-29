@@ -20,7 +20,7 @@ from [loranet.pl](https://loranet.pl) and [lorastats.pl](https://lorastats.pl).
   what reading a node over the mesh would cost, and `mesh dm ask --dry-run`
   what an admin command to it would. `mesh dm ask --transmit` sends one such
   command, which changes nothing, to a node on the nightly fork. `mesh dm seed`
-  makes such a node send its firmware image to a neighbour, which takes a shared
+  makes such a node send the firmware image it holds to a neighbour, which takes a shared
   channel for hours to days, so a person has to confirm it; nothing reads or
   writes a node's configuration over the mesh. Provisioning needs a Serial, BLE or
   TCP connection to the device itself.
@@ -146,7 +146,7 @@ One console script, `mesh`, with fourteen subcommands/subcommand groups.
 | `mesh db` | Database integrity/backup: `verify`, `backup`, `restore`, `list`, `forget`, `renumber` (alone: list the nodes firmware 2.8 gave a new id; `renumber OLD`: move one). |
 | `mesh fleet` | Group nodes into fleets: `list`, `add` (a node you cannot connect to, such as a friend's), `set` (fleet and watch level), `firmware` (what each node runs, and which are behind the newest nightly fork version in the database or the one you give). Database only. |
 | `mesh ota` | `inspect`: check a signed LoRaOTA seed package, and which of your admin keys signed it. Offline; flashes nothing. |
-| `mesh dm` | Replies of a node on the nightly fork to admin commands you sent it from the phone app: `import` (store one, `--record` its version and build), `show`, `fixture` (a copy without ids and known names); and `ask --dry-run`: what sending such a command would cost the relays, and whether it would be allowed. These are offline. `listen` connects to a gateway node and stores the replies it receives. `ask --transmit` sends one such command over the gateway's radio and waits for the reply; `--record` works there too. `seed` makes a node send its firmware image to a neighbour over LoRa for hours to days, after you typed the receiver's name; `seed-stop` ends that, and `seed-status` shows what was started. Only these and `ask` send, and only with `--transmit`. |
+| `mesh dm` | Replies of a node on the nightly fork to admin commands you sent it from the phone app: `import` (store one, `--record` its version and build), `show`, `fixture` (a copy without ids and known names); and `ask --dry-run`: what sending such a command would cost the relays, and whether it would be allowed. These are offline. `listen` connects to a gateway node and stores the replies it receives. `ask --transmit` sends one such command over the gateway's radio and waits for the reply; `--record` works there too. `seed` makes a node send the firmware image it holds to a neighbour over LoRa for hours to days, after you typed the receiver's name; `seed-stop` ends that, and `seed-status` shows what was started. Only these and `ask` send, and only with `--transmit`. |
 | `mesh template` | `validate` the template file and the fleets beside it — no database or device needed. |
 
 The five commands you'll actually type most often:

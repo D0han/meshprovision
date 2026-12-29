@@ -50,11 +50,13 @@ _ALLOWED_IMPORTS: Final[tuple[str, ...]] = (
     "queue",
     "re",
     "time",
+    "pathlib",
     "typing",
     "click",
     "meshtastic.mesh_interface",
     "meshtastic.protobuf",
     "meshprovision.cli.common",
+    "meshprovision.cli.dm_seed_log",  # names no sender either, see below
     "meshprovision.cli.help_format",
     "meshprovision.cli.signals",
     "meshprovision.cli.transport",
@@ -80,6 +82,12 @@ def test_no_name_in_the_module_sends(path: Path) -> None:
 
 def test_the_packet_capture_names_no_sender() -> None:
     assert _identifiers(_tree(_CAPTURE)) & (mesh_senders() | {"_sendToRadio", "ToRadio"}) == set()
+
+
+def test_what_notes_that_a_transfer_is_over_names_no_sender() -> None:
+    path = _PACKAGE / "cli" / "dm_seed_log.py"
+
+    assert _identifiers(_tree(path)) & (mesh_senders() | {"_sendToRadio", "ToRadio"}) == set()
 
 
 def test_the_command_imports_only_what_receives() -> None:

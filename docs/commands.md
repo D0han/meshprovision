@@ -2604,7 +2604,7 @@ mesh dm import deadbe01 ver reply.txt --record       # also update the node's ro
 mesh dm show deadbe01
 mesh dm fixture deadbe01-20261228T200000Z --out ver.json
 mesh dm listen --gateway deadbe0a --host 192.0.2.10  # receive replies; sends nothing
-mesh dm seed deadbe01 deadbe02 --gateway deadbe0a --dry-run  # may it send its image on?
+mesh dm seed deadbe01 deadbe02 --gateway deadbe0a --dry-run  # may it send on the image it holds?
 mesh dm seed-status                                  # which transfers were started
 ```
 
@@ -2624,8 +2624,8 @@ report; see [Planning a command](#planning-a-command). With `--transmit` instead
 it sends the command and waits for the reply; see [Sending a
 command](#sending-a-command). None of its commands changes anything on the node.
 
-**`seed NODE TARGET`, `seed-stop NODE` and `seed-status`** make a node send its
-firmware image to a neighbour over LoRa, end that, and show what was started.
+**`seed NODE TARGET`, `seed-stop NODE` and `seed-status`** make a node send the
+firmware image it holds to a neighbour over LoRa, end that, and show what was started.
 **That takes a shared channel for hours to days**; read [Sending a firmware
 image to a neighbour](#sending-a-firmware-image-to-a-neighbour) first.
 
@@ -2645,7 +2645,7 @@ under an id:
 | Parser | Fields |
 |---|---|
 | `ver/1` | `firmware_version`, `commit`, `build_env`, `bootloader_version`, `bootloader_address`, `softdevice_fwid`, `softdevice_version`, `uptime_minutes`, `reset_reason` (as the node words it) and the `ota_` fields below |
-| `ota/1` | `ota_state` (`installed`, or `ready`: a received image waits to be installed; others are not known), `ota_version`, `ota_done` and `ota_total` (the two numbers of `277/277`), `seed_duty_percent`. On a node sending its image: `seed_target` (the receiver's id), `seed_state` (`sending` or `verified`), `seed_done`, `seed_total` and, while sending, `seed_mode`, `seed_percent` and `seed_times` (the `fast`, `9%` and `x1` of the line; what they mean is documented nowhere). On a node that received one: `node_ready`, `resumes_seed`, `resumes_nodeinfo`, `resumes_rx`, `keys_restored` (a count) |
+| `ota/1` | `ota_state` (`installed`, or `ready`: a received image waits to be installed; others are not known), `ota_version`, `ota_done` and `ota_total` (the two numbers of `277/277`), `seed_duty_percent`. On a node sending an image: `seed_target` (the receiver's id), `seed_state` (`sending` or `verified`), `seed_done`, `seed_total` and, while sending, `seed_mode`, `seed_percent` and `seed_times` (the `fast`, `9%` and `x1` of the line; what they mean is documented nowhere). On a node that received one: `node_ready`, `resumes_seed`, `resumes_nodeinfo`, `resumes_rx`, `keys_restored` (a count) |
 | `directs/1` | `neighbors` (each `node_id`, `short_name`, `snr`, `age` as written, such as `12h`, or `null` where the node writes `?`), `neighbor_count` (as the node states it), `pages`, `pages_received`, and `complete`: every page is there, with as many neighbours as stated. When the page headings end in a word such as `clk?`, `header_tokens` lists it as written, each different one once; what it means is documented nowhere |
 | `help/1` | `commands`, without their arguments |
 
@@ -2855,7 +2855,7 @@ cases you can delete the file once an hour has passed since the last command.
 | `target_not_in_database` | `seed`: TARGET is not in the database, or is archived. |
 | `target_no_lora_ota` | `seed`: TARGET's recorded build is not a `*-tiny-router*` one, or none is recorded. |
 | `build_mismatch` | `seed`: the recorded builds of NODE and TARGET differ. An image fits one build only. |
-| `same_version` | `seed`: both nodes run the same recorded version, so there is nothing to send. |
+| `same_version` | `seed`: both nodes run the same recorded version, so mesh takes it that there is nothing to send. It cannot see whether NODE holds a newer image than it runs, and refuses then too. |
 | `seed_active` | `seed`: a transfer started earlier is not known to be over, from this node or another, or the notes cannot be read. |
 | `region_not_modelled` | The template's region is not `EU_868`. |
 | `preset_not_modelled` | The template runs no modem preset, or one the model lacks. |
@@ -2865,8 +2865,8 @@ cases you can delete the file once an hour has passed since the last command.
 | `gateway_key_unknown` | The database records no public key for the gateway. |
 | `gateway_not_authorized` | NODE's recorded admin keys do not include the gateway's key. |
 | `destination_busy` | NODE reported transmitting above 5 % of its last hour, within the last day. |
-| `over_polite_share` | The command alone costs one relay more than 36 s (`directs` on `LONG_SLOW`). |
-| `budget_spent` | With the commands of the last hour it would, or the journal cannot be read. |
+| `over_polite_share` | The command alone costs one relay more than 36 s (`directs` on `LONG_SLOW`). Not for `seed-stop`. |
+| `budget_spent` | With the commands of the last hour it would (not for `seed-stop`), or the journal cannot be read. |
 | `too_soon` | The last command to NODE was under 60 s ago. |
 
 **Notes.** These never change the exit code:
@@ -3038,7 +3038,9 @@ mesh dm seed-stop deadbe01 --gateway deadbe0a --host 192.0.2.10 --transmit      
 > time, and stop it when you no longer need it.
 
 `mesh dm seed NODE TARGET` makes NODE, on a build of the nightly fork with
-LoRaOTA (`*-tiny-router*`), send the image it runs to TARGET over LoRa. mesh
+LoRaOTA (`*-tiny-router*`), send the image it holds to TARGET over LoRa. That is
+usually the one it runs, but may be a newer one it received and did not install;
+its `!ota` answer names the version. mesh
 sends one private message, `!seed !deadbe02`; `mesh dm seed-stop NODE` sends
 `!seed stop`. The two nodes do the rest. **Nothing is installed**: TARGET only
 keeps the image, and mesh has no command to install it.
@@ -3082,35 +3084,44 @@ checks of the gateway. TARGET may be an observed node. A hub (`*-ota-hub`) is re
 TARGET, as it cannot be updated this way, and as NODE for a node of another
 build: use the hub's own page or the phone app.
 
-**The answer.** No answer to `!seed` or `!seed stop` was captured yet. mesh
+**The answer.** No answer to `!seed` or `!seed stop` was captured yet, so the
+rule below is provisional: the exact forms will be pinned after the first test on
+real nodes. Until then an answer such as `OK, cannot` would count as confirmed;
+read the text itself. mesh
 stores and prints whatever comes. When every message of it begins with the word
 `OK`, that counts as confirmed; of any other text mesh says that it does not
-know what it means. It never says that the transfer runs. `--json` has the keys
+know what it means. It never says that the transfer runs. When the gateway itself
+reports that it did not send the command, mesh says that. `--json` has the keys
 of [`ask --transmit`](#sending-a-command), and `seed_target` (for `seed`) and
 `result`: `ok`, `unknown`, or `null` without an answer. The exit code is `0`
 for any answer, so a script has to read `result`. To see what really happens,
 ask `!ota` after a minute. When a transfer ends, the node may send its result
 as a private message by itself; `mesh dm listen` stores that.
 
-**The note.** `seed` writes who sends to whom to `dm/seeds.json` in the cache
+**The note.** `seed` writes who sends to whom, and NODE's recorded version, to `dm/seeds.json` in the cache
 directory before the command goes out. While the note stands, every other
 `seed` is refused (`seed_active`), from whichever node. It ends when a later
-stored `!ota` answer of NODE says `verified` for TARGET, or when `seed-stop` is
-answered with `OK`. When the command was certainly not sent, the note is taken back;
+stored `!ota` answer of NODE says `verified` for TARGET and names that version, or
+when `seed-stop` is answered with `OK`. An answer that names another version may
+show the line of an earlier transfer, so it ends nothing: if NODE holds another
+version than the database records, only `seed-stop` clears the note. The end is
+written to the note, so it stays known when mesh deletes old replies. When the command was certainly not sent, the note is taken back;
 when nobody can tell, it stays. If it can no longer be cleared, because the
 node is gone or answers in another form, delete the file.
 
 `mesh dm seed-status` prints each note with its time (UTC), whether the node
 answered `OK`, whether a later answer says that it is over, and the last stored
-`!ota` answer of the sender. It is offline and shows only what mesh noted:
+`!ota` answer of the sender, marked when it is from before the transfer. It is offline and shows only what mesh noted:
 nothing of a transfer started from the phone app, nor what a node does now.
-`--json` prints `seeds`, each with `node_id`, `target_id`, `asked_at`, `confirmed`,
+`--json` prints `seeds`, each with `node_id`, `target_id`, `asked_at`, `version`, `confirmed`,
 `finished_at` and `last_ota` (an entry as in `mesh dm show`), the last two or `null`. A
 file that cannot be read is an error, exit code `3`.
 
-`seed-stop` is held to the same budget and the same 60 s after the last command
-to NODE. If you cannot wait, send `!seed stop` from the phone app; the note then
-stays until `seed-stop` is answered.
+The hour's 36 s do not hold `seed-stop` back, since it ends far more airtime than
+it costs. It is charged like any command, so it can hold back the ones after it.
+The 60 s after the last command to NODE apply. If you cannot wait, send `!seed
+stop` from the phone app; the note then stays until `seed-stop` is answered. A
+journal that cannot be read refuses it too, as it could not be charged.
 
 Neither command was tried on a real node with mesh yet.
 
