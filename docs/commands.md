@@ -2864,7 +2864,7 @@ cases you can delete the file once an hour has passed since the last command.
 | `gateway_not_in_database` | The gateway is not an active database node. |
 | `gateway_key_unknown` | The database records no public key for the gateway. |
 | `gateway_not_authorized` | NODE's recorded admin keys do not include the gateway's key. |
-| `destination_busy` | NODE reported transmitting above 5 % of its last hour, within the last day. |
+| `destination_busy` | NODE reported transmitting above 5 % of its last hour, within the last day. Not for `seed-stop`. |
 | `over_polite_share` | The command alone costs one relay more than 36 s (`directs` on `LONG_SLOW`). Not for `seed-stop`. |
 | `budget_spent` | With the commands of the last hour it would (not for `seed-stop`), or the journal cannot be read. |
 | `too_soon` | The last command to NODE was under 60 s ago. |
@@ -3118,7 +3118,8 @@ nothing of a transfer started from the phone app, nor what a node does now.
 file that cannot be read is an error, exit code `3`.
 
 The hour's 36 s do not hold `seed-stop` back, since it ends far more airtime than
-it costs. It is charged like any command, so it can hold back the ones after it.
+it costs, and neither does a busy NODE (`destination_busy`), though a very busy
+one may drop its answer. It is charged like any command, so it can hold back the ones after it.
 The 60 s after the last command to NODE apply. If you cannot wait, send `!seed
 stop` from the phone app; the note then stays until `seed-stop` is answered. A
 journal that cannot be read refuses it too, as it could not be charged.

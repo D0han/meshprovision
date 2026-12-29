@@ -67,10 +67,10 @@ from meshprovision.remote.plan_types import (
 )
 
 __all__ = [
-    "BUDGET_EXEMPT",
     "COMMAND_REPLIES",
     "DM_NOTE_ORDER",
     "DM_REFUSAL_ORDER",
+    "LOAD_EXEMPT",
     "MESSAGE_FRAMING_BYTES",
     "MIN_COMMAND_GAP_SECONDS",
     "AirtimeCharge",
@@ -90,8 +90,9 @@ __all__ = [
 MIN_COMMAND_GAP_SECONDS: Final[int] = 60
 """The least time between two commands to one node. [policy]"""
 
-BUDGET_EXEMPT: Final[frozenset[DmCommand]] = frozenset({DmCommand.SEED_STOP})
-"""The commands the hour's share does not refuse. They are charged like the others. [policy:
+LOAD_EXEMPT: Final[frozenset[DmCommand]] = frozenset({DmCommand.SEED_STOP})
+"""The commands that neither the hour's share nor a busy node refuses, as they lower the
+load. They are charged like the others. [policy:
 ``!seed stop`` ends 72 s of airtime an hour, and costs a few seconds once]"""
 
 MAX_EXTRA_PAGES: Final[int] = 3
@@ -678,11 +679,13 @@ def plan_dm(inputs: DmInputs) -> DmPlan:
         findings.extend(
             seed_findings(dest, inputs.build_env, inputs.gateway.label, inputs.seed, inputs.now)
         )
+    exempt = inputs.command in LOAD_EXEMPT
+    if exempt:
+        findings = [f for f in findings if f.code is not RefusalCode.DESTINATION_BUSY]
     estimate = None
     if region_ok and inputs.preset is not None and inputs.preset in PRESET_RADIO:
         estimate = _estimate(inputs, inputs.preset, attempts)
         ahead = any(_is_ahead(charge, inputs.now) for charge in inputs.journal or ())
-        exempt = inputs.command in BUDGET_EXEMPT
         findings.extend(_share_findings(estimate, ahead=ahead, exempt=exempt))
         findings.append(_path_note(inputs, len(estimate.timings), shown="deadlines"))
     return DmPlan(

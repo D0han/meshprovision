@@ -13,7 +13,13 @@ from meshprovision.remote.dm_plan import MESSAGE_FRAMING_BYTES, DmPlan, plan_dm
 from meshprovision.remote.dm_render import dm_plan_to_json, render_dm_text
 from meshprovision.remote.dm_seed import SEED_DUTY_PERCENT, SEED_SECONDS_PER_HOUR
 from meshprovision.remote.ledger import command_ledger
-from meshprovision.remote.plan_types import SeedFacts, SeedNote, SeedTarget, Verdict
+from meshprovision.remote.plan_types import (
+    AirUtilReading,
+    SeedFacts,
+    SeedNote,
+    SeedTarget,
+    Verdict,
+)
 from tests.unit.test_remote_dm_plan import (
     NODE,
     NOW,
@@ -184,6 +190,17 @@ def test_a_stop_is_not_held_back_by_the_spent_budget(spent: float) -> None:
     assert _refusals(over) == []
     assert "largest_replies_over_share" in _notes(over) or spent == 20.0
     assert _refusals(_seed(journal=(_charge(600, 36.0),))) == ["budget_spent"]
+
+
+def test_a_stop_is_not_held_back_by_a_busy_node() -> None:
+    """Sending the image is part of what keeps it busy."""
+    busy = _dest(air_util_tx=AirUtilReading(9.0, 600.0))
+
+    assert _refusals(_stop(destination=busy)) == []
+    assert _refusals(_seed(destination=busy)) == ["destination_busy"]
+    assert _refusals(_stop(destination=busy, journal=(_charge(5),))) == ["too_soon"]
+    assert _refusals(_stop(destination=busy, journal=None)) == ["budget_spent"]
+    assert "busy_unknown" in _notes(_stop(destination=_dest(air_util_tx=None)))
 
 
 def test_a_stop_over_the_share_by_itself_is_allowed(monkeypatch: pytest.MonkeyPatch) -> None:

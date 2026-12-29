@@ -168,8 +168,9 @@ def dm_seed_stop(
 
     Sends one command, as mesh dm ask does, and asks nothing first. Once
     NODE answers OK, mesh counts no transfer of it as running, and another
-    mesh dm seed is possible. The hour's airtime budget does not hold it
-    back, but the 60 s after the last command to NODE do.
+    mesh dm seed is possible. Neither the hour's airtime budget nor
+    a busy NODE holds it back, but the 60 s after the last command to NODE
+    do.
 
     Exit code 5 when a rule refuses the command, or no reply came.
 
