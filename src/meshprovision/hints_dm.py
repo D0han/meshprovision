@@ -40,22 +40,22 @@ __all__ = [
     "remaining_text",
 ]
 
-SOON: Final[str] = "In a minute (mesh keeps 60 s between two commands to one node)"
-"""When the next command may go out: the usual case."""
+SOON: Final[str] = "Wait 60 s, then"
+"""When the next command may go out: the usual case, as mesh keeps that gap to each node."""
 
-LATER: Final[str] = "Within the hour, once the airtime budget allows another command"
+LATER: Final[str] = "Within the hour, once the airtime budget allows another command,"
 """The same, when the last hour's commands used the budget up."""
 
 DFU_REPORT: Final[str] = (
-    "Flash the package once, unchanged, on the node that is to send it on, with a DFU tool. "
-    "A user reports that the nRF DFU app over Bluetooth works on Seeed solar nodes, while the "
-    "update built into the Meshtastic app fails; this is no guarantee, Seeed advises against "
-    "Bluetooth updates, and DFU over USB was not tried. mesh does not flash."
+    "Flash the package once, unchanged, on the node that is to send it, with a DFU tool; mesh "
+    "does not flash. A user reports that the nRF DFU app over Bluetooth works on Seeed solar "
+    "nodes. Seeed advises against Bluetooth updates: see docs/troubleshooting.md."
 )
 """How a package gets on the first node: what a user reported, no more."""
 
 _HOUR: Final[int] = 3600
 _MINUTE: Final[int] = 60
+_DAY: Final[int] = 24 * _HOUR
 
 
 @dataclass(frozen=True, slots=True)
@@ -170,7 +170,7 @@ def after_ver(
     """
     differs = [name for name, value in stated.items() if recorded.get(name, "") != value]
     record = Hint(
-        f"The database has another {named(differs)} for {node}. {when}, ask again and record "
+        f"The database has another {named(differs)} for {node}. {when} ask again and record "
         "the answer:",
         route.sends("ask", node, "ver", record=True),
     )
@@ -178,7 +178,7 @@ def after_ver(
         "says that it holds an image it does not run" if image_waits else "takes updates over LoRa"
     )
     ota = Hint(
-        f"{node} {why}. {when}, ask what it holds:",
+        f"{node} {why}. {when} ask what it holds:",
         route.sends("ask", node, "ota"),
     )
     return (*((record,) if differs else ()), *((ota,) if lora_ota else ()))
@@ -193,13 +193,18 @@ class OtaState:
         can_install: Whether mesh would allow an install by the stored answer, apart from
             the wait after the last command.
         elapsed: How long the transfer noted for it has run, in seconds, if one is.
+        age: How long ago it was stored, in seconds.
         target_is_gateway: Whether the node it sends to is the gateway.
+        receiver_installed: Whether that node was seen to run the image already, or was asked
+            to install it.
     """
 
     fields: Mapping[str, object]
     can_install: bool = False
     elapsed: float | None = None
+    age: float = 0.0
     target_is_gateway: bool = False
+    receiver_installed: bool = False
 
     def number(self, name: str) -> int:
         """Return a count in the answer, 0 when it is not there."""
@@ -208,14 +213,14 @@ class OtaState:
 
 def _install_hint(node: str, route: Route, state: OtaState, when: str) -> Hint:
     holds = f"{node} holds all of {state.fields.get('ota_version', 'the image')}"
-    warning = "it reboots and is gone for about a minute"
     if isinstance(route.gateway, Slot):
         return Hint(
-            f"{holds}. To install it ({warning}), see first whether that is allowed:",
+            f"{holds}. Installing it reboots the node. See first whether that is allowed:",
             route.plans("install", node),
         )
     return Hint(
-        f"{holds}. {when}, install it: {warning}. mesh first asks you to type its short name:",
+        f"{holds}. {when} install it. It reboots and is gone for about a minute. mesh first asks "
+        "you to type its short name:",
         route.sends("install", node),
     )
 
@@ -246,31 +251,33 @@ def after_ota(
     again = route.plans if isinstance(route.gateway, Slot) else route.sends
     hints = []
     done, total = state.number("ota_done"), state.number("ota_total")
+    is_old = state.age > _DAY
+    old = f" when it last answered, {state.age / _DAY:.0f} days ago" if is_old else ""
     if state.can_install:
         hints.append(_install_hint(node, route, state, when))
     elif state.fields.get("ota_state") == "ready" and done < total:
         hints.append(
             Hint(
-                f"{node} has {done} of {total} parts of the image so far. Ask again in an hour or "
-                "more:",
+                f"{node} {'had' if old else 'has'} {done} of {total} parts of the image"
+                f"{old or ' so far'}. Ask again{'' if old else ' in an hour or more'}:",
                 again("ask", node, "ota"),
             )
         )
     sending = state.fields.get("seed_state")
     if sending == "sending":
         sent, parts = state.number("seed_done"), state.number("seed_total")
-        left = remaining_text(sent, parts, state.elapsed)
+        left = "" if old else remaining_text(sent, parts, state.elapsed)
         hints.append(
             Hint(
-                f"{node} has sent {sent} of {parts} parts{left}. Ask again then, not sooner than "
-                "needed:",
+                f"{node} {'had' if old else 'has'} sent {sent} of {parts} parts{old}{left}. Ask "
+                f"again{'' if old else ' then, not sooner than needed'}:",
                 again("ask", node, "ota"),
             )
         )
         hints.append(
             Hint("What mesh noted of it, without the radio:", mesh_line("dm", "seed-status"))
         )
-    elif sending == "verified":
+    elif sending == "verified" and not state.receiver_installed:
         hints.append(_receiver_hint(route, state))
     installed = str(state.fields.get("ota_version", ""))
     is_installed = state.fields.get("ota_state") == "installed"
@@ -278,7 +285,7 @@ def after_ota(
         hints.append(
             Hint(
                 f"{node} says it runs {installed}; the database has "
-                f"{recorded_version or 'no version'}. {when}, record it:",
+                f"{recorded_version or 'no version'}. {when} record it:",
                 route.sends("ask", node, "ver", record=True),
             )
         )
@@ -307,7 +314,7 @@ def after_silence(
         when: When the next command may go out.
     """
     if never_left:
-        return (Hint(f"The gateway did not send it. {when}, try again:", retry),)
+        return (Hint(f"The gateway did not send it. {when} try again:", retry),)
     causes = (
         "it does not count this gateway as an admin, or its answer was lost"
         if acknowledged
@@ -318,7 +325,7 @@ def after_silence(
             f"Usual causes: {causes}. An answer that still comes is stored while you listen:",
             mesh_line("dm", "listen", "--gateway", route.gateway, *route.reach),
         ),
-        Hint(f"{when}, try once more:", retry),
+        Hint(f"{when} try once more:", retry),
     )
 
 
@@ -343,7 +350,7 @@ def after_seed(
     """
     status = Hint("See what mesh noted, without the radio:", mesh_line("dm", "seed-status"))
     if not confirmed:
-        ask = Hint(f"{when}, ask {node} whether it sends:", route.sends("ask", node, "ota"))
+        ask = Hint(f"{when} ask {node} whether it sends:", route.sends("ask", node, "ota"))
         return (ask, status)
     receiver = Hint(
         f"In some hours, see whether you may ask {target} how much it has:",
@@ -353,25 +360,37 @@ def after_seed(
     return (status, *(() if target_is_gateway else (receiver,)), stop)
 
 
-def after_seed_stop() -> tuple[Hint, ...]:
-    """Return what follows an answer to ``!seed stop``."""
-    return (Hint("See whether mesh still counts a transfer:", mesh_line("dm", "seed-status")),)
+def after_seed_stop(
+    node: str, route: Route, *, confirmed: bool, when: str = SOON
+) -> tuple[Hint, ...]:
+    """Return what follows a ``!seed stop`` that went out.
+
+    Args:
+        node: The node, as typed.
+        route: How the command was sent.
+        confirmed: Whether it answered that it sends nothing any more.
+        when: When the next command may go out.
+    """
+    status = Hint("See whether mesh still counts a transfer:", mesh_line("dm", "seed-status"))
+    ask = Hint(f"{when} ask {node} whether it still sends:", route.sends("ask", node, "ota"))
+    return (status,) if confirmed else (ask, status)
 
 
-def after_install(node: str, route: Route) -> tuple[Hint, ...]:
+def after_install(node: str, route: Route, *, confirmed: bool) -> tuple[Hint, ...]:
     """Return what follows an ``!install`` that may have reached the node.
 
     Args:
         node: The node, as typed.
         route: How the command was sent.
+        confirmed: Whether it answered that it installs.
     """
-    return (
-        Hint(
-            f"Give {node} about a minute to install and reboot, then see what it runs and "
-            "record it:",
-            route.sends("ask", node, "ver", record=True),
-        ),
+    text = (
+        f"Give {node} about a minute to install and reboot, then see what it runs and record it:"
+        if confirmed
+        else f"Whether {node} installs the image is not known. In about a minute, see what it "
+        "runs and record it:"
     )
+    return (Hint(text, route.sends("ask", node, "ver", record=True)),)
 
 
 def after_seed_status(
@@ -391,7 +410,8 @@ def after_seed_status(
     hints += [Hint("To end it:", route.plans("seed-stop", node)) for node, _ in active[:1]]
     hints += [
         Hint(
-            f"{target} has the image. Ask it whether it is ready to install:",
+            f"{target} got the whole image. If it is not installed yet, see whether you may ask "
+            "it:",
             route.plans("ask", target, "ota"),
         )
         for target in finished[:1]
@@ -414,7 +434,8 @@ def after_import(
     if rerun_with_record:
         return (
             Hint(
-                f"If {node} has a row in the database, write the firmware it states there:",
+                f"If {node} has a row in the database, write the firmware it states there "
+                "(this stores the answer once more):",
                 rerun_with_record,
             ),
         )

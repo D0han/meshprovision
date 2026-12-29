@@ -30,6 +30,7 @@ from meshprovision.remote.plan_types import InstallFacts, InstallNote, OtaReply
 __all__ = [
     "INSTALLS_FILENAME",
     "install_facts",
+    "is_installed",
     "read_installs",
     "with_install",
     "write_installs",
@@ -124,6 +125,33 @@ def install_facts(cache_dir: Path, node: NodeId) -> InstallFacts:
     if stored is None:
         return InstallFacts(None, notes)
     return InstallFacts(_image(stored), notes, later=_later_ver(store, stored))
+
+
+def is_installed(cache_dir: Path, node: NodeId, version: str, *, since: float) -> bool:
+    """Tell whether a node was seen to run an image, or was asked to install one.
+
+    Args:
+        cache_dir: The cache directory, once it passed the trust check.
+        node: The node that received the image.
+        version: The version of the image.
+        since: When the image was complete, in Unix seconds; only an install noted later
+            counts.
+
+    Returns:
+        ``True`` when the newest stored answer that names what the node runs or holds says
+        that it runs ``version``, or when mesh noted an install. Nothing is written.
+    """
+    label = node.display
+    if any(n.node == label and n.asked_at > since for n in read_installs(cache_dir) or ()):
+        return True
+    for reply in reversed(ReplyStore(cache_dir / REPLIES_DIRNAME).of_node(node).replies):
+        fields = parse_reply(reply.command, reply.parts).fields
+        runs = fields.get("firmware_version")
+        if runs is None and fields.get("ota_state") == "installed":
+            runs = fields.get("ota_version")
+        if runs is not None or "ota_state" in fields:
+            return bool(version) and runs == version
+    return False
 
 
 def _later_ver(store: ReplyStore, ota: StoredReply) -> OtaReply | None:

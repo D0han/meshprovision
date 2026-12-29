@@ -124,8 +124,10 @@ def test_what_to_do_next_is_told_and_success_is_not_claimed(
     said = _flat(install(daemon))
 
     assert "about a minute" in said
-    assert "`mesh dm ask deadbe01 ver --gateway deadbe0a --transmit`" in said
-    assert "--record" in said
+    ask = "mesh dm ask deadbe01 ver --gateway deadbe0a --host 192.0.2.1 --transmit --record"
+    assert ask in said
+    assert said.count("mesh dm ask deadbe01 ver") == 1
+    assert "to install and reboot" in said
     assert "does not see whether" in said
     assert len(_packets(daemon)) == 1
     assert len(daemon._threads) == 1  # it did not connect again
@@ -619,3 +621,35 @@ def test_an_answer_to_install_cannot_be_imported_and_ask_does_not_offer_it(
 
     assert (imported.exit_code, asked.exit_code) == (ExitCode.CONFIG, ExitCode.CONFIG)
     assert not (_cache(env) / "dm").exists()
+
+
+@pytest.mark.usefixtures("terminal")
+@pytest.mark.parametrize("switch", ["--json", "--no-hints"])
+@pytest.mark.parametrize("text", [_OK, "ERR no image"])
+def test_without_the_block_the_sentence_names_what_to_ask(
+    install: Install, env: dict[str, str], switch: str, text: str
+) -> None:
+    _told(env)
+    before = (switch,) if switch == "--no-hints" else ()
+    after = (switch,) if switch == "--json" else ()
+
+    said = _flat(install(_daemon(_reply(text)), *after, before=before))
+
+    assert "Next:" not in said
+    assert "`mesh dm ask deadbe01 ver --gateway deadbe0a --transmit`" in said
+    assert "--record" in said
+
+
+@pytest.mark.usefixtures("terminal")
+@pytest.mark.parametrize("answers", [["ERR no image"], []])
+def test_an_install_nobody_confirmed_is_not_told_as_one(
+    install: Install, env: dict[str, str], answers: list[str]
+) -> None:
+    _told(env)
+
+    said = install(_daemon(*map(_reply, answers))).stderr
+
+    block = said.partition("Next:")[2]
+    assert "not known" in block
+    assert "to install and reboot" not in block
+    assert "mesh dm ask deadbe01 ver" in block

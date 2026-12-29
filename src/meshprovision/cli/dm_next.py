@@ -12,9 +12,15 @@ from collections.abc import Mapping
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING
 
-from meshprovision.cli.next_steps import command_again, print_next, reach_options, typed_node
-from meshprovision.dm.ask import MAX_RETRANSMIT, says_ok
-from meshprovision.dm.installs import install_facts
+from meshprovision.cli.next_steps import (
+    command_again,
+    is_verbose,
+    print_next,
+    reach_options,
+    typed_node,
+)
+from meshprovision.dm.ask import MAX_RETRANSMIT, says_installing, says_none_running, says_ok
+from meshprovision.dm.installs import install_facts, is_installed
 from meshprovision.dm.parse import DmCommand, device_facts, parse_reply
 from meshprovision.dm.seeds import active_seeds
 from meshprovision.hints_dm import (
@@ -94,6 +100,7 @@ def ota_state(
         told_at: When it answered, in Unix seconds; ``None`` for now.
     """
     now = time.time()
+    told = now if told_at is None else told_at
     label, target = node.display, str(fields.get("seed_target", ""))
     findings = install_findings(label, label, install_facts(cache_dir, node), now)
     notes = active_seeds(cache_dir) or ()
@@ -101,8 +108,13 @@ def ota_state(
     return OtaState(
         fields=fields,
         can_install=not any(isinstance(finding.code, DmRefusalCode) for finding in findings),
-        elapsed=(told_at or now) - asked[0] if asked else None,
+        elapsed=told - asked[0] if asked else None,
+        age=now - told,
         target_is_gateway=gateway is not None and target == gateway.hex,
+        receiver_installed=bool(target)
+        and is_installed(
+            cache_dir, NodeId.from_hex(target), str(fields.get("ota_version", "")), since=told
+        ),
     )
 
 
@@ -158,10 +170,11 @@ def next_after_answer(
     command = plan.command
     known = {**asked.recorded, **written}
     hints: tuple[Hint, ...] = ()
-    silent = answer.never_left or not answer.parts
+    acts = command in (DmCommand.SEED, DmCommand.SEED_STOP, DmCommand.INSTALL)
+    silent = not answer.parts and not acts
     if silent and not answer.never_left and answer.nak not in (None, MAX_RETRANSMIT):
         return  # the mesh named another reason, which is printed
-    if silent and (answer.never_left or command not in (DmCommand.SEED, DmCommand.INSTALL)):
+    if silent or answer.never_left:
         hints = after_silence(
             route,
             command_again(),
@@ -180,9 +193,10 @@ def next_after_answer(
             when=when,
         )
     elif command is DmCommand.SEED_STOP:
-        hints = after_seed_stop()
+        ended = says_ok(answer.parts) or says_none_running(answer.parts)
+        hints = after_seed_stop(node, route, confirmed=ended, when=when)
     elif command is DmCommand.INSTALL:
-        hints = after_install(node, route)
+        hints = after_install(node, route, confirmed=says_installing(answer.parts))
     elif command is DmCommand.DIRECTS:
         hints = after_directs(node)
     else:
@@ -283,7 +297,7 @@ def next_after_listen(ctx: CliContext, nodes: Sequence[NodeId], *, ignored: int)
     """
     hints = after_listen(
         [node.hex for node in dict.fromkeys(nodes)],
-        ignored=ignored,
+        ignored=0 if is_verbose() else ignored,  # with -v each reason was printed
         retry=command_again(),
         verbose=command_again(before=("-v",)),
     )

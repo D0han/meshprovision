@@ -196,13 +196,14 @@ def note_finish(ctx: CliContext, cache_dir: Path, reply: StoredReply) -> None:
         )
 
 
-def report_seed(ctx: CliContext, plan: DmPlan, answer: Answer) -> None:
+def report_seed(ctx: CliContext, plan: DmPlan, answer: Answer, *, hinted: bool) -> None:
     """Say what a seed command came to, and claim no more than the answer does.
 
     Args:
         ctx: The shared CLI context.
         plan: The plan of the command that was handed to the gateway.
         answer: What came.
+        hinted: Whether the ``Next:`` block follows, which names what to ask then.
     """
     if plan.command not in SEED_COMMANDS:
         return
@@ -223,14 +224,18 @@ def report_seed(ctx: CliContext, plan: DmPlan, answer: Answer) -> None:
         return
     if result == "ok":
         if starting:
+            then = (
+                f": {ask} shows how far it is, and `mesh dm seed-stop {ids[0]} --gateway "
+                f"{ids[1]} --transmit` ends it."
+            )
             ctx.info(
-                f"{node} answered OK. What it does from here on mesh does not see: {ask} shows "
-                f"how far it is, and `mesh dm seed-stop {ids[0]} --gateway {ids[1]} --transmit` "
-                "ends it."
+                f"{node} answered OK. What it does from here on mesh does not see"
+                f"{'.' if hinted else then}"
             )
         else:
             ctx.info(f"{node} answered OK. mesh counts no transfer of it as running any more.")
         return
     said = "The answer does not begin with OK" if parts else "Without an answer"
     doubt = "sends the image it holds" if starting else "has stopped"
-    ctx.warn(f"{said}, so whether {node} {doubt} is not known. Ask it in a minute: {ask}.")
+    then = "" if hinted else f" Ask it in a minute: {ask}."
+    ctx.warn(f"{said}, so whether {node} {doubt} is not known.{then}")

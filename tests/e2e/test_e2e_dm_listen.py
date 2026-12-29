@@ -446,3 +446,13 @@ def test_listening_in_vain_says_why_and_repeats_the_command(
     assert "Nothing came in" in next_block(silent.stderr)
     assert next_commands(ignored.stderr) == [f"mesh -v {words}"]
     assert next_commands(came.stderr) == ["mesh dm show deadbe01"]
+
+
+def test_a_verbose_run_is_not_told_to_be_verbose(listen: Callable[..., Result]) -> None:
+    hush = FakeDaemon(packets=lambda: [text_packet("hush", sender=0xDEADBE77)])
+
+    result = listen(hush, "--for", "1s", before=("-v",))
+
+    words = "dm listen --gateway deadbe0a --host 192.0.2.1 --for 1s"
+    assert next_commands(result.stderr) == [f"mesh {words}"]
+    assert "this time" not in next_block(result.stderr)

@@ -135,13 +135,14 @@ class InstallLog:
             return False
 
 
-def report_install(ctx: CliContext, plan: DmPlan, answer: Answer) -> None:
+def report_install(ctx: CliContext, plan: DmPlan, answer: Answer, *, hinted: bool) -> None:
     """Say what came of ``!install`` and what to ask next, and claim no success.
 
     Args:
         ctx: The shared CLI context.
         plan: The plan of the command that was handed to the gateway.
         answer: What came.
+        hinted: Whether the ``Next:`` block follows, which names what to ask then.
     """
     if plan.command is not DmCommand.INSTALL:
         return
@@ -153,15 +154,17 @@ def report_install(ctx: CliContext, plan: DmPlan, answer: Answer) -> None:
         return
     ids = node.removeprefix("!"), plan.gateway.removeprefix("!")
     then = (
-        f"Wait about a minute, then see what it runs: `mesh dm ask {ids[0]} ver --gateway "
+        ""
+        if hinted
+        else f" Wait about a minute, then see what it runs: `mesh dm ask {ids[0]} ver --gateway "
         f"{ids[1]} --transmit`, with the options that reach the gateway. With --record too, the "
         "database follows."
     )
     if says_installing(answer.parts):
         ctx.info(
             f"{node} answered that it installs the image and reboots. mesh does not see whether "
-            f"that works. {then}"
+            f"that works.{then}"
         )
         return
     said = "The answer does not begin with OK installing" if answer.parts else "Without an answer"
-    ctx.warn(f"{said}, so whether {node} installs the image is not known. {then}")
+    ctx.warn(f"{said}, so whether {node} installs the image is not known.{then}")

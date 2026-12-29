@@ -302,3 +302,39 @@ def test_a_finished_transfer_leads_to_the_receiver(
     assert next_commands(result.stderr) == [
         "mesh dm ask deadbe01 ota --gateway <GATEWAY> --dry-run"
     ]
+
+
+@pytest.mark.parametrize("name", ["template.yaml", "fleets.yaml"])
+@pytest.mark.parametrize("text", ["lora: [", None])
+def test_a_file_that_does_not_load_comes_before_any_hint(
+    runner: CliRunner,
+    env: dict[str, str],
+    seed_db: Callable[..., Path],
+    name: str,
+    text: str | None,
+) -> None:
+    seed_db(nodes=[_node()])
+    path = Path(env["MESHPROVISION_TEMPLATE_PATH"]).with_name(name)
+    if name == "template.yaml":
+        path = Path(env["MESHPROVISION_TEMPLATE_PATH"])
+    if text is not None:
+        path.write_text(text, encoding="utf-8")
+    elif path.exists():
+        path.unlink()
+
+    result = invoke(runner, ["db", "verify"], env)
+
+    # A fleets file is optional.
+    assert (next_block(result.stderr) != "") is (name == "fleets.yaml" and text is None)
+
+
+def test_a_status_run_that_succeeds_adds_nothing_to_the_mail(
+    mesh: Callable[..., Result],  # noqa: F811
+    seed_db: Callable[..., Path],
+) -> None:
+    seed_db(nodes=[_node(watch="critical")])
+
+    argv = ["status", "--no-history-refresh", "--no-fail-on-offline"]
+    result = mesh(argv, deadbe01="stale")
+
+    assert (result.exit_code, result.stderr) == (0, "")

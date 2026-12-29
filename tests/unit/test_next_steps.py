@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import json
 import time
+from pathlib import Path
 from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any, cast
 
@@ -11,20 +13,23 @@ import pytest
 
 from meshprovision.cli import dm_next
 from meshprovision.cli.main import cli
-from meshprovision.cli.next_steps import command_again, reach_options, typed_node
+from meshprovision.cli.next_steps import command_again, is_verbose, reach_options, typed_node
+from meshprovision.dm.installs import is_installed, write_installs
+from meshprovision.dm.parse import DmCommand, parse_reply
 from meshprovision.dm.seeds import write_seeds
+from meshprovision.dm.store import REPLIES_DIRNAME, ReplyStore
 from meshprovision.hints_dm import LATER, SOON
 from meshprovision.nodeid import NodeId
-from meshprovision.remote.plan_types import SeedNote
+from meshprovision.remote.plan_types import InstallNote, SeedNote
 
 if TYPE_CHECKING:
-    from pathlib import Path
-
     from meshprovision.remote.dm_plan import DmPlan
 
 pytestmark = pytest.mark.unit
 
 _NODE = NodeId.from_hex("deadbe01")
+_VERSION = "2.8.4.2612281054"
+_REPLIES = Path(__file__).parent / "dm_replies"
 
 
 def _running(*words: str) -> click.Context:
@@ -45,6 +50,23 @@ def test_the_line_is_repeated_as_typed_without_the_dry_run() -> None:
         assert command_again("--yes", before=("-v",)) == (
             "mesh -v provision --port '/dev/tty x' --rename --yes"
         )
+
+
+def test_an_option_is_added_before_the_end_of_the_options() -> None:
+    with _running("dm", "ask", "--gateway", "deadbe0a", "--dry-run", "--", "deadbe01", "ver"):
+        assert command_again("--transmit") == (
+            "mesh dm ask --gateway deadbe0a --transmit -- deadbe01 ver"
+        )
+    with _running("dm", "import", "deadbe01", "ver", "--", "--dry-run"):
+        assert command_again("--record") == "mesh dm import deadbe01 ver --record -- --dry-run"
+
+
+def test_verbose_is_read_from_the_program() -> None:
+    with _running("-v", "dm", "listen", "--gateway", "deadbe0a"):
+        assert is_verbose()
+    with _running("dm", "listen", "--gateway", "deadbe0a"):
+        assert not is_verbose()
+    assert not is_verbose()
 
 
 def test_a_node_is_named_as_typed_in_either_option_form() -> None:
@@ -87,6 +109,47 @@ def test_the_next_command_waits_for_the_budget(
 
     assert dm_next._next_command_when(cast("DmPlan", plan)) == when
     assert dm_next._next_command_when(cast("DmPlan", SimpleNamespace(estimate=None))) == SOON
+
+
+@pytest.mark.parametrize(
+    ("command", "text", "installed"),
+    [
+        (DmCommand.OTA, "OTA installed 2.8.4.2612281054 277/277 seed\n!seed duty 2.0%", True),
+        (DmCommand.OTA, "OTA installed 2.8.4.2612262108 277/277 seed\n!seed duty 2.0%", False),
+        (DmCommand.OTA, "OTA ready 2.8.4.2612281054 277/277 seed\n!seed duty 2.0%", False),
+        (DmCommand.HELP, "what?", False),
+    ],
+)
+def test_a_receiver_that_runs_the_image_is_known_from_its_newest_answer(
+    tmp_path: Path, command: DmCommand, text: str, installed: bool
+) -> None:
+    store = ReplyStore(tmp_path / REPLIES_DIRNAME)
+    assert not is_installed(tmp_path, _NODE, _VERSION, since=0.0)
+    store.add(_NODE, command, [text])
+
+    assert is_installed(tmp_path, _NODE, _VERSION, since=0.0) is installed
+    assert not is_installed(tmp_path, NodeId.from_hex("deadbe02"), _VERSION, since=0.0)
+    assert not is_installed(tmp_path, _NODE, "", since=0.0)
+
+    store.add(_NODE, DmCommand.OTA, [f"OTA ready {_VERSION} 277/277 seed\n!seed duty 2.0%"])
+    assert not is_installed(tmp_path, _NODE, _VERSION, since=0.0)
+
+
+def test_a_ver_answer_tells_the_version_too(tmp_path: Path) -> None:
+    parts = json.loads((_REPLIES / "ver-1.json").read_text(encoding="utf-8"))["parts"]
+    version = parse_reply(DmCommand.VER, parts).fields["firmware_version"]
+    ReplyStore(tmp_path / REPLIES_DIRNAME).add(_NODE, DmCommand.VER, parts)
+
+    assert is_installed(tmp_path, _NODE, str(version), since=0.0)
+    assert not is_installed(tmp_path, _NODE, _VERSION, since=0.0)
+
+
+def test_an_install_noted_since_counts_as_seen_to(tmp_path: Path) -> None:
+    assert write_installs(tmp_path, (InstallNote("!deadbe01", 100.0),))
+
+    assert is_installed(tmp_path, _NODE, _VERSION, since=99.0)
+    assert not is_installed(tmp_path, _NODE, _VERSION, since=101.0)
+    assert not is_installed(tmp_path, NodeId.from_hex("deadbe02"), _VERSION, since=99.0)
 
 
 def test_the_rate_of_a_transfer_is_that_of_the_answer_not_of_today(tmp_path: Path) -> None:

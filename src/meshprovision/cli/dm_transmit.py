@@ -693,8 +693,8 @@ def _report_answer(
         ctx.warn(f"Ignored text(s) from {plan.destination}: {counts}.")
     _warn_of_pages(ctx, plan, answer, run)
     if json_output:
-        report_seed(ctx, plan, answer)
-        report_install(ctx, plan, answer)
+        report_seed(ctx, plan, answer, hinted=False)
+        report_install(ctx, plan, answer, hinted=False)
         try:
             record_facts()
         except Exception:
@@ -703,8 +703,9 @@ def _report_answer(
         print_document()
     else:
         _print_answer(ctx, plan, answer, run.stored)
-        report_seed(ctx, plan, answer)
-        report_install(ctx, plan, answer)
+        hinted = not ctx.settings.no_hints and run.failure is None
+        report_seed(ctx, plan, answer, hinted=hinted)
+        report_install(ctx, plan, answer, hinted=hinted)
         ctx.require_report_written()
         record_facts()
     if run.failure is not None:

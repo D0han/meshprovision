@@ -106,6 +106,18 @@ _CLI_COMMANDS: Final[tuple[str, ...]] = tuple(
     sorted(f"meshprovision.cli.{name}" for name in CLI_COMMAND_MODULES)
 )
 
+_WAYS_OUT: Final[tuple[str, ...]] = (
+    "bleak",
+    "httpx",
+    "meshprovision.cli.dm_transmit",
+    "meshprovision.cli.transport",
+    "meshtastic",
+    "serial",
+    "socket",
+    "subprocess",
+)
+"""What the modules that only word the hints must not reach a radio, network or process with."""
+
 _READ_ONLY_CLI_FORBIDDEN: Final[tuple[str, ...]] = (
     "meshprovision.db",
     "meshprovision.provisioning",
@@ -232,9 +244,9 @@ FORBIDDEN_IMPORTS: Final[tuple[tuple[str, tuple[str, ...]], ...]] = (
     ("cli/mesh_keycheck.py", _CLI_COMMANDS),
     (
         "cli/dm_next.py",
-        (*_CLI_COMMANDS, "meshprovision.provisioning", "meshprovision.cli.transport"),
+        (*_CLI_COMMANDS, *_WAYS_OUT, "meshprovision.provisioning"),
     ),
-    ("cli/next_steps.py", (*_CLI_COMMANDS, "meshprovision.db", "meshprovision.cli.transport")),
+    ("cli/next_steps.py", (*_CLI_COMMANDS, *_WAYS_OUT, "meshprovision.db")),
     ("cli/peers_sync.py", _CLI_COMMANDS),
     ("cli/plan_output.py", _CLI_COMMANDS),
     ("cli/provision_apply.py", _CLI_COMMANDS),

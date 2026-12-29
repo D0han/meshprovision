@@ -495,7 +495,7 @@ def test_no_answer_keeps_the_note(run: Run, env: dict[str, str]) -> None:
 
     assert result.exit_code == ExitCode.PROVISIONING
     assert "is not known" in _flat(result)
-    assert "`mesh dm ask deadbe01 ota" in _flat(result)
+    assert "mesh dm ask deadbe01 ota" in _flat(result)
     [note] = _seeds(env) or ()
     assert not note.confirmed
 

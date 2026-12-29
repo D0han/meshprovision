@@ -221,9 +221,25 @@ _CASES: dict[str, tuple[Callable[[], tuple[Hint, ...]], list[str]]] = {
         ),
         [f"mesh dm ask deadbe01 ota {_VIA}", _STATUS],
     ),
-    "seed-stop": (hints_dm.after_seed_stop, [_STATUS]),
+    "seed-stop": (
+        lambda: hints_dm.after_seed_stop("deadbe01", _ROUTE, confirmed=True),
+        [_STATUS],
+    ),
+    "seed-stop, no OK": (
+        lambda: hints_dm.after_seed_stop("deadbe01", _ROUTE, confirmed=False),
+        [f"mesh dm ask deadbe01 ota {_VIA}", _STATUS],
+    ),
+    "ota, verified and installed there": (
+        lambda: hints_dm.after_ota(
+            "deadbe01",
+            _ROUTE,
+            OtaState(_ota("installed", **_seed("verified", 277)), receiver_installed=True),
+            _VERSION,
+        ),
+        [],
+    ),
     "install": (
-        lambda: hints_dm.after_install("deadbe01", _ROUTE),
+        lambda: hints_dm.after_install("deadbe01", _ROUTE, confirmed=True),
         [f"mesh dm ask deadbe01 ver {_VIA} --record"],
     ),
     "seed-status, running": (
@@ -380,7 +396,12 @@ def test_the_time_left_is_told_only_when_it_is_known(
 def test_the_bluetooth_way_is_a_users_report_and_no_promise() -> None:
     text = hints_dm.after_inspect([])[0].text
 
-    for part in ("A user reports", "no guarantee", "Seeed advises against", "was not tried"):
+    for part in (
+        "A user reports",
+        "Seeed advises against",
+        "docs/troubleshooting.md",
+        "does not flash",
+    ):
         assert part in text
 
 
@@ -395,3 +416,32 @@ def test_listening_in_vain_says_why_and_repeats_the_command() -> None:
 def test_a_long_list_of_names_is_cut_short() -> None:
     assert hints.named(["a", "b"]) == "a, b"
     assert hints.named(list("abcdefg")) == "a, b, c, d, e and 2 more"
+
+
+def test_an_install_nobody_confirmed_is_not_told_as_one() -> None:
+    [sure] = hints_dm.after_install("deadbe01", _ROUTE, confirmed=True)
+    [unsure] = hints_dm.after_install("deadbe01", _ROUTE, confirmed=False)
+
+    assert "to install and reboot" in sure.text
+    assert "not known" in unsure.text
+    assert "reboot" not in unsure.text
+    assert sure.command == unsure.command
+
+
+def test_an_old_answer_is_told_with_its_age_and_no_time_left() -> None:
+    def _text(state: str, age: float) -> str:
+        fields = _ota(state, 100, **(_seed("sending", 100) if state == "installed" else {}))
+        known = OtaState(fields, elapsed=36000.0, age=age)
+        return hints_dm.after_ota("deadbe01", _ROUTE, known, _VERSION)[0].text
+
+    assert "18 h more" in _text("installed", 86400.0)
+    for state in ("installed", "ready"):
+        assert "days ago" not in _text(state, 0.0)
+        assert "3 days ago" in _text(state, 3 * 86400.0)
+        assert "more at the rate" not in _text(state, 3 * 86400.0)
+
+
+def test_the_retry_of_record_says_that_it_stores_the_answer_again() -> None:
+    [hint] = hints_dm.after_import("deadbe01", rerun_with_record="mesh x", state=None)
+
+    assert "stores the answer once more" in hint.text

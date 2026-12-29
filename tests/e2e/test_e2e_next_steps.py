@@ -6,6 +6,7 @@ That every command it names exists is checked by ``invoke`` for each run of the 
 from __future__ import annotations
 
 import json
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -15,7 +16,11 @@ from meshtastic.protobuf import mesh_pb2
 from meshprovision.db.nodes import NodeRecord
 from meshprovision.dm.airtime import JOURNAL_FILENAME
 from meshprovision.dm.parse import DmCommand
-from meshprovision.errors import ExitCode
+from meshprovision.dm.seeds import write_seeds
+from meshprovision.dm.store import REPLIES_DIRNAME, ReplyStore
+from meshprovision.errors import CacheError, ExitCode
+from meshprovision.nodeid import NodeId
+from meshprovision.remote.plan_types import SeedNote
 from tests.e2e.conftest import invoke
 from tests.e2e.test_e2e_dm_seed import (
     _OK as _SEED_OK,
@@ -71,9 +76,8 @@ def test_the_block_after_an_ota_answer_that_is_ready(
     assert result.exit_code == ExitCode.OK, result.stderr
     assert next_block(result.stderr) == (
         "Next:\n"
-        "  - deadbe01 holds all of 2.8.4.2612281054. In a minute (mesh keeps 60 s between two "
-        "commands to one node), install it: it reboots and is gone for about a minute. mesh "
-        "first asks you to type its short name:\n"
+        "  - deadbe01 holds all of 2.8.4.2612281054. Wait 60 s, then install it. It reboots and "
+        "is gone for about a minute. mesh first asks you to type its short name:\n"
         f"      mesh dm install deadbe01 {_VIA} --transmit\n"
     )
 
@@ -343,3 +347,135 @@ def test_an_imported_ota_answer_does_not_lead_to_record(
     assert next_commands(result.stderr) == [
         "mesh dm install deadbe01 --gateway <GATEWAY> --dry-run"
     ]
+
+
+_ASK_OTA = f"mesh dm ask deadbe01 ota {_VIA} --transmit"
+
+
+@pytest.mark.usefixtures("terminal")
+@pytest.mark.parametrize("switch", ["", "--json", "--no-hints"])
+@pytest.mark.parametrize("text", [_SEED_OK, "what?"])
+def test_the_way_on_after_a_seed_is_told_once(
+    run: Callable[..., Result],  # noqa: F811
+    switch: str,
+    text: str,
+) -> None:
+    before = (switch,) if switch == "--no-hints" else ()
+    after = (switch,) if switch == "--json" else ()
+
+    said = run(_daemon(_reply(text)), *after, before=before).stderr
+
+    # Without the block the sentence itself names what to ask.
+    assert ("Next:" in said) is not switch.startswith("--")
+    assert ("`mesh dm ask deadbe01 ota" in said) is bool(switch)
+    stop = said.count("mesh dm seed-stop deadbe01")
+    # One is in the question; an unconfirmed transfer is asked about first.
+    assert stop == (2 if text == _SEED_OK else 1)
+
+
+@pytest.mark.usefixtures("terminal")
+@pytest.mark.parametrize("answers", ["what?", None, "nak"])
+@pytest.mark.parametrize("command", ["seed", "seed-stop"])
+def test_an_unclear_end_always_leads_to_asking_the_node(
+    run: Callable[..., Result],  # noqa: F811
+    command: str,
+    answers: str | None,
+) -> None:
+    """A NAK that is not the gateway's own proves nothing: the command may have arrived."""
+    error = mesh_pb2.Routing.Error.PKI_UNKNOWN_PUBKEY
+    daemon = {
+        "what?": _daemon(_reply("what?")),
+        None: _daemon(),
+        "nak": _daemon(lambda packet: _routing(packet, error, sender=_TARGET)),
+    }[answers]
+    words = ("seed", "deadbe01", "deadbe02") if command == "seed" else ("seed-stop", "deadbe01")
+
+    result = run(daemon, command=words, typed="EX02\n" if command == "seed" else None)
+
+    assert next_commands(result.stderr) == [_ASK_OTA, "mesh dm seed-status"]
+
+
+@pytest.mark.parametrize("text", ["NO seed running", _SEED_OK])
+def test_a_confirmed_stop_is_a_clear_end(
+    run: Callable[..., Result],  # noqa: F811
+    text: str,
+) -> None:
+    daemon = _daemon(_reply(text))
+
+    result = run(daemon, command=("seed-stop", "deadbe01"), typed=None)
+
+    assert next_commands(result.stderr) == ["mesh dm seed-status"]
+
+
+def test_options_ended_by_dashes_still_make_a_command(
+    runner: CliRunner,
+    env: dict[str, str],
+    nodes: Path,  # noqa: F811
+) -> None:
+    assert nodes.is_file()
+    argv = ["dm", "ask", "--gateway", "deadbe0a", "--dry-run", "--", "deadbe01", "ver"]
+
+    result = invoke(runner, argv, env)
+
+    assert next_commands(result.stderr) == [
+        "mesh dm ask --gateway deadbe0a --transmit -- deadbe01 ver"
+    ]
+
+
+def test_a_receiver_that_runs_the_image_is_not_asked_again(
+    runner: CliRunner,
+    env: dict[str, str],
+    nodes: Path,  # noqa: F811
+) -> None:
+    assert nodes.is_file()
+    ask = "mesh dm ask deadbe02 ota --gateway <GATEWAY> --dry-run"
+    cache = Path(env["MESHPROVISION_CACHE_DIR"])
+    cache.mkdir(mode=0o700, exist_ok=True)
+    note = SeedNote("!deadbe01", "!deadbe02", 1e9, "2.8.4.2612262108", finished_at=1.1e9)
+    assert write_seeds(cache, (note,))
+
+    def _hints() -> list[list[str]]:
+        argvs = (["dm", "seed-status"], ["dm", "show", "deadbe01"])
+        return [next_commands(invoke(runner, argv, env).stderr) for argv in argvs]
+
+    invoke(runner, ["dm", "import", "deadbe01", "ota", "-"], env, input=_VERIFIED)
+    before = _hints()
+    installed = "OTA installed 2.8.4.2612262108 277/277 seed\n!seed duty 2.0%"
+    invoke(runner, ["dm", "import", "deadbe02", "ota", "-"], env, input=installed)
+
+    assert before == [[ask], [ask]]
+    assert _hints() == [[], []]
+
+
+@pytest.mark.usefixtures("terminal")
+def test_an_answer_that_was_not_stored_still_names_what_to_ask(
+    run: Callable[..., Result],  # noqa: F811
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def _full(*_: object, **__: object) -> None:
+        raise CacheError("The disk is full.")
+
+    monkeypatch.setattr("meshprovision.dm.store.ReplyStore.add", _full)
+
+    result = run(_daemon(_reply(_SEED_OK)))
+
+    assert result.exit_code != ExitCode.OK
+    assert "Next:" not in result.stderr
+    assert "`mesh dm ask deadbe01 ota" in result.stderr
+
+
+def test_an_old_stored_answer_is_shown_with_its_age(
+    runner: CliRunner,
+    env: dict[str, str],
+    nodes: Path,  # noqa: F811
+) -> None:
+    assert nodes.is_file()
+    cache = Path(env["MESHPROVISION_CACHE_DIR"])
+    cache.mkdir(mode=0o700, exist_ok=True)
+    then = datetime.now(tz=UTC) - timedelta(days=9)
+    store = ReplyStore(cache / REPLIES_DIRNAME, clock=lambda: then)
+    store.add(NodeId.from_hex("deadbe01"), DmCommand.OTA, [_SENDING])
+
+    result = invoke(runner, ["dm", "show", "deadbe01"], env)
+
+    assert "9 days ago" in next_block(result.stderr)
