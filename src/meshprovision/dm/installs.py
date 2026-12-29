@@ -41,7 +41,6 @@ INSTALLS_FILENAME: Final[str] = "dm/installs.json"
 INSTALLS_VERSION: Final[int] = 1
 """On-disk schema version. A file of any other version is not read."""
 
-_VER_PARSER: Final[str] = "ver/1"
 _WHAT: Final[str] = "install notes"
 _MAX_BYTES: Final[int] = 256 * 1024
 
@@ -132,8 +131,8 @@ def _later_ver(store: ReplyStore, ota: StoredReply) -> OtaReply | None:
     for reply in reversed(store.of_node(ota.node).replies):
         if reply.id == ota.id:
             return None
-        parsed = parse_reply(reply.command, reply.parts)
-        if parsed.parser == _VER_PARSER and "ota_state" in parsed.fields:
+        # Only an answer to !ver: any to !ota after this one would be the newest itself.
+        if "ota_state" in parse_reply(reply.command, reply.parts).fields:
             return _image(reply)
     return None
 

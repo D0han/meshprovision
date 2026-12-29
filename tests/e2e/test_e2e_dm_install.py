@@ -358,8 +358,9 @@ def test_a_command_the_gateway_did_not_send_brings_the_earlier_note_back(
 ) -> None:
     """Else an answer from before that install would count again."""
     _told(env)
-    before = InstallNote("!deadbe01", time.time() - 3600)
-    write_installs(_cache(env), (before,))
+    other = InstallNote("!deadbe02", time.time() - 60)
+    before = InstallNote("!deadbe01", time.time() - 3000)
+    write_installs(_cache(env), (before, other))
     refused = mesh_pb2.Routing.Error.PKI_FAILED
 
     result = install(_daemon(lambda packet: _routing(packet, refused, sender=_GATEWAY)))
@@ -368,7 +369,7 @@ def test_a_command_the_gateway_did_not_send_brings_the_earlier_note_back(
     assert "did not send !install" in _flat(result)
     assert "is not known" not in _flat(result)
     assert len(_journal(env)) == 1
-    assert read_installs(_cache(env)) == (before,)
+    assert read_installs(_cache(env)) == (other, before)
 
 
 @pytest.mark.usefixtures("terminal")
@@ -559,6 +560,7 @@ def test_a_failure_to_take_it_back_is_told_once_also_when_interrupted_later(
 def test_only_the_note_of_this_run_is_taken_back(install: Install, env: dict[str, str]) -> None:
     _told(env)
     refused = mesh_pb2.Routing.Error.PKI_FAILED
+    write_installs(_cache(env), (InstallNote("!deadbe01", time.time() - 3000),))
     later = InstallNote("!deadbe01", time.time() + 1)
 
     def _answer(packet: mesh_pb2.MeshPacket) -> mesh_pb2.FromRadio:

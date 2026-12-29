@@ -160,6 +160,15 @@ def test_a_later_ver_answer_may_contradict_it(state: str, codes: list[str]) -> N
         assert "!ver" in plan.refusals[0].message
 
 
+def test_a_later_ver_answer_that_says_ready_never_decides() -> None:
+    """Whatever its date, the ``!ota`` answer is the one a person is shown."""
+    ahead = _copy(id="later", stored_at=NOW + 9_000)
+    behind = _copy(id="later", stored_at=NOW - 60)
+
+    assert _refusals(_install(reply=_copy(), later=ahead)) == []
+    assert _refusals(_install(reply=_copy(done=276), later=behind)) == ["not_ready_to_install"]
+
+
 @pytest.mark.parametrize("which", ["reply", "later"])
 def test_an_answer_from_the_future_names_the_file_to_delete(which: str) -> None:
     """Asking again does not help: it stays the newest until the clock passes its date."""
