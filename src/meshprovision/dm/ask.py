@@ -13,6 +13,7 @@ Pure: no I/O and no clock; the caller passes the time. Keys are compared, never 
 
 from __future__ import annotations
 
+import re
 from collections import Counter
 from dataclasses import dataclass, field
 from enum import StrEnum
@@ -24,6 +25,8 @@ from meshprovision.dm.parse import DmCommand, missing_pages, parse_reply
 from meshprovision.remote.plan_types import DmLiveRefusalCode, Finding
 
 if TYPE_CHECKING:
+    from collections.abc import Sequence
+
     from meshprovision.dm.listen import ReceivedPacket
     from meshprovision.nodeid import NodeId
 
@@ -39,6 +42,7 @@ __all__ = [
     "Peer",
     "Rejected",
     "live_findings",
+    "says_ok",
 ]
 
 QUIET_SECONDS: Final[float] = 8.0
@@ -64,6 +68,24 @@ in under a second. A clock that is a moment behind must not lose such a reply.""
 
 MAX_RETRANSMIT: Final[str] = "MAX_RETRANSMIT"
 """The routing error for "no acknowledgement came"; the reply may still come."""
+
+
+_OK_RE: Final[re.Pattern[str]] = re.compile(r"\s*OK(?![A-Za-z0-9])")
+
+
+def says_ok(parts: Sequence[str]) -> bool:
+    """Tell whether a node confirms a command that changes something.
+
+    The one such answer captured, to ``!install``, begins ``OK installing``. Of any other
+    text mesh does not know what it means, so it confirms nothing.
+
+    Args:
+        parts: The text of the answer, one item per message.
+
+    Returns:
+        ``True`` only when every message begins with the word ``OK``.
+    """
+    return bool(parts) and all(_OK_RE.match(part) for part in parts)
 
 
 class Outcome(StrEnum):
@@ -293,6 +315,11 @@ class Answer:
             end = max(end, self._last_page + PAGE_QUIET_SECONDS)
             end = min(end, self._deadline + PAGES_EXTRA_SECONDS)
         return max(0.0, end - now)
+
+    @property
+    def never_left(self) -> bool:
+        """Whether the gateway itself says that it did not send the command."""
+        return self._refused and not self.parts
 
     @property
     def outcome(self) -> Outcome:

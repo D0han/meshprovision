@@ -1,0 +1,725 @@
+"""``mesh dm seed``, ``seed-stop`` and ``seed-status``: against the fake daemon of ``ask``.
+
+What was sent is read off the link. The confirmation is checked with a stand-in for
+``isatty`` only: the prompt, the comparison and the refusals are the real ones.
+"""
+
+from __future__ import annotations
+
+import base64
+import json
+import signal
+import time
+from collections.abc import Callable
+from pathlib import Path
+from typing import TYPE_CHECKING, Any
+
+import pytest
+from click.testing import _NamedTextIOWrapper
+from meshtastic.protobuf import mesh_pb2
+
+from meshprovision.cli.common import CliContext
+from meshprovision.db.keys import KeyRecord
+from meshprovision.db.nodes import NodeRecord
+from meshprovision.db.schema import KeyType, ManagementMode, ref_for
+from meshprovision.dm import airtime
+from meshprovision.dm.airtime import JOURNAL_FILENAME, write_journal
+from meshprovision.dm.seeds import SEEDS_FILENAME, read_seeds, write_seeds
+from meshprovision.errors import ExitCode
+from meshprovision.provisioning.fromradio_capture import PacketLog
+from meshprovision.remote.plan_types import SeedNote
+from tests.e2e.conftest import db_fingerprint, invoke
+from tests.e2e.test_e2e_dm_transmit import (
+    _GATEWAY,
+    _GATEWAY_KEY,
+    _TARGET_KEY,
+    _codes,
+    _come_back_as,
+    _daemon,
+    _document,
+    _interrupt,
+    _journal,
+    _packets,
+    _reply,
+    _routing,
+    _settings,
+    _short_waits,
+    _stored,
+)
+
+if TYPE_CHECKING:
+    from click.testing import CliRunner, Result
+
+    from tests.e2e.fake_daemon import FakeDaemon
+
+pytestmark = pytest.mark.e2e
+
+__all__ = ["_short_waits"]  # a fixture
+
+_BUILD = "rak4631-tiny-router"
+_OK = "OK something nobody captured yet"
+_VERIFIED = (
+    "OTA installed 2.8.4.2612262108 277/277 seed\nseed !deadbe02 verified 277/277\n!seed duty 2.0%"
+)
+
+
+def _node(node_id: str, name: str, **fields: Any) -> NodeRecord:
+    values: dict[str, Any] = {
+        "management": ManagementMode.TEMPLATE,
+        "short_name": name,
+        "firmware_version": "2.8.4.2612262108",
+        "build_env": _BUILD,
+        "authorized_admin_keys": ("deadbe0a_pub",),
+        **fields,
+    }
+    return NodeRecord(node_id=node_id, **values)
+
+
+@pytest.fixture
+def seed_nodes(seed_db: Callable[..., Path]) -> Callable[..., Path]:
+    def _seed(**target: Any) -> Path:
+        fields = {
+            "management": ManagementMode.OBSERVED,
+            "firmware_version": "2.8.4.2612010000",
+            "short_name": "EX02",
+            **target,
+        }
+        return seed_db(
+            nodes=[
+                _node("deadbe01", "EX01"),
+                _node("deadbe02", fields.pop("short_name"), **fields),
+                _node("deadbe0a", "GW0A", firmware_version="2.8.4", authorized_admin_keys=()),
+            ],
+            keys=[
+                KeyRecord(
+                    key_ref=ref_for(node_id, KeyType.ADMIN_PUBLIC),
+                    owner_node_id=node_id,
+                    key_type=KeyType.ADMIN_PUBLIC,
+                    key_value=base64.b64encode(key).decode("ascii"),
+                )
+                for node_id, key in (("deadbe0a", _GATEWAY_KEY), ("deadbe01", _TARGET_KEY))
+            ],
+        )
+
+    return _seed
+
+
+@pytest.fixture
+def nodes(seed_nodes: Callable[..., Path]) -> Path:
+    return seed_nodes()
+
+
+@pytest.fixture
+def terminal(monkeypatch: pytest.MonkeyPatch) -> None:
+    """STDIN and STDERR of the run are a terminal."""
+    monkeypatch.setattr(_NamedTextIOWrapper, "isatty", lambda _: True, raising=False)
+
+
+Run = Callable[..., "Result"]
+
+
+@pytest.fixture
+def run(
+    runner: CliRunner, env: dict[str, str], nodes: Path, monkeypatch: pytest.MonkeyPatch
+) -> Run:
+    def _run(
+        daemon: FakeDaemon,
+        *options: str,
+        command: tuple[str, ...] = ("seed", "deadbe01", "deadbe02"),
+        typed: str | None = "EX02\n",
+        before: tuple[str, ...] = (),
+        gateway: str = "deadbe0a",
+        mode: str = "--transmit",
+    ) -> Result:
+        daemon.install(monkeypatch)
+        fingerprint = db_fingerprint(nodes)
+        argv = [*before, "dm", *command, "--gateway", gateway, "--host", "192.0.2.1", mode]
+        result = invoke(runner, [*argv, *options], env, input=typed)
+        assert db_fingerprint(nodes) == fingerprint
+        return result
+
+    return _run
+
+
+_STOP = ("seed-stop", "deadbe01")
+
+
+def _cache(env: dict[str, str]) -> Path:
+    return Path(env["MESHPROVISION_CACHE_DIR"])
+
+
+def _seeds(env: dict[str, str]) -> tuple[SeedNote, ...] | None:
+    return read_seeds(_cache(env))
+
+
+def _write_note(env: dict[str, str], *, node: str = "!deadbe01", age: float = 7200.0) -> SeedNote:
+    note = SeedNote(node, "!deadbe02", time.time() - age)
+    assert write_seeds(_cache(env), (note,))
+    return note
+
+
+def _flat(result: Result) -> str:
+    return " ".join(result.stderr.split())
+
+
+def _assert_nothing_happened(daemon: FakeDaemon, env: dict[str, str]) -> None:
+    assert daemon.received == []
+    assert _journal(env) == []
+    assert _seeds(env) == ()
+
+
+@pytest.mark.usefixtures("terminal")
+def test_the_typed_name_sends_exactly_one_command(run: Run, env: dict[str, str]) -> None:
+    daemon = _daemon(_reply(_OK))
+
+    result = run(daemon, "--json")
+
+    assert result.exit_code == ExitCode.OK, result.stderr
+    [packet] = _packets(daemon)
+    assert packet.to == 0xDEADBE01
+    assert packet.decoded.payload == b"!seed !deadbe02"
+    assert (packet.want_ack, packet.pki_encrypted, packet.public_key) == (True, True, _TARGET_KEY)
+    document = _document(result)
+    assert (document["command"], document["seed_target"]) == ("seed", "!deadbe02")
+    assert (document["outcome"], document["result"]) == ("reply", "ok")
+    assert document["parts"] == [_OK]
+    assert document["parsed"]["parser"] is None
+    [stored] = _stored(env)
+    assert (stored["command"], stored["parts"]) == ("seed", [_OK])
+    [charge] = _journal(env)
+    assert charge["node_id"] == "deadbe01"
+    [note] = _seeds(env) or ()
+    assert (note.node, note.target, note.confirmed) == ("!deadbe01", "!deadbe02", True)
+    assert abs(note.asked_at - time.time()) < 60
+
+
+@pytest.mark.usefixtures("terminal")
+def test_the_question_states_the_cost_and_the_way_out_before_connecting(
+    run: Run, env: dict[str, str]
+) -> None:
+    daemon = _daemon()
+
+    result = run(daemon, typed="no\n")
+
+    said = _flat(result)
+    for phrase in (
+        "2 %",
+        "72 s per hour",
+        "twice",
+        "exception",
+        "hours to days",
+        "direct neighbour",
+        "`mesh dm seed-stop deadbe01 --gateway deadbe0a",
+        "EX01",
+        "!deadbe02",
+        "EX02",
+    ):
+        assert phrase in said
+    assert result.stdout == ""
+    _assert_nothing_happened(daemon, env)
+
+
+@pytest.mark.usefixtures("terminal")
+@pytest.mark.parametrize(
+    "typed",
+    ["ex02\n", "EX0\n", "EX022\n", "EX02 \n", "EX01\n", "y\n", "yes\n", "\n", "!deadbe02\n", ""],
+)
+def test_anything_but_the_exact_name_sends_nothing(
+    run: Run, env: dict[str, str], typed: str
+) -> None:
+    """The last one is the end of the input (Ctrl-D)."""
+    daemon = _daemon(_reply(_OK))
+
+    result = run(daemon, typed=typed)
+
+    assert result.exit_code == ExitCode.INTERRUPTED
+    _assert_nothing_happened(daemon, env)
+
+
+@pytest.mark.usefixtures("terminal")
+def test_a_wrong_name_is_not_asked_for_again(run: Run, env: dict[str, str]) -> None:
+    daemon = _daemon(_reply(_OK))
+
+    result = run(daemon, typed="nope\nEX02\n")
+
+    assert result.exit_code == ExitCode.INTERRUPTED
+    assert "nothing was sent" in _flat(result)
+    _assert_nothing_happened(daemon, env)
+
+
+@pytest.mark.usefixtures("terminal")
+@pytest.mark.parametrize("option", ["--yes", "-y"])
+def test_there_is_no_yes_option(run: Run, env: dict[str, str], option: str) -> None:
+    daemon = _daemon(_reply(_OK))
+
+    result = run(daemon, option, typed=None)
+
+    assert result.exit_code == ExitCode.CONFIG
+    assert "No such option" in result.stderr
+    _assert_nothing_happened(daemon, env)
+
+
+@pytest.mark.usefixtures("terminal")
+def test_assuming_yes_does_not_answer_it(
+    run: Run, env: dict[str, str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    build = CliContext.build
+    monkeypatch.setattr(CliContext, "build", lambda **kw: build(**kw).with_assume_yes(True))
+    daemon = _daemon(_reply(_OK))
+
+    result = run(daemon, typed="\n")
+
+    assert result.exit_code == ExitCode.INTERRUPTED
+    _assert_nothing_happened(daemon, env)
+
+
+@pytest.mark.parametrize("before", [(), ("--interactive",), ("--non-interactive",)])
+def test_a_piped_answer_is_refused(run: Run, env: dict[str, str], before: tuple[str, ...]) -> None:
+    daemon = _daemon(_reply(_OK))
+
+    result = run(daemon, before=before)
+
+    assert result.exit_code == ExitCode.PROVISIONING
+    assert "terminal" in _flat(result)
+    _assert_nothing_happened(daemon, env)
+
+
+@pytest.mark.parametrize("piped", ["<stdin>", "<stderr>"])
+def test_both_the_question_and_the_answer_need_the_terminal(
+    run: Run, env: dict[str, str], monkeypatch: pytest.MonkeyPatch, piped: str
+) -> None:
+    monkeypatch.setattr(
+        _NamedTextIOWrapper, "isatty", lambda self: self.name != piped, raising=False
+    )
+    daemon = _daemon(_reply(_OK))
+
+    result = run(daemon, before=("--interactive",))
+
+    assert result.exit_code == ExitCode.PROVISIONING
+    _assert_nothing_happened(daemon, env)
+
+
+@pytest.mark.usefixtures("terminal")
+def test_non_interactive_wins_over_a_terminal(run: Run, env: dict[str, str]) -> None:
+    daemon = _daemon(_reply(_OK))
+
+    result = run(daemon, before=("--non-interactive",))
+
+    assert result.exit_code == ExitCode.PROVISIONING
+    _assert_nothing_happened(daemon, env)
+
+
+@pytest.mark.parametrize("name", ["YES", "ASSUME_YES", "NON_INTERACTIVE", "CONFIRM"])
+def test_no_variable_answers_it(run: Run, env: dict[str, str], name: str) -> None:
+    env[f"MESHPROVISION_{name}"] = env[f"MESH_{name}"] = env[name] = "EX02"
+    daemon = _daemon(_reply(_OK))
+
+    result = run(daemon, before=("--interactive",))
+
+    assert result.exit_code == ExitCode.PROVISIONING
+    _assert_nothing_happened(daemon, env)
+
+
+@pytest.mark.usefixtures("terminal")
+@pytest.mark.parametrize("name", ["", "  ", "E\x07", "E\u200b2", "EX01"])
+def test_a_name_that_cannot_be_typed_or_tells_nothing_apart_is_replaced_by_the_id(
+    run: Run, env: dict[str, str], seed_nodes: Callable[..., Path], name: str
+) -> None:
+    """``EX01`` is the sending node's own name."""
+    seed_nodes(short_name=name)
+
+    wrong = run(_daemon(_reply(_OK)), typed=f"{name}\n")
+    assert _journal(env) == []
+    right = run(_daemon(_reply(_OK)), typed="!deadbe02\n")
+
+    assert wrong.exit_code == ExitCode.INTERRUPTED
+    assert right.exit_code == ExitCode.OK, right.stderr
+
+
+@pytest.mark.usefixtures("terminal")
+@pytest.mark.parametrize(
+    ("target", "code"),
+    [
+        ({"build_env": "rak4631"}, "target_no_lora_ota"),
+        ({"build_env": ""}, "target_no_lora_ota"),
+        ({"build_env": "seeed_solar-tiny-router"}, "build_mismatch"),
+        ({"firmware_version": "2.8.4.2612262108"}, "same_version"),
+    ],
+)
+def test_an_offline_refusal_neither_asks_nor_connects(
+    run: Run,
+    env: dict[str, str],
+    seed_nodes: Callable[..., Path],
+    target: dict[str, str],
+    code: str,
+) -> None:
+    seed_nodes(**target)
+    daemon = _daemon(_reply(_OK))
+
+    result = run(daemon, "--json")
+
+    assert result.exit_code == ExitCode.PROVISIONING
+    document = _document(result)
+    assert code in _codes(document)
+    assert (document["sent"], document["outcome"], document["result"]) == (False, "not_sent", None)
+    assert "Type " not in result.stderr
+    _assert_nothing_happened(daemon, env)
+
+
+@pytest.mark.usefixtures("terminal")
+@pytest.mark.parametrize(
+    ("command", "code"),
+    [
+        (("seed", "deadbe01", "deadbe01"), "target_is_node"),
+        (("seed", "deadbe01", "deadbe77"), "target_not_in_database"),
+    ],
+)
+def test_a_wrong_target_is_refused(
+    run: Run, env: dict[str, str], command: tuple[str, ...], code: str
+) -> None:
+    daemon = _daemon(_reply(_OK))
+
+    result = run(daemon, "--json", command=command)
+
+    assert result.exit_code == ExitCode.PROVISIONING
+    assert _codes(_document(result)) == [code]
+    _assert_nothing_happened(daemon, env)
+
+
+@pytest.mark.parametrize("command", [("seed", "deadbe01", "deadbe02"), _STOP])
+def test_a_dry_run_asks_nothing_and_writes_nothing(
+    run: Run, env: dict[str, str], command: tuple[str, ...]
+) -> None:
+    daemon = _daemon()
+
+    result = run(daemon, command=command, mode="--dry-run", typed=None)
+
+    assert result.exit_code == ExitCode.OK, result.stderr
+    assert "Verdict: allowed" in result.stdout
+    assert ("2 %" in result.stdout) is (command != _STOP)
+    _assert_nothing_happened(daemon, env)
+
+
+@pytest.mark.parametrize("command", [("seed", "deadbe01", "deadbe02"), _STOP])
+def test_a_mode_is_needed(
+    runner: CliRunner, env: dict[str, str], nodes: Path, command: tuple[str, ...]
+) -> None:
+    argv = ["dm", *command, "--gateway", "deadbe0a"]
+
+    neither = invoke(runner, argv, env)
+    both = invoke(runner, [*argv, "--dry-run", "--transmit"], env)
+
+    assert (neither.exit_code, both.exit_code) == (ExitCode.CONFIG, ExitCode.CONFIG)
+    assert f"mesh dm {command[0]} needs --dry-run or --transmit" in _flat(neither)
+
+
+# --- the note ---------------------------------------------------------------------
+
+
+@pytest.mark.usefixtures("terminal")
+@pytest.mark.parametrize("node", ["!deadbe01", "!deadbe0a"])
+def test_one_transfer_at_a_time(run: Run, env: dict[str, str], node: str) -> None:
+    note = _write_note(env, node=node)
+    daemon = _daemon(_reply(_OK))
+
+    result = run(daemon, "--json")
+
+    assert result.exit_code == ExitCode.PROVISIONING
+    assert _codes(_document(result)) == ["seed_active"]
+    assert daemon.received == []
+    assert _seeds(env) == (note,)
+
+
+@pytest.mark.usefixtures("terminal")
+def test_a_transfer_another_run_noted_while_connecting_counts(
+    run: Run, env: dict[str, str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from meshprovision.cli import dm_transmit
+
+    original = dm_transmit.live_findings
+
+    def _meanwhile(*args: Any, **kwargs: Any) -> Any:
+        _write_note(env, age=1.0)
+        return original(*args, **kwargs)
+
+    monkeypatch.setattr(dm_transmit, "live_findings", _meanwhile)
+    daemon = _daemon(_reply(_OK))
+
+    result = run(daemon, "--json")
+
+    assert _codes(_document(result)) == ["seed_active"]
+    assert (_packets(daemon), _journal(env)) == ([], [])
+
+
+@pytest.mark.usefixtures("terminal")
+def test_a_finished_transfer_makes_room_and_its_note_is_replaced(
+    run: Run, env: dict[str, str], runner: CliRunner, tmp_path: Path
+) -> None:
+    old = _write_note(env)
+    pasted = tmp_path / "ota.txt"
+    pasted.write_text(_VERIFIED)
+    invoke(runner, ["dm", "import", "deadbe01", "ota", str(pasted)], env)
+
+    result = run(_daemon(_reply(_OK)))
+
+    assert result.exit_code == ExitCode.OK, result.stderr
+    [note] = _seeds(env) or ()
+    assert note.asked_at > old.asked_at
+
+
+@pytest.mark.usefixtures("terminal")
+@pytest.mark.parametrize("text", ["no such neighbour", "Not OK", "seeding"])
+def test_an_answer_of_another_form_claims_nothing(run: Run, env: dict[str, str], text: str) -> None:
+    result = run(_daemon(_reply(text)), "--json")
+
+    assert result.exit_code == ExitCode.OK  # a reply came
+    document = _document(result)
+    assert (document["outcome"], document["result"]) == ("reply", "unknown")
+    assert document["parts"] == [text]
+    assert "is not known" in _flat(result)
+    [note] = _seeds(env) or ()  # it may have started all the same
+    assert not note.confirmed
+
+
+@pytest.mark.usefixtures("terminal")
+def test_no_answer_keeps_the_note(run: Run, env: dict[str, str]) -> None:
+    result = run(_daemon())
+
+    assert result.exit_code == ExitCode.PROVISIONING
+    assert "is not known" in _flat(result)
+    assert "`mesh dm ask deadbe01 ota" in _flat(result)
+    [note] = _seeds(env) or ()
+    assert not note.confirmed
+
+
+@pytest.mark.usefixtures("terminal")
+def test_a_command_the_gateway_did_not_send_leaves_no_note(run: Run, env: dict[str, str]) -> None:
+    refused = mesh_pb2.Routing.Error.PKI_FAILED
+
+    result = run(_daemon(lambda packet: _routing(packet, refused, sender=_GATEWAY)))
+
+    assert result.exit_code == ExitCode.PROVISIONING
+    assert len(_journal(env)) == 1
+    assert _seeds(env) == ()
+
+
+@pytest.mark.usefixtures("terminal")
+def test_a_live_refusal_leaves_no_note(run: Run, env: dict[str, str]) -> None:
+    daemon = _daemon(settings=_settings(target_key=None))
+
+    result = run(daemon, "--json")
+
+    assert _codes(_document(result)) == ["target_unknown_to_gateway"]
+    assert (_packets(daemon), _journal(env), _seeds(env)) == ([], [], ())
+
+
+@pytest.mark.usefixtures("terminal")
+@pytest.mark.parametrize("name", ["write_seeds", "read_seeds"])
+def test_without_a_note_nothing_is_sent_or_charged(
+    run: Run, env: dict[str, str], monkeypatch: pytest.MonkeyPatch, name: str
+) -> None:
+    failed = False if name == "write_seeds" else None
+    monkeypatch.setattr(f"meshprovision.cli.dm_seed_log.{name}", lambda *_: failed)
+    daemon = _daemon(_reply(_OK))
+
+    result = run(daemon, "--json")
+
+    assert result.exit_code == ExitCode.PROVISIONING
+    assert _codes(_document(result)) == ["journal_not_written"]
+    assert "seeds.json" in _document(result)["refusals"][0]["message"]
+    assert "could not be updated" not in _flat(result)
+    assert (_packets(daemon), _journal(env)) == ([], [])
+
+
+@pytest.mark.usefixtures("terminal")
+def test_without_a_charge_nothing_is_sent_and_the_note_is_taken_back(
+    run: Run, env: dict[str, str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr("meshprovision.cli.dm_transmit.write_journal", lambda *_: False)
+    daemon = _daemon(_reply(_OK))
+
+    result = run(daemon, "--json")
+
+    assert _codes(_document(result)) == ["journal_not_written"]
+    assert (_packets(daemon), _seeds(env)) == ([], ())
+
+
+@pytest.mark.usefixtures("terminal")
+def test_a_link_lost_before_the_send_takes_the_note_back(
+    run: Run, env: dict[str, str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    daemon = _daemon(_reply("x"))
+    drop = _come_back_as(daemon, 0xDEADBE77)
+
+    def _write(*args: Any) -> bool:
+        written = airtime.write_journal(*args)
+        drop()
+        return written
+
+    monkeypatch.setattr("meshprovision.cli.dm_transmit.write_journal", _write)
+
+    result = run(daemon)
+
+    assert result.exit_code == ExitCode.PROVISIONING
+    assert (_packets(daemon), len(_journal(env)), _seeds(env)) == ([], 1, ())
+
+
+@pytest.mark.usefixtures("terminal")
+@pytest.mark.parametrize("when", ["writing", "charged", "waiting"])
+def test_an_interrupt_keeps_the_note_only_when_the_command_may_be_out(
+    run: Run, env: dict[str, str], monkeypatch: pytest.MonkeyPatch, when: str
+) -> None:
+    take = PacketLog.take
+    daemon = _daemon()
+
+    def _write(*args: Any) -> bool:
+        assert airtime.write_journal(*args)
+        _interrupt(signal.SIGINT)
+        return True
+
+    def _take(self: PacketLog, *, timeout: float) -> Any:
+        if when == "charged" or timeout > 0:
+            _interrupt(signal.SIGINT)
+        return take(self, timeout=timeout)
+
+    if when == "writing":
+        monkeypatch.setattr("meshprovision.cli.dm_transmit.write_journal", _write)
+    else:
+        monkeypatch.setattr(PacketLog, "take", _take)
+
+    result = run(daemon)
+
+    assert result.exit_code == ExitCode.INTERRUPTED
+    sent = when == "waiting"
+    assert len(_packets(daemon)) == int(sent)
+    assert len(_seeds(env) or ()) == int(sent)
+    assert ("!seed !deadbe02 was sent" in _flat(result)) is sent
+
+
+# --- stopping ---------------------------------------------------------------------
+
+
+def test_a_confirmed_stop_removes_the_note_of_that_node_only(run: Run, env: dict[str, str]) -> None:
+    other = SeedNote("!deadbe0a", "!deadbe02", time.time())
+    write_seeds(_cache(env), (SeedNote("!deadbe01", "!deadbe02", time.time()), other))
+    daemon = _daemon(_reply(_OK))
+
+    result = run(daemon, "--json", command=_STOP, typed=None)
+
+    assert result.exit_code == ExitCode.OK, result.stderr
+    [packet] = _packets(daemon)
+    assert packet.decoded.payload == b"!seed stop"
+    assert _document(result)["result"] == "ok"
+    assert _seeds(env) == (other,)
+    assert len(_journal(env)) == 1
+    assert [stored["command"] for stored in _stored(env)] == ["seed-stop"]
+
+
+@pytest.mark.parametrize("answers", [(), ("nothing to stop",)])
+def test_an_unconfirmed_stop_keeps_the_note(
+    run: Run, env: dict[str, str], answers: tuple[str, ...]
+) -> None:
+    note = _write_note(env)
+
+    result = run(_daemon(*map(_reply, answers)), command=_STOP, typed=None)
+
+    assert result.exit_code == (ExitCode.OK if answers else ExitCode.PROVISIONING)
+    assert "is not known" in _flat(result)
+    assert _seeds(env) == (note,)
+
+
+def test_a_stop_works_without_a_note(run: Run, env: dict[str, str]) -> None:
+    """The transfer may have been started from the phone app."""
+    result = run(_daemon(_reply(_OK)), command=_STOP, typed=None)
+
+    assert result.exit_code == ExitCode.OK, result.stderr
+    assert _seeds(env) == ()
+
+
+@pytest.mark.parametrize("damage", ["file", "write", "lock"])
+def test_a_note_that_cannot_be_removed_is_a_warning(
+    run: Run, env: dict[str, str], monkeypatch: pytest.MonkeyPatch, damage: str
+) -> None:
+    _write_note(env)
+    if damage == "file":
+        (_cache(env) / SEEDS_FILENAME).write_text("{")
+    elif damage == "write":
+        monkeypatch.setattr("meshprovision.cli.dm_seed_log.write_seeds", lambda *_: False)
+    else:
+
+        def _locked(*_: object, **__: object) -> None:
+            raise OSError("locked")
+
+        monkeypatch.setattr("meshprovision.cli.dm_seed_log.exclusive_lock", _locked)
+
+    result = run(_daemon(_reply(_OK)), command=_STOP, typed=None)
+
+    assert result.exit_code == ExitCode.OK
+    assert _flat(result).count("seeds.json") == 1
+
+
+def test_a_stop_is_refused_by_the_same_rules(run: Run, env: dict[str, str]) -> None:
+    write_journal(_cache(env), (airtime.AirtimeCharge(time.time(), "!deadbe01", 1.0),))
+    daemon = _daemon(_reply(_OK))
+
+    result = run(daemon, "--json", command=_STOP, typed=None)
+
+    assert _codes(_document(result)) == ["too_soon"]
+    assert daemon.received == []
+
+
+# --- the status -------------------------------------------------------------------
+
+
+def _status(runner: CliRunner, env: dict[str, str], *options: str) -> Result:
+    return invoke(runner, ["dm", "seed-status", *options], env)
+
+
+def test_the_status_without_any_transfer(runner: CliRunner, env: dict[str, str]) -> None:
+    text, document = _status(runner, env), _status(runner, env, "--json")
+
+    assert (text.exit_code, document.exit_code) == (ExitCode.OK, ExitCode.OK)
+    assert "No transfer" in _flat(text)
+    assert json.loads(document.stdout) == {"seeds": []}
+    assert not (_cache(env) / "dm").exists()
+
+
+def test_the_status_shows_who_sends_to_whom_and_the_last_ota_reply(
+    runner: CliRunner, env: dict[str, str], tmp_path: Path
+) -> None:
+    note = _write_note(env)
+    before = _status(runner, env)
+    pasted = tmp_path / "ota.txt"
+    pasted.write_text(_VERIFIED + "\nmore\x1b[2J")
+    invoke(runner, ["dm", "import", "deadbe01", "ota", str(pasted)], env)
+    after, document = _status(runner, env), _status(runner, env, "--json")
+
+    assert "!deadbe01 -> !deadbe02" in before.stderr
+    assert "did not confirm" in _flat(before)
+    assert "No !ota reply" in _flat(before)
+    assert "seed !deadbe02 verified 277/277" in after.stderr
+    assert "finished" in _flat(after)
+    assert "\x1b" not in after.stderr
+    [seed] = json.loads(document.stdout)["seeds"]
+    assert (seed["node_id"], seed["target_id"], seed["confirmed"]) == (
+        "deadbe01",
+        "deadbe02",
+        False,
+    )
+    assert seed["asked_at"].endswith("+00:00")
+    assert seed["finished_at"] is not None
+    assert seed["last_ota"]["parsed"]["fields"]["seed_state"] == "verified"
+    assert _seeds(env) == (note,)  # it only reads
+
+
+def test_an_unreadable_status_is_an_error_not_an_empty_one(
+    runner: CliRunner, env: dict[str, str]
+) -> None:
+    _write_note(env)
+    (_cache(env) / SEEDS_FILENAME).write_text("{")
+
+    result = _status(runner, env, "--json")
+
+    assert result.exit_code == ExitCode.DATASOURCE
+    assert result.stdout == ""
+    assert JOURNAL_FILENAME not in result.stderr

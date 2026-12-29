@@ -31,6 +31,9 @@ pytestmark = pytest.mark.unit
 _PACKAGE: Final[Path] = Path(__file__).resolve().parents[2] / "src" / "meshprovision"
 CLI_DM: Final[Path] = _PACKAGE / "cli" / "dm.py"
 CLI_ASK: Final[Path] = _PACKAGE / "cli" / "dm_ask.py"
+CLI_SEED: Final[Path] = _PACKAGE / "cli" / "dm_seed.py"
+CLI_CONFIRM: Final[Path] = _PACKAGE / "cli" / "dm_seed_confirm.py"
+CLI_SEED_LOG: Final[Path] = _PACKAGE / "cli" / "dm_seed_log.py"
 CLI_TRANSMIT: Final[Path] = _PACKAGE / "cli" / "dm_transmit.py"
 
 _TRANSPORT: Final[frozenset[str]] = _FORBIDDEN_IDENTIFIERS | {
@@ -83,11 +86,46 @@ def test_the_dm_commands_import_only_what_they_use_today() -> None:
     assert offending == []
 
 
-def test_ask_itself_only_declares_the_transport_options() -> None:
-    """It hands them on; what connects and sends is ``transmit_command``."""
-    names = _identifiers(_tree(CLI_ASK))
+@pytest.mark.parametrize("path", [CLI_ASK, CLI_SEED])
+def test_ask_and_seed_themselves_only_declare_the_transport_options(path: Path) -> None:
+    """They hand them on; what connects and sends is ``transmit_command``."""
+    names = _identifiers(_tree(path))
 
     assert names & _TRANSPORT == {"transport_options"}
+
+
+@pytest.mark.parametrize("path", [CLI_CONFIRM, CLI_SEED_LOG])
+def test_the_helpers_of_seed_name_no_transport(path: Path) -> None:
+    assert _identifiers(_tree(path)) & _TRANSPORT == set()
+
+
+def test_every_way_to_send_goes_through_the_one_place_that_confirms() -> None:
+    """Only ``run_command`` calls ``transmit_command``, and right after the question."""
+    callers = [
+        (path.relative_to(_PACKAGE).as_posix(), function.name)
+        for path in _PACKAGE.rglob("*.py")
+        for function in ast.walk(_tree(path))
+        if isinstance(function, ast.FunctionDef)
+        for node in ast.walk(function)
+        if isinstance(node, ast.Call) and ast.unparse(node.func).endswith("transmit_command")
+    ]
+    assert callers == [("cli/dm_ask.py", "run_command")]
+
+    [sending] = [
+        node
+        for node in ast.walk(_function(CLI_ASK, "run_command"))
+        if isinstance(node, ast.If) and "transmit_command(" in ast.unparse(node)
+    ]
+    question = sending.body[0]
+    assert isinstance(question, ast.If)
+    assert ast.unparse(question.test) == "command is DmCommand.SEED"
+    assert ast.unparse(question.body[0]).startswith("confirm_seed(")
+
+
+def test_the_confirmation_looks_at_nothing_that_could_answer_for_a_person() -> None:
+    names = _identifiers(_tree(CLI_CONFIRM))
+
+    assert names & {"assume_yes", "with_assume_yes", "confirm", "environ", "getenv"} == set()
 
 
 def test_one_call_in_the_whole_package_sends_a_text() -> None:
@@ -121,7 +159,7 @@ def test_ask_checks_its_mode_before_anything_is_read() -> None:
     asked, guard = _function(CLI_ASK, "dm_ask").body[1:3]
 
     assert ast.unparse(asked) == "asked = DmCommand(command)"
-    assert ast.unparse(guard) == "_require_mode(dry_run=dry_run, transmit=transmit)"
+    assert ast.unparse(guard) == "require_mode(dry_run=dry_run, transmit=transmit)"
 
 
 def test_ask_offers_only_commands_that_change_nothing() -> None:
@@ -130,13 +168,14 @@ def test_ask_offers_only_commands_that_change_nothing() -> None:
 
     assert isinstance(argument.type, click.Choice)
     assert list(argument.type.choices) == ["ver", "help", "ota", "directs"]
-    assert {command.value for command in COMMAND_REPLIES} == {*argument.type.choices}
+    changing = {"seed", "seed-stop"}
+    assert {command.value for command in COMMAND_REPLIES} == {*argument.type.choices} | changing
 
 
 def test_ask_opens_the_database_read_only() -> None:
     calls = [
         node
-        for path in (CLI_ASK, CLI_TRANSMIT)
+        for path in (CLI_ASK, CLI_SEED, CLI_TRANSMIT)
         for node in ast.walk(_tree(path))
         if isinstance(node, ast.Call)
         and isinstance(node.func, ast.Attribute)

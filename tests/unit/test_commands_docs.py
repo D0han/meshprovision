@@ -35,6 +35,7 @@ from meshprovision.remote.dm_plan import (
     plan_dm,
 )
 from meshprovision.remote.dm_render import dm_plan_to_json
+from meshprovision.remote.dm_seed import SEED_DUTY_PERCENT, SEED_SECONDS_PER_HOUR
 from meshprovision.remote.plan import (
     BUSY_EVIDENCE_MAX_AGE_SECONDS,
     BUSY_SHARE_OF_DUTY,
@@ -270,7 +271,7 @@ def test_every_dm_ask_option_has_a_row() -> None:
 
 
 def test_what_transmit_adds_is_documented() -> None:
-    section = _between(_DOCS, "### Sending a command", "## `mesh template`")
+    section = _between(_DOCS, "### Sending a command", "### Sending a firmware image")
     refusals, document = section.split("**JSON.**")
     text = " ".join(section.split())
     plan = plan_dm(_DM_INPUTS)
@@ -288,6 +289,20 @@ def test_what_transmit_adds_is_documented() -> None:
     assert f"up to {CLOCK_TOLERANCE_SECONDS} s before" in text
 
 
+def test_the_seed_section_states_the_cost_and_that_nothing_answers_for_a_person() -> None:
+    section = _between(_DOCS, "### Sending a firmware image", "## `mesh template`")
+    text = " ".join(section.replace("> ", "").split())
+    group = cli.commands["dm"].commands  # type: ignore[attr-defined]
+
+    assert f"{SEED_DUTY_PERCENT} % of the time, {SEED_SECONDS_PER_HOUR} s in every hour" in text
+    assert "There is no `--yes`" in text
+    assert "advises against Bluetooth updates" in text
+    for name in ("seed", "seed-stop", "seed-status"):
+        options = {opt for param in group[name].params for opt in param.opts}
+        assert not options & {"--yes", "-y", "--force"}
+        assert f"mesh dm {name}" in text
+
+
 def test_every_dm_ask_code_has_a_row_in_report_order() -> None:
     section = _ask_section()
     refusals = _between(section, "**Refusals.**", "**Notes.**")
@@ -300,7 +315,7 @@ def test_every_dm_ask_code_has_a_row_in_report_order() -> None:
 
 def test_the_answer_sizes_charged_are_documented() -> None:
     rows = re.findall(
-        r"^\| `(\w+)` \| (\d+) \| (\d+) B \| (\d+) \|", _ask_section(), flags=re.MULTILINE
+        r"^\| `([\w-]+)` \| (\d+) \| (\d+) B \| (\d+) \|", _ask_section(), flags=re.MULTILINE
     )
 
     assert rows == [

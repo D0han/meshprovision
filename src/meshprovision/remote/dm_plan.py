@@ -1,9 +1,11 @@
 """An offline plan for one admin command sent to a node as a private message.
 
-A node on the nightly fork answers ``!ver``, ``!help``, ``!ota`` and ``!directs`` from a
-sender whose key is one of its admin keys. This module says which rules refuse such a
-command, and what it would cost the relays: one request, answered by one or more packets.
-The facts, the timing model and most rules are those of :mod:`~meshprovision.remote.plan`.
+A node on the nightly fork obeys ``!ver``, ``!help``, ``!ota``, ``!directs``, ``!seed`` and
+``!seed stop`` from a sender whose key is one of its admin keys. This module says which rules
+refuse such a command, and what it would cost the relays: one request, answered by one or
+more packets.
+The facts, the timing model and most rules are those of :mod:`~meshprovision.remote.plan`;
+what only ``!seed`` needs is in :mod:`~meshprovision.remote.dm_seed`.
 
 What a relay pays is one budget over every gateway and target, since they share the relays.
 The commands already sent are in the airtime journal, which the caller reads; the functions
@@ -38,6 +40,7 @@ from meshprovision.remote.budget import (
     deadline_seconds,
     slot_ms,
 )
+from meshprovision.remote.dm_seed import record_hint, seed_findings
 from meshprovision.remote.firmware import firmware_traits
 from meshprovision.remote.ledger import WINDOW_SECONDS, Ledger, command_ledger
 from meshprovision.remote.plan import (
@@ -59,6 +62,7 @@ from meshprovision.remote.plan_types import (
     MeshFacts,
     NoteCode,
     RefusalCode,
+    SeedFacts,
     Verdict,
 )
 
@@ -120,13 +124,16 @@ COMMAND_REPLIES: Final[Mapping[DmCommand, CommandReply]] = MappingProxyType(
         DmCommand.HELP: _reply(109),
         DmCommand.OTA: _reply(118),
         DmCommand.DIRECTS: _reply(151, packets=3, max_packets=3),
+        DmCommand.SEED: _reply(MAX_REPLY_BYTES - MESSAGE_FRAMING_BYTES),
+        DmCommand.SEED_STOP: _reply(MAX_REPLY_BYTES - MESSAGE_FRAMING_BYTES),
     }
 )
 """What each command's answer is charged as. ``directs`` lists the direct neighbours in pages,
 as many as it needs: two were captured, of 151 B and 59 B for eight neighbours. How many come
 is known only afterwards and a charge is never lowered, so the most assumed are charged, each
 as the larger one; of any beyond those, some are charged afterwards
-(:func:`extra_pages`).
+(:func:`extra_pages`). No answer to ``seed`` and ``seed-stop`` was captured, so each is charged
+as the largest packet there is.
 [measured: the texts of real answers over the air from *-tiny-router*
 builds, versions 2.8.4.2612262108 and 2.8.4.2612281054; the largest seen of each. policy: three
 pages at most, an assumption: the full page captured held six neighbours, so a node with more
@@ -139,6 +146,12 @@ DM_REFUSAL_ORDER: Final[tuple[RefusalCode | DmRefusalCode, ...]] = (
     DmRefusalCode.NOT_A_FORK_BUILD,
     DmRefusalCode.NO_LORA_OTA,
     DmRefusalCode.TARGET_KEY_UNKNOWN,
+    DmRefusalCode.TARGET_IS_NODE,
+    DmRefusalCode.TARGET_NOT_IN_DATABASE,
+    DmRefusalCode.TARGET_NO_LORA_OTA,
+    DmRefusalCode.BUILD_MISMATCH,
+    DmRefusalCode.SAME_VERSION,
+    DmRefusalCode.SEED_ACTIVE,
     RefusalCode.REGION_NOT_MODELLED,
     RefusalCode.PRESET_NOT_MODELLED,
     RefusalCode.OVERRIDE_DUTY_CYCLE,
@@ -161,6 +174,8 @@ DM_NOTE_ORDER: Final[tuple[NoteCode | DmNoteCode, ...]] = (
     NoteCode.BUSY_UNKNOWN,
     DmNoteCode.ANSWER_NOT_SEEN,
     DmNoteCode.PAGE_COUNT_UNKNOWN,
+    DmNoteCode.SEED_AIRTIME,
+    DmNoteCode.TARGET_IS_GATEWAY,
     NoteCode.LARGEST_REPLIES_OVER_SHARE,
     NoteCode.WORST_CASE_OVER_SHARE,
 )
@@ -199,12 +214,24 @@ class DmInputs(MeshFacts):
         build_env: The node's recorded firmware build, or ``""``.
         journal: The charges in the airtime journal, or ``None`` when it cannot be read.
         now: The time, in Unix seconds.
+        seed: For ``seed`` only, the receiving node and the transfers noted.
     """
 
     command: DmCommand
     build_env: str
     journal: tuple[AirtimeCharge, ...] | None
     now: float
+    seed: SeedFacts | None = None
+
+    @property
+    def seed_target(self) -> str:
+        """The label of the node ``seed`` names, ``""`` for another command."""
+        return self.seed.target.label if self.seed and self.command is DmCommand.SEED else ""
+
+    @property
+    def text(self) -> str:
+        """The message the command is sent as."""
+        return f"{self.command.text} {self.seed_target}".rstrip()
 
 
 @dataclass(frozen=True, slots=True)
@@ -254,6 +281,8 @@ class DmPlan:
         destination: The node's ``!hex`` label.
         gateway: The gateway's label.
         command: The command.
+        text: The message it is sent as.
+        seed_target: The label of the node ``seed`` names, ``""`` for another command.
         firmware_recorded: The node's recorded firmware version, or ``""``.
         build_env: The node's recorded firmware build, or ``""``.
         gateway_authorization: What the database says about the gateway's key.
@@ -269,6 +298,8 @@ class DmPlan:
     destination: str
     gateway: str
     command: DmCommand
+    text: str
+    seed_target: str
     firmware_recorded: str
     build_env: str
     gateway_authorization: GatewayAuthorization
@@ -278,11 +309,6 @@ class DmPlan:
     refusals: tuple[Finding, ...]
     notes: tuple[Finding, ...]
     estimate: DmEstimate | None
-
-    @property
-    def text(self) -> str:
-        """The message the command is sent as."""
-        return f"!{self.command.value}"
 
     @property
     def verdict(self) -> Verdict:
@@ -369,13 +395,6 @@ def extra_pages_seconds(plan: DmPlan, pages: int) -> float:
     return extra_pages(plan, pages) * page * plan.estimate.ledger.spurious_factor
 
 
-def _record_hint(node: str) -> str:
-    return (
-        f"record it first with `mesh dm import {node.removeprefix('!')} ver FILE --record`, from "
-        "an answer you got in the phone app, or with `mesh adopt`"
-    )
-
-
 def _fork_finding(node: str, firmware: str) -> Finding | None:
     origin = firmware_origin(firmware)
     if origin is FirmwareOrigin.FORK:
@@ -389,7 +408,7 @@ def _fork_finding(node: str, firmware: str) -> Finding | None:
         message = (
             f"the database does not say that {node} runs a build of the nightly fork "
             f"({firmware or 'none recorded'}), and only those answer commands; "
-            f"{_record_hint(node)}."
+            f"{record_hint(node)}."
         )
     return Finding(DmRefusalCode.NOT_A_FORK_BUILD, message)
 
@@ -400,10 +419,10 @@ def _ota_finding(node: str, build_env: str, support: LoraOta | None) -> Finding 
     if support is None:
         message = (
             f"the database records no firmware build for {node}, so whether it has LoRaOTA is "
-            f"unknown; {_record_hint(node)}."
+            f"unknown; {record_hint(node)}."
         )
     else:
-        message = f"{node}'s recorded build {build_env} has no LoRaOTA to report on."
+        message = f"{node}'s recorded build {build_env} has no LoRaOTA."
     return Finding(DmRefusalCode.NO_LORA_OTA, message)
 
 
@@ -431,7 +450,7 @@ def _destination_findings(inputs: DmInputs) -> tuple[Finding, ...]:
     support = lora_ota_support(inputs.build_env)
     fork = _fork_finding(node, dest.firmware)
     findings.append(fork)
-    if inputs.command is DmCommand.OTA:
+    if inputs.command in (DmCommand.OTA, DmCommand.SEED):
         findings.append(_ota_finding(node, inputs.build_env, support))
     if not dest.key_recorded:
         findings.append(
@@ -452,7 +471,15 @@ def _answer_notes(inputs: DmInputs, support: LoraOta | None) -> list[Finding]:
     findings = []
     if not firmware_traits(inputs.destination.firmware).admin_key_fallback:
         findings.append(_key_fallback_note(node))
-    if support is not LoraOta.NODE:
+    if inputs.command in (DmCommand.SEED, DmCommand.SEED_STOP):
+        findings.append(
+            Finding(
+                DmNoteCode.ANSWER_NOT_SEEN,
+                f"the answer to {inputs.command.text} was never captured, so mesh does not know "
+                "its form: it is shown and stored as it comes.",
+            )
+        )
+    elif support is not LoraOta.NODE:
         build = f"{node}'s is {inputs.build_env}" if inputs.build_env else "no build is recorded"
         findings.append(
             Finding(
@@ -626,6 +653,8 @@ def plan_dm(inputs: DmInputs) -> DmPlan:
     _validate_facts(inputs)
     if inputs.gateway is None:
         raise ValueError("a command must have a gateway")
+    if inputs.command is DmCommand.SEED and inputs.seed is None:
+        raise ValueError("seed must have a target")
     dest = inputs.destination
     region_ok = inputs.region == MODELLED_REGION
     authorization, attempts, gateway_findings = _gateway_findings(inputs)
@@ -637,6 +666,10 @@ def plan_dm(inputs: DmInputs) -> DmPlan:
         *_gap_findings(inputs),
         *_journal_findings(inputs.journal),
     ]
+    if inputs.seed is not None and inputs.command is DmCommand.SEED:
+        findings.extend(
+            seed_findings(dest, inputs.build_env, inputs.gateway.label, inputs.seed, inputs.now)
+        )
     estimate = None
     if region_ok and inputs.preset is not None and inputs.preset in PRESET_RADIO:
         estimate = _estimate(inputs, inputs.preset, attempts)
@@ -647,6 +680,8 @@ def plan_dm(inputs: DmInputs) -> DmPlan:
         destination=dest.label,
         gateway=inputs.gateway.label,
         command=inputs.command,
+        text=inputs.text,
+        seed_target=inputs.seed_target,
         firmware_recorded=dest.firmware,
         build_env=inputs.build_env,
         gateway_authorization=authorization,

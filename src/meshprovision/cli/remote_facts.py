@@ -1,8 +1,9 @@
 """What the database and the health history say about two nodes, as the offline plans take it.
 
-Shared by ``mesh remote diff`` and ``mesh dm ask``. Pure: rows and histories the command has
-read go in, the plain facts of :mod:`meshprovision.remote.plan_types` come out. Like
-``cli/remote.py`` it names no transport and no database write
+Shared by ``mesh remote diff`` and the commands of ``mesh dm`` that plan one. Pure: rows and
+histories the command has read go in, the plain facts of
+:mod:`meshprovision.remote.plan_types` come out. Like ``cli/remote.py`` it names no transport
+and no database write
 (``tests/unit/test_readonly_remote_boundary.py``).
 """
 
@@ -11,7 +12,14 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 from meshprovision.db.schema import ManagementMode
-from meshprovision.remote.plan_types import AirUtilReading, Destination, Gateway
+from meshprovision.remote.plan_types import (
+    AirUtilReading,
+    Destination,
+    Gateway,
+    SeedFacts,
+    SeedNote,
+    SeedTarget,
+)
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
@@ -20,7 +28,7 @@ if TYPE_CHECKING:
     from meshprovision.health.history import NodeHistory
     from meshprovision.nodeid import NodeId
 
-__all__ = ["air_util_tx", "destination_facts", "gateway_facts"]
+__all__ = ["air_util_tx", "destination_facts", "gateway_facts", "seed_facts"]
 
 
 def air_util_tx(history: NodeHistory, *, now: float) -> AirUtilReading | None:
@@ -67,3 +75,19 @@ def gateway_facts(
         firmware=record.firmware_version,
         public_key=public_keys.get(record.public_key_ref),
     )
+
+
+def seed_facts(
+    node: NodeId, record: NodeRecord | None, notes: tuple[SeedNote, ...] | None
+) -> SeedFacts:
+    """Return what is known of the node to receive an image, with the transfers noted."""
+    if record is None:
+        return SeedFacts(SeedTarget(label=node.display, found=False), notes)
+    target = SeedTarget(
+        label=node.display,
+        found=True,
+        archived=record.is_archived,
+        firmware=record.firmware_version,
+        build_env=record.build_env,
+    )
+    return SeedFacts(target, notes)

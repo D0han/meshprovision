@@ -33,6 +33,9 @@ __all__ = [
     "ReplySize",
     "Request",
     "RequestKind",
+    "SeedFacts",
+    "SeedNote",
+    "SeedTarget",
     "Verdict",
 ]
 
@@ -120,6 +123,12 @@ class DmRefusalCode(StrEnum):
     NOT_A_FORK_BUILD = "not_a_fork_build"
     NO_LORA_OTA = "no_lora_ota"
     TARGET_KEY_UNKNOWN = "target_key_unknown"
+    TARGET_IS_NODE = "target_is_node"
+    TARGET_NOT_IN_DATABASE = "target_not_in_database"
+    TARGET_NO_LORA_OTA = "target_no_lora_ota"
+    BUILD_MISMATCH = "build_mismatch"
+    SAME_VERSION = "same_version"
+    SEED_ACTIVE = "seed_active"
     BUDGET_SPENT = "budget_spent"
     TOO_SOON = "too_soon"
 
@@ -140,6 +149,8 @@ class DmNoteCode(StrEnum):
 
     ANSWER_NOT_SEEN = "answer_not_seen"
     PAGE_COUNT_UNKNOWN = "page_count_unknown"
+    SEED_AIRTIME = "seed_airtime"
+    TARGET_IS_GATEWAY = "target_is_gateway"
 
 
 @dataclass(frozen=True, slots=True)
@@ -212,6 +223,55 @@ class Gateway:
     archived: bool = False
     firmware: str = ""
     public_key: bytes | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class SeedTarget:
+    """What the database says about the node that is to receive a firmware image.
+
+    Attributes:
+        label: The ``!hex`` display form of the node id.
+        found: The database has a row for it.
+        archived: The row is archived.
+        firmware: The recorded firmware version string, or ``""``.
+        build_env: The recorded firmware build, or ``""``.
+    """
+
+    label: str
+    found: bool
+    archived: bool = False
+    firmware: str = ""
+    build_env: str = ""
+
+
+@dataclass(frozen=True, slots=True)
+class SeedNote:
+    """One node was asked to send its firmware image to another.
+
+    Attributes:
+        node: The ``!hex`` label of the node that sends.
+        target: The label of the node that receives.
+        asked_at: When it was asked, in Unix seconds.
+        confirmed: Whether it answered ``OK``.
+    """
+
+    node: str
+    target: str
+    asked_at: float
+    confirmed: bool = False
+
+
+@dataclass(frozen=True, slots=True)
+class SeedFacts:
+    """What the plan of ``!seed`` needs besides the facts of every command.
+
+    Attributes:
+        target: The node that is to receive the image.
+        notes: The transfers not known to be over, or ``None`` when that cannot be read.
+    """
+
+    target: SeedTarget
+    notes: tuple[SeedNote, ...] | None
 
 
 @dataclass(frozen=True, slots=True)

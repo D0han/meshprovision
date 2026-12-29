@@ -34,6 +34,7 @@ _REMOTE_MODULES: Final[frozenset[str]] = frozenset(
         "diff.py",
         "dm_plan.py",
         "dm_render.py",
+        "dm_seed.py",
         "firmware.py",
         "ledger.py",
         "plan.py",
@@ -264,17 +265,21 @@ def test_no_remote_module_does_io_or_reaches_names_dynamically(module: str) -> N
 
 _IMPORTERS: Final[dict[str, tuple[str, ...]]] = {
     "cli/dm_ask.py": ("dm_plan", "dm_render"),
+    "cli/dm_seed.py": ("plan_types",),
+    "cli/dm_seed_confirm.py": ("dm_plan", "plan_types"),
+    "cli/dm_seed_log.py": ("dm_plan", "plan_types"),
     "cli/dm_transmit.py": ("dm_plan", "dm_render", "plan_types"),
     "cli/remote.py": ("plan", "plan_types", "render"),
     "cli/remote_facts.py": ("plan_types",),
     "dm/airtime.py": ("dm_plan",),
     "dm/ask.py": ("plan_types",),
+    "dm/seeds.py": ("plan_types",),
 }
 """Who imports the package, and which of its modules; a new importer is deliberate."""
 
 
 def test_only_the_two_planning_commands_import_it() -> None:
-    """Only ``mesh remote diff --dry-run`` and ``mesh dm ask`` use the package.
+    """Only ``mesh remote diff --dry-run`` and the planned commands of ``mesh dm`` use it.
 
     So ``build_plan`` can never be handed remote data. It checks import statements only, so a
     dynamic import elsewhere in ``src`` is not caught; inside ``remote/`` the standard-library

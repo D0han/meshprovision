@@ -1,0 +1,195 @@
+"""The offline rules of ``!seed`` and ``!seed stop``: what they refuse, and what they state."""
+
+from __future__ import annotations
+
+import dataclasses
+from typing import Any
+
+import pytest
+
+from meshprovision.dm.parse import DmCommand
+from meshprovision.remote.budget import MAX_REPLY_BYTES, REQUEST_BYTES
+from meshprovision.remote.dm_plan import MESSAGE_FRAMING_BYTES, DmPlan, plan_dm
+from meshprovision.remote.dm_render import dm_plan_to_json, render_dm_text
+from meshprovision.remote.dm_seed import SEED_DUTY_PERCENT, SEED_SECONDS_PER_HOUR
+from meshprovision.remote.plan_types import SeedFacts, SeedNote, SeedTarget, Verdict
+from tests.unit.test_remote_dm_plan import (
+    NODE,
+    NOW,
+    TINY,
+    _charge,
+    _gateway,
+    _inputs,
+    _message,
+    _notes,
+    _refusals,
+)
+
+pytestmark = pytest.mark.unit
+
+TARGET = "!deadbe02"
+OLDER = "2.8.4.2612010000"
+
+
+def _target(**overrides: Any) -> SeedTarget:
+    fields: dict[str, Any] = {
+        "label": TARGET,
+        "found": True,
+        "firmware": OLDER,
+        "build_env": TINY,
+        **overrides,
+    }
+    return SeedTarget(**fields)
+
+
+def _seed(
+    *,
+    target: SeedTarget | None = None,
+    notes: tuple[SeedNote, ...] | None = (),
+    **overrides: Any,
+) -> DmPlan:
+    facts = SeedFacts(target or _target(), notes)
+    return plan_dm(_inputs(**{"command": DmCommand.SEED, "seed": facts, **overrides}))
+
+
+def _stop(**overrides: Any) -> DmPlan:
+    return plan_dm(_inputs(**{"command": DmCommand.SEED_STOP, **overrides}))
+
+
+def test_an_allowed_seed_and_its_exact_text() -> None:
+    plan = _seed()
+
+    assert _refusals(plan) == []
+    assert plan.verdict is Verdict.ALLOWED
+    assert plan.text == "!seed !deadbe02"
+    assert len(plan.text) + MESSAGE_FRAMING_BYTES - 10 <= REQUEST_BYTES  # no ids to answer to
+    assert _notes(plan) == ["path_unknown", "answer_not_seen", "seed_airtime"]
+
+
+def test_the_stop_and_its_exact_text() -> None:
+    plan = _stop()
+
+    assert (_refusals(plan), plan.text) == ([], "!seed stop")
+    assert "seed_airtime" not in _notes(plan)
+
+
+@pytest.mark.parametrize(
+    ("overrides", "codes"),
+    [
+        ({"target": _target(label=NODE)}, ["target_is_node"]),
+        ({"target": SeedTarget(TARGET, False)}, ["target_not_in_database"]),
+        ({"target": _target(archived=True)}, ["target_not_in_database"]),
+        ({"build_env": "", "target": _target()}, ["no_lora_ota"]),
+        ({"target": _target(build_env="")}, ["target_no_lora_ota"]),
+        ({"target": _target(build_env="  ")}, ["target_no_lora_ota"]),
+        (
+            {"build_env": "rak4631", "target": _target(build_env="rak4631")},
+            ["no_lora_ota", "target_no_lora_ota"],
+        ),
+        ({"target": _target(build_env="rak4631")}, ["target_no_lora_ota", "build_mismatch"]),
+        ({"target": _target(build_env="rak4631-tiny-router")}, ["build_mismatch"]),
+        ({"build_env": "seeed_solar-tiny-router"}, ["build_mismatch"]),
+        # A hub passes images on, but cannot install one.
+        (
+            {"build_env": "rak4631-ota-hub", "target": _target(build_env="rak4631-ota-hub")},
+            ["target_no_lora_ota"],
+        ),
+        ({"target": _target(firmware="2.8.4.2612262108")}, ["same_version"]),
+        ({"target": _target(firmware=" 2.8.4.2612262108 ")}, ["same_version"]),
+        ({"notes": None}, ["seed_active"]),
+        ({"notes": (SeedNote(NODE, "!deadbe03", NOW - 90_000),)}, ["seed_active"]),
+        ({"notes": (SeedNote(NODE, TARGET, NOW - 5, confirmed=True),)}, ["seed_active"]),
+        ({"notes": (SeedNote("!deadbe04", TARGET, NOW - 5),)}, ["seed_active"]),
+        ({"gateway": _gateway(label=NODE)}, ["gateway_is_destination"]),
+        ({"journal": (_charge(5),)}, ["too_soon"]),
+        ({"journal": (_charge(600, 36.0),)}, ["budget_spent"]),
+    ],
+)
+def test_each_seed_refusal(overrides: dict[str, Any], codes: list[str]) -> None:
+    assert _refusals(_seed(**overrides)) == codes
+
+
+def test_an_unrecorded_target_version_does_not_refuse() -> None:
+    assert _refusals(_seed(target=_target(firmware=""))) == []
+
+
+def test_the_refusals_name_what_is_wrong() -> None:
+    mismatch = _message(_seed(target=_target(build_env="rak4631-tiny-router")), "build_mismatch")
+    same = _message(_seed(target=_target(firmware="2.8.4.2612262108")), "same_version")
+    unknown = _message(_seed(target=_target(build_env="")), "target_no_lora_ota")
+
+    assert TINY in mismatch
+    assert "rak4631-tiny-router" in mismatch
+    assert "nothing to send" in same
+    assert "`mesh dm import deadbe02 ver FILE --record`" in unknown
+
+
+@pytest.mark.parametrize(
+    ("age", "said"),
+    [(-50.0, "0 min ago"), (3_599.0, "59 min ago"), (3_600.0, "1 h ago"), (180_000.0, "50 h ago")],
+)
+def test_a_running_transfer_is_named_with_how_to_end_it(age: float, said: str) -> None:
+    message = _message(_seed(notes=(SeedNote(NODE, "!deadbe03", NOW - age),)), "seed_active")
+
+    assert f"{NODE} was asked to send its image to !deadbe03 {said}" in message
+    assert "`mesh dm seed-stop deadbe01 " in message
+    assert "dm/seeds.json" in message
+
+
+def test_the_nodes_own_transfer_is_named_before_that_of_another() -> None:
+    notes = (SeedNote("!deadbe04", "!deadbe05", NOW), SeedNote(NODE, "!deadbe03", NOW))
+
+    assert "!deadbe03" in _message(_seed(notes=notes), "seed_active")
+
+
+def test_the_airtime_exception_is_stated() -> None:
+    assert SEED_DUTY_PERCENT == 2
+    assert SEED_SECONDS_PER_HOUR == 72
+    message = _message(_seed(), "seed_airtime")
+
+    for phrase in ("2 %", "72 s per hour", "twice", "exception", "hours to days", "direct neighbo"):
+        assert phrase in message
+    assert "`mesh dm seed-stop deadbe01 --gateway deadbe0a" in message
+
+
+def test_a_gateway_as_target_is_allowed_with_a_warning() -> None:
+    plan = _seed(target=_target(label="!deadbe0a"))
+
+    assert _refusals(plan) == []
+    assert "target_is_gateway" in _notes(plan)
+    assert "target_is_gateway" not in _notes(_seed())
+
+
+@pytest.mark.parametrize("build", ["", "rak4631", "rak4631-ota-hub"])
+def test_a_stop_needs_no_recorded_build_and_ignores_the_notes(build: str) -> None:
+    assert _refusals(_stop(build_env=build)) == []
+
+
+def test_a_seed_without_a_target_is_a_programming_error() -> None:
+    with pytest.raises(ValueError, match="target"):
+        plan_dm(_inputs(command=DmCommand.SEED))
+
+
+@pytest.mark.parametrize("plan", [_seed(), _stop()])
+def test_an_answer_never_captured_is_charged_as_the_largest_packet(plan: DmPlan) -> None:
+    assert plan.reply.reply_bytes == (MAX_REPLY_BYTES,)
+    assert plan.estimate is not None
+    ledger = plan.estimate.ledger
+    assert ledger.relay_seconds == ledger.relay_largest_replies_seconds
+    assert "never captured" in _message(plan, "answer_not_seen")
+
+
+def test_the_reports_name_the_target() -> None:
+    plan = _seed()
+    document = dm_plan_to_json(plan)
+
+    assert render_dm_text(plan).startswith("Dry run of !seed !deadbe02 to !deadbe01: ")
+    assert (document["command"], document["seed_target"]) == ("seed", TARGET)
+    assert "seed_target" not in dm_plan_to_json(_stop())
+    assert "seed_target" not in dm_plan_to_json(plan_dm(_inputs()))
+
+
+def test_other_commands_do_not_look_at_the_transfers() -> None:
+    inputs = dataclasses.replace(_inputs(), seed=SeedFacts(_target(label=NODE), None))
+
+    assert _refusals(plan_dm(inputs)) == []

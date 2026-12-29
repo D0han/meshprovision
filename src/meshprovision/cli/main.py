@@ -42,6 +42,7 @@ from meshprovision.cli.db_cmd import db
 from meshprovision.cli.dm import dm
 from meshprovision.cli.dm_ask import dm_ask
 from meshprovision.cli.dm_listen import dm_listen
+from meshprovision.cli.dm_seed import dm_seed, dm_seed_status, dm_seed_stop
 from meshprovision.cli.fleet import fleet
 from meshprovision.cli.health import health
 from meshprovision.cli.help_format import MeshGroup, help_requested
@@ -269,6 +270,9 @@ def cli(
 
 dm.add_command(dm_ask)
 dm.add_command(dm_listen)
+dm.add_command(dm_seed)
+dm.add_command(dm_seed_stop)
+dm.add_command(dm_seed_status)
 
 for command in (
     provision,

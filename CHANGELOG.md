@@ -9,6 +9,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- `mesh dm seed NODE TARGET --gateway NODE --transmit`: make a node of the nightly
+  fork send its firmware image to a direct neighbour over LoRa (`!seed`; see
+  `docs/commands.md`, Sending a firmware image to a neighbour). **The node then
+  transmits 2 % of the time, 72 s per hour, for hours to days**: twice what mesh
+  allows its own commands, as a documented exception. So it asks you to type the
+  receiving node's short name at a terminal, before anything is opened; no
+  option, variable or pipe answers that. It refuses nodes of different or
+  unknown builds or without LoRaOTA, two nodes on the same version, and a second
+  transfer while one is noted as running. It installs nothing. `mesh dm
+  seed-stop NODE` ends a transfer (`!seed stop`), and the offline `mesh dm
+  seed-status` shows the ones started. The command is sent, charged and answered
+  as with `mesh dm ask`; both have `--dry-run` too. No answer to either was
+  captured yet, so only one that begins with `OK` counts as confirmed. Not yet
+  tried on a real node. An older mesh does not show these stored replies, and
+  counts them as unusable.
 - `mesh dm ask NODE ver|help|ota|directs --gateway NODE --transmit`: send the command over
   the gateway's radio and wait for the reply (see `docs/commands.md`, Sending a
   command). **This puts real packets on a shared radio channel.** After the

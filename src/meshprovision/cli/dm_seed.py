@@ -1,0 +1,293 @@
+"""``mesh dm seed``, ``seed-stop`` and ``seed-status`` -- send a firmware image on by LoRa.
+
+``seed`` asks a node to send the image it runs to a direct neighbour, and ``seed-stop`` to end
+that. They are planned, charged and sent as ``mesh dm ask`` sends a question
+(:func:`meshprovision.cli.dm_ask.run_command`), and are the only commands of ``mesh dm`` that
+change what a node does. ``seed-status`` reads the notes and replies mesh stored; it is
+offline. This module names no send API and opens no connection
+(``tests/unit/test_readonly_dm_boundary.py``).
+"""
+
+from __future__ import annotations
+
+from datetime import UTC, datetime
+from typing import TYPE_CHECKING
+
+import click
+
+from meshprovision.cli.common import (
+    CONTEXT_SETTINGS,
+    echo_json,
+    handle_cli_errors,
+    node_id_callback,
+    pass_cli,
+)
+from meshprovision.cli.dm import _json_option, _print_parts, _reply_json
+from meshprovision.cli.dm_ask import (
+    dry_run_option,
+    gateway_option,
+    require_mode,
+    run_command,
+    transmit_option,
+)
+from meshprovision.cli.help_format import MeshCommand
+from meshprovision.cli.transport import TransportOptions, transport_options
+from meshprovision.dm.parse import DmCommand
+from meshprovision.dm.seeds import SEEDS_FILENAME, finishing_reply, last_ota_reply, read_seeds
+from meshprovision.dm.store import REPLIES_DIRNAME, ReplyStore
+from meshprovision.errors import CacheError
+from meshprovision.nodeid import NodeId
+from meshprovision.provisioning.connection import Transport
+
+if TYPE_CHECKING:
+    from meshprovision.cli.common import CliContext
+    from meshprovision.dm.store import StoredReply
+    from meshprovision.remote.plan_types import SeedNote
+
+__all__ = ["dm_seed", "dm_seed_status", "dm_seed_stop"]
+
+
+@click.command(name="seed", cls=MeshCommand, context_settings=CONTEXT_SETTINGS)
+@click.argument("node_id", metavar="NODE", callback=node_id_callback)
+@click.argument("target", metavar="TARGET", callback=node_id_callback)
+@gateway_option
+@dry_run_option
+@transmit_option
+@_json_option
+@transport_options
+@pass_cli
+@handle_cli_errors
+def dm_seed(
+    ctx: CliContext,
+    *,
+    node_id: NodeId,
+    target: NodeId,
+    gateway: NodeId,
+    dry_run: bool,
+    transmit: bool,
+    json_output: bool,
+    port: str | None,
+    ble_address: str | None,
+    ble_scan: bool,
+    host: str | None,
+    interface: str | None,
+    timeout: int,
+    ble_scan_timeout: float,
+) -> None:
+    """Make NODE send its firmware image to TARGET by LoRa, for hours to days.
+
+    NODE then transmits 2 % of the time (72 s per hour) on a channel you
+    share with others, twice what mesh allows its own commands, until TARGET
+    has the whole image or you run mesh dm seed-stop. TARGET must be a
+    direct neighbour of NODE and run the same build. It installs nothing.
+
+    --dry-run says whether the command would be allowed. --transmit first
+    asks you to type TARGET's short name, at a terminal: no option answers
+    that. Then it sends the command once, as mesh dm ask does.
+
+    Exit code 5 when a rule refuses the command, there is no terminal, or no
+    reply came.
+
+    Args:
+        ctx: The shared CLI context, injected by :data:`~meshprovision.
+            cli.common.pass_cli`.
+        node_id: The node that is to send its image.
+        target: The node that is to receive it.
+        gateway: The node whose radio sends the command, from ``--gateway``.
+        dry_run: Estimate only, from ``--dry-run``.
+        transmit: Send it, from ``--transmit``.
+        json_output: Whether to emit JSON, from ``--json``.
+        port: Serial port, from ``--port``.
+        ble_address: BLE address, from ``--ble-address``.
+        ble_scan: Whether to scan for BLE devices, from ``--ble-scan``.
+        host: TCP host, from ``--host``.
+        interface: The transport to force, from ``--interface``.
+        timeout: Connect timeout in seconds, from ``--timeout``.
+        ble_scan_timeout: BLE scan duration, from ``--ble-scan-timeout``.
+
+    Raises:
+        SettingsError: As ``mesh dm ask`` (exit code 2).
+        NonInteractiveError: Without a terminal to confirm on (exit code 5).
+        click.Abort: If the name typed is not TARGET's (exit code 130).
+        ConnectionFailedError: As ``mesh dm ask`` (exit code 5).
+        CacheError: If the reply cannot be stored; it is printed first (exit
+            code 3).
+        KeyboardInterrupt: On Ctrl-C, SIGTERM or SIGHUP (exit code 130).
+        SystemExit: With exit code 5 when a rule refuses the command, or no
+            reply came.
+    """
+    require_mode(dry_run=dry_run, transmit=transmit, command="seed")
+    run_command(
+        ctx,
+        DmCommand.SEED,
+        node_id=node_id,
+        gateway=gateway,
+        transmit=transmit,
+        options=TransportOptions(
+            interface=Transport(interface) if interface is not None else None,
+            port=port,
+            ble_address=ble_address,
+            ble_scan=ble_scan,
+            host=host,
+            timeout=timeout,
+            ble_scan_timeout=ble_scan_timeout,
+        ),
+        json_output=json_output,
+        seed_target=target,
+    )
+
+
+@click.command(name="seed-stop", cls=MeshCommand, context_settings=CONTEXT_SETTINGS)
+@click.argument("node_id", metavar="NODE", callback=node_id_callback)
+@gateway_option
+@dry_run_option
+@transmit_option
+@_json_option
+@transport_options
+@pass_cli
+@handle_cli_errors
+def dm_seed_stop(
+    ctx: CliContext,
+    *,
+    node_id: NodeId,
+    gateway: NodeId,
+    dry_run: bool,
+    transmit: bool,
+    json_output: bool,
+    port: str | None,
+    ble_address: str | None,
+    ble_scan: bool,
+    host: str | None,
+    interface: str | None,
+    timeout: int,
+    ble_scan_timeout: float,
+) -> None:
+    """Make NODE stop sending its firmware image.
+
+    Sends one command, as mesh dm ask does, and asks nothing first. Once
+    NODE answers OK, mesh counts no transfer of it as running, and another
+    mesh dm seed is possible.
+
+    Exit code 5 when a rule refuses the command, or no reply came.
+
+    Args:
+        ctx: The shared CLI context, injected by :data:`~meshprovision.
+            cli.common.pass_cli`.
+        node_id: The node that is to stop.
+        gateway: The node whose radio sends the command, from ``--gateway``.
+        dry_run: Estimate only, from ``--dry-run``.
+        transmit: Send it, from ``--transmit``.
+        json_output: Whether to emit JSON, from ``--json``.
+        port: Serial port, from ``--port``.
+        ble_address: BLE address, from ``--ble-address``.
+        ble_scan: Whether to scan for BLE devices, from ``--ble-scan``.
+        host: TCP host, from ``--host``.
+        interface: The transport to force, from ``--interface``.
+        timeout: Connect timeout in seconds, from ``--timeout``.
+        ble_scan_timeout: BLE scan duration, from ``--ble-scan-timeout``.
+
+    Raises:
+        SettingsError: As ``mesh dm ask`` (exit code 2).
+        ConnectionFailedError: As ``mesh dm ask`` (exit code 5).
+        CacheError: If the reply cannot be stored; it is printed first (exit
+            code 3).
+        KeyboardInterrupt: On Ctrl-C, SIGTERM or SIGHUP (exit code 130).
+        SystemExit: With exit code 5 when a rule refuses the command, or no
+            reply came.
+    """
+    require_mode(dry_run=dry_run, transmit=transmit, command="seed-stop")
+    run_command(
+        ctx,
+        DmCommand.SEED_STOP,
+        node_id=node_id,
+        gateway=gateway,
+        transmit=transmit,
+        options=TransportOptions(
+            interface=Transport(interface) if interface is not None else None,
+            port=port,
+            ble_address=ble_address,
+            ble_scan=ble_scan,
+            host=host,
+            timeout=timeout,
+            ble_scan_timeout=ble_scan_timeout,
+        ),
+        json_output=json_output,
+    )
+
+
+@click.command(name="seed-status", cls=MeshCommand, context_settings=CONTEXT_SETTINGS)
+@_json_option
+@pass_cli
+@handle_cli_errors
+def dm_seed_status(ctx: CliContext, *, json_output: bool) -> None:
+    """Show which node was asked to send its image to which, and since when.
+
+    With the last stored reply of each to !ota. Reads only the cache
+    directory and asks no node: it shows what mesh dm seed noted, not what a
+    node does now, and nothing of a transfer started from the phone app.
+
+    Args:
+        ctx: The shared CLI context, injected by :data:`~meshprovision.
+            cli.common.pass_cli`.
+        json_output: Whether to emit JSON, from ``--json``.
+
+    Raises:
+        CacheError: If the notes cannot be read (exit code 3).
+    """
+    cache_dir = ctx.trusted_cache_dir(create=False)
+    notes = read_seeds(cache_dir)
+    if notes is None:
+        raise CacheError(
+            "The notes of transfers cannot be read, so whether one is running is unknown.",
+            path=str(cache_dir / SEEDS_FILENAME),
+            hint=f"Delete {cache_dir / SEEDS_FILENAME} if you know that none is.",
+        )
+    store = ReplyStore(cache_dir / REPLIES_DIRNAME)
+    rows = [
+        (note, finishing_reply(note, store), last_ota_reply(store, _node(note))) for note in notes
+    ]
+    if json_output:
+        echo_json({"seeds": [_seed_json(*row) for row in rows]})
+        return
+    if not rows:
+        ctx.info("No transfer was started with `mesh dm seed`, or each was stopped.")
+    for row in rows:
+        _print_seed(ctx, *row)
+    ctx.require_report_written()
+
+
+def _node(note: SeedNote) -> NodeId:
+    return NodeId.from_hex(note.node.removeprefix("!"))
+
+
+def _print_seed(
+    ctx: CliContext, note: SeedNote, finished: StoredReply | None, last: StoredReply | None
+) -> None:
+    """Print one transfer and the last thing its sender said about it."""
+    asked = datetime.fromtimestamp(note.asked_at, tz=UTC)
+    if finished is not None:
+        state = f"finished: verified in the reply stored {finished.stored_at:%Y-%m-%d %H:%M:%S} UTC"
+    elif note.confirmed:
+        state = f"{note.node} answered OK; not known to be over"
+    else:
+        state = f"{note.node} did not confirm it with OK; not known to be over"
+    ctx.info(f"{note.node} -> {note.target}, asked {asked:%Y-%m-%d %H:%M:%S} UTC; {state}")
+    if last is None:
+        ctx.info(f"  No !ota reply of {note.node} is stored.")
+        return
+    ctx.info(f"  last !ota reply, stored {last.stored_at:%Y-%m-%d %H:%M:%S} UTC:")
+    _print_parts(ctx, last.parts)
+
+
+def _seed_json(
+    note: SeedNote, finished: StoredReply | None, last: StoredReply | None
+) -> dict[str, object]:
+    """Render one transfer for ``--json``."""
+    return {
+        "node_id": note.node.removeprefix("!"),
+        "target_id": note.target.removeprefix("!"),
+        "asked_at": datetime.fromtimestamp(note.asked_at, tz=UTC).isoformat(),
+        "confirmed": note.confirmed,
+        "finished_at": None if finished is None else finished.stored_at.isoformat(),
+        "last_ota": None if last is None else _reply_json(last),
+    }

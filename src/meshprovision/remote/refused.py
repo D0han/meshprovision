@@ -5,6 +5,11 @@ write, however it is asked for (OPINION-REMOTE-ADMIN Q2, REFINED section 1, SIM-
 The consequence is deliberate: refusing security writes means revoking a lost gateway's
 admin key on remote nodes takes a site visit.
 
+Firmware updates by ``AdminMessage`` stay refused too. The narrow exception is the nightly
+fork's own LoRaOTA: ``mesh dm seed`` asks a node, by private message, to send its image to a
+neighbour, once a person confirmed it (:mod:`meshprovision.remote.dm_seed`). It installs
+nothing.
+
 Conditional refusals (firmware version, gateway authorisation, management mode,
 ``MAX_RETRANSMIT``) are preflight rules, not listed here. Pure: nothing here talks to a
 device.

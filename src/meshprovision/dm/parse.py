@@ -43,6 +43,13 @@ class DmCommand(StrEnum):
     HELP = "help"
     OTA = "ota"
     DIRECTS = "directs"
+    SEED = "seed"
+    SEED_STOP = "seed-stop"
+
+    @property
+    def text(self) -> str:
+        """The message it is sent as; ``!seed`` is followed by the id of the receiver."""
+        return "!seed stop" if self is DmCommand.SEED_STOP else f"!{self.value}"
 
 
 @dataclass(frozen=True, slots=True)

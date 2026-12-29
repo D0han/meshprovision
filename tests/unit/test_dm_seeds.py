@@ -1,0 +1,151 @@
+"""``dm/seeds.py``: the notes of image transfers, read strictly, and when one is over."""
+
+from __future__ import annotations
+
+import json
+from datetime import UTC, datetime
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+from meshprovision.dm.ask import says_ok
+from meshprovision.dm.parse import DmCommand
+from meshprovision.dm.seeds import (
+    SEEDS_FILENAME,
+    active_seeds,
+    finishing_reply,
+    last_ota_reply,
+    read_seeds,
+    write_seeds,
+)
+from meshprovision.dm.store import REPLIES_DIRNAME, ReplyStore
+from meshprovision.nodeid import NodeId
+from meshprovision.remote.plan_types import SeedNote
+
+pytestmark = pytest.mark.unit
+
+_AT = 1_800_000_000.0
+_NOTE = SeedNote("!deadbe01", "!deadbe02", _AT)
+_ENTRY: dict[str, Any] = {
+    "node_id": "deadbe01",
+    "target_id": "deadbe02",
+    "asked_at": _AT,
+    "confirmed": False,
+}
+_NODE = NodeId.from_hex("deadbe01")
+_HEAD = "OTA installed 2.8.4.2612281054 277/277 seed\n"
+_VERIFIED = _HEAD + "seed !deadbe02 verified 277/277\n!seed duty 2.0%"
+_SENDING = _HEAD + "seed !deadbe02 sending 4/277 fast 9% x1\n!seed duty 2.0%"
+
+
+def _file(tmp_path: Path, document: object) -> Path:
+    path = tmp_path / SEEDS_FILENAME
+    path.parent.mkdir(exist_ok=True)
+    path.write_text(document if isinstance(document, str) else json.dumps(document))
+    return tmp_path
+
+
+def _store(tmp_path: Path, at: float) -> ReplyStore:
+    return ReplyStore(tmp_path / REPLIES_DIRNAME, clock=lambda: datetime.fromtimestamp(at, tz=UTC))
+
+
+def test_no_file_is_no_transfer_and_creates_nothing(tmp_path: Path) -> None:
+    assert read_seeds(tmp_path) == ()
+    assert active_seeds(tmp_path) == ()
+    assert list(tmp_path.iterdir()) == []
+
+
+def test_notes_come_back_as_written_owner_only(tmp_path: Path) -> None:
+    notes = (_NOTE, SeedNote("!deadbe03", "!deadbe04", _AT + 1, confirmed=True))
+
+    assert write_seeds(tmp_path, notes)
+    assert read_seeds(tmp_path) == notes
+    assert (tmp_path / SEEDS_FILENAME).stat().st_mode & 0o777 == 0o600
+
+
+@pytest.mark.parametrize(
+    "document",
+    [
+        "{",
+        "[]",
+        {"version": 2, "seeds": []},
+        {"version": 1},
+        {"version": 1, "seeds": {}},
+        {"version": 1, "seeds": [_ENTRY, 1]},
+        {"version": 1, "seeds": [{**_ENTRY, "node_id": "nonsense"}]},
+        {"version": 1, "seeds": [{**_ENTRY, "target_id": 5}]},
+        {"version": 1, "seeds": [{**_ENTRY, "asked_at": True}]},
+        {"version": 1, "seeds": [{**_ENTRY, "asked_at": -1}]},
+        {"version": 1, "seeds": [{**_ENTRY, "asked_at": float("inf")}]},
+        {"version": 1, "seeds": [{**_ENTRY, "asked_at": 10**400}]},
+        {"version": 1, "seeds": [{**_ENTRY, "asked_at": 1e300}]},
+        {"version": 1, "seeds": [{**_ENTRY, "confirmed": "yes"}]},
+    ],
+)
+def test_a_damaged_file_is_unknown_not_empty(tmp_path: Path, document: object) -> None:
+    cache = _file(tmp_path, document)
+
+    assert read_seeds(cache) is None
+    assert active_seeds(cache) is None
+
+
+@pytest.mark.parametrize(
+    ("text", "after", "command", "over"),
+    [
+        (_VERIFIED, 60.0, DmCommand.OTA, True),
+        (_VERIFIED, 60.0, None, True),  # received by `mesh dm listen`
+        (_VERIFIED, -60.0, DmCommand.OTA, False),  # an earlier transfer's
+        (_VERIFIED.replace("deadbe02", "deadbe09"), 60.0, DmCommand.OTA, False),
+        (_SENDING, 60.0, DmCommand.OTA, False),
+        (_HEAD, 60.0, DmCommand.OTA, False),  # says nothing about a transfer
+        (_VERIFIED, 60.0, DmCommand.VER, False),  # not read as a reply to !ota
+    ],
+)
+def test_only_a_later_verified_line_for_the_target_ends_a_transfer(
+    tmp_path: Path, text: str, after: float, command: DmCommand | None, over: bool
+) -> None:
+    write_seeds(tmp_path, (_NOTE,))
+    store = _store(tmp_path, _AT + after)
+    stored = store.add(_NODE, command, [text])
+
+    assert finishing_reply(_NOTE, store) == (stored if over else None)
+    assert active_seeds(tmp_path) == (() if over else (_NOTE,))
+
+
+def test_a_reply_of_another_node_ends_nothing(tmp_path: Path) -> None:
+    store = _store(tmp_path, _AT + 60)
+    store.add(NodeId.from_hex("deadbe03"), DmCommand.OTA, [_VERIFIED])
+
+    assert finishing_reply(_NOTE, store) is None
+
+
+def test_the_last_ota_reply_is_the_newest_mesh_can_tell_is_one(tmp_path: Path) -> None:
+    assert last_ota_reply(_store(tmp_path, _AT), _NODE) is None
+    _store(tmp_path, _AT).add(_NODE, DmCommand.OTA, [_SENDING])
+    newest = _store(tmp_path, _AT + 1).add(_NODE, DmCommand.OTA, ["a form not known"])
+    _store(tmp_path, _AT + 2).add(_NODE, DmCommand.HELP, ["x"])
+    _store(tmp_path, _AT + 3).add(_NODE, None, ["hello"])
+
+    assert last_ota_reply(_store(tmp_path, _AT), _NODE) == newest
+
+
+@pytest.mark.parametrize(
+    ("parts", "ok"),
+    [
+        (["OK"], True),
+        (["OK seeding !deadbe02"], True),
+        (["OK, stopped\nmore"], True),
+        ([" OK stopped"], True),
+        (["OK one", "OK two"], True),
+        (["OK one", "seed failed"], False),  # which of the two holds is not for us to choose
+        (["OKAY"], False),
+        (["ok"], False),
+        (["Not OK"], False),
+        (["ERR no such neighbour"], False),
+        ([""], False),
+        ([], False),
+    ],
+)
+def test_only_an_answer_that_starts_with_ok_confirms(parts: list[str], ok: bool) -> None:
+    assert says_ok(parts) is ok

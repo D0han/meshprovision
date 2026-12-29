@@ -1,4 +1,4 @@
-"""``mesh dm`` group -- ``import``, ``show``, ``fixture`` (and ``ask`` and ``listen``).
+"""``mesh dm`` group -- ``import``, ``show``, ``fixture`` (and the commands added to it).
 
 A node running the nightly fork answers admin commands (``!ver``, ``!ota``,
 ``!directs``, ``!help``) sent to it as a private message. ``import`` keeps
@@ -6,10 +6,11 @@ such an answer, pasted from the phone app, ``show`` prints the ones kept and
 ``fixture`` writes a copy without ids and known names.
 
 Everything here is offline: these commands send nothing, receive nothing
-and connect to no device. The two that can are in their own modules, which
+and connect to no device. Those that can are in their own modules, which
 :mod:`meshprovision.cli.main` adds to the group: ``listen`` only receives
-(:mod:`meshprovision.cli.dm_listen`), and ``ask`` plans a command and, with
-``--transmit``, sends it (:mod:`meshprovision.cli.dm_ask`). ``import --record``
+(:mod:`meshprovision.cli.dm_listen`), and ``ask``, ``seed`` and ``seed-stop``
+plan a command and, with ``--transmit``, send it (:mod:`meshprovision.cli.dm_ask`,
+:mod:`meshprovision.cli.dm_seed`). ``import --record``
 and ``ask --record``, which uses the same code here, write to the database, the others
 only to the reply store in the cache directory (:mod:`meshprovision.dm.store`)
 and the file named (opening the database refreshes its known-good copy, as
@@ -62,6 +63,14 @@ __all__ = ["dm", "dm_fixture", "dm_import", "dm_show"]
 
 _FIXTURE_VERSION: Final[int] = 1
 
+_IMPORTABLE: Final[tuple[DmCommand, ...]] = (
+    DmCommand.VER,
+    DmCommand.HELP,
+    DmCommand.OTA,
+    DmCommand.DIRECTS,
+)
+"""The commands whose answers can be pasted: those of the others tell mesh nothing."""
+
 _json_option = click.option(
     "--json", "json_output", is_flag=True, default=False, help="Emit JSON instead of human text."
 )
@@ -87,9 +96,11 @@ class _CommandType(click.Choice[str]):
 def dm() -> None:
     """Keep and read a node's replies to admin commands sent as private messages.
 
-    Only ask --transmit sends anything: one command, over the radio of a
-    gateway node of yours. ask --dry-run estimates what that would cost and
-    whether it would be allowed, and listen only receives.
+    Only --transmit sends anything: one command, over the radio of a gateway
+    node of yours. ask changes nothing on the node; seed makes it send its
+    firmware image to a neighbour, for hours to days, and seed-stop ends
+    that. --dry-run estimates what a command would cost and whether it would
+    be allowed, and listen only receives.
     """
 
 
@@ -156,7 +167,7 @@ def _field_text(value: object) -> str:
 @dm.command(name="import")
 @click.argument("node_id", metavar="NODE", callback=node_id_callback)
 @click.argument(
-    "command", metavar="COMMAND", type=_CommandType(list(DmCommand), case_sensitive=False)
+    "command", metavar="COMMAND", type=_CommandType(list(_IMPORTABLE), case_sensitive=False)
 )
 @click.argument("file", type=click.Path(path_type=Path, allow_dash=True))
 @click.option(
@@ -358,7 +369,7 @@ def dm_show(ctx: CliContext, *, node_id: NodeId, json_output: bool) -> None:
     if not found.replies:
         ctx.info(f"No stored replies of {node_id.display}.")
     for reply in found.replies:
-        asked = "(unsolicited)" if reply.command is None else f"!{reply.command}"
+        asked = "(unsolicited)" if reply.command is None else reply.command.text
         ctx.info(f"{reply.id}: {asked}, stored {reply.stored_at:%Y-%m-%d %H:%M:%S} UTC")
         _print_parts(ctx, reply.parts)
         _print_parsed(ctx, parse_reply(reply.command, reply.parts))

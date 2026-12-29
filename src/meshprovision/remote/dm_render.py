@@ -137,6 +137,7 @@ def dm_plan_to_json(plan: DmPlan) -> dict[str, object]:
         "sent": False,
         "node": plan.destination,
         "command": plan.command.value,
+        **({"seed_target": plan.seed_target} if plan.seed_target else {}),
         "verdict": plan.verdict.value,
         "refusals": [_finding_json(finding) for finding in plan.refusals],
         "notes": [_finding_json(finding) for finding in plan.notes],

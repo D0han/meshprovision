@@ -3,7 +3,8 @@
 The plan is offline: the template, the database, the local health history and the airtime
 journal. ``--dry-run`` prints it and stops there. ``--transmit`` applies the same rules
 first; only a command none of them refuses goes on to :mod:`meshprovision.cli.dm_transmit`,
-the one module that connects and sends. This one names no send API and opens no connection
+the one module that connects and sends. :func:`run_command` does the same for ``mesh dm
+seed`` and ``seed-stop``. This module names no send API and opens no connection
 (``tests/unit/test_readonly_dm_boundary.py``).
 """
 
@@ -23,6 +24,7 @@ from meshprovision.cli.common import (
 )
 from meshprovision.cli.db_discard import discard_extra_content_option
 from meshprovision.cli.dm import _CommandType, _json_option, _require_record_use, _yes_option
+from meshprovision.cli.dm_seed_confirm import confirm_seed
 from meshprovision.cli.dm_transmit import (
     AskRequest,
     RecordOptions,
@@ -30,12 +32,18 @@ from meshprovision.cli.dm_transmit import (
     transmit_command,
 )
 from meshprovision.cli.help_format import MeshCommand
-from meshprovision.cli.remote_facts import air_util_tx, destination_facts, gateway_facts
+from meshprovision.cli.remote_facts import (
+    air_util_tx,
+    destination_facts,
+    gateway_facts,
+    seed_facts,
+)
 from meshprovision.cli.transport import TransportOptions, transport_options
 from meshprovision.db.locking import is_lock_available
 from meshprovision.dm.airtime import read_journal
 from meshprovision.dm.ask import Peer
 from meshprovision.dm.parse import DmCommand
+from meshprovision.dm.seeds import active_seeds
 from meshprovision.errors import ExitCode, NonInteractiveError, SettingsError
 from meshprovision.health.store import HISTORY_DIRNAME, HistoryStore
 from meshprovision.provisioning.connection import Transport
@@ -46,7 +54,14 @@ if TYPE_CHECKING:
     from meshprovision.cli.common import CliContext
     from meshprovision.nodeid import NodeId
 
-__all__ = ["dm_ask"]
+__all__ = [
+    "dm_ask",
+    "dry_run_option",
+    "gateway_option",
+    "require_mode",
+    "run_command",
+    "transmit_option",
+]
 
 _ASKABLE: Final[tuple[DmCommand, ...]] = (
     DmCommand.VER,
@@ -57,9 +72,37 @@ _ASKABLE: Final[tuple[DmCommand, ...]] = (
 """The commands offered, all of which change nothing. Named one by one, so that a command added
 to ``DmCommand`` to read its replies cannot be sent by that alone."""
 
+gateway_option = click.option(
+    "--gateway",
+    callback=node_id_callback,
+    required=True,
+    metavar="NODE",
+    help=(
+        "The database node whose radio sends the command: checks that NODE's recorded admin "
+        "keys include its key. --transmit connects to it, and refuses another one."
+    ),
+)
+dry_run_option = click.option(
+    "--dry-run",
+    is_flag=True,
+    default=False,
+    help="Estimate only. Nothing is opened and nothing is sent.",
+)
+transmit_option = click.option(
+    "--transmit",
+    is_flag=True,
+    default=False,
+    help="Send the command over the radio, once, and wait for the reply.",
+)
 
-def _require_mode(*, dry_run: bool, transmit: bool) -> None:
+
+def require_mode(*, dry_run: bool, transmit: bool, command: str = "ask") -> None:
     """Refuse anything but one of the two modes, and sending where it is not safe.
+
+    Args:
+        dry_run: Whether ``--dry-run`` is given.
+        transmit: Whether ``--transmit`` is given.
+        command: The ``mesh dm`` command, for the message.
 
     Raises:
         SettingsError: If neither or both are given, or for ``--transmit`` where two runs
@@ -69,7 +112,7 @@ def _require_mode(*, dry_run: bool, transmit: bool) -> None:
         raise SettingsError("Give --dry-run or --transmit, not both.")
     if not dry_run and not transmit:
         raise SettingsError(
-            "mesh dm ask needs --dry-run or --transmit.",
+            f"mesh dm {command} needs --dry-run or --transmit.",
             hint="--dry-run prints an estimate; --transmit sends the command over the radio.",
         )
     if transmit and not is_lock_available():
@@ -103,28 +146,9 @@ def _require_recordable(ctx: CliContext, *, transmit: bool, yes: bool) -> None:
 @click.argument(
     "command", metavar="COMMAND", type=_CommandType(list(_ASKABLE), case_sensitive=False)
 )
-@click.option(
-    "--gateway",
-    callback=node_id_callback,
-    required=True,
-    metavar="NODE",
-    help=(
-        "The database node whose radio sends the command: checks that NODE's recorded admin "
-        "keys include its key. --transmit connects to it, and refuses another one."
-    ),
-)
-@click.option(
-    "--dry-run",
-    is_flag=True,
-    default=False,
-    help="Estimate only. Nothing is opened and nothing is sent.",
-)
-@click.option(
-    "--transmit",
-    is_flag=True,
-    default=False,
-    help="Send the command over the radio, once, and wait for the reply.",
-)
+@gateway_option
+@dry_run_option
+@transmit_option
 @click.option(
     "--record",
     is_flag=True,
@@ -219,16 +243,68 @@ def dm_ask(
             reply came.
     """
     asked = DmCommand(command)
-    _require_mode(dry_run=dry_run, transmit=transmit)
+    require_mode(dry_run=dry_run, transmit=transmit)
     _require_record_use(asked, record=record, needs_record=yes or discard_extra_content)
     if record:
         _require_recordable(ctx, transmit=transmit, yes=yes)
+    run_command(
+        ctx,
+        asked,
+        node_id=node_id,
+        gateway=gateway,
+        transmit=transmit,
+        options=TransportOptions(
+            interface=Transport(interface) if interface is not None else None,
+            port=port,
+            ble_address=ble_address,
+            ble_scan=ble_scan,
+            host=host,
+            timeout=timeout,
+            ble_scan_timeout=ble_scan_timeout,
+        ),
+        json_output=json_output,
+        record=RecordOptions(yes, discard_extra_content) if record else None,
+    )
+
+
+def run_command(
+    ctx: CliContext,
+    command: DmCommand,
+    *,
+    node_id: NodeId,
+    gateway: NodeId,
+    transmit: bool,
+    options: TransportOptions,
+    json_output: bool,
+    record: RecordOptions | None = None,
+    seed_target: NodeId | None = None,
+) -> None:
+    """Plan a command and print the plan, or send it when nothing refuses it.
+
+    Shared with ``mesh dm seed`` and ``seed-stop``. A ``seed`` that would be sent is always
+    confirmed here first (:func:`~meshprovision.cli.dm_seed_confirm.confirm_seed`).
+
+    Args:
+        ctx: The shared CLI context.
+        command: The command.
+        node_id: The node it is for.
+        gateway: The node whose radio sends it.
+        transmit: Send it, instead of printing the plan only.
+        options: How to reach the gateway.
+        json_output: Whether to emit JSON.
+        record: Also write what the reply states to the database; ``None`` not to.
+        seed_target: For ``seed``, the node that is to receive the image.
+
+    Raises:
+        SystemExit: With exit code 5 when a rule refuses the command, or no reply came.
+    """
     lora = ctx.load_template().lora
     with ctx.open_database() as db:
-        if record and not discard_extra_content:
+        if record is not None and not record.discard_extra_content:
             db.db.refuse_if_save_would_delete_content()
         target_record = db.nodes.find(node_id)
         gateway_record = db.nodes.find(gateway)
+        receiver = None if seed_target is None else db.nodes.find(seed_target)
         public_keys = db.keys.public_key_map()
     cache_dir = ctx.trusted_cache_dir(create=False)
     now = time.time()
@@ -240,13 +316,25 @@ def dm_ask(
         preset=lora.modem_preset if lora.use_preset else None,
         hop_limit=lora.hop_limit,
         override_duty_cycle=lora.override_duty_cycle,
-        command=asked,
+        command=command,
         build_env="" if target_record is None else target_record.build_env,
         journal=read_journal(cache_dir),
         now=now,
+        seed=(
+            None
+            if seed_target is None
+            else seed_facts(seed_target, receiver, active_seeds(cache_dir))
+        ),
     )
     plan = plan_dm(inputs)
     if transmit and not plan.refusals and target_record is not None and gateway_record is not None:
+        if command is DmCommand.SEED:
+            confirm_seed(
+                ctx,
+                plan,
+                node_name=target_record.short_name,
+                target_name="" if receiver is None else receiver.short_name,
+            )
         transmit_command(
             ctx,
             AskRequest(
@@ -254,17 +342,9 @@ def dm_ask(
                 gateway=Peer(gateway, public_keys[gateway_record.public_key_ref]),
                 target=Peer(node_id, public_keys[target_record.public_key_ref]),
             ),
-            TransportOptions(
-                interface=Transport(interface) if interface is not None else None,
-                port=port,
-                ble_address=ble_address,
-                ble_scan=ble_scan,
-                host=host,
-                timeout=timeout,
-                ble_scan_timeout=ble_scan_timeout,
-            ),
+            options,
             json_output=json_output,
-            record=RecordOptions(yes, discard_extra_content) if record else None,
+            record=record,
         )
         return
     if json_output:

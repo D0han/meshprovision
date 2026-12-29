@@ -49,6 +49,7 @@ CLI_COMMAND_MODULES: Final[frozenset[str]] = frozenset(
         "dm",
         "dm_ask",
         "dm_listen",
+        "dm_seed",
         "fleet",
         "fleet_firmware",
         "health",
@@ -73,6 +74,8 @@ CLI_HELPER_MODULES: Final[frozenset[str]] = frozenset(
         "common",
         "db_discard",
         "db_renumber_list",
+        "dm_seed_confirm",
+        "dm_seed_log",
         "dm_transmit",
         "fleet_options",
         "fleet_views",
@@ -193,6 +196,10 @@ FORBIDDEN_IMPORTS: Final[tuple[tuple[str, tuple[str, ...]], ...]] = (
     ("cli/dm.py", _REMOTE_CLI_FORBIDDEN),
     (
         "dm/airtime.py",
+        ("meshtastic", "httpx", "meshprovision.cli", "meshprovision.db", "meshprovision.config"),
+    ),
+    (
+        "dm/seeds.py",
         ("meshtastic", "httpx", "meshprovision.cli", "meshprovision.db", "meshprovision.config"),
     ),
     (
@@ -317,6 +324,7 @@ STDLIB_PLUS: Final[tuple[tuple[str, tuple[str, ...]], ...]] = (
             "meshprovision.firmware",
             "meshprovision.lora_ota",
             "meshprovision.remote.budget",
+            "meshprovision.remote.dm_seed",
             "meshprovision.remote.firmware",
             "meshprovision.remote.ledger",
             "meshprovision.remote.plan",
@@ -332,6 +340,14 @@ STDLIB_PLUS: Final[tuple[tuple[str, tuple[str, ...]], ...]] = (
             "meshprovision.remote.plan_types",
             "meshprovision.remote.render",
             "meshprovision.termsafe",
+        ),
+    ),
+    (
+        "remote/dm_seed.py",
+        (
+            "meshprovision.lora_ota",
+            "meshprovision.remote.budget",
+            "meshprovision.remote.plan_types",
         ),
     ),
     ("remote/firmware.py", ("meshprovision.firmware",)),
