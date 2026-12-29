@@ -9,6 +9,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- `mesh dm progress NODE` shows how far a firmware transfer is, from the stored answers and without
+  the radio: the parts and percent at both ends and, from two answers to `!ota`, the parts per
+  hour and about how long it still takes. It says how old the newest answer is, how many it rests
+  on, and what it left out: answers from before a restart or about another image. The hints after
+  `mesh dm ask NODE ota` and `mesh dm seed-status` (with a new key `estimate` in `--json`) give the
+  same estimate and say when to ask again. It replaces the one that counted from the `seed` command.
 - `mesh dm seed` warns when the sending node's own list of direct neighbours, at most 24 h old,
   does not have the receiver, as the node then refuses (`NOT DIRECT`). It is a note
   (`target_not_listed`), not a refusal, in `--dry-run` and before the question.

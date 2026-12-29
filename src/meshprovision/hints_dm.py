@@ -14,6 +14,7 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import Final
 
+from meshprovision.dm.estimate import Estimate, ask_again_text, percent, speed_text
 from meshprovision.dm.seed_lines import ActAnswer, SeedState
 from meshprovision.hints import GATEWAY, NODE, PACKAGE, Hint, Slot, mesh_line, named
 from meshprovision.lora_ota import LoraOta, lora_ota_support
@@ -32,6 +33,7 @@ __all__ = [
     "after_install",
     "after_listen",
     "after_ota",
+    "after_progress",
     "after_seed",
     "after_seed_result",
     "after_seed_status",
@@ -40,7 +42,6 @@ __all__ = [
     "after_silence",
     "after_ver",
     "airtime_text",
-    "remaining_text",
 ]
 
 SOON: Final[str] = "Wait 60 s, then"
@@ -60,9 +61,7 @@ _USUAL_AIRTIME: Final[float] = 2.0
 """The share of the time, in percent, at which a node answers that it sends after ``!seed ID``."""
 
 _RUNNING: Final[tuple[str, ...]] = ("starting", "sending", "sent")
-_HOUR: Final[int] = 3600
-_MINUTE: Final[int] = 60
-_DAY: Final[int] = 24 * _HOUR
+_DAY: Final[int] = 24 * 3600
 
 
 @dataclass(frozen=True, slots=True)
@@ -94,22 +93,6 @@ class Route:
             *words: The subcommand and its arguments.
         """
         return mesh_line("dm", *words, "--gateway", self.gateway, "--dry-run")
-
-
-def remaining_text(done: int, total: int, elapsed: float | None) -> str:
-    """Say how long a transfer still takes at the rate so far, ``""`` when that is unknown.
-
-    Args:
-        done: The parts sent.
-        total: The parts there are.
-        elapsed: How long it has run, in seconds, or ``None``.
-    """
-    if elapsed is None or elapsed <= 0 or not 0 < done < total:
-        return ""
-    left = (total - done) * elapsed / done
-    if left >= _HOUR:
-        return f", about {left / _HOUR:.0f} h more at the rate so far"
-    return f", about {max(1, round(left / _MINUTE))} min more at the rate so far"
 
 
 def airtime_text(fields: Mapping[str, object]) -> str:
@@ -218,7 +201,8 @@ class OtaState:
         fields: The parsed fields of the answer.
         can_install: Whether mesh would allow an install by the stored answer, apart from
             the wait after the last command.
-        elapsed: How long the transfer noted for it has run, in seconds, if one is.
+        sending: What its answers say of the speed at which it sends an image.
+        receiving: The same, of the image it receives.
         age: How long ago it was stored, in seconds.
         target_is_gateway: Whether the node it sends to is the gateway.
         receiver_installed: Whether that node was seen to run the image already, or was asked
@@ -227,7 +211,8 @@ class OtaState:
 
     fields: Mapping[str, object]
     can_install: bool = False
-    elapsed: float | None = None
+    sending: Estimate | None = None
+    receiving: Estimate | None = None
     age: float = 0.0
     target_is_gateway: bool = False
     receiver_installed: bool = False
@@ -262,8 +247,21 @@ def _receiver_hint(route: Route, state: OtaState) -> Hint:
     )
 
 
+def _progress_hint(node: str) -> Hint:
+    return Hint(
+        "Both ends of the transfer and the time left, without the radio:",
+        mesh_line("dm", "progress", node),
+    )
+
+
 def after_ota(
-    node: str, route: Route, state: OtaState, recorded_version: str = "", when: str = SOON
+    node: str,
+    route: Route,
+    state: OtaState,
+    recorded_version: str = "",
+    when: str = SOON,
+    *,
+    names_progress: bool = True,
 ) -> tuple[Hint, ...]:
     """Return what follows an answer to ``!ota``: nothing when there is nothing to do.
 
@@ -273,7 +271,9 @@ def after_ota(
         state: What it says.
         recorded_version: The node's version in the database.
         when: When the next command may go out.
+        names_progress: Whether to name ``mesh dm progress`` while a transfer runs.
     """
+    progress = [_progress_hint(node)] if names_progress else []
     again = route.plans if isinstance(route.gateway, Slot) else route.sends
     hints = []
     done, total = state.number("ota_done"), state.number("ota_total")
@@ -284,11 +284,13 @@ def after_ota(
     elif state.fields.get("ota_state") in ("ready", "rx") and done < total:
         hints.append(
             Hint(
-                f"{node} {'had' if old else 'has'} {done} of {total} parts of the image"
-                f"{old or ' so far'}. Ask again{'' if old else ' in an hour or more'}:",
+                f"{node} {'had' if old else 'has'} {done} of {total} parts of the image "
+                f"({percent(done, total)} %){old or speed_text(state.receiving)}. "
+                f"{ask_again_text(state.receiving, state.age)}:",
                 again("ask", node, "ota"),
             )
         )
+        hints += progress
     elif state.fields.get("ota_state") == "verify":
         hints.append(
             Hint(
@@ -308,19 +310,17 @@ def after_ota(
     sending = state.fields.get("seed_state")
     if sending in _RUNNING:
         sent, parts = state.number("seed_done"), state.number("seed_total")
-        left = "" if old else remaining_text(sent, parts, state.elapsed)
         said = "" if old else airtime_text(state.fields)
         share = f"{said} " if said else ""
         hints.append(
             Hint(
-                f"{node} {'had' if old else 'has'} sent {sent} of {parts} parts{old}{left}. "
-                f"{share}Ask again{'' if old else ' then, not sooner than needed'}:",
+                f"{node} {'had' if old else 'has'} sent {sent} of {parts} parts "
+                f"({percent(sent, parts)} %){old or speed_text(state.sending)}. "
+                f"{share}{ask_again_text(state.sending, state.age)}:",
                 again("ask", node, "ota"),
             )
         )
-        hints.append(
-            Hint("What mesh noted of it, without the radio:", mesh_line("dm", "seed-status"))
-        )
+        hints += progress
     elif sending == SeedState.VERIFIED and not state.receiver_installed:
         hints.append(_receiver_hint(route, state))
     elif sending in _ENDS:
@@ -545,7 +545,8 @@ def after_seed_status(
         busy: The nodes that were too busy to start one, until they say that nothing runs.
     """
     route = Route()
-    hints = [
+    hints = [_progress_hint(node) for node, _ in active[:1]]
+    hints += [
         Hint(f"Ask how far {node} is with {target}:", route.plans("ask", node, "ota"))
         for node, target in active[:1]
     ]
@@ -562,7 +563,38 @@ def after_seed_status(
         )
         for target in finished[:1]
     ]
-    return tuple(hints)
+    return tuple(hints[:3])
+
+
+def after_progress(
+    node: str,
+    state: OtaState | None,
+    *,
+    unheard: str = "",
+    result: tuple[Hint, ...] = (),
+) -> tuple[Hint, ...]:
+    """Return what follows the progress of a node's transfers.
+
+    Args:
+        node: The node, as typed.
+        state: What its newest answer to ``!ota`` says, ``None`` without one.
+        unheard: The other end of a running transfer when it said nothing of it yet.
+        result: What follows the result of a transfer, if that is the newest there is.
+    """
+    route = Route()
+    if result:
+        own = result
+    elif state is None:
+        own = (
+            Hint(f"See whether you may ask {node} how far it is:", route.plans("ask", node, "ota")),
+        )
+    else:
+        own = after_ota(node, route, state, names_progress=False)
+    other = (
+        Hint(f"See whether you may ask {unheard} for its side:", route.plans("ask", unheard, "ota"))
+        for _ in range(bool(unheard))
+    )
+    return (*own, *other)[:3]
 
 
 def after_import(

@@ -24,8 +24,9 @@ from meshprovision.dm.answers import ACT_COMMANDS, act_answer
 from meshprovision.dm.ask import MAX_RETRANSMIT
 from meshprovision.dm.installs import install_facts, is_installed
 from meshprovision.dm.parse import SEED_RESULT_PARSER, DmCommand, device_facts, parse_reply
-from meshprovision.dm.seed_lines import seed_results
-from meshprovision.dm.seeds import active_seeds, read_seeds
+from meshprovision.dm.progress import node_progress
+from meshprovision.dm.seed_lines import SeedState, seed_results
+from meshprovision.dm.seeds import read_seeds
 from meshprovision.hints_dm import (
     LATER,
     SOON,
@@ -37,6 +38,7 @@ from meshprovision.hints_dm import (
     after_install,
     after_listen,
     after_ota,
+    after_progress,
     after_seed,
     after_seed_result,
     after_seed_stop,
@@ -56,6 +58,7 @@ if TYPE_CHECKING:
     from meshprovision.cli.common import CliContext
     from meshprovision.dm.ask import Answer
     from meshprovision.dm.parse import ParsedReply
+    from meshprovision.dm.progress import Progress
     from meshprovision.dm.store import StoredReply
     from meshprovision.hints import Hint
     from meshprovision.remote.dm_plan import DmPlan
@@ -66,6 +69,7 @@ __all__ = [
     "next_after_dry_run",
     "next_after_import",
     "next_after_listen",
+    "next_after_progress",
     "next_after_show",
     "ota_state",
 ]
@@ -107,12 +111,12 @@ def ota_state(
     told = now if told_at is None else told_at
     label, target = node.display, str(fields.get("seed_target", ""))
     findings = install_findings(label, label, install_facts(cache_dir, node), now)
-    notes = active_seeds(cache_dir) or ()
-    asked = [n.asked_at for n in notes if (n.node, n.target) == (label, f"!{target}")]
+    known = node_progress(cache_dir, node)
     return OtaState(
         fields=fields,
         can_install=not any(isinstance(finding.code, DmRefusalCode) for finding in findings),
-        elapsed=told - asked[0] if asked else None,
+        sending=None if known.sends is None else known.sends.estimate,
+        receiving=None if known.holds is None else known.holds.estimate,
         age=now - told,
         target_is_gateway=gateway is not None and target == gateway.hex,
         receiver_installed=bool(target)
@@ -341,6 +345,45 @@ def next_after_show(
         result=_after_result(cache_dir, node, newest, typed_node(node), Route()),
     )
     print_next(ctx, hints)
+
+
+def next_after_progress(ctx: CliContext, cache_dir: Path, known: Progress) -> None:
+    """Say what to do after the progress of a node's transfers was shown.
+
+    Args:
+        ctx: The shared CLI context.
+        cache_dir: The cache directory, once it passed the trust check.
+        known: What was shown.
+    """
+    node, sends, holds = typed_node(known.node), known.sends, known.holds
+    result: tuple[Hint, ...] = ()
+    state = None
+    if sends is not None and sends.is_result:
+        target = NodeId.parse(sends.target)
+        version = holds.version if holds else ""
+        result = after_seed_result(
+            node,
+            target.hex,
+            Route(),
+            SeedState(sends.state),
+            receiver_installed=is_installed(cache_dir, target, version, since=sends.at),
+        )
+    elif holds is not None:
+        # The answer may name a transfer that a later one says was stopped.
+        fields = {
+            name: value
+            for name, value in holds.fields.items()
+            if sends is not None or not name.startswith("seed_")
+        }
+        state = ota_state(cache_dir, known.node, fields, told_at=holds.at)
+    unheard = ""
+    pair = known.transfer
+    if pair is not None and pair.note.finished_at is None:
+        is_sender = pair.note.node == known.node.display
+        other = pair.receiver if is_sender else pair.sender
+        label = pair.note.target if is_sender else pair.note.node
+        unheard = "" if other is not None else label.removeprefix("!")
+    print_next(ctx, after_progress(node, state, unheard=unheard, result=result))
 
 
 def next_after_listen(

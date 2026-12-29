@@ -87,7 +87,7 @@ def test_the_block_after_an_ota_answer_that_is_ready(
     [
         (
             _SENDING,
-            [f"mesh dm ask deadbe01 ota {_VIA} --transmit", "mesh dm seed-status"],
+            [f"mesh dm ask deadbe01 ota {_VIA} --transmit", "mesh dm progress deadbe01"],
         ),
         (_VERIFIED, ["mesh dm ask deadbe02 ota --gateway deadbe0a --dry-run"]),
     ],

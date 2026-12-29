@@ -10,6 +10,7 @@ offline. This module names no send API and opens no connection
 
 from __future__ import annotations
 
+import time
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Final
 
@@ -30,11 +31,14 @@ from meshprovision.cli.dm_ask import (
     run_command,
     transmit_option,
 )
+from meshprovision.cli.dm_progress import ask_ota, estimate_json
 from meshprovision.cli.help_format import MeshCommand, examples
 from meshprovision.cli.next_steps import print_next
 from meshprovision.cli.transport import TransportOptions, transport_options
+from meshprovision.dm.estimate import estimate_text
 from meshprovision.dm.installs import is_installed
 from meshprovision.dm.parse import DmCommand, parse_reply
+from meshprovision.dm.progress import transfer_of
 from meshprovision.dm.seed_lines import SeedState
 from meshprovision.dm.seeds import SEEDS_FILENAME, last_ota_reply, read_seeds, with_finishes
 from meshprovision.dm.store import REPLIES_DIRNAME, ReplyStore
@@ -45,6 +49,7 @@ from meshprovision.provisioning.connection import Transport
 
 if TYPE_CHECKING:
     from meshprovision.cli.common import CliContext
+    from meshprovision.dm.progress import Sending
     from meshprovision.dm.store import StoredReply
     from meshprovision.remote.plan_types import SeedNote
 
@@ -268,7 +273,11 @@ def dm_seed_status(ctx: CliContext, *, json_output: bool) -> None:
         )
     store = ReplyStore(cache_dir / REPLIES_DIRNAME)
     rows = [
-        (note, last_ota_reply(store, NodeId.from_hex(note.node.removeprefix("!"))))
+        (
+            note,
+            last_ota_reply(store, NodeId.from_hex(note.node.removeprefix("!"))),
+            transfer_of(cache_dir, note).sender,
+        )
         for note in with_finishes(cache_dir, notes)
     ]
     if json_output:
@@ -279,13 +288,13 @@ def dm_seed_status(ctx: CliContext, *, json_output: bool) -> None:
     for row in rows:
         _print_seed(ctx, *row)
     ctx.require_report_written()
-    active = [n for n, _ in rows if n.finished_at is None]
+    active = [n for n, *_ in rows if n.finished_at is None]
     running = [(n.node, n.target) for n in active if n.state != SeedState.BUSY]
     busy = [n.node.removeprefix("!") for n in active if n.state == SeedState.BUSY]
     pairs = [(node.removeprefix("!"), target.removeprefix("!")) for node, target in running]
     over = [
         target.hex
-        for n, _ in rows
+        for n, *_ in rows
         if n.received
         and n.finished_at is not None
         and not is_installed(
@@ -299,7 +308,9 @@ def _utc(time: float) -> datetime:
     return datetime.fromtimestamp(time, tz=UTC)
 
 
-def _print_seed(ctx: CliContext, note: SeedNote, last: StoredReply | None) -> None:
+def _print_seed(
+    ctx: CliContext, note: SeedNote, last: StoredReply | None, sender: Sending | None
+) -> None:
     """Print one transfer and the last thing its sender said about it."""
     if note.finished_at is not None:
         ended = "finished: verified" if note.received else f"over, not finished: {note.state}"
@@ -329,9 +340,16 @@ def _print_seed(ctx: CliContext, note: SeedNote, last: StoredReply | None) -> No
     share = airtime_text(parse_reply(last.command, last.parts).fields)
     if share and not older and note.finished_at is None:
         ctx.info(f"  {share}")
+    if sender is None or sender.estimate is None or note.finished_at is not None:
+        return
+    age = max(0.0, time.time() - sender.at)
+    if text := estimate_text(sender.estimate, age=age, ask=ask_ota(note.node)):
+        ctx.info(f"  {text}")
 
 
-def _seed_json(note: SeedNote, last: StoredReply | None) -> dict[str, object]:
+def _seed_json(
+    note: SeedNote, last: StoredReply | None, sender: Sending | None
+) -> dict[str, object]:
     """Render one transfer for ``--json``."""
     finished = note.finished_at
     return {
@@ -343,4 +361,5 @@ def _seed_json(note: SeedNote, last: StoredReply | None) -> dict[str, object]:
         "finished_at": None if finished is None else _utc(finished).isoformat(),
         "state": None if finished is None else note.state or "verified",
         "last_ota": None if last is None else _reply_json(last),
+        "estimate": None if sender is None else estimate_json(sender.estimate),
     }

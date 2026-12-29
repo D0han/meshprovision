@@ -50,6 +50,7 @@ CLI_COMMAND_MODULES: Final[frozenset[str]] = frozenset(
         "dm_ask",
         "dm_install",
         "dm_listen",
+        "dm_progress",
         "dm_seed",
         "fleet",
         "fleet_firmware",
@@ -219,6 +220,20 @@ FORBIDDEN_IMPORTS: Final[tuple[tuple[str, tuple[str, ...]], ...]] = (
         "dm/installs.py",
         ("meshtastic", "httpx", "meshprovision.cli", "meshprovision.db", "meshprovision.config"),
     ),
+    *(
+        (
+            f"dm/{name}.py",
+            (
+                "meshtastic",
+                "httpx",
+                "meshprovision.cli",
+                "meshprovision.db",
+                "meshprovision.config",
+            ),
+        )
+        for name in ("directs", "progress")
+    ),
+    ("cli/dm_progress.py", _REMOTE_CLI_FORBIDDEN),
     (
         "dm/seeds.py",
         ("meshtastic", "httpx", "meshprovision.cli", "meshprovision.db", "meshprovision.config"),
@@ -323,7 +338,12 @@ STDLIB_PLUS: Final[tuple[tuple[str, tuple[str, ...]], ...]] = (
     ("name_pattern.py", ("meshprovision.errors",)),
     (
         "hints_dm.py",
-        ("meshprovision.dm.seed_lines", "meshprovision.hints", "meshprovision.lora_ota"),
+        (
+            "meshprovision.dm.estimate",
+            "meshprovision.dm.seed_lines",
+            "meshprovision.hints",
+            "meshprovision.lora_ota",
+        ),
     ),
     ("crypto/redact.py", ("meshprovision.termsafe",)),
     (
@@ -331,6 +351,7 @@ STDLIB_PLUS: Final[tuple[tuple[str, tuple[str, ...]], ...]] = (
         ("cryptography", "meshprovision.crypto.keys", "meshprovision.crypto.weakkeys"),
     ),
     ("config/env_trust.py", ("meshprovision.errors",)),
+    ("dm/estimate.py", ()),
     ("dm/seed_lines.py", ()),
     ("dm/parse.py", ("meshprovision.dm.seed_lines", "meshprovision.firmware")),
     ("dm/answers.py", ("meshprovision.dm.parse", "meshprovision.dm.seed_lines")),

@@ -9,6 +9,7 @@ import click
 import pytest
 
 from meshprovision import hints, hints_dm
+from meshprovision.dm.estimate import Basis, Estimate
 from meshprovision.dm.seed_lines import ENDED_STATES, ActAnswer, SeedState
 from meshprovision.hints import Hint, Slot, StaleNode, mesh_line
 from meshprovision.hints_dm import FirmwareRow, OtaState, Route
@@ -66,6 +67,7 @@ def _ended(state: SeedState, **more: bool) -> tuple[Hint, ...]:
 
 _SEED = "mesh dm seed deadbe03 deadbe01 --gateway <GATEWAY> --dry-run"
 _STATUS = "mesh dm seed-status"
+_PROGRESS = "mesh dm progress deadbe01"
 
 _CASES: dict[str, tuple[Callable[[], tuple[Hint, ...]], list[str]]] = {
     "setup": (hints.after_setup, ["mesh template validate", "mesh db verify"]),
@@ -178,13 +180,13 @@ _CASES: dict[str, tuple[Callable[[], tuple[Hint, ...]], list[str]]] = {
     ),
     "ota, still receiving": (
         lambda: hints_dm.after_ota("deadbe01", _ROUTE, OtaState(_ota("ready", 12))),
-        [f"mesh dm ask deadbe01 ota {_VIA}"],
+        [f"mesh dm ask deadbe01 ota {_VIA}", _PROGRESS],
     ),
     "ota, sending": (
         lambda: hints_dm.after_ota(
             "deadbe01", _ROUTE, OtaState(_ota("installed", **_seed("sending", 100))), _VERSION
         ),
-        [f"mesh dm ask deadbe01 ota {_VIA}", _STATUS],
+        [f"mesh dm ask deadbe01 ota {_VIA}", _PROGRESS],
     ),
     "ota, verified": (
         lambda: hints_dm.after_ota(
@@ -287,7 +289,7 @@ _CASES: dict[str, tuple[Callable[[], tuple[Hint, ...]], list[str]]] = {
     },
     "ota, receiving": (
         lambda: hints_dm.after_ota("deadbe01", _ROUTE, OtaState(_ota("rx", 12))),
-        [f"mesh dm ask deadbe01 ota {_VIA}"],
+        [f"mesh dm ask deadbe01 ota {_VIA}", _PROGRESS],
     ),
     "ota, checking": (
         lambda: hints_dm.after_ota("deadbe01", _ROUTE, OtaState(_ota("verify"))),
@@ -342,7 +344,28 @@ _CASES: dict[str, tuple[Callable[[], tuple[Hint, ...]], list[str]]] = {
     ),
     "seed-status, running": (
         lambda: hints_dm.after_seed_status([("deadbe01", "deadbe02")], []),
-        [f"mesh dm ask deadbe01 ota {_DRY}", f"mesh dm seed-stop deadbe01 {_DRY}"],
+        [
+            _PROGRESS,
+            f"mesh dm ask deadbe01 ota {_DRY}",
+            f"mesh dm seed-stop deadbe01 {_DRY}",
+        ],
+    ),
+    "progress, nothing stored": (
+        lambda: hints_dm.after_progress("deadbe01", None),
+        [f"mesh dm ask deadbe01 ota {_DRY}"],
+    ),
+    "progress, sending, the other end not heard": (
+        lambda: hints_dm.after_progress(
+            "deadbe01", OtaState(_ota("installed", **_seed("sending", 9))), unheard="deadbe02"
+        ),
+        [
+            f"mesh dm ask deadbe01 ota {_DRY}",
+            f"mesh dm ask deadbe02 ota {_DRY}",
+        ],
+    ),
+    "progress, over": (
+        lambda: hints_dm.after_progress("deadbe01", None, result=_ended(SeedState.VERIFIED)),
+        ["mesh dm ask deadbe02 ota --gateway deadbe0a --dry-run"],
     ),
     "seed-status, over": (
         lambda: hints_dm.after_seed_status([], ["deadbe02"]),
@@ -473,24 +496,6 @@ def test_silence_names_the_causes_and_the_retry() -> None:
     assert [hint.command for hint in unsent] == ["mesh again"]
 
 
-@pytest.mark.parametrize(
-    ("done", "elapsed", "text"),
-    [
-        (100, 36000.0, ", about 18 h more at the rate so far"),
-        (270, 3600.0, ", about 2 min more at the rate so far"),
-        (276, 60.0, ", about 1 min more at the rate so far"),
-        (0, 3600.0, ""),
-        (277, 3600.0, ""),
-        (100, None, ""),
-        (100, 0.0, ""),
-    ],
-)
-def test_the_time_left_is_told_only_when_it_is_known(
-    done: int, elapsed: float | None, text: str
-) -> None:
-    assert hints_dm.remaining_text(done, 277, elapsed) == text
-
-
 def test_the_bluetooth_way_is_a_users_report_and_no_promise() -> None:
     text = hints_dm.after_inspect([])[0].text
 
@@ -526,17 +531,33 @@ def test_an_install_nobody_confirmed_is_not_told_as_one() -> None:
     assert sure.command == unsure.command
 
 
+_RATE = Estimate(
+    Basis.RATE, samples=2, per_hour=10.0, seconds_left=17.7 * 3600, ask_again_seconds=7200.0
+)
+
+
 def test_an_old_answer_is_told_with_its_age_and_no_time_left() -> None:
     def _text(state: str, age: float) -> str:
         fields = _ota(state, 100, **(_seed("sending", 100) if state == "installed" else {}))
-        known = OtaState(fields, elapsed=36000.0, age=age)
+        known = OtaState(fields, sending=_RATE, receiving=_RATE, age=age)
         return hints_dm.after_ota("deadbe01", _ROUTE, known, _VERSION)[0].text
 
+    assert "(36 %), about 18 h more at 10 parts per hour. Ask again in about 2 h" in _text(
+        "installed", 0.0
+    )
+    assert "18 h more" in _text("ready", 0.0)
     assert "18 h more" in _text("installed", 86400.0)
+    assert "Ask again:" in _text("installed", 7200.0)
     for state in ("installed", "ready"):
         assert "days ago" not in _text(state, 0.0)
         assert "3 days ago" in _text(state, 3 * 86400.0)
-        assert "more at the rate" not in _text(state, 3 * 86400.0)
+        assert " more at " not in _text(state, 3 * 86400.0)
+
+
+def test_without_a_rate_the_hint_claims_none_and_names_an_hour() -> None:
+    [ask, _] = hints_dm.after_ota("deadbe01", _ROUTE, OtaState(_ota("rx", 12)))
+
+    assert "12 of 277 parts of the image (4 %). Ask again in about 1 h:" in ask.text
 
 
 def test_the_retry_of_record_says_that_it_stores_the_answer_again() -> None:

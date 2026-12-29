@@ -18,7 +18,7 @@ the `mesh remote diff --dry-run` report, those of `mesh dm ask`, `seed`,
 `mesh db backup --list` listing. Logging, prompts, warnings and errors go
 to STDERR, and so does the human-readable result of `mesh init`, `mesh db list`, `mesh fleet list`,
 `mesh fleet firmware`, `mesh ota inspect`, `mesh dm show`, `mesh dm fixture`, `mesh dm listen`,
-`mesh dm seed-status`, `mesh dm ask`, `seed`, `seed-stop` and `install` with `--transmit` once
+`mesh dm seed-status`, `mesh dm progress`, `mesh dm ask`, `seed`, `seed-stop` and `install` with `--transmit` once
 they have sent the command,
 `mesh admin list`, `mesh db verify`
 and `mesh template validate` (with `--json`, their document goes to
@@ -111,10 +111,10 @@ The same command while that node still sends an image to another one:
 
 ```text
 Next:
-  - deadbe01 has sent 100 of 277 parts, about 18 h more at the rate so far. Ask again then, not sooner than needed:
+  - deadbe01 has sent 48 of 277 parts (17 %), about 25 h more at 9.0 parts per hour. Ask again in about 3 h:
       mesh dm ask deadbe01 ota --gateway deadbe0a --host 192.0.2.10 --transmit
-  - What mesh noted of it, without the radio:
-      mesh dm seed-status
+  - Both ends of the transfer and the time left, without the radio:
+      mesh dm progress deadbe01
 ```
 
 - There are at most three, built from what just happened, with the node ids,
@@ -2659,6 +2659,7 @@ mesh dm fixture deadbe01-20261228T200000Z --out ver.json
 mesh dm listen --gateway deadbe0a --host 192.0.2.10  # receive replies; sends nothing
 mesh dm seed deadbe01 deadbe02 --gateway deadbe0a --dry-run  # may it send on the image it holds?
 mesh dm seed-status                                  # which transfers were started
+mesh dm progress deadbe01                            # how far one is, and how long it still takes
 mesh dm install deadbe02 --gateway deadbe0a --dry-run  # may it install what it received?
 ```
 
@@ -2682,6 +2683,9 @@ command](#sending-a-command). None of its commands changes anything on the node.
 firmware image it holds to a neighbour over LoRa, end that, and show what was started.
 **That takes a shared channel for hours to days**; read [Sending a firmware
 image to a neighbour](#sending-a-firmware-image-to-a-neighbour) first.
+
+**`progress NODE`** shows how far a transfer is and about how long it still takes, from the
+stored answers alone; see [Following a transfer](#following-a-transfer).
 
 **`install NODE`** makes a node install the image it received, and **reboots it**;
 see [Installing a received image](#installing-a-received-image).
@@ -3167,7 +3171,7 @@ build: use the hub's own page or the phone app.
 | `ALREADY seeding !deadbe02` | `already` | The same transfer runs already. No error: the note is written, or renewed, and marked as confirmed. Its result goes to the node that started it, if that was done with `!seed`: ask for `ota` to see how it ends. |
 | `NO IMAGE to seed (needs a ready or installed one, see !ota)` | `no_image` | Takes the note back. |
 | `BUSY (another transfer or seed running, see !ota)` | `busy` | Keeps the note: NODE sends, receives, checks or installs another image, so mesh starts no transfer before an `!ota` answer of NODE shows that none runs. |
-| `NOT DIRECT !deadbe02 (see !directs)` | `not_direct` | Takes the note back. TARGET must be a direct neighbour of NODE. |
+| `NOT DIRECT !deadbe02 (see !directs)` | `not_direct` | Takes the note back. TARGET must be a direct neighbour of NODE: ask NODE for `directs`. |
 | `BAD ID !deadbe02` | `bad_id` | Takes the note back. |
 | `NO PACKAGE #2 (see !ota for #n, or a unique sha8 prefix)` | `no_image` | Takes the note back. Only a hub answers so. |
 | `LoRaOTA not running`, `LoRaOTA not supported on this build` (also to `seed-stop`) | `not_supported` | `seed`: takes the note back. `seed-stop`: removes the note. NODE sends no image. |
@@ -3213,9 +3217,10 @@ confirmed it, whether and in which state it ended, and the last stored
 `!ota` answer of the sender, marked when it is from before the transfer. It is offline and shows only what mesh noted:
 nothing of a transfer started from the phone app, nor what a node does now. When that answer
 says that the transfer sends at another share of airtime than the usual 2 %, a line says so.
+Another gives the time left, as in [`mesh dm progress`](#following-a-transfer).
 `--json` prints `seeds`, each with `node_id`, `target_id`, `asked_at`, `version`, `confirmed`,
-`finished_at`, `state` (in which it ended) and `last_ota` (an entry as in `mesh dm show`), the
-last three or `null`. A
+`finished_at`, `state` (in which it ended), `last_ota` (an entry as in `mesh dm show`) and
+`estimate` (as in `mesh dm progress`), the last four or `null`. A
 file that cannot be read is an error, exit code `3`.
 
 The hour's 36 s do not hold `seed-stop` back, since it ends far more airtime than
@@ -3228,6 +3233,59 @@ journal that cannot be read refuses it too, as it could not be charged.
 The answers `OK seeding`, `ALREADY seeding`, `OK seed stopped` and `NO seed running` came from a
 real node; the others were read in the fork's source. `mesh dm seed` itself was not tried on a
 real node yet, and `seed-stop` only on one that sent nothing.
+
+### Following a transfer
+
+```bash
+mesh dm progress deadbe01          # the node that sends, or the one that receives
+mesh dm progress deadbe01 --json
+```
+
+`mesh dm progress NODE` is offline: it reads the stored answers and the notes of `seed`, asks no
+node and changes nothing. It shows
+
+- what NODE last said to `!ota`: the image it holds or receives, and the one it sends, each with
+  its state, the parts so far and the share in percent, rounded down;
+- a line when it sends at another share of airtime than the usual 2 %;
+- the time left, or why there is no estimate and how to get one;
+- for a transfer started with `mesh dm seed`, both ends: the parts the receiver confirmed, as the
+  sender counts them, and the parts stored on the receiver. Each comes from that node's own
+  answer, so they can be of different times. The age stands beside each.
+
+A transfer started from the phone app has no note: then only NODE's own side is shown. The
+[recipe](cookbook.md#3-watching-a-transfer) has the output.
+
+**The estimate** needs two answers of the same node to `ota`. It is the parts gained between the
+first and the newest answer that count, divided by the time between them, so:
+
+- It counts from the newest answer, whose age it states. What happened since, mesh does not know.
+- Answers from before the transfer was noted, before a stop, before the count went down, or about
+  another image, receiver or number of parts do not count. When some were left out, it says so.
+- When two answers are more than 6 h apart it says so: a pause between them would not show.
+- Without a new part for 30 minutes or more before the newest answer it gives no time and says
+  that the transfer may have stalled. After less than that it says that it cannot tell.
+- The time of an answer is when mesh stored it. For one pasted with `mesh dm import` that is
+  later than the node sent it, so import it at once. Answers stored within a minute give no rate.
+- `mesh dm seed` answered with `ALREADY` renews the note, so the estimate starts anew.
+
+**When to ask again.** It suggests about a tenth of the whole transfer, or what is left if that is
+shorter, but at least 15 minutes and at most 6 h, and an hour while no rate is known. Every
+question costs airtime. mesh refuses one within 60 s of the last command to the same node.
+
+**JSON.** `--json` prints `node_id`, `holds`, `sends`, `transfer`, `newest_unread` (whether the
+newest answer to `!ota` is of a form mesh cannot read) and `unusable` (damaged files left out).
+
+| Key | Holds |
+|---|---|
+| `holds` | `null` without an answer, else `stored_at`, `age_seconds`, `state`, `version`, `done`, `total`, `percent`, `estimate` |
+| `sends` | The same with `target_id` and `airtime_percent` (`null` when the node names none); `null` when it last named no transfer |
+| `transfer` | `null` without a note, else `node_id`, `target_id`, `asked_at`, `finished_at`, `state` (in which it ended), `sender` (as `sends`), `receiver` (as `holds`), each `null` when nothing was stored since, and `receiver_holds_other_image` |
+| `estimate` | `basis`, `samples` (the answers it rests on), `parts_per_hour`, `seconds_left` (from the newest answer on), `ask_again_seconds` (the same), `span_seconds`, `widest_gap_seconds`, `still_seconds` (without a new part), `cut_off_by` (`restart`, `other_image` or `null`) |
+
+`basis` is `rate`, or why there is none: `one_sample`, `too_close`, `no_progress`, `stalled`,
+`all_parts` (the check follows) or `not_running`.
+
+The exit code is `0`, also when nothing is known. Notes that cannot be read are a warning here.
 
 ### Installing a received image
 

@@ -129,6 +129,17 @@ Part of the meshprovision docs — see the [README](../README.md).
   not flash; see [Sending a firmware image to a
   neighbour](commands.md#sending-a-firmware-image-to-a-neighbour).
 
+- `mesh dm seed` is answered with `NOT DIRECT`? The sending node does not hear the receiver
+  directly, by its own list, so it refuses. mesh warns before the question when it has a list of
+  the last 24 h without that receiver. Wait 60 s and ask for a new list: `mesh dm ask NODE
+  directs --gateway GW --transmit`. If the receiver is in it, try again; if not, choose a
+  sender that hears it.
+- `mesh dm progress` shows no estimate? It needs two answers of the same node to `ota` about the
+  same transfer, some time apart, and says what is missing. Ask once, wait as long as it
+  suggests, and ask again: `mesh dm ask NODE ota --gateway GW --transmit`. After a stop, a
+  restart or another image it starts anew. See [Following a
+  transfer](commands.md#following-a-transfer).
+
 - A node gone `offline` right after a firmware 2.8 upgrade, its metrics
   gone? Firmware 2.8 gave it a new id (the CRC-32 of its key). Run `mesh
   db renumber` to list such nodes, then the `mesh db renumber OLD` it

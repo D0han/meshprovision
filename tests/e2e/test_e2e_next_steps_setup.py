@@ -202,6 +202,7 @@ def test_old_firmware_leads_to_a_transfer_or_to_the_one_running(
     assert next_commands(free.stderr) == [f"mesh dm seed deadbe03 deadbe01 {plan}"]
     assert next_commands(busy.stderr) == ["mesh dm seed-status"]
     assert next_commands(status.stderr) == [
+        "mesh dm progress deadbe03",
         f"mesh dm ask deadbe03 ota {plan}",
         f"mesh dm seed-stop deadbe03 {plan}",
     ]

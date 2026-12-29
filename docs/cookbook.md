@@ -510,23 +510,70 @@ The sender answers at once, and works on alone from then on:
 `NOT DIRECT`: the receiver must be in the sender's `directs` list. After `BUSY` mesh starts no
 transfer until the sender's answer to `ota` shows that none runs.
 
-### 3. Watch it
+### 3. Watching a transfer
 
-`seed-status` reads what mesh noted and sends nothing:
-
-```bash
-mesh dm seed-status
-```
-
-Ask the sender itself only every few hours, since every question costs airtime:
+Both nodes count the parts, and two answers of the same node give the time left. So ask the
+sender once soon after the start:
 
 ```bash
 mesh dm ask deadbe01 ota --gateway deadbe0a --host 192.0.2.10 --transmit
 ```
 
 ```text
-    seed !deadbe02 sending 100/277
+    seed !deadbe02 sending 3/277
+...
+Next:
+  - deadbe01 has sent 3 of 277 parts (1 %). Ask again in about 1 h:
+      mesh dm ask deadbe01 ota --gateway deadbe0a --host 192.0.2.10 --transmit
 ```
+
+Ask it again some hours later, as every question costs airtime. The hint says when a third one
+is worth it, and never sooner than after 15 minutes:
+
+```bash
+mesh dm ask deadbe01 ota --gateway deadbe0a --host 192.0.2.10 --transmit
+```
+
+```text
+    seed !deadbe02 sending 48/277
+...
+Next:
+  - deadbe01 has sent 48 of 277 parts (17 %), about 25 h more at 9.0 parts per hour. Ask again in about 3 h:
+      mesh dm ask deadbe01 ota --gateway deadbe0a --host 192.0.2.10 --transmit
+```
+
+The receiver has its own count. It is another node, so there is no need to wait 60 s first:
+
+```bash
+mesh dm ask deadbe02 ota --gateway deadbe0a --host 192.0.2.10 --transmit
+```
+
+`progress` puts both ends together. It reads the stored answers and sends nothing, so run it as
+often as you like:
+
+```bash
+mesh dm progress deadbe01
+```
+
+```text
+!deadbe01, by its last answer to !ota, stored 2026-12-29 19:00:00 UTC, 1 min ago:
+  image it holds: 2.8.4.2612281054, installed, 277 of 277 parts (100 %)
+  image it sends to !deadbe02: sending, 48 of 277 parts (17 %)
+    About 25 h left at the newest answer, 1 min ago, at 9.0 parts per hour: by 2 answers over 5 h.
+Transfer !deadbe01 -> !deadbe02, asked for 2026-12-29 13:45:00 UTC; not known to be over:
+  sender !deadbe01: 48 of 277 parts (17 %) confirmed, stored 2026-12-29 19:00:00 UTC, 1 min ago
+  receiver !deadbe02: 49 of 277 parts (17 %) there, stored 2026-12-29 19:00:36 UTC, 1 min ago
+    No estimate: a rate needs a second answer. Ask again in about 1 h: `mesh dm ask deadbe02 ota --gateway GW --transmit`.
+```
+
+The time left is a guess from the parts so far: [what it leaves
+out](commands.md#following-a-transfer). Every transfer mesh noted, with the same estimate:
+
+```bash
+mesh dm seed-status
+```
+
+#### When it is done
 
 It is done when that line says `verified`:
 
@@ -673,6 +720,8 @@ No command takes that back: clear the `archived_at` cell of its row in the `Node
 | `Multiple serial candidates found` | Add `--port` with one of the ports it lists. |
 | `was recorded by mesh adopt and is not yet under template management` | Look at `mesh provision --enroll --dry-run`, then run it without `--dry-run`. |
 | `mesh status` exits `7` | A node was not heard, or a source failed: `mesh health` says which and why. |
+| `NOT DIRECT` from `mesh dm seed` | The sender does not hear the receiver directly. Wait 60 s, ask the sender `directs`, and choose a receiver from that list. |
+| No estimate from `mesh dm progress` | It needs two answers of the same node to `ota`, some time apart, and tells what is missing. |
 | `no_fresh_ota_reply` from `mesh dm install` | Ask the node `ota` again, wait a minute, then install. |
 | No reply to `mesh dm ask` | The question or the answer may be lost. Wait a minute, check with `mesh status` that the node is heard, then ask once more. |
 

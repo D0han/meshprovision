@@ -10,6 +10,7 @@ import click
 import pytest
 
 import meshprovision
+from meshprovision.cli.dm_progress import estimate_json
 from meshprovision.cli.dm_transmit import not_sent_json
 from meshprovision.cli.main import cli
 from meshprovision.dm.ask import (
@@ -18,6 +19,15 @@ from meshprovision.dm.ask import (
     PAGES_EXTRA_SECONDS,
     QUIET_SECONDS,
     Outcome,
+)
+from meshprovision.dm.estimate import (
+    GAP_SECONDS,
+    MIN_WAIT_SECONDS,
+    STALL_SECONDS,
+    Basis,
+    Break,
+    Sample,
+    estimate,
 )
 from meshprovision.dm.listen import IgnoreReason
 from meshprovision.dm.parse import DmCommand
@@ -316,6 +326,19 @@ def test_the_install_section_states_the_rules_and_the_risk() -> None:
     assert "`OK installing`" in text
     assert f"{OTA_REPLY_SECONDS // 60} minutes" in text
     assert f"{INSTALL_GAP_SECONDS // 60} minutes" in text
+
+
+def test_the_limits_of_the_estimate_and_its_codes_are_documented() -> None:
+    section = _between(_DOCS, "### Following a transfer", "### Installing a received image")
+    text = " ".join(section.split())
+
+    for code in (*Basis, *Break):
+        assert f"`{code}`" in text
+    for key in estimate_json(estimate([Sample(0.0)])) or {}:
+        assert f"`{key}`" in text
+    assert f"more than {GAP_SECONDS // 3600} h apart" in text
+    assert f"for {STALL_SECONDS // 60} minutes or more" in text
+    assert f"at least {MIN_WAIT_SECONDS // 60} minutes" in text
 
 
 def test_every_dm_ask_code_has_a_row_in_report_order() -> None:

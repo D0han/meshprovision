@@ -4,9 +4,10 @@ from __future__ import annotations
 
 import json
 import time
+from datetime import UTC, datetime
 from pathlib import Path
 from types import SimpleNamespace
-from typing import TYPE_CHECKING, Any, cast
+from typing import TYPE_CHECKING, cast
 
 import click
 import pytest
@@ -152,17 +153,23 @@ def test_an_install_noted_since_counts_as_seen_to(tmp_path: Path) -> None:
     assert not is_installed(tmp_path, NodeId.from_hex("deadbe02"), _VERSION, since=99.0)
 
 
-def test_the_rate_of_a_transfer_is_that_of_the_answer_not_of_today(tmp_path: Path) -> None:
+def test_the_rate_comes_from_the_stored_answers_and_the_age_from_the_newest(
+    tmp_path: Path,
+) -> None:
+    """When the transfer was asked for says nothing of it: it may have run before, or resumed."""
     now = time.time()
-    note = SeedNote("!deadbe01", "!deadbe02", now - 7200, "2.8.4.2612281054")
+    note = SeedNote("!deadbe01", "!deadbe02", now - 40 * 3600, "2.8.4.2612281054")
     assert write_seeds(tmp_path, (note,))
-    fields: dict[str, Any] = {"ota_state": "installed", "seed_target": "deadbe02"}
+    text = "OTA installed 2.8.4.2612281054 277/277 seed\nseed !deadbe02 sending {}/277"
+    for hours_ago, done in ((3, 100), (1, 120)):
+        then = datetime.fromtimestamp(now - hours_ago * 3600, tz=UTC)
+        store = ReplyStore(tmp_path / REPLIES_DIRNAME, clock=lambda then=then: then)
+        store.add(_NODE, DmCommand.OTA, [text.format(done)])
+    fields = parse_reply(DmCommand.OTA, [text.format(120)]).fields
 
-    then = dm_next.ota_state(tmp_path, _NODE, fields, told_at=now - 3600)
-    today = dm_next.ota_state(tmp_path, _NODE, fields)
-    other = dm_next.ota_state(tmp_path, _NODE, {**fields, "seed_target": "deadbe03"})
+    state = dm_next.ota_state(tmp_path, _NODE, fields, told_at=now - 3600)
 
-    assert then.elapsed == pytest.approx(3600, abs=1)
-    assert today.elapsed == pytest.approx(7200, abs=5)
-    assert other.elapsed is None
-    assert not then.can_install
+    assert state.sending is not None
+    assert state.sending.per_hour == pytest.approx(10.0, abs=0.1)
+    assert state.age == pytest.approx(3600, abs=5)
+    assert not state.can_install
