@@ -14,6 +14,7 @@ from meshprovision.cli.dm_progress import estimate_json
 from meshprovision.cli.dm_transmit import not_sent_json
 from meshprovision.cli.main import cli
 from meshprovision.cli.probe_output import _values, result_json
+from meshprovision.cli.probe_record import _WHY, _WHY_NOTHING, ProbeRecorded
 from meshprovision.dm.ask import (
     CLOCK_TOLERANCE_SECONDS,
     PAGE_QUIET_SECONDS,
@@ -48,6 +49,7 @@ from meshprovision.probe.messages import (
     RouteHop,
     UserFacts,
 )
+from meshprovision.probe.record import WRITABLE, LeftOut
 from meshprovision.provisioning.plan import PlanWarningCode
 from meshprovision.remote import render
 from meshprovision.remote.budget import TYPICAL_CW, relay_budget_seconds
@@ -467,7 +469,7 @@ def test_what_a_probe_reports_is_documented() -> None:
     section = _probe_section()
     text = " ".join(section.split())
     plan = plan_probe(_DM_INPUTS, (ProbeKind.NODE_INFO,), version=False)
-    document = result_json(plan, None)
+    document = result_json(plan, None, recorded=ProbeRecorded().to_json_dict())
 
     assert [word for word in (*ProbeKind, *ProbeOutcome, *Trust) if f"`{word}`" not in text] == []
     assert [code for code in ProbeNoteCode if f"`{code}`" not in text] == []
@@ -475,3 +477,13 @@ def test_what_a_probe_reports_is_documented() -> None:
     assert [key for key in document if f"`{key}`" not in text] == []
     assert [key for key in _probe_values() if f"`{key}`" not in text] == []
     assert f"beyond {_SCATTER_METRES} m" in text
+
+
+def test_what_a_probe_writes_and_leaves_out_is_documented() -> None:
+    section = _probe_section()
+    table = section.split("| Column | From | With `trust` |")[1].split("\n\n")[0]
+
+    named = {word for word in re.findall(r"`(\w+)`", table) if word not in set(Trust)}
+    assert named == WRITABLE - {"lora_ota"}  # that one follows from the build
+    reasons = {*LeftOut, *_WHY, *_WHY_NOTHING, Skip.WRONG_KEY, Skip.DATABASE_ERROR}
+    assert [reason for reason in reasons if f"`{reason}`" not in section] == []

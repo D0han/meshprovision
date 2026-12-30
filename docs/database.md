@@ -56,12 +56,14 @@ website.
 | The device itself, read over USB, Bluetooth or the network, or a backup file (`mesh adopt --from-backup`) | `mesh provision`, `mesh adopt` | The whole row: what they read from the device or wrote to it, with `last_updated_ts` | The node itself | `--dry-run`; they ask first |
 | The connected device, about itself | `mesh db scan` | `firmware_version`, `build_env`, `bootloader_version`, `hw_model` | The node itself | `--no-record`, `--dry-run`, or the setting |
 | The connected device, about the nodes it heard | `mesh db scan` | `hw_model`, only into an empty cell. A node list has no firmware versions | Heard by your device: below the node, above a website | `--no-record`, `--dry-run`, or the setting |
+| The node's answers to a probe | `mesh probe` | `short_name`, `long_name`, `hw_model`, `role`, `gps_lat`, `gps_lon`, `gps_alt`; from `!ver` `firmware_version`, `build_env`, `bootloader_version` and with them `last_updated_ts`; the node's public key where none is recorded and the gateway has the same one | The node itself, as you asked it: it replaces what you typed too. The proof is noted with each change; most answers are only proven by the channel's key | `--no-record`; not the setting |
 | The node's answer to `ver` | `mesh dm ask`, `mesh dm listen`, `mesh dm import`, `mesh dm record` | `firmware_version`, `build_env`, `bootloader_version`, each only when the answer states it | The node itself | `--no-record` or the setting; `mesh dm record` is how you write it later |
 | The node's answer to `ota` | `mesh dm ask`, `mesh dm listen`, `mesh dm import`, `mesh dm record` | `firmware_version`, only when the answer calls a whole image `installed` that is newer than the recorded version, and that was built after that version was seen or was on its way (`rx`, `verify`, `ready`) since. Never for a hub | The node itself | as for `ver` |
 | loranet.pl | `mesh status`, `mesh health`, `mesh network relays`, `mesh network graph` | `firmware_version`; `hw_model` only into an empty cell | A website | `--no-record` or the setting |
 | lorastats.pl | `mesh status`, `mesh health`, `mesh network keys`, `mesh network relays`, `mesh network impact`, `mesh network graph` | `hw_model`, only into an empty cell, as it gives no time | A website | `--no-record` or the setting |
 
-The setting is `MESHPROVISION_NO_AUTO_RECORD=1`, in the environment or in `.env`. `main_chipset`
+The setting is `MESHPROVISION_NO_AUTO_RECORD=1`, in the environment or in `.env`. It does not stop
+`mesh probe`, which you run to update one node. `main_chipset`
 follows from `hw_model`, and `lora_ota` from `build_env`. What you type, and what `mesh fleet set`,
 `mesh db forget` and `mesh db renumber` do, is your decision and not in the table.
 
@@ -75,14 +77,14 @@ These commands get facts about nodes too and leave the rows alone:
 | `mesh dm seed`, `mesh dm seed-stop`, `mesh dm install` | the node's answer | It says what was begun or refused, not what runs |
 | the same, `mesh dm ask` and `mesh dm listen` | the gateway's own version and node list | They check at most who the gateway is and which key it has for the node. `mesh db scan` records it |
 | `mesh dm show`, `mesh dm progress`, `mesh dm seed-status`, `mesh next` | stored answers | They only read; `mesh next` and `mesh dm show` name what is not recorded yet |
-| `mesh probe` | the node's answers: names, hardware, role, position, battery | It shows what differs. What `ver` said is stored, and `mesh dm record` writes it |
 | `mesh ota inspect` | a firmware file | It is about an image, not a node |
 | `mesh remote diff`, `mesh db renumber` | what is stored already | They ask nobody |
 
 ### Cells mesh changes by itself
 
 The columns in the table above change without a question when mesh learns something newer, except for
-`mesh provision` and `mesh adopt`, which ask. Other columns stay as they are, `last_updated_ts`, `notes`, names, role, region and keys
+`mesh provision` and `mesh adopt`, which ask. `mesh probe` does not ask either, and changes names, role
+and position too: see [what it writes](commands.md#mesh-probe). By any other command, other columns stay as they are, `last_updated_ts`, `notes`, names, role, region and keys
 included. A node's newer answer replaces a value you typed. What a node said itself counts more than
 a website: a website never replaces it with something older. A device that heard the node counts in
 between. The rules are in [What the websites

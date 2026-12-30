@@ -12,10 +12,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `mesh probe NODE --gateway GW` asks a node over the radio, through the connected gateway, for its
   node info, position and telemetry, with `--trace` for the route, and `!ver` of a build with LoRaOTA.
   Any node in the database can be asked. Without `--transmit` it only shows the requests and their
-  airtime, which counts against the same budget as `mesh dm`. It shows the answers, what proves that
-  they are the node's own, and what differs from the database, which it does not change. An answer
+  airtime, which counts against the same budget as `mesh dm`. It shows the answers and what proves that
+  they are the node's own. An answer
   with another key than the recorded one is an alert with exit code 5. `--json`. Position,
   telemetry and `!ver` were tried on real nodes, the rest against a simulated gateway.
+- `mesh probe` writes the answers to the node's database row: names, hardware model, role, position, and
+  with `!ver` firmware version, build and bootloader version. They replace what you typed there, and
+  each change is listed with its proof, also in `mesh db learned`. `--no-record` only shows them;
+  `MESHPROVISION_NO_AUTO_RECORD=1` does not stop it. A rounded position never replaces a more exact one
+  around it, a recorded key is never replaced, and with a key conflict nothing is written. A first key is
+  recorded only when the gateway had the same one before. `--json` has `recorded`, `not_recorded` and
+  `left_out`. `mesh db learned --json` has the new key `proof`.
 - **Behaviour change: `mesh status`, `mesh health` and `mesh network` now write to the database.**
   When loranet.pl or lorastats.pl has a newer firmware version of a node than its row, or a hardware
   model where the row has none, they record it and print a line `recorded: ...`; before, they only

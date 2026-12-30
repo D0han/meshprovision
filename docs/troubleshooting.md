@@ -178,6 +178,15 @@ Part of the meshprovision docs — see the [README](../README.md).
   list, has another key than the database. After you gave the node a new key the gateway may still
   have the old one (`mesh peers` says how to renew it); otherwise somebody may use its id: see
   `mesh network keys`.
+- `mesh probe` shows the answers, but `not recorded (database busy)`? Another `mesh` had the database
+  locked. The answer to `!ver` is stored: `mesh dm record NODE` writes it. For the rest wait 60 s and
+  probe again.
+- `mesh probe` says `not recorded: ... the node rounds its position`? The node, or its channel, is set
+  to share only an approximate position, and yours is more exact. Yours stays. If the node was
+  moved, type the new position or clear the cells and probe again.
+- `mesh probe` says `first key seen`? The database has no key of the node, and the gateway did not know
+  the same one before the probe, or something else speaks against it. Connect to the node and run
+  `mesh adopt`.
 - `mesh db scan` cannot connect? Close whatever else uses the device: a serial port and Bluetooth
   serve one program at a time, so end the phone app's connection or another `mesh` first.
 - `mesh db scan` shows `OTHER` under `Key`, or warns that a key is listed for another id? It is not

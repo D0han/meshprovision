@@ -2500,8 +2500,8 @@ them with care:
 
 `mesh db learned` lists each cell that mesh changed without a question, from a
 [website](#what-the-websites-change-in-the-database) or from [a node's
-answer](#what-a-reply-changes-in-the-database) or from [a connected
-device](#what-a-device-has-heard), the oldest first:
+answer](#what-a-reply-changes-in-the-database), from [a connected
+device](#what-a-device-has-heard) or by [`mesh probe`](#mesh-probe), the oldest first:
 
 ```text
 2026-12-29 23:48  Hilltop (deadbe01) firmware 2.8.3.2611010000 -> 2.8.4.2612281054 (loranet 22:48)
@@ -2509,8 +2509,10 @@ device](#what-a-device-has-heard), the oldest first:
 2026-12-30 01:37  Hilltop (deadbe01) firmware 2.8.4.2612281054 -> 2.8.4.2612290930 (ota reply 01:37)
 ```
 
-First is when mesh wrote it, last the source (`reply` is an answer to `ver`, `ota reply` one to `ota`, `device` a connected device about itself, `gateway` and its id one about a node it heard)
-and from when its value is. `--differs` lists what is
+First is when mesh wrote it, last the source (`reply` is an answer to `ver`, `ota reply` one to `ota`, `device` a connected device about itself, `gateway` and its id one about a node it heard, `probe` an answer to `mesh probe`)
+and from when its value is. After the time of a `probe` stands what proves that the node sent it:
+`its key`, `its signature` or `channel key only`. In `--json` that is `proof` (`key`, `signed`,
+`channel`), `null` for the other sources. `--differs` lists what is
 only reported, until the database or the source changes. An image that may not run (`image_in_doubt`)
 is listed until the node answers to `ver`, or a website reports the recorded version later than that:
 
@@ -3715,10 +3717,10 @@ mesh probe deadbe01 --gateway deadbe0a --host 192.0.2.10 --transmit
 ```
 
 Asks NODE over the radio who it is, where it is and how it does, through the node that is
-connected (the gateway), and shows what differs from the database. NODE can be any Meshtastic node
-in the database, also a friend's: these are the questions the phone app asks, not admin commands,
-and no setting is read or changed. **The database is not changed.** Of the answers only the one to
-`!ver` is stored, in the cache as for `mesh dm ask`.
+connected (the gateway), and writes the answers to NODE's row in the database. NODE can be any
+Meshtastic node in the database, also a friend's: these are the questions the phone app asks, not
+admin commands, and none of NODE's settings is changed. With `--no-record` it only shows what differs.
+The answer to `!ver` is stored in the cache too, as for `mesh dm ask`.
 
 Without `--transmit` it is a dry run: it shows each request and what all of them cost, and
 contacts nothing. With `--transmit` it sends them at once, without a question.
@@ -3733,7 +3735,7 @@ contacts nothing. With `--transmit` it sends them at once, without a question.
 | `--trace` | Also ask for the route there and back |
 | `--ver`, `--no-ver` | Ask, or do not ask, a nightly fork build for its version with `!ver`. Without either it is asked when the recorded build has LoRaOTA and [the rules for `mesh dm ask`](#planning-a-command) allow it. With `--ver` a rule against `!ver` refuses the whole probe |
 | `--wait SECONDS` | How long to wait for each answer at most, 1 to 600. The default is the longest deadline of the estimate |
-| `--record`, `--no-record` | No effect yet: a probe never writes to the database |
+| `--record`, `--no-record` | Whether the answers go to the database. They do by default, also with `MESHPROVISION_NO_AUTO_RECORD=1`: that is for what mesh records by itself, and here you ask for it |
 | `-y`, `--yes` | No effect: nothing is asked |
 | `--json` | Emit JSON |
 
@@ -3795,6 +3797,55 @@ other two only with firmware 2.8 and a signature policy other than Compatible, w
 gateway checks a signature against the key it holds itself, so `signed` is only said when it held the
 recorded key before the first request.
 
+**What is written to the database.** Once the gateway is disconnected, in one save:
+
+| Column | From | With `trust` |
+|---|---|---|
+| `short_name`, `long_name`, `hw_model`, `role` | node info | any |
+| `gps_lat`, `gps_lon`, `gps_alt` | position | any |
+| `firmware_version`, `build_env`, `bootloader_version` | `!ver` | `key`, the only one it comes with |
+| NODE's public key, only when the database has none | node info | any, if the gateway had the same key for NODE before the probe |
+
+You ran the command to ask this one node, so its answers also replace what you typed by hand. Each
+change is a line `recorded: ... old -> new (probe, time, proof)`, and `mesh db learned` keeps it. There
+is no question and no preview of the changes: the dry run cannot know the answers. To look first, use
+`--transmit --no-record`. Never written: id, region, channel, PIN, admin keys, `management`,
+`fleet`, `watch`, `notes`, `firmware_type` and `archived_at`. Battery and the other metrics have no
+column. `last_updated_ts` is set only together with an answer to `!ver`, as only that says what NODE runs.
+
+**`channel` is weak proof.** Anybody with the channel's key could send such an answer while mesh waits
+for it, and change the names, the role or the position in your row. `mesh provision` gives a
+template-managed node its recorded names, so look at the `recorded:` lines, or use `--no-record` on a
+channel you share with strangers.
+
+Nothing at all is written, and `not_recorded` says why, when:
+
+| `not_recorded` | Meaning |
+|---|---|
+| `turned_off` | `--no-record` |
+| `wrong_key` | An answer came with another key than the recorded one; or the recorded key was changed while NODE was asked; or the database has no key of NODE and its node info names another one than the gateway has |
+| `archived`, `not_in_database` | The row was archived or deleted while NODE was asked |
+| `database_busy`, `database_error`, `no_database` | The database is locked, damaged, holds content mesh does not keep, or is gone. The answers are printed all the same and the exit code stays |
+| `interrupted` | You pressed Ctrl-C while it was written. See `mesh db learned` |
+
+One value is left out, and the others are written, for these reasons in `left_out`:
+
+| `reason` | Meaning |
+|---|---|
+| `not_valid` | A name over 4 or 24 bytes, or with control or invisible characters; a position at 0, 0 |
+| `coarser_than_recorded` | NODE rounds its position, and the recorded one is more exact. It stays when it lies within the rounding, or when NODE's position is not at least 5 minutes later than the recorded one. An empty cell is filled with a rounded position too |
+| `changed_since` | The cell was changed while NODE was asked |
+| `row_is_newer` | `mesh provision`, `mesh adopt` or a later answer of NODE updated it after this answer came |
+| `future_dated` | This computer's clock was set back meanwhile |
+| `partly_read`, `not_newest` | As for [a reply to `ver`](#what-a-reply-changes-in-the-database) |
+| `key_not_confirmed` | NODE names a key, the database has none, and the gateway did not have one for NODE before the probe. Connect to NODE and run `mesh adopt` |
+| `key_in_use` | The Keys sheet has that key for another owner, or a private key of NODE |
+| `key_is_weak` | The key is on the list of known bad keys, or not random |
+| `key_of_admin` | The template or a row names NODE as an admin, so filing the key would give it that right |
+
+A first key confirmed that way is what the mesh says, not proof of who owns NODE: `mesh adopt` over a
+cable is. A recorded key is never replaced.
+
 **No answer is common.** Firmware 2.8 stays silent when it sent its node info to the same asker in the
 last 12 h, or to anybody in the last 30 minutes (longer on a big mesh); only in the second case does it
 help to ask again soon. It sends a position at most every 3 minutes, whoever asks. mesh says when NODE
@@ -3815,6 +3866,11 @@ and there are:
 | `key_conflict` | `answered_key_digest`, when an answer came with another key, else `null` |
 | `differs` | What the answers say that the row does not: `column`, `recorded`, `answered`, `kind`. A position differs beyond its own rounding, an altitude beyond 30 m |
 | `reply_id` | The id of the stored answer to `!ver`, or `null` |
+| `recorded` | What was written: `node_id`, `column`, `before`, `after`, `is_older` (an older firmware), `source` (`probe`), `observed_at`, `trust`. A first key is the column `key`, with its reference in `after` |
+| `not_recorded` | Why nothing was written, else `null` |
+| `left_out` | Each value left out: `column`, `recorded`, `answered` (a key as its digest), `reason` |
+
+`differs` compares with the row as it was before the probe, whether or not it was written then.
 
 `values` has for `node_info` the columns `long_name`, `short_name`, `hw_model` and `role`, those that
 were stated, and `key_digest`; for `position` `latitude`, `longitude`, `altitude`, `precision_bits`
@@ -3823,7 +3879,8 @@ were stated, and `key_digest`; for `position` `latitude`, `longitude`, `altitude
 `node` and `snr`; for `version` `texts` and `parsed`. Names come as the node sent them, cut to a
 sane length: escape them before you print them.
 
-**Exit codes:** `0` when at least one request was answered, and after a dry run without a refusal.
+**Exit codes:** `0` when at least one request was answered, whether or not it could be recorded, and
+after a dry run without a refusal.
 `5` when a rule refuses the probe, the gateway cannot be reached, nothing was answered, or an answer
 has another key for NODE than the recorded one. In that last case STDERR says `KEY CONFLICT` and
 `key_conflict` is set: do not trust the answers, and see `mesh network keys`. `3` when NODE is not in the database, or the answer to `!ver`

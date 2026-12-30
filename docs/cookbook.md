@@ -555,10 +555,21 @@ mesh probe deadbe01 --gateway deadbe0a --host 192.0.2.10 --transmit
 node info: short name HILL, long name Hilltop, hardware RAK4631, role CLIENT
 position: 50.12346, 20.12346, 300 m
 telemetry: battery 87 %, 4.05 V, up for 2 h
-differs from database: long name Old hill -> Hilltop (not written)
+recorded: Old hill (only observed) long name Old hill -> Hilltop (probe 14:28, channel key only)
+Next:
+  - See what mesh changed, and when:
+      mesh db learned
 ```
 
-The database is not changed. `--trace` asks for the route too; `--no-position` and `--no-telemetry`
+The answers go to the node's row in the database, also over what you typed there. To see them first and
+change nothing, add `--no-record`:
+
+```bash
+mesh probe deadbe01 --gateway deadbe0a --host 192.0.2.10 --transmit --no-record
+```
+
+`not recorded: ...` names a value that was left out, and why: for example a position that the node
+rounds, when the database has a more exact one. `--trace` asks for the route too; `--no-position` and `--no-telemetry`
 leave a question out. A node often does not answer everything: firmware 2.8 sends its node info to
 the same asker once in 12 h. `channel key only` under `Proof` is normal for a position. Wait at least 60 s before you ask again, or mesh refuses with `too_soon`.
 

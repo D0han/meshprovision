@@ -21,7 +21,7 @@ from [loranet.pl](https://loranet.pl) and [lorastats.pl](https://lorastats.pl).
 | find copied keys, or a node that changed id | `mesh network keys`, `mesh db renumber` | [Keys and moved ids](docs/cookbook.md#check-keys-and-moved-ids) |
 | know what firmware runs where | `mesh fleet firmware` | [Firmware versions](docs/cookbook.md#record-firmware-versions) |
 | keep the database current | `mesh db scan`, `mesh db learned` | [Keep the database current](docs/cookbook.md#keep-the-database-current) |
-| ask a node over the radio who and where it is, and how its battery is | `mesh probe` | [Ask a node over the radio](docs/cookbook.md#ask-a-node-over-the-radio) |
+| ask a node over the radio who and where it is, and update its row | `mesh probe` | [Ask a node over the radio](docs/cookbook.md#ask-a-node-over-the-radio) |
 | update a node over LoRa (nightly fork) | `mesh dm seed`, `mesh dm install` | [Update over LoRa](docs/cookbook.md#update-over-lora) |
 | undo a mistake in the database | `mesh db backup --list`, `mesh db restore` | [Back up, restore, forget](docs/cookbook.md#back-up-restore-forget) |
 
@@ -166,7 +166,7 @@ Everything is a subcommand of one console script, `mesh`.
 | `mesh init` | Create whatever first-run setup (`.env`, template, database) is still missing. |
 | `mesh provision` | Provision a connected device from the template: connects, diffs, writes. |
 | `mesh adopt` | Inventory an already-configured device — strictly read-only toward it. |
-| `mesh probe` | Ask a node over the radio for its node info, position and telemetry (`--transmit` to send). |
+| `mesh probe` | Ask a node over the radio for its node info, position and telemetry, and update its database row (`--transmit` to send). |
 | `mesh peers` | Give the connected device every fleet node as a favorited contact (`--apply` to write). |
 | `mesh status` | Network health from loranet.pl/lorastats.pl, merged with the database. Records a newer firmware version or a missing hardware model. |
 | `mesh health` | Per-node health, importance and suggestions from lorastats packet reports, with a 30-day local history. |
