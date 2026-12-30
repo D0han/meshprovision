@@ -486,6 +486,15 @@ def _wait(packets: PacketLog, collector: Collector, kind: ProbeKind) -> None:
             collector.add(_reply_packet(message), now=time.monotonic())
 
 
+def _is_signed(message: mesh_pb2.MeshPacket) -> bool:
+    """Say whether the packet carries a signature the node proved, ``False`` when unknown.
+
+    An older ``meshtastic`` library than the pinned one has no such field on a packet; what
+    cannot be told is not claimed as signed.
+    """
+    return bool(getattr(message, "xeddsa_signed", False))
+
+
 def _reply_packet(message: mesh_pb2.MeshPacket) -> ReplyPacket:
     """Reduce a packet to what decides about it."""
     is_readable = message.WhichOneof("payload_variant") == "decoded"
@@ -498,7 +507,7 @@ def _reply_packet(message: mesh_pb2.MeshPacket) -> ReplyPacket:
         payload=message.decoded.payload if is_readable else b"",
         request_id=request_id,
         error=routing_error(message, request_id) if request_id else None,
-        is_signed=message.xeddsa_signed,
+        is_signed=_is_signed(message),
         hops=came if message.hop_start and 0 <= came <= message.hop_start else None,
         snr=round(message.rx_snr, 2) if is_heard else None,
     )

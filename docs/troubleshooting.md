@@ -115,6 +115,10 @@ Part of the meshprovision docs — see the [README](../README.md).
   runs: in a source checkout `git pull` and `pip install -e ".[dev]"` (an editable install follows the
   checkout; any other install keeps the code it was made from), for `pipx` `pipx install --force .`
   from the checkout. A command that is in `mesh --help` is in your copy.
+- An `AttributeError` about a field of a packet or of a device message (once it was `xeddsa_signed`)
+  means the `meshtastic` library in your environment is older than the one this version pins. Reinstall
+  it as `docs/installation.md` says (`pip install --force-reinstall --no-deps "meshtastic @ git+..."` with
+  the commit from `pyproject.toml`), then run the command again.
 - Not sure what to do next? `mesh next` lists what is open, with the commands. It goes by what is
   stored, so if it names something you already did elsewhere, for example in the phone app,
   refresh that first: `mesh health`, or ask the node with `mesh dm ask`.
