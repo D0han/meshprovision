@@ -96,6 +96,9 @@ _NO_OWN_RECORD: Final[str] = (
 )
 _OTHER_KEY: Final[str] = "an answer came with another key than the recorded one"
 _LINK_LOST: Final[str] = "the connection to the gateway was lost or made again"
+_GATEWAY_SPENT: Final[str] = (
+    "the gateway refuses to transmit: it has used up the airtime the region allows it in an hour"
+)
 _ABOUT_THE_NODE: Final[frozenset[StrEnum]] = frozenset(
     {
         ProbeRefusalCode.NOTHING_TO_ASK,
@@ -201,7 +204,7 @@ def _ask_each(
         try:
             plan = run.plan = _check_and_charge(iface, run, cache_dir, link=link)
             if not plan.refusals:
-                is_linked = _ask_all(ctx, iface, packets, run, plan, link=link)
+                ended = _ask_all(ctx, iface, packets, run, plan, link=link)
                 before = run
         except ConnectionFailedError as exc:
             if not session.has_sent:
@@ -215,8 +218,8 @@ def _ask_each(
         if against:
             session.stopped = against[0].message
             return
-        if not plan.refusals and not is_linked:
-            session.stopped = _LINK_LOST
+        if not plan.refusals and ended:
+            session.stopped = ended
             return
 
 
@@ -355,21 +358,18 @@ def _ask_all(
     plan: ProbePlan,
     *,
     link: Link,
-) -> bool:
+) -> str:
     """Send the charged requests one after the other, each once its forerunner is over.
 
     Returns:
-        Whether the connection is still the checked one.
+        Why no other node can be asked over this connection, ``""`` when it can.
 
     Raises:
         ConnectionFailedError: If the connection was made again before the first request, or
             fails while that is sent.
     """
     gateway = run.request.gateway
-    # What is already here was received before the first request.
-    for _ in range(MAX_PACKETS):
-        if packets.take(timeout=0) is None:
-            break
+    _drop_older(packets)
     collector = run.collector = Collector(
         gateway=gateway.node,
         target=run.request.target,
@@ -378,33 +378,38 @@ def _ask_all(
     entry = (iface.nodesByNum or {}).get(int(gateway.node)) or {}
     user = own_user(entry, key=gateway.key)
     run.unsent = {packet.kind: "" for packet in plan.packets}
-    lost: ConnectionFailedError | None = None
+    ended = ""
     for packet in plan.packets:
         payload = request_payload(packet.kind, user=user, entry=entry, now=time.time())
-        if collector.other_key:
-            run.unsent[packet.kind] = _OTHER_KEY
-        elif lost is not None:
-            run.unsent[packet.kind] = _LINK_LOST
-        elif payload is None:
-            run.unsent[packet.kind] = _NO_OWN_RECORD
-        else:
-            try:
-                wait = _send(iface, packet, payload, run, collector, link=link)
-            except ConnectionFailedError as exc:
-                if not run.sent:
-                    raise
-                lost = exc
-                run.unsent[packet.kind] = IN_DOUBT if run.is_sending else _LINK_LOST
-                continue
-            ctx.info(f"Asked for {KIND_NAMES[packet.kind]}. Waiting up to {wait:.0f} s...")
-            _wait(packets, collector, packet.kind)
-    is_linked = lost is None and not link.made_again
-    if not is_linked:
+        why = _OTHER_KEY if collector.other_key else ended
+        if why or payload is None:
+            run.unsent[packet.kind] = why or _NO_OWN_RECORD
+            continue
+        try:
+            wait = _send(iface, packet, payload, run, collector, link=link)
+        except ConnectionFailedError:
+            if not run.sent:
+                raise
+            ended = _LINK_LOST
+            run.unsent[packet.kind] = IN_DOUBT if run.is_sending else _LINK_LOST
+            continue
+        ctx.info(f"Asked for {KIND_NAMES[packet.kind]}. Waiting up to {wait:.0f} s...")
+        _wait(packets, collector, packet.kind)
+        ended = _GATEWAY_SPENT if collector.is_gateway_spent else ""
+    if ended == _LINK_LOST or link.made_again:
+        ended = _LINK_LOST
         ctx.warn(
             "The connection to the gateway was made again meanwhile: another program may be "
             "connected to it, or it restarted. An answer may have gone to that program."
         )
-    return is_linked
+    return ended
+
+
+def _drop_older(packets: PacketLog) -> None:
+    """Drop what is already here: it was received before the first request."""
+    for _ in range(MAX_PACKETS):
+        if packets.take(timeout=0) is None:
+            return
 
 
 def _send(

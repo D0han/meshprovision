@@ -81,8 +81,8 @@ def _read(cache_dir: Path) -> dict[str, datetime]:
     for name, text in times.items() if isinstance(times, dict) else ():
         try:
             at = datetime.fromisoformat(text)
-        except (TypeError, ValueError):
+            if at.tzinfo is not None:
+                found[name] = at.astimezone(UTC)  # some dates of year 1 and 9999 have none in UTC
+        except (TypeError, ValueError, OverflowError):
             continue
-        if at.tzinfo is not None:
-            found[name] = at
     return found

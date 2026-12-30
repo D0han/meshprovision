@@ -116,7 +116,10 @@ def read_book(ctx: CliContext, options: ProbeOptions, gateway: NodeId) -> Book:
         raise SettingsError(
             f"{len(nodes)} nodes would be asked, and --max-nodes allows {options.max_nodes}. "
             "Nothing was sent.",
-            hint=f"Name fewer nodes, or give --max-nodes {len(nodes)}.",
+            hint=(
+                f"Name fewer nodes, or give --max-nodes {len(nodes)}. An hour's airtime is enough "
+                "for about 4 nodes on LONG_FAST."
+            ),
         )
     gateway_row = next((row for row in rows if row.node == gateway), None)
     return Book(nodes, left_out, gateway_row, rows, keys, admins)

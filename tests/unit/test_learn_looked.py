@@ -61,6 +61,8 @@ def test_it_is_written_once_an_hour_or_when_the_clock_was_wrong(
         '{"v": 1, "databases": {"/data/nodes.ods": 5}}',
         '{"v": 1, "databases": {"/data/nodes.ods": "yesterday"}}',
         '{"v": 1, "databases": {"/data/nodes.ods": "2026-12-28T12:00:00"}}',
+        '{"v": 1, "databases": {"/data/nodes.ods": "0001-01-01T00:00:00+14:00"}}',
+        '{"v": 1, "databases": {"/data/nodes.ods": "9999-12-31T23:59:59-12:00"}}',
     ],
 )
 def test_a_damaged_file_reads_as_never_and_is_replaced(tmp_path: Path, text: str) -> None:

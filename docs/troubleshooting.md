@@ -168,12 +168,13 @@ Part of the meshprovision docs — see the [README](../README.md).
   ver --gateway GW --transmit`.
 - `mesh probe` gets no answer? `the node got the request and did not answer` is mostly a limit of the
   firmware: 2.8 sends its node info to the same asker once in 12 h, and a position at most every 3
-  minutes. It also stays silent for 30 minutes after it sent its node info to anybody; then a later try helps. `no answer and no acknowledgement` means that nothing came back: the node is off, out of
+  minutes. It also stays silent for 30
+  minutes after it sent its node info to anybody; from 2.8.4 on a later try helps then, with `--force-node-info`. `no answer and no acknowledgement` means that nothing came back: the node is off, out of
   reach or on another channel. `mesh status` shows whether anybody else hears it. For a far node give
   the answers more time with `--wait 300`.
 - `mesh probe` says `node info is left out`? This gateway asked the node in the last 12 h, and the node
-  answered or at least got the request. It would probably stay silent. The line says until when;
-  `--force-node-info` asks all the same. `nothing_to_ask` means that node info was all you wanted.
+  answered or at least got the request. It may stay silent until the time in that line.
+  `--force-node-info` asks all the same, but firmware up to 2.8.3 then begins the 12 h again. `nothing_to_ask` means that node info was all you wanted.
 - `mesh probe` refuses with `budget_spent` or `over_polite_share`? What you ask, with the commands of the last hour, would
   cost each relay more than 36 s. For several nodes the message says how many fit now: name only
   those. `--no-telemetry` or `--no-position` makes each one cheaper. Airtime comes back an hour after each

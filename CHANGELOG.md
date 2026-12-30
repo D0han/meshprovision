@@ -22,7 +22,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   highest one is that of the run. After Ctrl-C the nodes that were done are recorded. With several nodes `--json` is
   one document with a list `results`. This was tested against a simulated gateway only.
 - `mesh probe` leaves node info out when this gateway asked the node in the last 12 hours and the
-  node got that, because the firmware would not answer again. `--force-node-info` asks all the same.
+  node got that, because the firmware may not answer again. `--force-node-info` asks all the same;
+  firmware up to 2.8.3 then begins the 12 hours again.
 - `MESHPROVISION_GATEWAY`, with `MESHPROVISION_GATEWAY_HOST`, `_PORT` or `_BLE_ADDRESS`, saves typing the
   gateway and its address for `mesh probe`.
 - `mesh next` names nodes that `mesh probe` could ask: their row lacks a name, the hardware model or the

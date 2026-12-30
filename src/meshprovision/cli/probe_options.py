@@ -8,6 +8,7 @@ gateway than that of the settings is not reached with their address.
 from __future__ import annotations
 
 import functools
+from collections import Counter
 from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING, Any, Final
 
@@ -45,6 +46,7 @@ class ProbeOptions:
 
     Attributes:
         nodes: The nodes to ask, each once, in the order typed.
+        repeated: Those of them that were typed more than once, and how often.
         fleets: The fleets to ask, from ``--fleet``.
         gateway: The node whose radio asks, ``None`` for that of the settings.
         dry_run: Whether ``--dry-run`` was given.
@@ -60,6 +62,7 @@ class ProbeOptions:
     """
 
     nodes: tuple[NodeId, ...]
+    repeated: tuple[tuple[NodeId, int], ...]
     fleets: tuple[str, ...]
     gateway: NodeId | None
     dry_run: bool
@@ -152,7 +155,8 @@ _OPTIONS: Final = (
         default=False,
         help=(
             "Ask for node info also when NODE got such a request from this gateway in the last "
-            "12 hours. It will probably not answer it."
+            "12 hours. It will probably not answer, and with firmware up to 2.8.3 it then stays "
+            "silent for 12 hours more."
         ),
     ),
     click.option(
@@ -206,8 +210,10 @@ def _typed(given: dict[str, Any]) -> ProbeOptions:
         ProbeKind.VERSION: True,  # decided by the plan
     }
     interface = given["interface"]
+    typed: Counter[NodeId] = Counter(given["nodes"])
     return ProbeOptions(
-        nodes=tuple(dict.fromkeys(given["nodes"])),
+        nodes=tuple(typed),
+        repeated=tuple(pair for pair in typed.items() if pair[1] > 1),
         fleets=given["fleets"],
         gateway=given["gateway"],
         dry_run=given["dry_run"],

@@ -17,6 +17,8 @@ from meshtastic.protobuf import mesh_pb2, portnums_pb2
 from meshprovision.dm.airtime import JOURNAL_FILENAME
 from meshprovision.errors import ExitCode
 from meshprovision.learn.asked import ASKED_FILENAME, Asked, note_asked, read_asked
+from meshprovision.learn.journal import JOURNAL_FILENAME as JOURNAL_OF_CHANGES
+from meshprovision.learn.journal import database_name
 from tests.e2e.conftest import invoke
 from tests.e2e.test_e2e_dm_transmit import _GATEWAY, _TARGET, _packets
 from tests.e2e.test_e2e_probe import (
@@ -135,7 +137,7 @@ def test_a_request_the_node_got_and_left_unanswered_counts_too(
 
     result = probe(None)
 
-    assert "asked 3 h ago, unanswered; the node will probably stay silent until" in result.stdout
+    assert "asked 3 h ago, unanswered; the node may stay silent until" in result.stdout
 
 
 @pytest.mark.parametrize(
@@ -175,6 +177,34 @@ def test_no_hint_repeats_a_request_that_would_be_left_out(probe: Callable[..., R
     result = probe(_daemon(node_info=_received), *_ONLY_INFO)
     assert result.exit_code == ExitCode.PROVISIONING
     assert not [line for line in next_commands(result.stderr) if line.startswith("mesh probe")]
+
+
+@pytest.mark.parametrize("at", ["0001-01-01T00:00:00+14:00", "9999-12-31T23:59:59-12:00"])
+def test_odd_dates_in_the_files_mesh_keeps_lose_no_answer(
+    probe: Callable[..., Result], cache: Path, db_path: Path, at: str
+) -> None:
+    """The requests are out by the time these files are written."""
+    name = database_name(db_path)
+    entry = {"node_id": "deadbe01", "is_received": True, "is_answered": True}
+    asked = {**entry, "gateway": "deadbe0b", "at": at}
+    line = {
+        "v": 1,
+        "kind": "recorded",
+        "at": at,
+        "observed_at": at,
+        "database": name,
+        "node_id": "deadbe01",
+        "column": "long_name",
+    }
+    (cache / "learn").mkdir(mode=0o700, parents=True, exist_ok=True)
+    (cache / ASKED_FILENAME).write_text(json.dumps({"v": 1, "node_info": [asked]}))
+    (cache / JOURNAL_OF_CHANGES).write_text(json.dumps(line) + "\n")
+
+    result = probe(_daemon(), "--json")
+
+    assert result.exit_code == ExitCode.OK, result.output
+    assert "long_name" in [change["column"] for change in _document(result)["recorded"]]
+    assert [kept.gateway for kept in read_asked(cache)] == ["deadbe0a"]
 
 
 def test_another_gateway_asks_for_itself(probe: Callable[..., Result], cache: Path) -> None:

@@ -53,6 +53,7 @@ __all__ = [
 
 _MAX_HOPS: Final[int] = 7
 _ACKNOWLEDGED: Final[str] = "NONE"
+_DUTY_CYCLE_LIMIT: Final[str] = "DUTY_CYCLE_LIMIT"
 
 
 class Outcome(StrEnum):
@@ -224,6 +225,7 @@ class Collector:
         self._open: dict[ProbeKind, _Open] = {}
         self.ignored: Counter[str] = Counter()
         self.other_key = b""
+        self.is_gateway_spent = False  # it refuses to transmit: its own hour's airtime is used up
 
     def sent(self, request: Request) -> None:
         """Note a request that was handed over.
@@ -275,6 +277,7 @@ class Collector:
         is_gateway = sender == int(self._gateway)
         if not (is_target or is_gateway):
             return
+        self.is_gateway_spent |= is_gateway and error == _DUTY_CYCLE_LIMIT
         if found.text is not None:
             found.text.add_routing(sender, error)
             return

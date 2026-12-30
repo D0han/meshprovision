@@ -133,8 +133,9 @@ def _from_line(line: object) -> tuple[_Cell, Agreed] | None:
     try:
         database, node, column, value, stamp = line
         at = datetime.fromisoformat(stamp) if stamp else None
-    except ValueError:
-        return None
-    if column not in RECORDABLE or (at is not None and at.tzinfo is None):
+        if column not in RECORDABLE or (at is not None and at.tzinfo is None):
+            return None
+        at = at and at.astimezone(UTC)  # some dates of year 1 and 9999 have none in UTC
+    except (ValueError, OverflowError):
         return None
     return (database, node, column), Agreed(value, at)

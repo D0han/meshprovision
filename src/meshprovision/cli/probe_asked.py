@@ -47,7 +47,7 @@ def left_out_finding(asked: Asked | None, *, database: str, now: float) -> Findi
         )
     else:
         ago = span_text((at - asked.at).total_seconds())
-        said = f"asked {ago} ago, unanswered; the node will probably stay silent until {end}"
+        said = f"asked {ago} ago, unanswered; the node may stay silent until {end}"
     return Finding(ProbeNoteCode.NODE_INFO_LEFT_OUT, f"node info is left out: {said}. {_FORCE}.")
 
 

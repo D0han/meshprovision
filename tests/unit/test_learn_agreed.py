@@ -90,6 +90,8 @@ def test_the_cells_that_changed_longest_ago_go_first(
         [_DB, "deadbe01", "firmware_version", "2.8.4", "x"],
         [_DB, "deadbe01", "firmware_version", "2.8.4", "2026-12-28T12:00:00"],
         [_DB, "deadbe01", "ble_pin", "2.8.4", ""],
+        [_DB, "deadbe02", "firmware_version", "2.8.4", "0001-01-01T00:00:00+14:00"],
+        [_DB, "deadbe02", "firmware_version", "2.8.4", "9999-12-31T23:59:59-12:00"],
     ],
 )
 def test_a_damaged_line_costs_only_itself(tmp_path: Path, line: object) -> None:

@@ -147,6 +147,18 @@ def test_a_file_of_another_shape_counts_as_empty(tmp_path: Path, text: str) -> N
     assert read_asked(tmp_path) == ()
 
 
+@pytest.mark.parametrize("at", ["0001-01-01T00:00:00+14:00", "9999-12-31T23:59:59-12:00"])
+def test_a_date_that_utc_does_not_have_counts_as_absent(tmp_path: Path, at: str) -> None:
+    bad = {"gateway": "deadbe0a", "node_id": "deadbe02", "is_received": True, "is_answered": True}
+    path = tmp_path / ASKED_FILENAME
+    path.parent.mkdir()
+    path.write_text(json.dumps({"v": 1, "node_info": [{**bad, "at": at}]}), encoding="utf-8")
+
+    assert read_asked(tmp_path) == ()
+    assert note_asked(tmp_path, _ANSWERED)
+    assert read_asked(tmp_path) == (_ANSWERED,)
+
+
 def test_the_file_keeps_the_newest_entries_only(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -166,7 +178,7 @@ def test_a_file_that_cannot_be_written_is_no_error(tmp_path: Path) -> None:
     [
         (_ANSWERED, "/x.ods", ("answered at ", "(recorded)")),
         (_ANSWERED, "/y.ods", ("answered at ", "(not recorded in this database)")),
-        (_SILENT, "/x.ods", ("asked 3 h ago, unanswered; the node will probably stay silent",)),
+        (_SILENT, "/x.ods", ("asked 3 h ago, unanswered; the node may stay silent",)),
     ],
 )
 def test_the_plan_says_why_node_info_is_left_out(

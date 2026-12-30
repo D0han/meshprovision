@@ -22,7 +22,7 @@ from meshprovision.db.keys import KeyRecord
 from meshprovision.db.nodes import NodeRecord
 from meshprovision.db.schema import KeyType, ManagementMode, ref_for
 from meshprovision.dm.airtime import write_journal
-from meshprovision.errors import ExitCode
+from meshprovision.errors import ConnectionFailedError, ExitCode
 from meshprovision.learn.asked import read_asked
 from meshprovision.remote.airtime_share import AirtimeCharge
 from meshprovision.remote.probe_plan import ProbeKind
@@ -241,7 +241,9 @@ def test_one_node_named_twice_is_asked_once_and_reported_as_one(
     probe: Callable[..., Result],
 ) -> None:
     daemon = _hills()
-    document = _document(probe(daemon, "deadbe01", "!DEADBE01", "--json"))
+    result = probe(daemon, "deadbe01", "!DEADBE01", "--json")
+    document = _document(result)
+    assert "!deadbe01 is listed twice, asked once." in result.stderr
     assert document["node"] == "!deadbe01"
     assert _asked(daemon) == _every_port("deadbe01")
 
@@ -373,6 +375,26 @@ def test_a_lost_connection_ends_the_run_and_keeps_what_came(
     assert _row(database, "deadbe01").long_name == "New 01"
     assert "not asked: Old 02: The connection to the gateway was lost" in result.stderr
     assert "not asked: Old 03" in result.stderr
+    assert "stays charged to the journal" not in result.stderr  # the others never were
+
+
+def test_a_request_the_library_could_not_hand_over_ends_the_run_with_a_warning(
+    probe: Callable[..., Result], monkeypatch: pytest.MonkeyPatch, pauses: list[str]
+) -> None:
+    original = probe_transmit._send
+
+    def _send(iface: Any, packet: Any, *rest: Any, **more: Any) -> float:
+        if packet.kind is ProbeKind.POSITION:
+            raise ConnectionFailedError("gone")
+        return original(iface, packet, *rest, **more)
+
+    monkeypatch.setattr(probe_transmit, "_send", _send)
+    daemon = _hills()
+
+    result = probe(daemon, *_NODES[:2])
+
+    assert (_asked(daemon), pauses) == ([("deadbe01", _Port.NODEINFO_APP)], [])
+    assert "The connection to the gateway was made again" in " ".join(result.stderr.split())
 
 
 def test_a_connection_lost_with_one_node_is_not_waited_on_for_the_next(
@@ -552,6 +574,11 @@ def test_an_unknown_node_in_the_list_names_the_closest(probe: Callable[..., Resu
     assert "deadbe01" in probe(None, "deadbe02", "deadbe11").stderr
 
 
+def test_too_many_nodes_are_told_what_an_hour_is_enough_for(probe: Callable[..., Result]) -> None:
+    said = probe(None, *_NODES, "--max-nodes", "2").stderr
+    assert "about 4 nodes on LONG_FAST" in " ".join(said.split())
+
+
 def test_as_many_nodes_as_allowed_are_asked(probe: Callable[..., Result]) -> None:
     result = probe(None, *_NODES, "--max-nodes", "3", transmit=False)
     assert result.exit_code == ExitCode.OK
@@ -598,11 +625,64 @@ def test_two_nodes_that_name_one_first_key_do_not_both_get_it(
     assert [_row(path, node).long_name for node in _NODES[:2]] == ["New 01", ""]
 
 
-def test_a_refusal_of_the_gateway_ends_that_request_only(probe: Callable[..., Result]) -> None:
-    def _full(request: mesh_pb2.MeshPacket) -> list[mesh_pb2.FromRadio]:
-        error = mesh_pb2.Routing.Error.DUTY_CYCLE_LIMIT
-        return [_error(request, error, sender=_GATEWAY)]
+def _refuses(error: int, sender: int) -> Callable[..., list[mesh_pb2.FromRadio]]:
+    return lambda request: [_error(request, error, sender=sender)]
 
-    result = probe(_hills(n01=_full), *_NODES[:2], "--json")
+
+def test_a_refusal_of_the_gateway_ends_that_request_only(probe: Callable[..., Result]) -> None:
+    too_large = _refuses(mesh_pb2.Routing.Error.TOO_LARGE, _GATEWAY)
+
+    result = probe(_hills(n01=too_large), *_NODES[:2], "--json")
+
     assert _codes(result) == {"!deadbe01": 5, "!deadbe02": 0}
     assert _document(result)["sent"] is True
+
+
+def test_a_gateway_without_airtime_left_ends_the_run_and_the_others_cost_nothing(
+    probe: Callable[..., Result], env: dict[str, str], pauses: list[str]
+) -> None:
+    daemon = _hills(n01=_refuses(mesh_pb2.Routing.Error.DUTY_CYCLE_LIMIT, _GATEWAY))
+
+    result = probe(daemon, *_NODES, "--json")
+
+    assert _codes(result) == dict.fromkeys(("!deadbe01", "!deadbe02", "!deadbe03"), 5)
+    assert _asked(daemon) == [("deadbe01", _Port.NODEINFO_APP)]
+    assert (len(_journal(env)), pauses) == (1, [])
+    second = _document(result)["results"][1]
+    assert "the gateway refuses to transmit" in second["not_asked"]
+
+
+def test_a_node_without_airtime_left_does_not_speak_for_the_gateway(
+    probe: Callable[..., Result],
+) -> None:
+    daemon = _hills(n01=_refuses(mesh_pb2.Routing.Error.DUTY_CYCLE_LIMIT, 0xDEADBE01))
+    probe(daemon, *_NODES[:2])
+    assert _asked(daemon) == _every_port("deadbe01", "deadbe02")
+
+
+@pytest.mark.parametrize("is_handed_over", [False, True])
+def test_a_node_that_was_charged_and_not_asked_is_said_to_be_so(
+    probe: Callable[..., Result],
+    env: dict[str, str],
+    monkeypatch: pytest.MonkeyPatch,
+    is_handed_over: bool,
+) -> None:
+    daemon = _hills()
+    original = probe_transmit._send
+
+    def _send(iface: Any, packet: Any, payload: bytes, run: Any, *rest: Any, **more: Any) -> float:
+        if run.request.target.node.hex == "deadbe02":
+            run.is_sending = is_handed_over
+            raise ConnectionFailedError("gone")
+        return original(iface, packet, payload, run, *rest, **more)
+
+    monkeypatch.setattr(probe_transmit, "_send", _send)
+
+    result = probe(daemon, *_NODES[:2])
+
+    assert _asked(daemon) == _every_port("deadbe01")
+    assert len(_journal(env)) == 2
+    said = " ".join(result.stderr.split())
+    what = "it is not known whether its first request" if is_handed_over else "nothing"
+    assert f"Old 02: {what} went out, but its airtime stays charged" in said
+    assert said.count("stays charged to the journal") == 1

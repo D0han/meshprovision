@@ -92,6 +92,9 @@ def probe(ctx: CliContext, options: ProbeOptions) -> None:
     """
     transmit, is_json = options.transmit, options.json_output
     require_mode(dry_run=options.dry_run or not transmit, transmit=transmit, command="probe")
+    for node, count in options.repeated:
+        times = "twice" if count == 2 else f"{count} times"  # English
+        ctx.info(f"{node.display} is listed {times}, asked once.")
     reach = resolve_reach(ctx, options)
     book = read_book(ctx, options, reach.gateway)
     planned, group = plan_nodes(ctx, book, options, reach.gateway)

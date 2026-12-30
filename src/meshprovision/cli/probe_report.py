@@ -303,6 +303,14 @@ class Report:
             if asked.why_not and not session.refusals:
                 name = row_name(asked.planned.row)
                 ctx.warn(f"not asked: {name}: {terminal_safe(asked.why_not)}")
+            if session.stopped and asked.run.is_charged and not asked.run.sent:
+                sent = (
+                    "it is not known whether its first request"
+                    if asked.run.is_sending
+                    else "nothing"
+                )
+                name = row_name(asked.planned.row)
+                ctx.warn(f"{name}: {sent} went out, but its airtime stays charged to the journal.")
             if asked.run.failure is not None:
                 ctx.warn(terminal_safe(asked.run.failure.message))
         for left in self.group.left_out:

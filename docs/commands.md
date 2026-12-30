@@ -3755,7 +3755,8 @@ It takes the same connection options as `mesh provision`: `--port`, `--host`, `-
 `--ble-scan-timeout`. Without one of the first five, and with the gateway that
 `MESHPROVISION_GATEWAY` names, it connects as `MESHPROVISION_GATEWAY_HOST`,
 `MESHPROVISION_GATEWAY_PORT` or `MESHPROVISION_GATEWAY_BLE_ADDRESS` says. With these in your `.env`
-file, `mesh probe deadbe01` is all you type. Only `mesh probe` reads them.
+file, `mesh probe deadbe01` is all you type. Only `mesh probe` reads them; `mesh next` goes by the first
+to suggest a probe.
 
 **What is sent.** At most one packet for each line, to NODE only, with the gateway's own hop limit.
 mesh waits for one answer before it sends the next request and never sends one again; the gateway's
@@ -3793,7 +3794,7 @@ apply, those [after connecting](#sending-a-command) included, with these differe
 ### Several nodes
 
 Name several nodes, or a fleet. mesh asks one after the other over one connection, 30 s apart, so that
-the relays can send what they hold. A node named twice is asked once. An answer that comes during the
+the relays can send what they hold. A node named twice is asked once, and mesh says so. An answer that comes during the
 pause still counts for the node before it.
 
 Before anything is sent, all of them must be allowed. Nothing goes out when
@@ -3813,8 +3814,9 @@ to ask.
 Each node is checked and charged to the airtime journal just before it is asked. If the gateway
 holds another key for one node, or has no key for it with `--ver`, or the node got a command from
 another run meanwhile, only that node is left out. A key conflict in an answer stops the requests to that node, and the
-others are still asked. Anything else, such as a lost connection, ends the run; mesh says which nodes were not
-asked, and they are not charged.
+others are still asked. Anything else, such as a lost connection or a gateway that has used up its own airtime
+(`DUTY_CYCLE_LIMIT`), ends the run; mesh says which nodes were not
+asked, and they are not charged. If the connection is lost just after a node was charged, mesh says that its charge stays.
 
 The answers are printed and written to the database at the end, in one save. A table then lists for
 each node what it answered, what was written and its exit code. After Ctrl-C the nodes that were
@@ -3829,13 +3831,14 @@ whether it answered and which database took it. It keeps no key and nothing the 
 
 - `answered at 09:12 (recorded)`: the row has it already. `not recorded in this database` means that
   you used `--no-record`, another database, or that it could not be written.
-- `asked 3 h ago, unanswered; the node will probably stay silent until 21:12`: the node showed that it
-  got the request and sent no answer. Firmware 2.7 begins the 12 h with any request it gets, 2.8 with
-  an answer, and that can be lost.
+- `asked 3 h ago, unanswered; the node may stay silent until 21:12`: the node showed that it
+  got the request and sent no answer. Up to firmware 2.8.3 any request the node gets begins the 12 h
+  again, from 2.8.4 only an answer, and that can be lost. A 2.8.4 node that was only silent because it had sent
+  its node info to somebody else, or because the channel was busy, answers again sooner.
 
 A request that nothing shows the node got does not count, so you can ask again. `--force-node-info` asks all the
-same, for example after the node restarted, which makes it forget whom it answered. A vain request does
-not make the 12 h begin again.
+same, for example after the node restarted, which makes it forget whom it answered. On firmware up to 2.8.3 a forced request that is not answered makes the node stay
+silent for 12 h more. mesh does not count that: it goes by the last answer, so it may ask in vain once more.
 
 ### What the answers mean
 
@@ -3918,8 +3921,8 @@ A first key confirmed that way is what the mesh says, not proof of who owns NODE
 cable is. A recorded key is never replaced.
 
 **No answer is common.** Firmware 2.8 stays silent when it sent its node info to the same asker in the
-last 12 h, or to anybody in the last 30 minutes (longer on a big mesh); only in the second case does it
-help to ask again soon, with `--force-node-info`. It sends a position at most every 3 minutes, whoever asks. mesh says when NODE
+last 12 h, or to anybody in the last 30 minutes (longer on a big mesh). Only in the second case, and only
+from firmware 2.8.4, does it help to ask again soon, with `--force-node-info`: before that, the first request began the 12 h. It sends a position at most every 3 minutes, whoever asks. mesh says when NODE
 got the request all the same. `NO_CHANNEL` and `PKI_UNKNOWN_PUBKEY` from NODE mean that it could not
 decrypt the request. A gateway passes on one route request in 30 s.
 

@@ -16,10 +16,11 @@
         ],
     }
 
-Firmware from 2.7 on sends its node info to the same asker once in 12 hours. In 2.8.4 only an
-answer begins that time, in 2.7.26 every request the node got does, so a request the node got and
-did not answer may have begun it too: its answer can be lost. One that nothing shows it got says
-nothing (``NodeInfoModule.cpp``). Holds no key and nothing the node said. A file that cannot be
+Firmware from 2.7 on sends its node info to the same asker once in 12 hours. Up to 2.8.3 every
+request the node gets begins that time again, a vain one too; from 2.8.4 only an answer does
+(``NodeInfoModule.cpp``). So a request the node got and did not answer may have begun it. One that
+nothing shows it got says nothing. A vain request after an answer is not counted: at worst a node
+is asked in vain once more. Holds no key and nothing the node said. A file that cannot be
 read counts as empty: at worst a node is asked once too often.
 """
 
@@ -182,9 +183,12 @@ def _from_json(entry: object) -> Asked | None:
     try:
         gateway, node = (NodeId.from_hex(entry[key]).hex for key in ("gateway", "node_id"))
         at = datetime.fromisoformat(entry["at"])
-    except (KeyError, TypeError, ValueError, AttributeError, NodeIdError):
+        if at.tzinfo is None:
+            return None
+        at = at.astimezone(UTC)  # some dates of year 1 and 9999 have none in UTC
+    except (KeyError, TypeError, ValueError, AttributeError, OverflowError, NodeIdError):
         return None
-    if at.tzinfo is None or not isinstance(recorded_in, str):
+    if not isinstance(recorded_in, str):
         return None
     if not all(isinstance(flag, bool) for flag in flags):
         return None
