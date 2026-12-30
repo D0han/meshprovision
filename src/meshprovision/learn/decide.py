@@ -23,6 +23,7 @@ from meshprovision.dm.versions import VersionOrder, compare_versions
 
 __all__ = [
     "CLOCK_GRACE",
+    "FUTURE_SLACK",
     "KEY_COLUMN",
     "RECORDABLE",
     "Change",
