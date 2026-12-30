@@ -14,7 +14,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   stays an id. A name that two rows have, archived ones included, or that only an archived row has is
   refused with exit code 2 and the ids. A node that may not be in the database yet (`mesh fleet add`, the
   new id of `mesh db renumber`, `mesh adopt --node-id`) is still named by its id only, and so is every node
-  of `mesh dm seed`, `seed-stop` and `install`, which are about firmware.
+  of `mesh dm seed`, `seed-stop` and `install`, which are about firmware, and the node of `mesh db forget`,
+  which no command takes back.
 - `mesh dm import`, `show`, `progress` and `listen`, `mesh remote diff`, `mesh status --node`, `mesh health` and
   `mesh network impact` say on STDERR when an id is not in the database but a node comes close. A short name such as
   `be01` reads as an id, so a reply could be stored under a node that does not exist without a word.

@@ -23,8 +23,8 @@ mesh db list
 The output below was printed by these commands against simulated devices; `...`
 marks what was left out. Most commands end with `Next:` and the command that usually
 follows, with your own nodes filled in. The recipes use ids; the commands mesh suggests use the short
-name [where that is safe](commands.md#how-a-node-is-named). `mesh dm seed`, `seed-stop` and `install`
-take ids only.
+name [where that is safe](commands.md#how-a-node-is-named). `mesh dm seed`, `seed-stop`, `install`
+and `mesh db forget` take ids only.
 
 | I want to | Recipe |
 |---|---|

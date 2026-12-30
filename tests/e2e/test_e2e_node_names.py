@@ -102,9 +102,7 @@ def test_what_reads_as_an_id_is_never_a_name(run: Run, book: Path) -> None:
         ("GONE", "The name 'GONE' is that of !deadbe10, which is archived; use the id."),
     ],
 )
-@pytest.mark.parametrize(
-    "argv", [("db", "forget", "--yes"), ("fleet", "set", "HILL", "--watch", "quiet")]
-)
+@pytest.mark.parametrize("argv", [("dm", "record"), ("fleet", "set", "HILL", "--watch", "quiet")])
 def test_a_name_that_does_not_say_which_node_changes_nothing(
     run: Run, book: Path, argv: tuple[str, ...], typed: str, said: str
 ) -> None:
@@ -126,10 +124,17 @@ def test_a_name_that_does_not_say_which_node_changes_nothing(
         ("dm", "seed-stop", "HILL", "--gateway", "deadbe0a", "--transmit"),
         ("dm", "install", "HILL", "--gateway", "deadbe0a", "--transmit"),
         ("dm", "install", "deadbe0a", "--gateway", "HILL", "--dry-run"),
+        ("db", "forget", "HILL", "--yes"),
     ],
 )
-def test_a_command_about_firmware_takes_no_name(run: Run, argv: tuple[str, ...]) -> None:
+def test_a_command_that_takes_ids_only_changes_nothing_by_a_name(
+    run: Run, book: Path, argv: tuple[str, ...]
+) -> None:
+    before = db_fingerprint(book)
+
     result = run(*argv)
+
+    assert db_fingerprint(book) == before
 
     assert result.exit_code == ExitCode.CONFIG
     assert "For this command a node is named by its id, 8 hex digits" in _said(result)

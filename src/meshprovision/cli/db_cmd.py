@@ -675,6 +675,9 @@ def db_forget(
     is set. ``mesh db list`` still shows an archived node, with its
     ``Archived`` column filled in.
 
+    No command takes that back, so the node is named by its id, not by its
+    short name.
+
     Args:
         ctx: The shared CLI context, injected by :data:`~meshprovision.
             cli.common.pass_cli`.

@@ -57,7 +57,7 @@ Node ids are 8 hex digits (`deadbe01`), the form nearly every example here uses.
 an unquoted `!` as history expansion.
 
 Where a command takes a node that is in the database (`NODE`, `TARGET`, `OLD`, `--gateway`,
-`mesh status --node`), its **short name** works as well, except for the three commands about firmware
+`mesh status --node`), its **short name** works as well, except for the four commands named
 below. mesh says on STDERR which node it took:
 
 ```text
@@ -73,9 +73,10 @@ Node name 'HILL' is !deadbe01.
   count, nor does a part of a name. For those the error names the node that comes close.
 - A name that two rows have is refused with exit code `2` and both ids. An archived row counts
   too, and a name that only an archived row has is refused as well: use the id.
-- **Names are for reading and asking, ids for sending firmware.** `mesh dm seed`, `mesh dm seed-stop` and
-  `mesh dm install` take ids only, for the gateway too, and are suggested with ids. With the wrong
-  node they could leave it without working firmware.
+- **Names are for reading and asking, ids for sending firmware and for retiring a node.** `mesh dm seed`,
+  `mesh dm seed-stop`, `mesh dm install` and `mesh db forget` take ids only, for the gateway too, and are
+  suggested with ids. With the wrong node the first three could leave it without working firmware, and no
+  command takes back what `mesh db forget` archived.
 - A name can move: when a node was renamed and another one has its old name now, an old command
   that you paste again acts on that other node, so read the line that says which node it is. You need not
   have changed the name yourself: `mesh probe` writes the one a node answers with to its row.
@@ -192,7 +193,7 @@ What to do now, by what is stored here; no node was asked.
 ```
 
 A command names a node by its [short name](#how-a-node-is-named) where that is safe, the line above it by
-its id. One that sends or installs firmware, as here, has ids only.
+its id. One that sends or installs firmware, as here, or archives a node has ids only.
 
 **It is offline and read-only.** It asks no node and no website, writes no file, not even the
 known-good copy of the database, and charges no airtime. So it cannot know what changed since:
@@ -4321,8 +4322,8 @@ short. Under `nohup`, SIGHUP stays ignored.
 Exit code 2 (`CONFIG`) also covers command-line usage errors, which
 click reports with a `Usage:` line: an unknown option, a missing
 argument, or a node that is neither an id nor the [short name](#how-a-node-is-named) of exactly one node (`mesh status --node`,
-`mesh db forget`, `mesh db renumber`, `mesh fleet set`, `mesh dm`, `mesh probe`). Where only an id is taken, that is any name
-(`mesh adopt --node-id`, `mesh fleet add`, the new id of `mesh db renumber`, `mesh dm seed`, `seed-stop` and `install`). It also covers `mesh remote diff` without `--dry-run`, and `mesh dm ask`, `seed`, `seed-stop` and `install` without exactly one of `--dry-run` and `--transmit`, which stop before reading anything.
+`mesh db renumber`, `mesh fleet set`, `mesh dm`, `mesh probe`). Where only an id is taken, that is any name
+(`mesh adopt --node-id`, `mesh fleet add`, the new id of `mesh db renumber`, `mesh dm seed`, `seed-stop` and `install`, `mesh db forget`). It also covers `mesh remote diff` without `--dry-run`, and `mesh dm ask`, `seed`, `seed-stop` and `install` without exactly one of `--dry-run` and `--transmit`, which stop before reading anything.
 
 Exit code 6 (`CRYPTO`) is also what `mesh ota inspect` ends with unless a key
 in the `Keys` sheet signed the package and an active node lists it as an admin

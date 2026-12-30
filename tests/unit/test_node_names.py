@@ -164,6 +164,7 @@ def test_an_archived_node_and_one_without_a_row_keep_the_id() -> None:
             "mesh dm ask deadbe01 ota --gateway <GATEWAY>",
             "mesh dm ask HILL ota --gateway <GATEWAY>",
         ),
+        ("mesh db forget deadbe01 --yes", "mesh db forget deadbe01 --yes"),
         ("mesh fleet add deadbe01", "mesh fleet add deadbe01"),
         ("mesh fleet list deadbe01", "mesh fleet list deadbe01"),
         ("mesh no-such deadbe01", "mesh no-such deadbe01"),
@@ -248,9 +249,12 @@ def test_which_parameters_take_a_name() -> None:
     }
 
 
-def test_the_commands_about_firmware_are_the_ones_that_take_ids_only() -> None:
-    """Add a command here when it could leave a node without working firmware."""
-    assert frozenset({("dm", "seed"), ("dm", "seed-stop"), ("dm", "install")}) == ID_ONLY_COMMANDS
+def test_which_commands_take_ids_only() -> None:
+    """Add one that could leave a node without working firmware, or that cannot be taken back."""
+    assert (
+        frozenset({("dm", "seed"), ("dm", "seed-stop"), ("dm", "install"), ("db", "forget")})
+        == ID_ONLY_COMMANDS
+    )
     assert {tuple(path.split()) for path, _ in _node_params(cli)} >= ID_ONLY_COMMANDS
 
 
