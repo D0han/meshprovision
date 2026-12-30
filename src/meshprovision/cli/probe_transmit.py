@@ -118,8 +118,8 @@ class ProbeRun:
         unsent: Why each of the others was not.
         stored: The answer to ``!ver``, once it is stored.
         failure: Why it could not be stored.
-        has_other_key_at_gateway: Whether the gateway holds another key for the node than the
-            recorded one, which refuses the probe.
+        gateway_has_key: Whether the gateway held a key for the node when it was checked; one
+            other than the recorded one refuses the probe.
     """
 
     request: ProbeRequest
@@ -131,7 +131,7 @@ class ProbeRun:
     unsent: dict[ProbeKind, str] = field(default_factory=dict)
     stored: StoredReply | None = None
     failure: CacheError | None = None
-    has_other_key_at_gateway: bool = False
+    gateway_has_key: bool = False
 
     @property
     def result(self) -> ProbeResult | None:
@@ -227,9 +227,7 @@ def _check_and_charge(
     link.require_same(charged=False)
     live = _read_gateway(iface, request.target)
     findings, no_key = _judge(live, request)
-    run.has_other_key_at_gateway = any(
-        finding.code is DmLiveRefusalCode.TARGET_KEY_MISMATCH for finding in findings
-    )
+    run.gateway_has_key = no_key is None
     if not any(finding.code is DmLiveRefusalCode.WRONG_GATEWAY for finding in findings):
         inputs = _with_live_settings(iface, inputs)
 
@@ -303,7 +301,11 @@ def _ask_all(
     for _ in range(MAX_PACKETS):
         if packets.take(timeout=0) is None:
             break
-    collector = run.collector = Collector(gateway=gateway.node, target=run.request.target)
+    collector = run.collector = Collector(
+        gateway=gateway.node,
+        target=run.request.target,
+        gateway_has_key=run.gateway_has_key,
+    )
     entry = (iface.nodesByNum or {}).get(int(gateway.node)) or {}
     user = own_user(entry, key=gateway.key)
     run.unsent = {packet.kind: "" for packet in plan.packets}

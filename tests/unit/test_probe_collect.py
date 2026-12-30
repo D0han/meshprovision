@@ -50,8 +50,10 @@ _PAYLOADS = {
 }
 
 
-def _collector(*kinds: ProbeKind, key: bytes = _KEY) -> Collector:
-    collector = Collector(gateway=_GATEWAY, target=Peer(_TARGET, key))
+def _collector(*kinds: ProbeKind, key: bytes = _KEY, gateway_has_key: bool = True) -> Collector:
+    collector = Collector(
+        gateway=_GATEWAY, target=Peer(_TARGET, key), gateway_has_key=gateway_has_key
+    )
     for kind in kinds or tuple(ProbeKind):
         to_node = key and kind in (ProbeKind.TELEMETRY, ProbeKind.VERSION)
         encryption = Encryption.NODE_KEY if to_node else Encryption.CHANNEL
@@ -153,10 +155,10 @@ def test_an_answer_that_comes_while_the_next_is_waited_for_still_counts() -> Non
 @pytest.mark.parametrize(
     ("changes", "trust"),
     [
-        ({}, Trust.NAMES_KEY),
+        ({}, Trust.CHANNEL),
         ({"is_signed": True}, Trust.SIGNED),
         ({"pki": True}, Trust.KEY),
-        ({"payload": mesh_pb2.User(long_name="x").SerializeToString()}, Trust.NOTHING),
+        ({"payload": mesh_pb2.User(long_name="x").SerializeToString()}, Trust.CHANNEL),
     ],
 )
 def test_what_shows_that_a_node_info_is_its_own(changes: dict[str, Any], trust: Trust) -> None:
@@ -165,13 +167,24 @@ def test_what_shows_that_a_node_info_is_its_own(changes: dict[str, Any], trust: 
     assert _reply(collector, ProbeKind.NODE_INFO).trust is trust
 
 
+@pytest.mark.parametrize("kind", [ProbeKind.NODE_INFO, ProbeKind.POSITION])
+@pytest.mark.parametrize(("held", "trust"), [(True, Trust.SIGNED), (False, Trust.CHANNEL)])
+def test_a_signature_counts_only_when_the_gateway_held_the_recorded_key_before(
+    kind: ProbeKind, held: bool, trust: Trust
+) -> None:
+    """Else the gateway checked it against a key that it learned from anybody meanwhile."""
+    collector = _collector(kind, gateway_has_key=held)
+    collector.add(_packet(kind, is_signed=True), now=12.0)
+    assert _reply(collector, kind).trust is trust
+
+
 @pytest.mark.parametrize("signed", [True, False])
 def test_without_a_recorded_key_nothing_is_proven(signed: bool) -> None:
     collector = _collector(ProbeKind.NODE_INFO, ProbeKind.TELEMETRY, key=b"")
     collector.add(_packet(ProbeKind.NODE_INFO, is_signed=signed), now=12.0)
     collector.add(_packet(ProbeKind.TELEMETRY, key=b""), now=12.0)
 
-    assert [reply.trust for reply in collector.replies({})] == [Trust.NOTHING, Trust.NOTHING]
+    assert [reply.trust for reply in collector.replies({})] == [Trust.CHANNEL, Trust.CHANNEL]
     assert collector.other_key == b""
 
 

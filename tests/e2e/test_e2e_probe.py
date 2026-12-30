@@ -19,9 +19,11 @@ from meshtastic.mesh_interface import MeshInterface
 from meshtastic.protobuf import mesh_pb2, portnums_pb2, telemetry_pb2
 from meshtastic.tcp_interface import TCPInterface
 
+from meshprovision.cli.probe_output import _within
 from meshprovision.db.keys import KeyRecord
 from meshprovision.db.nodes import NodeRecord
 from meshprovision.db.schema import KeyType, ManagementMode, ref_for
+from meshprovision.dm.airtime import JOURNAL_FILENAME
 from meshprovision.errors import ExitCode
 from tests.e2e.conftest import db_fingerprint, invoke
 from tests.e2e.fake_daemon import FakeDaemon, text_packet
@@ -152,17 +154,6 @@ def _short_waits(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr("meshprovision.remote.probe_plan._deadline", lambda *_: 0.6)
 
 
-@pytest.fixture(autouse=True)
-def _no_network(monkeypatch: pytest.MonkeyPatch) -> None:
-    """A run without a fake daemon, or with a rule broken, must not reach for a real address."""
-
-    def _refuse(*_: object, **__: object) -> None:
-        raise AssertionError("a test without a fake daemon tried to connect")
-
-    monkeypatch.setattr("socket.create_connection", _refuse)
-    monkeypatch.setattr("socket.socket.connect", _refuse)
-
-
 @pytest.fixture
 def database(seed_db: Callable[..., Path]) -> Path:
     return _seed(seed_db)
@@ -207,7 +198,10 @@ def probe(
         node: str = "deadbe01",
         gateway: str = "deadbe0a",
         transmit: bool = True,
+        clear_journal: bool = False,
     ) -> Result:
+        if clear_journal:
+            (Path(env["MESHPROVISION_CACHE_DIR"]) / JOURNAL_FILENAME).unlink(missing_ok=True)
         if daemon is not None:
             daemon.install(monkeypatch)
         before = db_fingerprint(database)
@@ -382,7 +376,8 @@ def test_the_text_output_shows_answers_and_differences(
     assert "battery 87 %, 4.05 V, up for 2 h" in result.stderr
     assert "differs from database: long name Old hill -> Hilltop (not written)" in result.stderr
     assert "differs from database: latitude (empty) -> 50.12346 (not written)" in result.stderr
-    assert "encrypted with its key" in result.stderr
+    assert "its key (encrypted)" in result.stderr
+    assert "Channel key only: anybody" in result.stderr
 
 
 def test_nobody_answers(probe: Callable[..., Result], env: dict[str, str]) -> None:
@@ -468,7 +463,7 @@ def test_another_key_stops_the_probe_and_is_an_alert(probe: Callable[..., Result
 
     result = probe(daemon, "--json")
 
-    assert result.exit_code == ExitCode.CRYPTO
+    assert result.exit_code == ExitCode.PROVISIONING
     assert _ports(daemon) == [_Port.NODEINFO_APP]
     assert "KEY CONFLICT" in result.stderr
     document = _document(result)
@@ -480,6 +475,16 @@ def test_another_key_stops_the_probe_and_is_an_alert(probe: Callable[..., Result
         "telemetry": "not_sent",
     }
     assert "Clone" not in result.output
+
+
+def test_another_key_fails_the_probe_also_after_a_good_answer(
+    probe: Callable[..., Result],
+) -> None:
+    daemon = _daemon(telemetry=lambda r: [_answer(r, _METRICS, key=_OTHER_KEY)])
+    result = probe(daemon, "--json")
+    assert _outcomes(result)["node_info"] == "answered"
+    assert _outcomes(result)["telemetry"] == "other_key"
+    assert result.exit_code == ExitCode.PROVISIONING
 
 
 def test_hostile_names_reach_no_terminal(probe: Callable[..., Result]) -> None:
@@ -509,18 +514,14 @@ def test_hostile_names_are_escaped_in_the_document(probe: Callable[..., Result])
 
 
 @pytest.mark.parametrize(
-    ("options", "code", "exit_code"),
+    ("options", "code"),
     [
-        ({"node_num": 0xDEADBE02}, "wrong_gateway", ExitCode.PROVISIONING),
-        (
-            {"settings": _settings(gateway_key=_OTHER_KEY)},
-            "gateway_key_mismatch",
-            ExitCode.PROVISIONING,
-        ),
-        ({"settings": _settings(target_key=_OTHER_KEY)}, "target_key_mismatch", ExitCode.CRYPTO),
-        ({"settings": _settings(free=0)}, "gateway_queue_full", ExitCode.PROVISIONING),
-        ({"settings": _settings(override=True)}, "override_duty_cycle", ExitCode.PROVISIONING),
-        ({"settings": _settings(region=1)}, "region_not_modelled", ExitCode.PROVISIONING),
+        ({"node_num": 0xDEADBE02}, "wrong_gateway"),
+        ({"settings": _settings(gateway_key=_OTHER_KEY)}, "gateway_key_mismatch"),
+        ({"settings": _settings(target_key=_OTHER_KEY)}, "target_key_mismatch"),
+        ({"settings": _settings(free=0)}, "gateway_queue_full"),
+        ({"settings": _settings(override=True)}, "override_duty_cycle"),
+        ({"settings": _settings(region=1)}, "region_not_modelled"),
     ],
 )
 def test_what_the_gateway_shows_refuses_before_anything_is_sent_or_charged(
@@ -528,34 +529,16 @@ def test_what_the_gateway_shows_refuses_before_anything_is_sent_or_charged(
     env: dict[str, str],
     options: dict[str, Any],
     code: str,
-    exit_code: ExitCode,
 ) -> None:
     daemon = _daemon(**options)
 
     result = probe(daemon, "--json")
 
-    assert result.exit_code == exit_code, result.output
+    assert result.exit_code == ExitCode.PROVISIONING, result.output
     assert code in [refusal["code"] for refusal in _document(result)["refusals"]]
     assert _packets(daemon) == []
     assert _journal(env) == []
     assert _document(result)["sent"] is False
-
-
-def test_a_node_without_a_recorded_key_is_asked_and_nothing_is_proven(
-    runner: CliRunner,
-    env: dict[str, str],
-    seed_db: Callable[..., Path],
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    _seed(seed_db, has_key=False)
-    daemon = _daemon(telemetry=lambda r: [_answer(r, _METRICS)]).install(monkeypatch)
-    argv = ["probe", "deadbe01", "--gateway", "deadbe0a", "--host", "192.0.2.1", "--transmit"]
-
-    result = invoke(runner, [*argv, "--json"], env)
-
-    assert result.exit_code == ExitCode.OK, result.stderr
-    assert {answer["trust"] for answer in _document(result)["answers"]} == {"nothing"}
-    assert not any(packet.pki_encrypted for packet in _packets(daemon))
 
 
 def test_a_second_probe_within_a_minute_is_refused(probe: Callable[..., Result]) -> None:
@@ -719,3 +702,82 @@ def test_an_answer_that_does_not_say_its_first_hop_limit_has_no_relays(
 
     result = probe(_daemon(node_info=_bare), "--no-position", "--no-telemetry", "--json")
     assert _document(result)["answers"][0]["hops"] is None
+
+
+@pytest.mark.parametrize("held", [True, False])
+def test_a_signature_checked_against_a_key_learned_meanwhile_is_no_proof(
+    probe: Callable[..., Result], held: bool
+) -> None:
+    def _signed(request: mesh_pb2.MeshPacket) -> list[mesh_pb2.FromRadio]:
+        frame = _answer(request, _POSITION)
+        frame.packet.xeddsa_signed = True
+        return [frame]
+
+    settings = _settings() if held else _settings(target_key=None)
+    daemon = _daemon(settings=settings, node_info=_silent, position=_signed)
+
+    result = probe(daemon, "--no-telemetry", "--json")
+
+    [answer] = [a for a in _document(result)["answers"] if a["kind"] == "position"]
+    assert answer["trust"] == ("signed" if held else "channel")
+
+
+@pytest.mark.parametrize(
+    ("kind", "error", "said"),
+    [
+        ("telemetry", _Error.NO_CHANNEL, "request: it has no key or another key of this gateway"),
+        ("telemetry", _Error.PKI_UNKNOWN_PUBKEY, "request: it has no key or another key"),
+        (
+            "position",
+            _Error.NO_CHANNEL,
+            "request: it does not have the gateway's channel or its key",
+        ),
+        ("position", _Error.PKI_UNKNOWN_PUBKEY, "request: it has no key or another key"),
+    ],
+)
+def test_a_node_that_could_not_decrypt_a_request_is_said_to(
+    probe: Callable[..., Result], kind: str, error: int, said: str
+) -> None:
+    daemon = _daemon(**{kind: lambda r: [_error(r, error, sender=_TARGET)]})
+    stderr = probe(daemon).stderr
+    assert f"{kind}: the node could not decrypt the {said}" in stderr
+    assert ("another key" in stderr) is ("another key" in said)
+
+
+def test_an_acknowledged_telemetry_request_without_an_answer_blames_no_key(
+    probe: Callable[..., Result],
+) -> None:
+    daemon = _daemon(telemetry=lambda r: [_error(r, _Error.NONE, sender=_TARGET)])
+    stderr = probe(daemon).stderr
+    assert (
+        "telemetry: the node got the request and did not answer; the answer may be lost" in stderr
+    )
+
+
+def test_a_rounded_position_says_how_far_off_it_may_be(probe: Callable[..., Result]) -> None:
+    rounded = mesh_pb2.Position(latitude_i=511234567, longitude_i=201234567, precision_bits=15)
+    for options in ((), ("--json",)):
+        daemon = _daemon(position=lambda r: [_answer(r, rounded)])
+        result = probe(daemon, *options, "--no-telemetry", clear_journal=True)
+        if options:
+            answers = {a["kind"]: a["values"] for a in _document(result)["answers"]}
+            assert answers["position"]["tolerance_m"] == 729
+        else:
+            assert "for privacy, to within about 700 m (15 bits)" in result.stderr
+            assert "-> 51.12346, within about 700 m (not written)" in result.stderr
+
+
+@pytest.mark.parametrize(
+    ("metres", "words"),
+    [(0, ""), (6, "within about 6 m"), (729, "within about 700 m"), (960, "within about 1 km")],
+)
+def test_a_rounding_is_told_to_one_digit(metres: int, words: str) -> None:
+    assert _within(metres) == words
+
+
+def test_ver_that_is_refused_refuses_the_whole_probe(probe: Callable[..., Result]) -> None:
+    """The guard against real connections stands behind it: no daemon is installed."""
+    refused = probe(None, "--ver")
+    assert refused.exit_code == ExitCode.PROVISIONING
+    assert "The probe of !deadbe01 was not sent, and nothing was charged." in refused.stdout
+    assert "not_template_managed" in refused.stdout

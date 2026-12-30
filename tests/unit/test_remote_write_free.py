@@ -277,7 +277,7 @@ _IMPORTERS: Final[dict[str, tuple[str, ...]]] = {
     "cli/dm_seed_log.py": ("dm_plan", "plan_types"),
     "cli/dm_transmit.py": ("dm_plan", "dm_render", "plan_types"),
     "cli/probe.py": ("dm_plan", "probe_plan", "probe_render"),
-    "cli/probe_output.py": ("probe_plan", "probe_render"),
+    "cli/probe_output.py": ("plan_types", "probe_plan", "probe_render"),
     "cli/probe_transmit.py": ("dm_plan", "plan_types", "probe_plan", "probe_render"),
     "cli/remote.py": ("plan", "plan_types", "render"),
     "cli/remote_facts.py": ("plan_types",),

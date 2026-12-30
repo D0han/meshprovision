@@ -9,6 +9,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
 from datetime import UTC, datetime
+from enum import StrEnum
 from typing import TYPE_CHECKING, Any, Final
 
 from rich import box
@@ -28,7 +29,8 @@ from meshprovision.probe.messages import (
     RouteHop,
     UserFacts,
 )
-from meshprovision.remote.probe_plan import ProbeKind, ProbePlan
+from meshprovision.remote.plan_types import ProbeNoteCode
+from meshprovision.remote.probe_plan import Encryption, ProbeKind, ProbePlan
 from meshprovision.remote.probe_render import KIND_NAMES, probe_plan_to_json
 from meshprovision.status.timefmt import isoformat_z
 from meshprovision.termsafe import terminal_safe
@@ -46,11 +48,20 @@ _OUTCOMES: Final[Mapping[Outcome, str]] = {
     Outcome.NOT_SENT: "not sent",
 }
 _TRUST: Final[Mapping[Trust, str]] = {
-    Trust.KEY: "encrypted with its key",
-    Trust.SIGNED: "signed with its key",
-    Trust.NAMES_KEY: "names its key only",
-    Trust.NOTHING: "nothing",
+    Trust.KEY: "its key (encrypted)",
+    Trust.SIGNED: "its signature",
+    Trust.CHANNEL: "channel key only",
 }
+_CHANNEL_ONLY: Final[str] = (
+    "Channel key only: anybody with the channel's key could have sent it. That is normal for node "
+    "info, position and route; firmware 2.8 signs the first two only when set to."
+)
+_SHOWN_NOTES: Final[frozenset[StrEnum]] = frozenset(
+    {ProbeNoteCode.VERSION_LEFT_OUT, ProbeNoteCode.KEY_NOT_CHECKED}
+)
+"""The notes of the plan that explain the answers, or a missing one."""
+_COULD_NOT_READ: Final[frozenset[str]] = frozenset({"NO_CHANNEL", "PKI_UNKNOWN_PUBKEY"})
+"""What a node reports when it cannot decrypt a request (``ReliableRouter::sniffReceived``)."""
 _COLUMNS: Final[Mapping[str, str]] = {
     "short_name": "short name",
     "long_name": "long name",
@@ -67,11 +78,11 @@ _COLUMNS: Final[Mapping[str, str]] = {
 
 _WHY_SILENT: Final[Mapping[ProbeKind, str]] = {
     ProbeKind.NODE_INFO: (
-        "a node sends its node info at most once in 12 hours to the same asker, and not on a "
-        "busy channel"
+        "a node sends its node info at most once in 12 hours to the same asker, not within 30 "
+        "minutes of sending it to anybody, and not on a busy channel"
     ),
     ProbeKind.POSITION: "a node answers this at most every 3 minutes, and not at all without one",
-    ProbeKind.TELEMETRY: "it may have another key for this gateway",
+    ProbeKind.TELEMETRY: "the answer may be lost",
     ProbeKind.TRACE: "the answer may be lost",
     ProbeKind.VERSION: "it answers only a sender whose key is one of its admin keys",
 }
@@ -112,6 +123,7 @@ def _values(reply: ProbeReply) -> dict[str, Any]:
             "longitude": facts.longitude,
             "altitude": facts.altitude,
             "precision_bits": facts.precision_bits,
+            "tolerance_m": None if facts.precision_bits is None else facts.tolerance_metres,
             "position_at": None if facts.time is None else _date(facts.time),
         }
     if isinstance(facts, MetricFacts):
@@ -193,7 +205,7 @@ def _answer_json(reply: ProbeReply) -> dict[str, object]:
 
 def _table(result: ProbeResult) -> Table:
     table = Table(box=box.SIMPLE_HEAVY, header_style="bold")
-    for title in ("Asked for", "Outcome", "After", "Relays", "SNR", "Shown to be its own by"):
+    for title in ("Asked for", "Outcome", "After", "Relays", "SNR", "Proof"):
         table.add_column(title)
     for reply in result.replies:
         table.add_row(
@@ -207,7 +219,17 @@ def _table(result: ProbeResult) -> Table:
     return table
 
 
-def _why_not(reply: ProbeReply) -> str:
+def _unread(kind: ProbeKind, encryption: Encryption | None, reason: str) -> str:
+    """Say what a node that could not decrypt a request lacks."""
+    its_key = "it has no key or another key of this gateway"
+    if encryption is Encryption.NODE_KEY or reason == "PKI_UNKNOWN_PUBKEY":
+        return its_key
+    lacks_channel = "it does not have the gateway's channel or its key"
+    # The gateway encrypts telemetry by itself when it knows a key the database lacks.
+    return f"{lacks_channel}, or {its_key}" if kind is ProbeKind.TELEMETRY else lacks_channel
+
+
+def _why_not(reply: ProbeReply, encryption: Encryption | None) -> str:
     """Say in words why there is no answer; ``""`` for one that came."""
     name = KIND_NAMES[reply.kind]
     if reply.outcome is Outcome.NOT_SENT:
@@ -215,6 +237,9 @@ def _why_not(reply: ProbeReply) -> str:
     if reply.outcome is Outcome.REFUSED:
         if reply.reason == "NO_RESPONSE":
             return f"{name}: the node got the request and has nothing to share (NO_RESPONSE)."
+        if reply.is_acknowledged and reply.reason in _COULD_NOT_READ:
+            lacks = _unread(reply.kind, encryption, reply.reason)
+            return f"{name}: the node could not decrypt the request: {lacks} ({reply.reason})."
         by = "the node" if reply.is_acknowledged else "the gateway"
         return f"{name}: {by} reports {reply.reason}."
     if reply.outcome is not Outcome.NO_ANSWER:
@@ -225,12 +250,25 @@ def _why_not(reply: ProbeReply) -> str:
     return f"{name}: no answer and no acknowledgement{lost}."
 
 
+def _within(metres: int) -> str:
+    """Return a rounding in words, to one digit; ``""`` for none worth telling."""
+    if metres < 1:
+        return ""
+    rounded = round(metres, 1 - len(str(metres)))
+    return f"within about {rounded // 1000} km" if rounded >= 1000 else f"within about {rounded} m"
+
+
 def _answer_lines(reply: ProbeReply) -> list[str]:
     facts = reply.facts
     if isinstance(facts, UserFacts):
         return [", ".join(f"{_COLUMNS[name]} {value}" for name, value in facts.columns.items())]
     if isinstance(facts, PositionFacts):
-        near = "" if facts.precision_bits == 32 else f", cut to {facts.precision_bits} bits"
+        within = _within(facts.tolerance_metres)
+        near = (
+            f", rounded by the node for privacy, to {within} ({facts.precision_bits} bits)"
+            if within
+            else ""
+        )
         height = "" if facts.altitude is None else f", {facts.altitude} m"
         return [f"{facts.latitude:.5f}, {facts.longitude:.5f}{height}{near}"]
     if isinstance(facts, MetricFacts):
@@ -269,28 +307,57 @@ def _hop_text(hop: RouteHop) -> str:
 
 
 def print_result(
-    ctx: CliContext, name: str, result: ProbeResult, differs: Sequence[Difference]
+    ctx: CliContext,
+    name: str,
+    plan: ProbePlan,
+    result: ProbeResult,
+    differs: Sequence[Difference],
 ) -> None:
     """Print the report for a person, on STDERR.
 
     Args:
         ctx: The shared CLI context.
         name: What to call the node.
+        plan: The plan it was sent by.
         result: What the probe found out.
         differs: What the answers say that the row does not.
     """
     ctx.info(f"{terminal_safe(name)} ({result.node.hex}), asked through {result.gateway.hex}:")
     ctx.err.print(_table(result), markup=False, highlight=False)
+    if any(reply.trust is Trust.CHANNEL for reply in result.replies):
+        ctx.info(_CHANNEL_ONLY)
+    encryption = {packet.kind: packet.encryption for packet in plan.packets}
     for reply in result.replies:
         for line in _answer_lines(reply):
             ctx.info(f"{KIND_NAMES[reply.kind]}: {terminal_safe(line)}")
-        if why := _why_not(reply):
+        if why := _why_not(reply, encryption.get(reply.kind)):
             ctx.info(terminal_safe(why))
+    for note in plan.notes:
+        if note.code in _SHOWN_NOTES:
+            ctx.info(f"Note: {terminal_safe(note.message)}")
+    new_key = _key_not_recorded(plan, result)
+    if new_key:
+        ctx.info(new_key)
     for found in differs:
-        ctx.info(
-            f"differs from database: {_COLUMNS[found.column]} "
-            f"{terminal_safe(found.recorded) or '(empty)'} -> {terminal_safe(found.answered)} "
-            "(not written)"
-        )
-    if result.has_answer and not differs and not result.other_key:
+        ctx.info(_difference_line(found))
+    if result.has_answer and not (differs or new_key or result.other_key):
         ctx.info("Nothing it answered differs from the database.")
+
+
+def _key_not_recorded(plan: ProbePlan, result: ProbeResult) -> str:
+    """Say which key a node info names when the database has none, else return ``""``."""
+    reply = result.reply(ProbeKind.NODE_INFO)
+    facts = None if reply is None else reply.facts
+    has_none = any(note.code is ProbeNoteCode.KEY_NOT_CHECKED for note in plan.notes)
+    if not (has_none and isinstance(facts, UserFacts) and facts.public_key):
+        return ""
+    return f"It names key {fingerprint(facts.public_key)}; the database has none (not written)."
+
+
+def _difference_line(found: Difference) -> str:
+    within = _within(found.tolerance_metres)
+    return (
+        f"differs from database: {_COLUMNS[found.column]} "
+        f"{terminal_safe(found.recorded) or '(empty)'} -> {terminal_safe(found.answered)}"
+        f"{f', {within}' if within else ''} (not written)"
+    )

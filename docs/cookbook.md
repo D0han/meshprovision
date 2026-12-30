@@ -560,9 +560,9 @@ differs from database: long name Old hill -> Hilltop (not written)
 
 The database is not changed. `--trace` asks for the route too; `--no-position` and `--no-telemetry`
 leave a question out. A node often does not answer everything: firmware 2.8 sends its node info to
-the same asker once in 12 h. Wait at least 60 s before you ask again, or mesh refuses with `too_soon`.
+the same asker once in 12 h. `channel key only` under `Proof` is normal for a position. Wait at least 60 s before you ask again, or mesh refuses with `too_soon`.
 
-`KEY CONFLICT` and exit code `6` mean that an answer came with another key than the recorded one. Do
+`KEY CONFLICT` and exit code `5` mean that an answer came with another key than the recorded one. Do
 not trust it, and see [Check keys and moved ids](#check-keys-and-moved-ids).
 
 ## Update over LoRa

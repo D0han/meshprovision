@@ -496,10 +496,16 @@ def _gateway_findings(
     authorization, finding = _authorization(inputs.destination, gateway)
     findings = [] if finding is None else [finding]
     if gateway.found and traits.version is None:
+        is_blank = not gateway.firmware.strip()
+        problem = (
+            "firmware version is not recorded"
+            if is_blank
+            else "recorded firmware version does not parse"
+        )
         findings.append(
             Finding(
                 NoteCode.GATEWAY_ASSUMED,
-                f"the gateway {gateway.label}'s recorded firmware version does not parse; "
+                f"the gateway {gateway.label}'s {problem}; "
                 f"{GATEWAY_ATTEMPTS_FROM_2_8} transmissions are charged for each unanswered "
                 "request.",
             )

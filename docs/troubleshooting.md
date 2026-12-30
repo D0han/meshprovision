@@ -168,9 +168,12 @@ Part of the meshprovision docs — see the [README](../README.md).
   ver --gateway GW --transmit`.
 - `mesh probe` gets no answer? `the node got the request and did not answer` is mostly a limit of the
   firmware: 2.8 sends its node info to the same asker once in 12 h, and a position at most every 3
-  minutes. `no answer and no acknowledgement` means that nothing came back: the node is off, out of
+  minutes. It also stays silent for 30 minutes after it sent its node info to anybody; then a later try helps. `no answer and no acknowledgement` means that nothing came back: the node is off, out of
   reach or on another channel. `mesh status` shows whether anybody else hears it. For a far node give
   the answers more time with `--wait 300`.
+- `mesh probe` says that the node could not decrypt the request? It has no key or another key of your
+  gateway, or does not have its channel. That happens after the gateway got a new key: the node has to
+  hear the gateway's new node info, or forget the old one.
 - `mesh probe` says `KEY CONFLICT`, or refuses with `target_key_mismatch`? The node, or your gateway's
   list, has another key than the database. After you gave the node a new key the gateway may still
   have the old one (`mesh peers` says how to renew it); otherwise somebody may use its id: see

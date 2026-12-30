@@ -151,7 +151,7 @@ def test_a_position_is_read_with_its_precision() -> None:
     assert facts == PositionFacts(50.1234567, -20.1234567, 312, 16, 5)
     assert facts.tolerance_degrees == pytest.approx(0.0032768)
     whole = mesh_pb2.Position(latitude_i=1, longitude_i=1)
-    assert _read(ProbeKind.POSITION, whole) == PositionFacts(1e-7, 1e-7, None, 32, None)
+    assert _read(ProbeKind.POSITION, whole) == PositionFacts(1e-7, 1e-7, None, None, None)
 
 
 @pytest.mark.parametrize(
@@ -228,3 +228,14 @@ def test_a_route_without_the_way_back_and_an_endless_one() -> None:
 def test_garbage_is_no_answer(kind: ProbeKind) -> None:
     assert _read(kind, b"\xff\xff\xff") is None
     assert _read(ProbeKind.NODE_INFO, b"\x12\x02\xff\xfe") is None  # a name that is no UTF-8
+
+
+@pytest.mark.parametrize(
+    ("bits", "stated", "metres"), [(0, None, 0), (15, 15, 729), (32, 32, 0), (40, 32, 0)]
+)
+def test_a_precision_that_is_not_stated_is_not_made_up(
+    bits: int, stated: int | None, metres: int
+) -> None:
+    position = mesh_pb2.Position(latitude_i=1, longitude_i=1, precision_bits=bits)
+    facts = _read(ProbeKind.POSITION, position)
+    assert (facts.precision_bits, facts.tolerance_metres) == (stated, metres)

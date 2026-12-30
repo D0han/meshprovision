@@ -9,7 +9,8 @@ each carries only what does no harm there:
   message (``NodeDB::updatePosition``), where an empty one would erase it. The gateway's own
   coordinates are not sent;
 - telemetry: the gateway's device metrics. Without that part the node does not know which
-  telemetry is asked for (``DeviceTelemetryModule::allocReply``).
+  telemetry is asked for (``DeviceTelemetryModule::allocReply``), and an empty one would
+  replace what it has of the gateway (``NodeDB::updateTelemetry``).
 
 The answers came over the air, from anybody: each value is checked, cut to a sane length or
 left out. Names keep odd characters; whoever prints them escapes them.
@@ -52,6 +53,7 @@ MAX_NAME: Final[int] = 64
 
 _KEY_BYTES: Final[int] = 32
 _DEGREES: Final[float] = 1e-7
+_METRES_PER_DEGREE: Final[int] = 111_320
 _FULL_PRECISION: Final[int] = 32
 _MAX_ALTITUDE_METRES: Final[int] = 100_000
 _POWERED: Final[int] = 101
@@ -84,20 +86,27 @@ class PositionFacts:
         latitude: Degrees.
         longitude: Degrees.
         altitude: Metres, if stated.
-        precision_bits: How many leading bits of the coordinates are real, 32 for all.
+        precision_bits: How many leading bits of the coordinates are real, 32 for all, ``None``
+            when it does not say.
         time: When it was so, in Unix seconds, if stated.
     """
 
     latitude: float
     longitude: float
     altitude: int | None
-    precision_bits: int
+    precision_bits: int | None
     time: int | None
 
     @property
     def tolerance_degrees(self) -> float:
         """How far the real coordinates may be off, as the node cut them for privacy."""
-        return float(2 ** (_FULL_PRECISION - self.precision_bits)) * _DEGREES / 2
+        bits = _FULL_PRECISION if self.precision_bits is None else self.precision_bits
+        return float(2 ** (_FULL_PRECISION - bits)) * _DEGREES / 2
+
+    @property
+    def tolerance_metres(self) -> int:
+        """The same in metres of latitude, ``0`` when less than one."""
+        return int(self.tolerance_degrees * _METRES_PER_DEGREE)
 
 
 @dataclass(frozen=True, slots=True)
@@ -294,7 +303,7 @@ def _position(message: Any) -> PositionFacts | None:
         latitude=round(latitude, 7),
         longitude=round(longitude, 7),
         altitude=message.altitude if has_altitude else None,
-        precision_bits=bits if 0 < bits < _FULL_PRECISION else _FULL_PRECISION,
+        precision_bits=min(bits, _FULL_PRECISION) if bits else None,
         time=message.time or None,
     )
 

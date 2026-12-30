@@ -134,7 +134,8 @@ def _read_book(ctx: CliContext, node: NodeId, gateway: NodeId) -> _Book:
     default=None,
     help=(
         "Whether to ask !ver too, for the firmware version. By default only a node whose recorded "
-        "build has LoRaOTA is asked."
+        "build has LoRaOTA is asked. With --ver a rule against !ver refuses the whole probe; "
+        "without it, !ver is left out and the rest is asked."
     ),
 )
 @click.option(
@@ -193,9 +194,9 @@ def probe(
     Shows the answers and what differs from the database, which is not changed.
     Settings are neither read nor changed.
 
-    Exit code 5 when a rule refuses the probe or nothing was answered, 6 when an
-    answer came with another key than the recorded one, 3 when NODE is not in
-    the database.
+    Exit code 5 when a rule refuses the probe, nothing was answered, or an answer
+    came with another key than the recorded one (KEY CONFLICT), 3 when NODE is
+    not in the database.
 
     Args:
         ctx: The shared CLI context, injected by :data:`~meshprovision.
@@ -230,7 +231,7 @@ def probe(
         CacheError: If the answer to ``!ver`` cannot be stored; it is printed first (exit
             code 3).
         KeyboardInterrupt: On Ctrl-C, SIGTERM or SIGHUP (exit code 130).
-        SystemExit: With exit code 5 or 6, as above.
+        SystemExit: With exit code 5, as above.
     """
     require_mode(dry_run=dry_run or not transmit, transmit=transmit, command="probe")
     del record, yes
@@ -303,21 +304,20 @@ def _report(ctx: CliContext, run: ProbeRun, book: _Book, *, json_output: bool) -
 
     Raises:
         CacheError: If the answer to ``!ver`` could not be stored, once it is printed.
-        SystemExit: With exit code 5 when it was refused or nothing was answered, 6 when an
-            answer came with another key than the recorded one.
+        SystemExit: With exit code 5 when it was refused, nothing was answered, or an answer
+            came with another key than the recorded one.
     """
     plan, result, target = run.plan, run.result, run.request.target
     if plan is None or result is None:
         if plan is not None:
             _report_plan(ctx, plan, transmit=True, json_output=json_output)
-        is_conflict = run.has_other_key_at_gateway
-        raise SystemExit(int(ExitCode.CRYPTO if is_conflict else ExitCode.PROVISIONING))
+        raise SystemExit(int(ExitCode.PROVISIONING))
     differs = differences(result, book.node)
     if json_output:
         reply_id = None if run.stored is None else run.stored.id
         echo_json(result_json(plan, result, differs, reply_id=reply_id))
     else:
-        print_result(ctx, row_name(book.node), result, differs)
+        print_result(ctx, row_name(book.node), plan, result, differs)
     if result.ignored:
         counts = ", ".join(f"{count} {reason}" for reason, count in result.ignored.items())
         ctx.warn(f"Ignored packet(s): {counts}.")
@@ -337,7 +337,5 @@ def _report(ctx: CliContext, run: ProbeRun, book: _Book, *, json_output: bool) -
         lora_ota=book.node.lora_ota in (LoraOta.NODE, LoraOta.HUB),
     )
     print_next(ctx, hints, json_output=json_output)
-    if result.other_key:
-        raise SystemExit(int(ExitCode.CRYPTO))
-    if not result.has_answer:
+    if result.other_key or not result.has_answer:
         raise SystemExit(int(ExitCode.PROVISIONING))

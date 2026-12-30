@@ -14,8 +14,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   Any node in the database can be asked. Without `--transmit` it only shows the requests and their
   airtime, which counts against the same budget as `mesh dm`. It shows the answers, what proves that
   they are the node's own, and what differs from the database, which it does not change. An answer
-  with another key than the recorded one is an alert with exit code 6. `--json`. So far tested
-  against a simulated gateway only.
+  with another key than the recorded one is an alert with exit code 5. `--json`. Position,
+  telemetry and `!ver` were tried on real nodes, the rest against a simulated gateway.
 - **Behaviour change: `mesh status`, `mesh health` and `mesh network` now write to the database.**
   When loranet.pl or lorastats.pl has a newer firmware version of a node than its row, or a hardware
   model where the row has none, they record it and print a line `recorded: ...`; before, they only

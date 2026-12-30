@@ -8,9 +8,11 @@ answer to somebody else, or one from before, cannot fit. That alone does not sho
   database records for the node; under another key it is not used at all;
 - a node info names the sender's key. Another key than the recorded one is a conflict: the
   node got a new key, or another device answers under its id. Nothing it says is used;
-- node info and positions carry a signature from firmware 2.8 on, which the gateway checks.
-  Without one, everybody who has the channel's key could have written them, and a relay may
-  answer for the node from memory. :class:`Trust` says which it was.
+- node info and positions carry a signature when firmware 2.8 is set to sign them. The gateway
+  checks it against the key that it holds itself, so it counts only when that was the recorded
+  one before the first request. Without a signature, everybody who has the channel's key could
+  have written them, and a relay may answer for the node from memory. :class:`Trust` says which
+  it was.
 
 An error counts from the gateway and the asked node only. One of the asked node is not proven
 either, so an answer that still comes replaces it.
@@ -64,12 +66,15 @@ class Outcome(StrEnum):
 
 
 class Trust(StrEnum):
-    """What shows that an answer is the asked node's own."""
+    """What shows that an answer is the asked node's own.
+
+    Every answer has the right sender, port and request id. One of ``CHANNEL`` may state names,
+    hardware, role and position, but never a public key.
+    """
 
     KEY = "key"  # it was encrypted with the recorded key
     SIGNED = "signed"  # the gateway checked its signature against the recorded key
-    NAMES_KEY = "names_key"  # it names the recorded key, which anybody could copy
-    NOTHING = "nothing"  # only the channel's key, or no key is recorded
+    CHANNEL = "channel"  # anybody with the channel's key could have sent it
 
 
 class Ignored(StrEnum):
@@ -202,14 +207,17 @@ class _Open:
 class Collector:
     """The answers to the requests of one probe, as they come in."""
 
-    def __init__(self, *, gateway: NodeId, target: Peer) -> None:
+    def __init__(self, *, gateway: NodeId, target: Peer, gateway_has_key: bool) -> None:
         """Start without any request.
 
         Args:
             gateway: The node connected to.
             target: The node asked, and its recorded key, empty when none is recorded.
+            gateway_has_key: Whether the gateway held that key before the first request. Only
+                then does a signature it checked say anything.
         """
         self._gateway = gateway
+        self._gateway_has_key = gateway_has_key
         self._target = target
         self._open: dict[ProbeKind, _Open] = {}
         self.ignored: Counter[str] = Counter()
@@ -326,7 +334,7 @@ class Collector:
             self.other_key = self.other_key or other
             found.reply = replace(base, outcome=Outcome.OTHER_KEY)
         else:
-            found.reply = replace(base, facts=facts, trust=self._trust(packet, named))
+            found.reply = replace(base, facts=facts, trust=self._trust(packet))
 
     def _why_not(self, found: _Open, packet: ReplyPacket) -> Ignored | None:
         if packet.port != port_of(found.request.kind):
@@ -348,14 +356,12 @@ class Collector:
             return packet.text.public_key
         return named if named and named != recorded else b""
 
-    def _trust(self, packet: ReplyPacket, named: bytes) -> Trust:
+    def _trust(self, packet: ReplyPacket) -> Trust:
         if not self._target.key:
-            return Trust.NOTHING
+            return Trust.CHANNEL
         if packet.text.pki_encrypted:
             return Trust.KEY
-        if packet.is_signed:
-            return Trust.SIGNED
-        return Trust.NAMES_KEY if named else Trust.NOTHING
+        return Trust.SIGNED if packet.is_signed and self._gateway_has_key else Trust.CHANNEL
 
     def remaining(self, kind: ProbeKind, *, now: float) -> float:
         """Return for how many seconds more to wait for an answer, ``0`` when it is over.

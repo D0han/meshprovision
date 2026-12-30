@@ -52,12 +52,14 @@ class Difference:
         recorded: What the row has, ``""`` for an empty cell.
         answered: What the node answered.
         kind: The request whose answer says so.
+        tolerance_metres: For a coordinate, how far off the node's own rounding makes it.
     """
 
     column: str
     recorded: str
     answered: str
     kind: ProbeKind
+    tolerance_metres: int = 0
 
 
 def differences(result: ProbeResult, row: Row) -> tuple[Difference, ...]:
@@ -100,7 +102,13 @@ def _position(row: Row, facts: PositionFacts) -> list[Difference]:
     found: list[Difference] = []
     if any(recorded is None or abs(recorded - value) > near for _, recorded, value in pairs):
         found = [
-            Difference(column, _shown(recorded), _shown(value), ProbeKind.POSITION)
+            Difference(
+                column,
+                _shown(recorded),
+                _shown(value),
+                ProbeKind.POSITION,
+                facts.tolerance_metres,
+            )
             for column, recorded, value in pairs
         ]
     recorded, altitude = row.gps_alt, facts.altitude

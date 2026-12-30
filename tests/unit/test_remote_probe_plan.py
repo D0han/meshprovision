@@ -224,3 +224,17 @@ def test_a_request_longer_than_the_models_takes_longer_on_every_link() -> None:
 
     assert longer > 0
     assert _plan().packets[0].wait_seconds == pytest.approx(modelled + 4 * longer)
+
+
+@pytest.mark.parametrize(
+    ("firmware", "problem"), [("", "is not recorded"), (" ", "is not recorded"), ("x", "not parse")]
+)
+def test_a_gateway_version_that_is_missing_is_not_called_unreadable(
+    firmware: str, problem: str
+) -> None:
+    [note] = [
+        note
+        for note in _plan(gateway=_gateway(firmware=firmware)).notes
+        if note.code.value == "gateway_assumed"
+    ]
+    assert problem in note.message

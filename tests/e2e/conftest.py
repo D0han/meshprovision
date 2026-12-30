@@ -29,12 +29,13 @@ from __future__ import annotations
 import base64
 import copy
 import errno
+import socket
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
 from types import SimpleNamespace
-from typing import TYPE_CHECKING, Final
+from typing import TYPE_CHECKING, Any, Final
 
 import httpx
 import pytest
@@ -1304,3 +1305,23 @@ def write_profile_cfg(
         profile.config.security.private_key = private_key
     path.write_bytes(profile.SerializeToString())
     return path
+
+
+@pytest.fixture(autouse=True)
+def _no_real_connection(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Fail a test that would reach for a network address; local socket pairs still work."""
+
+    def _guarded(original: Callable[..., Any]) -> Callable[..., Any]:
+        def _connect(self: socket.socket, address: Any) -> Any:
+            if self.family in (socket.AF_INET, socket.AF_INET6):
+                raise AssertionError(f"a test without a fake tried to connect to {address}")
+            return original(self, address)
+
+        return _connect
+
+    def _refuse(address: Any, *_: Any, **__: Any) -> None:
+        raise AssertionError(f"a test without a fake tried to connect to {address}")
+
+    monkeypatch.setattr(socket, "create_connection", _refuse)
+    for name in ("connect", "connect_ex"):
+        monkeypatch.setattr(socket.socket, name, _guarded(getattr(socket.socket, name)))

@@ -71,3 +71,15 @@ def test_no_module_names_an_admin_message_or_a_database_write(path: Path) -> Non
         for keyword in node.keywords
     }
     assert "for_write" not in keywords
+
+
+def test_only_the_command_itself_starts_the_sending() -> None:
+    callers = [
+        (path.relative_to(_PACKAGE).as_posix(), function.name)
+        for path in sorted(_PACKAGE.rglob("*.py"))
+        for function in ast.walk(_tree(path))
+        if isinstance(function, ast.FunctionDef)
+        for node in ast.walk(function)
+        if isinstance(node, ast.Call) and ast.unparse(node.func).endswith("transmit_probe")
+    ]
+    assert callers == [("cli/probe.py", "probe")]

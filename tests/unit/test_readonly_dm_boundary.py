@@ -17,7 +17,7 @@ import pytest
 
 from meshprovision.cli.dm_ask import dm_ask
 from meshprovision.remote.dm_plan import COMMAND_REPLIES
-from tests.library_sends import mesh_senders
+from tests.library_sends import library_functions, mesh_senders
 from tests.unit.test_remote_write_free import (
     _FORBIDDEN_IDENTIFIERS,
     _identifiers,
@@ -165,15 +165,50 @@ def test_the_confirmation_looks_at_nothing_that_could_answer_for_a_person() -> N
     assert names & {"assume_yes", "with_assume_yes", "confirm", "environ", "getenv"} == set()
 
 
+_WAYS_TO_SEND: Final[frozenset[str]] = frozenset(
+    {
+        "sendData",
+        "sendText",
+        "sendAlert",
+        "sendPosition",
+        "sendTelemetry",
+        "sendTraceRoute",
+        "sendWaypoint",
+        "deleteWaypoint",
+        "_sendPacket",
+        "_sendToRadio",
+        "_sendToRadioImpl",
+    }
+)
+"""The library's methods that hand over a packet, whatever it is."""
+
+
+def _ways_to_send(tree: ast.AST) -> list[str]:
+    """Return each one named, as an attribute or as a whole string, as for ``getattr``."""
+    names = (
+        node.attr if isinstance(node, ast.Attribute) else node.value
+        for node in ast.walk(tree)
+        if isinstance(node, ast.Attribute | ast.Constant)
+    )
+    return [name for name in names if isinstance(name, str) and name in _WAYS_TO_SEND]
+
+
 def test_two_calls_in_the_whole_package_send_a_packet() -> None:
     """One for a command, one for a question of ``mesh probe``: a third is deliberate."""
-    calls = [
-        path.relative_to(_PACKAGE).as_posix()
+    named = [
+        (path.relative_to(_PACKAGE).as_posix(), name)
         for path in sorted(_PACKAGE.rglob("*.py"))
-        for node in ast.walk(_tree(path))
-        if isinstance(node, ast.Attribute) and node.attr in {"sendData", "sendText"}
+        for name in _ways_to_send(_tree(path))
     ]
-    assert calls == ["cli/dm_transmit.py", "cli/probe_transmit.py"]
+    assert named == [("cli/dm_transmit.py", "sendData"), ("cli/probe_transmit.py", "sendData")]
+
+
+@pytest.mark.parametrize("name", sorted(_WAYS_TO_SEND))
+def test_every_way_to_send_is_seen_also_by_its_name_as_text(name: str) -> None:
+    assert name in library_functions()  # a renamed one would make the test above blind
+    assert _ways_to_send(ast.parse(f"iface.{name}(1)")) == [name]
+    assert _ways_to_send(ast.parse(f"getattr(iface, '{name}')(1)")) == [name]
+    assert _ways_to_send(ast.parse(f"'It does not use {name}.'")) == []
 
 
 def test_the_sending_module_names_no_other_way_to_send() -> None:

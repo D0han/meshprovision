@@ -18,7 +18,6 @@ from tests.e2e.test_e2e_probe import (
     _answer,
     _daemon,
     _document,
-    _no_network,  # noqa: F401  # applies here too
     _outcomes,
     _ports,
     _seed,
@@ -167,3 +166,13 @@ def test_an_answer_to_ver_that_cannot_be_stored_is_printed_first(
     assert result.exit_code == ExitCode.DATASOURCE
     assert _outcomes(result)["version"] == "answered"
     assert _document(result)["reply_id"] is None
+
+
+def test_a_version_left_out_is_told_with_the_answers(fork: Callable[..., Result]) -> None:
+    daemon = _daemon(
+        settings=_settings(target_key=None), telemetry=lambda r: [_answer(r, _METRICS)]
+    )
+    stderr = fork(daemon).stderr
+    assert "Note: !ver is left out: " in stderr
+    assert "path_unknown" not in stderr
+    assert "Note: the path" not in stderr
