@@ -171,12 +171,17 @@ the second line says how old its newest facts are.
 | 5 | `firmware` | A node is behind the newest nightly fork version in the database and one with the same build could send it, or a node's newest `ver` reply, or a later `ota` reply about an installed image, states something else than its row (`mesh dm record`; only its `--dry-run` when the row has a newer version, nothing proves who sent the reply, or mesh cannot read all of it, and it says which), or a node holds a newer image as `installed` and nothing shows that it runs it (ask it for `ver`; it is not told to get an update until that or a later website report settles it), or a website gave another version in the last 7 days that mesh left out because the node answered later. One transfer at a time |
 | 6 | `fleet` | Nodes without a fleet and a watch level: your own when `fleets.yaml` has a fleet for them, observed ones always |
 | 7 | `admin_key` | An admin label of the template has no key |
-| 8 | `database` | For 14 days mesh noted no news of your nodes, by a website, an answer or a connected device. It names [`mesh db scan`](#what-a-device-has-heard). Not with `--fleet`, and not with `MESHPROVISION_NO_AUTO_RECORD=1`, as then nothing is noted |
+| 8 | `database` | For 14 days mesh noted no news of your nodes, by a website, an answer or a connected device. It names [`mesh db scan`](#what-a-device-has-heard). Not with `--fleet`, and not with `MESHPROVISION_NO_AUTO_RECORD=1`, as then nothing is noted. Or nodes you could ask over the radio with [`mesh probe`](#mesh-probe): their row lacks a name, the hardware model or the position, nothing ever confirmed it, or `mesh db scan` saw another name or model since |
 
 - **Commands of `mesh dm` are planned first**, by [the same rules](#planning-a-command) as the
   command itself, with every node of the database that has a key as the gateway. One that may send
   it is filled in; for several it is `<GATEWAY>` and the text names them. Which of them is
   connected mesh cannot know. The `--dry-run` form is named.
+- **`mesh probe` is planned first too.** Only as many nodes are named as it would ask together now, and
+  the command is its dry run. The gateway is the one of `MESHPROVISION_GATEWAY`, else the one you
+  used last, else a node of yours. One question settles it: a node that has no position is not named again once it
+  answered and that was recorded. A node that got the question is not named for 12 h. An empty firmware version is no
+  reason, because only a build with LoRaOTA tells it over the radio.
 - **What would be refused now is not named.** The text then gives the reasons, as in the table of
   refusals, and the command shows what is stored instead. Other rules can still refuse later.
 - **What a node runs** is what its row says, or its own answer to `ver` or `ota` if that is newer than

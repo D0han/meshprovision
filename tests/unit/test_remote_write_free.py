@@ -296,6 +296,7 @@ _IMPORTERS: Final[dict[str, tuple[str, ...]]] = {
     "cli/remote.py": ("plan", "plan_types", "render"),
     "cli/remote_facts.py": ("plan_types",),
     "cli/todo_facts.py": ("dm_install", "dm_plan", "plan_types"),
+    "cli/todo_probe.py": ("probe_group", "probe_plan"),
     "dm/airtime.py": ("dm_plan",),
     "dm/ask.py": ("plan_types",),
     "dm/installs.py": ("dm_install", "plan_types"),

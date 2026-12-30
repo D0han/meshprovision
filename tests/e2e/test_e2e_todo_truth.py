@@ -37,6 +37,7 @@ from tests.e2e.test_e2e_todo import (
     _heard,
     _no_socket,
     _note,
+    _probed,
     _ready,
     _sends,
     _still,
@@ -49,7 +50,7 @@ from tests.e2e.test_e2e_todo import (
 if TYPE_CHECKING:
     from click.testing import CliRunner
 
-__all__ = ["_no_socket", "_still", "answer", "cache", "fleet", "page"]
+__all__ = ["_no_socket", "_probed", "_still", "answer", "cache", "fleet", "page"]
 
 pytestmark = pytest.mark.e2e
 

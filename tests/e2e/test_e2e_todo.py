@@ -31,6 +31,7 @@ from meshprovision.dm.store import REPLIES_DIRNAME, ReplyStore
 from meshprovision.errors import ExitCode
 from meshprovision.health.history import NodeHistory
 from meshprovision.health.store import HISTORY_DIRNAME, HistoryStore
+from meshprovision.learn.asked import Asked, note_asked
 from meshprovision.learn.decide import Trust
 from meshprovision.learn.journal import Entry, EntryKind, append_entries, database_name
 from meshprovision.learn.looked import note_look
@@ -79,6 +80,15 @@ def cache(env: dict[str, str]) -> Path:
     path = Path(env["MESHPROVISION_CACHE_DIR"])
     path.mkdir(mode=0o700, exist_ok=True)
     return path
+
+
+@pytest.fixture(autouse=True)
+def _probed(cache: Path, db_path: Path) -> None:
+    """Every node was asked before, or the list would end with ``mesh probe`` in each test."""
+    for number in (*range(1, 11), 0xA):
+        node = f"deadbe{number:02x}"
+        then = _NOW - timedelta(days=3)
+        assert note_asked(cache, Asked("deadbe0a", node, then, True, True, database_name(db_path)))
 
 
 def _keys(*node_ids: str) -> list[KeyRecord]:

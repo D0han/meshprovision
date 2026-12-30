@@ -24,6 +24,7 @@ from meshprovision.cli.common import template_hints
 from meshprovision.cli.dm_inputs import Asking, command_inputs
 from meshprovision.cli.remote_facts import gateway_facts
 from meshprovision.cli.setup import inspect_setup
+from meshprovision.cli.todo_probe import ProbeDesk
 from meshprovision.config.fleets import read_fleets
 from meshprovision.config.settings import contact_problem
 from meshprovision.config.template import load_template
@@ -219,6 +220,18 @@ def find_todos(ctx: CliContext, *, only: tuple[str, ...], now: float) -> Finding
     stored = desk.stored(ctx.settings.db_path)
     if not (only or ctx.settings.no_auto_record):  # the scan could not note that it was run
         items += _not_compared(stored, now)
+    probes = ProbeDesk(
+        cache_dir=cache_dir,
+        database=database,
+        lora=template.lora,
+        active=book.active,
+        keys=book.public_keys,
+        learned=learned,
+        agreed=agreed,
+        gateway=ctx.settings.gateway,
+        now=now,
+    )
+    items += probes.items(desk.chosen, others=items)
     return Findings(todo.in_order(items), stored, broken)
 
 
@@ -306,7 +319,7 @@ class _Desk:
         chosen = (
             select_fleets(book.records, only, defined=self._scope.defined) if only else book.records
         )
-        self._chosen = [record for record in chosen if not record.is_archived]
+        self.chosen = self._chosen = [record for record in chosen if not record.is_archived]
         self._ids = {record.node_id for record in self._chosen}
         self._is_filtered = bool(only)
         self._replies = ReplyStore(cache_dir / REPLIES_DIRNAME)

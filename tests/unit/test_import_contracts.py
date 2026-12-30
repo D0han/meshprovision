@@ -120,6 +120,7 @@ CLI_HELPER_MODULES: Final[frozenset[str]] = frozenset(
         "signals",
         "streams",
         "todo_facts",
+        "todo_probe",
         "transport",
     }
 )
@@ -298,6 +299,7 @@ FORBIDDEN_IMPORTS: Final[tuple[tuple[str, tuple[str, ...]], ...]] = (
     ("cli/dm_inputs.py", (*_CLI_COMMANDS, *_REMOTE_CLI_FORBIDDEN)),
     ("cli/todo.py", _REMOTE_CLI_FORBIDDEN),
     ("cli/todo_facts.py", (*_CLI_COMMANDS, *_TODO_FACTS_FORBIDDEN)),
+    ("cli/todo_probe.py", (*_CLI_COMMANDS, *_TODO_FACTS_FORBIDDEN)),
     (
         "dm/seeds.py",
         ("meshtastic", "httpx", "meshprovision.cli", "meshprovision.db", "meshprovision.config"),
