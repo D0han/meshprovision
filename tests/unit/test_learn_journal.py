@@ -187,3 +187,24 @@ def test_a_difference_ends_with_the_next_line_that_says_so(kind: EntryKind) -> N
     assert open_differences([_DIFFERS]) == {("deadbe01", "firmware_version"): _DIFFERS}
     assert open_differences([_DIFFERS, ended]) == {}
     assert open_differences([_DIFFERS, ended, _DIFFERS]) != {}
+
+
+@pytest.mark.parametrize("proof", ["key", "signed", "channel"])
+def test_the_proof_of_a_probe_is_kept(tmp_path: Path, proof: str) -> None:
+    entry = dataclasses.replace(_ENTRY, column="gps_lat", source="probe", proof=proof)
+    append_entries(tmp_path, [entry])
+    assert read_entries(tmp_path, _DB) == (entry,)
+
+
+@pytest.mark.parametrize("change", [{"proof": "x\x1b[31m"}, {"proof": 1}, None])
+def test_a_line_without_a_known_proof_has_none(
+    tmp_path: Path, change: dict[str, object] | None
+) -> None:
+    """A line of an earlier version has no such field."""
+    append_entries(tmp_path, [dataclasses.replace(_ENTRY, proof="key")])
+    path = tmp_path / JOURNAL_FILENAME
+    line = json.loads(path.read_text())
+    del line["proof"]
+    path.write_text(json.dumps({**line, **(change or {})}) + "\n")
+
+    assert read_entries(tmp_path, _DB) == (_ENTRY,)

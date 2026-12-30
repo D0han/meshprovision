@@ -16,6 +16,7 @@
         "trust": 1,
         "observed_at": "2026-12-28T13:28:00+00:00",
         "reason": "",
+        "proof": "",
     }
 
 ``recorded`` is a cell that was written. ``differs`` is a difference that is only reported, and
@@ -43,7 +44,7 @@ from typing import Final
 from meshprovision.datasources.json_store import make_private_dirs
 from meshprovision.db.locking import exclusive_lock
 from meshprovision.errors import MeshprovisionError
-from meshprovision.learn.decide import KEY_COLUMN, RECORDABLE, Known, Skip, Trust
+from meshprovision.learn.decide import KEY_COLUMN, PROOFS, RECORDABLE, Known, Skip, Trust
 
 __all__ = [
     "COLUMNS",
@@ -74,10 +75,13 @@ COLUMNS: Final[frozenset[str]] = RECORDABLE | {
     "role",
     "region",
     "lora_ota",
+    "gps_lat",
+    "gps_lon",
+    "gps_alt",
     KEY_COLUMN,
 }
-"""What a line may be about. The last six are only reported: ``lora_ota`` follows from the
-build, and a person decides the others."""
+"""What a line may be about. Only ``mesh probe`` writes names, role, position and a first key,
+whose line names its reference. ``region`` and ``lora_ota`` are only reported."""
 
 _TRUST_CODES: Final[Mapping[Trust, int]] = {
     Trust.AGGREGATOR: 1,
@@ -129,6 +133,8 @@ class Entry:
         trust: How near to the node the source is.
         observed_at: When it was so, by the source, in UTC.
         reason: For a difference in a column mesh does write, why it was left out.
+        proof: For an answer to ``mesh probe``, a key of
+            :data:`~meshprovision.learn.decide.PROOFS`; else ``""``.
     """
 
     kind: EntryKind
@@ -143,6 +149,7 @@ class Entry:
     trust: Trust
     observed_at: datetime
     reason: Skip | None = None
+    proof: str = ""
 
     @property
     def topic(self) -> tuple[str, str]:
@@ -271,6 +278,7 @@ def _to_line(entry: Entry) -> str:
         "trust": _TRUST_CODES[entry.trust],
         "observed_at": entry.observed_at.astimezone(UTC).isoformat(),
         "reason": "" if entry.reason is None else entry.reason.value,
+        "proof": entry.proof,
     }
     return json.dumps(document) + "\n"
 
@@ -294,6 +302,7 @@ def _from_line(line: bytes) -> Entry | None:
             observed_at=observed_at,
             trust=_TRUSTS[document["trust"]],
             reason=Skip(document["reason"]) if document["reason"] else None,
+            proof=proof if (proof := document.get("proof", "")) in PROOFS else "",
         )
     except (ValueError, KeyError, TypeError, OverflowError, RecursionError):
         return None

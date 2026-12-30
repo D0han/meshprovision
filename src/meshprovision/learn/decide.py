@@ -25,6 +25,7 @@ __all__ = [
     "CLOCK_GRACE",
     "FUTURE_SLACK",
     "KEY_COLUMN",
+    "PROOFS",
     "RECORDABLE",
     "Change",
     "Decision",
@@ -46,7 +47,17 @@ RECORDABLE: Final[frozenset[str]] = frozenset(
 """The columns an observation may change. ``main_chipset`` and ``lora_ota`` follow from them.
 
 Never here: the node's id, names, role, region, keys, PIN and position, nor what a person
-decided (management, fleet, watch, notes, firmware type, archived)."""
+decided (management, fleet, watch, notes, firmware type, archived). ``mesh probe``, which a
+person runs to ask one node, passes a longer list of its own."""
+
+PROOFS: Final[Mapping[str, str]] = MappingProxyType(
+    {
+        "key": "its key (encrypted)",
+        "signed": "its signature",
+        "channel": "channel key only",
+    }
+)
+"""What shows that an answer to ``mesh probe`` is the node's own, as noted and as shown."""
 
 KEY_COLUMN: Final[str] = "key"
 """That a node was heard with another public key than the recorded one. No column of the sheet:
@@ -126,12 +137,14 @@ class Fact:
         at: When it was so, in UTC.
         is_dated: Whether ``at`` is the time of the value itself, not only of the last sign of
             the node.
+        proof: For an answer to ``mesh probe``, a key of :data:`PROOFS`; else ``""``.
     """
 
     value: str
     source: str
     at: datetime
     is_dated: bool = True
+    proof: str = ""
 
 
 @dataclass(frozen=True, slots=True)
@@ -284,6 +297,7 @@ def decide(
     now: float,
     known: Mapping[str, Sequence[Known]] = _NOTHING_KNOWN,
     agreed: Mapping[str, str] = _NOTHING_AGREED,
+    columns: frozenset[str] = RECORDABLE,
 ) -> Decision:
     """Say what an observation changes in its node's row, and whether it may.
 
@@ -293,11 +307,12 @@ def decide(
         now: The time, in Unix seconds.
         known: What was said of each cell before, by column.
         agreed: The value at which such a source and the cell last agreed, by column.
+        columns: The columns the source may change.
 
     Returns:
         The decision.
     """
-    facts = {name: fact for name, fact in observation.facts.items() if name in RECORDABLE}
+    facts = {name: fact for name, fact in observation.facts.items() if name in columns}
     if not facts:
         return Decision(skip=observation.doubt or Skip.NOT_READ)
     if row is None:

@@ -14,7 +14,7 @@ import click
 
 from meshprovision.cli.common import CONTEXT_SETTINGS, echo_json, handle_cli_errors, pass_cli
 from meshprovision.cli.help_format import MeshCommand, examples
-from meshprovision.cli.recording import LABELS, time_text
+from meshprovision.cli.recording import LABELS, said_text
 from meshprovision.learn.decide import KEY_COLUMN, Change, Skip
 from meshprovision.learn.journal import EntryKind, database_name, open_differences, read_entries
 from meshprovision.learn.sources import compared_cell
@@ -93,7 +93,8 @@ def db_learned(
     mesh status, health and network take over a newer firmware version, or a
     hardware model where none is recorded, from loranet.pl and lorastats.pl,
     mesh db scan what a connected node says of itself and has heard,
-    and mesh dm what a node answers. Each change is noted with its time and source, in the
+    and mesh dm what a node answers. mesh probe, which you run to ask one node,
+    takes over all it answers. Each change is noted with its time and source, in the
     cache directory; only the newest 256 to 512 KB are kept.
 
     Offline and read-only: it asks nothing and changes no file.
@@ -149,7 +150,7 @@ def _line(entry: Entry, now: datetime) -> str:
     """Render one line of the journal."""
     at = entry.at.astimezone().strftime("%Y-%m-%d %H:%M")
     before, after = terminal_safe(entry.before) or "(empty)", terminal_safe(entry.after)
-    said = f"{terminal_safe(entry.source)} {time_text(entry.observed_at, now)}"
+    said = said_text(entry.source, entry.observed_at, entry.proof, now)
     what = f"{at}  {terminal_safe(entry.name)} ({entry.node}) {LABELS[entry.column]}"
     if entry.kind is EntryKind.RECORDED:
         is_older = Change(entry.column, entry.before, entry.after).is_older
@@ -173,4 +174,6 @@ def _json(entry: Entry) -> dict[str, object]:
     }
     if entry.kind is EntryKind.DIFFERS:
         document["reason"] = None if entry.reason is None else entry.reason.value
+    else:
+        document["proof"] = entry.proof or None
     return document

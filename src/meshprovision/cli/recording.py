@@ -7,8 +7,9 @@ after all the network work. It is the usual opening of the database, with its ch
 known-good copy. What keeps it from being written, a locked or broken database included, is an
 :class:`Outcome` and never an exception.
 
-``last_updated_ts`` is not touched: nobody read the device's settings. What was written goes to
-the journal (:mod:`meshprovision.learn.journal`), without any key.
+``last_updated_ts`` is not touched, as nobody read the device's settings, except when a node told
+``mesh probe`` what it runs. What was written goes to the journal
+(:mod:`meshprovision.learn.journal`), without any key.
 Names no transport and no send API (``tests/unit/test_readonly_dm_boundary.py``).
 """
 
@@ -20,9 +21,9 @@ from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Final
 
 from meshprovision.cli.db_discard import discarded_json
-from meshprovision.db.schema import ManagementMode
+from meshprovision.db.schema import KeyOrigin, KeyType, ManagementMode
 from meshprovision.errors import DatabaseLockedError, MeshprovisionError
-from meshprovision.learn.decide import KEY_COLUMN, Change, Fact, Skip, Trust
+from meshprovision.learn.decide import KEY_COLUMN, PROOFS, Change, Fact, Skip, Trust
 from meshprovision.learn.journal import Entry, EntryKind, append_entries, database_name
 from meshprovision.termsafe import terminal_safe
 
@@ -43,6 +44,7 @@ __all__ = [
     "print_changes",
     "record_observations",
     "row_name",
+    "said_text",
     "save_changes",
     "time_text",
 ]
@@ -60,9 +62,19 @@ LABELS: Final[Mapping[str, str]] = {
     "role": "role",
     "region": "region",
     "lora_ota": "LoRaOTA",
+    "gps_lat": "latitude",
+    "gps_lon": "longitude",
+    "gps_alt": "altitude",
     KEY_COLUMN: "key",
 }
 """What a line calls a column."""
+
+_NUMBERS: Final[Mapping[str, Callable[[str], float]]] = {
+    "gps_lat": float,
+    "gps_lon": float,
+    "gps_alt": int,
+}
+"""The columns whose value is a number in a row, as all are text in a :class:`Change`."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -105,12 +117,29 @@ class Judged:
         trust: How near to the node the source is.
         facts: What was observed, by column.
         changes: The cells to write; none when nothing is to be written.
+        first_key: The node's own public key, to be filed as the database has none; its
+            fact is that of :data:`~meshprovision.learn.decide.KEY_COLUMN`.
+        is_read: Whether the node just said what it runs, so that ``last_updated_ts`` is
+            set along with a change.
     """
 
     row: NodeRecord
     trust: Trust
     facts: Mapping[str, Fact]
     changes: tuple[Change, ...] = ()
+    first_key: bytes = field(default=b"", repr=False)
+    is_read: bool = False
+
+    @property
+    def is_news(self) -> bool:
+        """Whether there is anything to write."""
+        return bool(self.changes or self.first_key)
+
+    @property
+    def noted(self) -> tuple[Change, ...]:
+        """What the journal is told: the changes, and a first key by its reference."""
+        filed = Change(KEY_COLUMN, "", self.row.public_key_ref)
+        return (*self.changes, *((filed,) if self.first_key else ()))
 
 
 @dataclass(frozen=True, slots=True)
@@ -170,7 +199,7 @@ def record_observations(
         if first is None:
             with ctx.open_database(refresh_copy=False, is_quiet=True) as db:
                 first = judge(db)
-        if not any(found.changes for found in first):
+        if not any(found.is_news for found in first):
             return Outcome()
         if leave_if_open and ctx.libreoffice_lock_marker(ctx.settings.db_path) is not None:
             return Outcome(skip=Skip.DATABASE_OPEN)
@@ -202,16 +231,23 @@ def save_changes(
         The changed rows as they are now, each with what was judged.
     """
     written = tuple(
-        (judged, judged.row.with_updates(**{c.column: c.after for c in judged.changes}))
+        (
+            judged,
+            judged.row.with_updates(
+                **{c.column: _NUMBERS.get(c.column, str)(c.after) for c in judged.changes}
+            ),
+        )
         for judged in found
-        if judged.changes
+        if judged.is_news
     )
     if not written:
         return ()
-    for _, after in written:
-        db.nodes.upsert(after, touch=False)
-    db.db.save()
     now = datetime.now(tz=UTC)
+    for judged, after in written:
+        if judged.first_key:
+            _file_key(db, judged, now)
+        db.nodes.upsert(after, now=now, touch=judged.is_read)
+    db.db.save()
     entries = [
         Entry(
             EntryKind.RECORDED,
@@ -225,13 +261,29 @@ def save_changes(
             judged.facts[change.column].source,
             judged.trust,
             judged.facts[change.column].at,
+            proof=judged.facts[change.column].proof,
         )
         for judged, _ in written
-        for change in judged.changes
+        for change in judged.noted
     ]
     if not append_entries(cache_dir, entries):
         ctx.warn("the database was updated, but the journal of `mesh db learned` was not")
     return written
+
+
+def _file_key(db: DbSession, judged: Judged, now: datetime) -> None:
+    """File a node's own public key, as ``mesh adopt`` does; one on record stays."""
+    from meshprovision.db.keys import KeyRecord
+
+    record = KeyRecord.from_material(
+        judged.row.node_id,
+        KeyType.ADMIN_PUBLIC,
+        judged.first_key,
+        origin=KeyOrigin.CAPTURED,
+        created_ts=now,
+    )
+    if db.keys.find(record.key_ref) is None:
+        db.keys.upsert(record)
 
 
 def row_name(row: NodeRecord) -> str:
@@ -244,6 +296,19 @@ def time_text(at: datetime, now: datetime) -> str:
     local = at.astimezone()
     is_today = local.date() == now.astimezone().date()
     return local.strftime("%H:%M" if is_today else "%Y-%m-%d %H:%M")
+
+
+def said_text(source: str, at: datetime, proof: str, now: datetime) -> str:
+    """Say who stated a value, when, and for a probe what shows that it was the node.
+
+    Args:
+        source: The source.
+        at: When it was so.
+        proof: A key of :data:`~meshprovision.learn.decide.PROOFS`, or ``""``.
+        now: The time.
+    """
+    proven = f", {PROOFS[proof].removesuffix(' (encrypted)')}" if proof else ""
+    return f"{terminal_safe(source)} {time_text(at, now)}{proven}"
 
 
 def print_changes(
@@ -271,7 +336,7 @@ def print_changes(
     now = datetime.now(tz=UTC)
     for change in changes:
         fact = None if facts is None else facts[change.column]
-        said = "" if fact is None else f" ({fact.source} {time_text(fact.at, now)})"
+        said = "" if fact is None else f" ({said_text(fact.source, fact.at, fact.proof, now)})"
         flag = " (older than before)" if change.is_older else ""
         ctx.info(
             f"{verb}: {name} {LABELS[change.column]} "
