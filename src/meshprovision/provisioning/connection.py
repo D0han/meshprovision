@@ -859,6 +859,12 @@ never held hostage by a stuck disconnect.
 """
 
 
+HANDSHAKE_TIMEOUT: Final[float] = 1.0
+"""How long :func:`close_interface` waits for the library's first heartbeat to be sent.
+
+See :func:`~meshprovision.provisioning.fromradio_capture.wait_for_handshake`."""
+
+
 def _close_ignoring_errors(iface: MeshInterface) -> None:
     """Call ``iface.close()``, swallowing whatever it raises.
 
@@ -915,8 +921,11 @@ def close_interface(iface: MeshInterface, *, timeout: float = DEFAULT_CLOSE_TIME
 
     Args:
         iface: The interface to close.
-        timeout: Seconds to wait for the close before abandoning it.
+        timeout: Seconds to wait for the close before abandoning it. Up to
+            :data:`HANDSHAKE_TIMEOUT` seconds may go before that.
     """
+    if not fromradio_capture.wait_for_handshake(iface, timeout=HANDSHAKE_TIMEOUT):
+        _logger.debug("The library is still busy with the config handshake; closing anyway.")
     thread = threading.Thread(target=_close_ignoring_errors, args=(iface,), daemon=True)
     thread.start()
     thread.join(timeout=timeout)

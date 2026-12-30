@@ -14,7 +14,10 @@ import threading
 import time
 
 import pytest
+from meshtastic.mesh_interface import MeshInterface
+from meshtastic.protobuf import mesh_pb2
 
+from meshprovision.provisioning import connection, fromradio_capture
 from meshprovision.provisioning.connection import close_interface
 
 pytestmark = pytest.mark.unit
@@ -120,3 +123,100 @@ def test_close_interface_swallows_any_other_exception_on_its_thread(
 
     assert escaped == []
     assert any("Failed to close MeshInterface cleanly" in r.message for r in caplog.records)
+
+
+class _Greeting:
+    """A library interface whose first heartbeat takes until the test lets it end."""
+
+    def __init__(self, monkeypatch: pytest.MonkeyPatch, error: Exception | None = None) -> None:
+        fromradio_capture.install()
+        self.iface = MeshInterface(noProto=True)
+        self.is_greeting = threading.Event()
+        self.may_end = threading.Event()
+        self.events: list[str] = []
+        self.raised: list[Exception] = []
+
+        def _heartbeat(_: MeshInterface) -> None:
+            self.is_greeting.set()
+            self.may_end.wait(5)
+            self.events.append("greeted")
+            if error is not None:
+                raise error
+
+        monkeypatch.setattr(MeshInterface, "sendHeartbeat", _heartbeat)
+        monkeypatch.setattr(MeshInterface, "close", lambda _: self.events.append("closed"))
+        self.reader = threading.Thread(target=self._read, daemon=True)
+
+    def begin(self) -> None:
+        """Let the device answer the config request, up to where the library greets it."""
+        info = mesh_pb2.FromRadio(my_info=mesh_pb2.MyNodeInfo(my_node_num=0xDEADBE0A))
+        self.iface._handleFromRadio(info.SerializeToString())
+
+    def _read(self) -> None:
+        self.iface.configId = 7
+        self.iface._localChannels = []
+        try:
+            self.iface._handleFromRadio(
+                mesh_pb2.FromRadio(config_complete_id=7).SerializeToString()
+            )
+        except Exception as exc:
+            self.raised.append(exc)
+
+    def end(self) -> None:
+        """Let the greeting end, and stop the timer of the next one."""
+        self.may_end.set()
+        self.reader.join(5)
+        if self.iface.heartbeatTimer is not None:
+            self.iface.heartbeatTimer.cancel()
+
+
+@pytest.mark.parametrize("error", [None, OSError("gone")])
+def test_the_library_ends_its_greeting_before_the_interface_is_closed(
+    monkeypatch: pytest.MonkeyPatch, error: Exception | None
+) -> None:
+    monkeypatch.setattr(connection, "HANDSHAKE_TIMEOUT", 5.0)
+    device = _Greeting(monkeypatch, error)
+    device.begin()
+    device.reader.start()
+    assert device.is_greeting.wait(5)
+    threading.Timer(0.1, device.may_end.set).start()
+
+    start = time.monotonic()
+    close_interface(device.iface)
+    took = time.monotonic() - start
+    device.end()
+
+    assert took < 2.0
+
+    assert device.events == ["greeted", "closed"]
+    assert device.raised == ([] if error is None else [error])  # as without the wait
+
+
+def test_a_greeting_that_does_not_end_does_not_keep_it_open(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(connection, "HANDSHAKE_TIMEOUT", 0.05)
+    device = _Greeting(monkeypatch)
+    device.begin()
+    device.reader.start()
+    assert device.is_greeting.wait(5)
+
+    close_interface(device.iface)
+    events = list(device.events)
+    device.end()
+
+    assert events == ["closed"]
+
+
+def test_an_interface_that_never_got_connected_is_closed_at_once(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(connection, "HANDSHAKE_TIMEOUT", 5.0)
+    device = _Greeting(monkeypatch)
+    device.begin()
+
+    start = time.monotonic()
+    close_interface(device.iface)
+
+    assert device.events == ["closed"]
+    assert time.monotonic() - start < 2.0

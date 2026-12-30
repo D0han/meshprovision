@@ -35,7 +35,7 @@ import queue
 import threading
 from collections.abc import Iterator
 from contextlib import contextmanager
-from typing import TYPE_CHECKING, Any, Final
+from typing import TYPE_CHECKING, Any, Final, cast
 
 if TYPE_CHECKING:
     from meshtastic.protobuf import mesh_pb2
@@ -51,6 +51,7 @@ __all__ = [
     "collect_notifications",
     "collect_packets",
     "install",
+    "wait_for_handshake",
 ]
 
 _logger = logging.getLogger(__name__)
@@ -70,6 +71,9 @@ MAX_PACKETS: Final[int] = 5000
 
 Firmware 2.8 replays positions and telemetry of the nodes it knows after
 the config handshake, so a connect can bring a thousand at once."""
+
+_HANDSHAKE_ATTR: Final[str] = "_meshprovision_handshake"
+"""The interface attribute holding the event of :func:`wait_for_handshake`."""
 
 _WRAPPED_MARKER: Final[str] = "_meshprovision_capture"
 
@@ -232,10 +236,40 @@ def install() -> None:
         def _handle_from_radio(self: Any, fromRadioBytes: Any) -> Any:  # noqa: N803 - library's name
             if _capture_safely(self, fromRadioBytes):
                 return None
-            return original(self, fromRadioBytes)
+            try:
+                return original(self, fromRadioBytes)
+            finally:
+                _note_handled(self)
 
         setattr(_handle_from_radio, _WRAPPED_MARKER, True)
         MeshInterface._handleFromRadio = _handle_from_radio
+
+
+def _note_handled(iface: Any) -> None:
+    """Tell :func:`wait_for_handshake` once the library is done with the end of the handshake."""
+    done = getattr(iface, _HANDSHAKE_ATTR, None)
+    if isinstance(done, threading.Event) and iface.isConnected.is_set():
+        done.set()
+
+
+def wait_for_handshake(iface: object, *, timeout: float) -> bool:
+    """Wait until the reader thread has done what the library does once connected.
+
+    The library says that it is connected, which lets the caller go on, and only then sends its
+    first heartbeat, from the reader thread. Closing in between makes that write fail and the
+    library log a traceback. An interface that never got connected is not waited for.
+
+    Args:
+        iface: The interface, about to be closed.
+        timeout: The most seconds to wait.
+
+    Returns:
+        Whether there is nothing left to wait for.
+    """
+    done = getattr(iface, _HANDSHAKE_ATTR, None)
+    if not isinstance(done, threading.Event) or not cast("Any", iface).isConnected.is_set():
+        return True
+    return done.wait(timeout)
 
 
 def _capture_safely(iface: Any, frame: Any) -> bool:
@@ -303,6 +337,7 @@ def _capture(iface: Any, frame: Any) -> bool:
             packet_log.add(message.packet)
         return not getattr(message.packet, "from")
     elif variant == "my_info":
+        setattr(iface, _HANDSHAKE_ATTR, threading.Event())
         with _lock:
             packet_logs = tuple(_open_packet_logs)
         for packet_log in packet_logs:
