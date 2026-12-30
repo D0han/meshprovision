@@ -70,6 +70,10 @@ Part of the meshprovision docs — see the [README](../README.md).
 
 - Meshtastic's TCP API listens on port 4403. Test reachability first:
   `nc -vz 192.168.1.50 4403` or `ping 192.168.1.50`.
+- A node serves one TCP client at a time, and a second one takes the connection from the first. With
+  the phone app, a web page or another `mesh` command connected to the same node, a command can
+  stop with `connection ... made again` (a probe or a message sends nothing more then). Close the
+  other program and run it again.
 - `--host` accepts `HOST` or `HOST:PORT`, `HOST` being an IP address or a
   hostname. A name whose last label is all digits (`1.2.3.256`, `192.168.1`)
   is refused as a mistyped IPv4 address rather than looked up in DNS.
@@ -106,6 +110,11 @@ Part of the meshprovision docs — see the [README](../README.md).
 
 ## General
 
+- `Error: No such command 'next'` (or `probe`, `dm`, `fleet`)? The `mesh` on your path is an older
+  installation than these docs. Check with `which mesh` and `mesh --help`, then update the copy that
+  runs: in a source checkout `git pull` and `pip install -e ".[dev]"` (an editable install follows the
+  checkout; any other install keeps the code it was made from), for `pipx` `pipx install --force .`
+  from the checkout. A command that is in `mesh --help` is in your copy.
 - Not sure what to do next? `mesh next` lists what is open, with the commands. It goes by what is
   stored, so if it names something you already did elsewhere, for example in the phone app,
   refresh that first: `mesh health`, or ask the node with `mesh dm ask`.
