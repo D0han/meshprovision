@@ -220,17 +220,8 @@ def find_todos(ctx: CliContext, *, only: tuple[str, ...], now: float) -> Finding
     stored = desk.stored(ctx.settings.db_path)
     if not (only or ctx.settings.no_auto_record):  # the scan could not note that it was run
         items += _not_compared(stored, now)
-    probes = ProbeDesk(
-        cache_dir=cache_dir,
-        database=database,
-        lora=template.lora,
-        active=book.active,
-        keys=book.public_keys,
-        learned=learned,
-        agreed=agreed,
-        gateway=ctx.settings.gateway,
-        now=now,
-    )
+    lora, keys, gateway = template.lora, book.public_keys, ctx.settings.gateway
+    probes = ProbeDesk(cache_dir, database, lora, book.active, keys, learned, agreed, gateway, now)
     items += probes.items(desk.chosen, others=items)
     return Findings(todo.in_order(items), stored, broken)
 

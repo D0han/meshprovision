@@ -312,11 +312,9 @@ class Settings(BaseModel):
             :mod:`meshprovision.cli.next_steps`).
         no_auto_record: Whether mesh leaves the database alone when a node or a
             website says what a node runs (see :mod:`meshprovision.cli.recording`).
-        gateway: The hex digits of the node ``mesh probe`` asks through when no ``--gateway``
-            is given, ``None`` when unset.
-        gateway_host: How to reach that node, as ``--host``.
-        gateway_port: The same, as ``--port``.
-        gateway_ble_address: The same, as ``--ble-address``.
+        gateway: The node ``mesh probe`` asks through without ``--gateway``, in hex digits.
+        gateway_host: How to reach it as ``--host``; ``gateway_port`` and
+            ``gateway_ble_address`` likewise as ``--port`` and ``--ble-address``.
     """
 
     model_config = ConfigDict(
@@ -344,18 +342,9 @@ class Settings(BaseModel):
     @field_validator("gateway", mode="after")
     @classmethod
     def _parse_gateway(cls, value: str | None) -> str | None:
-        """Return the hex digits of the gateway's node id.
-
-        Args:
-            value: The id as typed, ``None`` when unset.
-
-        Raises:
-            ValueError: If it is no node id.
-        """
-        if value is None:
-            return None
+        """Return the hex digits of the gateway's node id."""
         try:
-            return NodeId.parse(value).hex
+            return None if value is None else NodeId.parse(value).hex
         except NodeIdError as exc:
             raise ValueError("it is not a node id, 8 hex digits such as deadbe0a") from exc
 
