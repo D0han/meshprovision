@@ -17,7 +17,7 @@ from __future__ import annotations
 
 import contextlib
 import time
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Final
 
@@ -35,6 +35,7 @@ from meshprovision.cli.db_discard import (
     discard_extra_content_option,
     discarded_json,
 )
+from meshprovision.cli.dm_lora_ota import note_lora_ota
 from meshprovision.cli.help_format import MeshCommand, examples
 from meshprovision.cli.recording import (
     Judged,
@@ -46,14 +47,16 @@ from meshprovision.cli.recording import (
 )
 from meshprovision.db.fleets import require_active_node
 from meshprovision.dm.autorecord import (
-    REPLY_SOURCE,
+    IMAGE_DOUBTS,
     Decision,
     Skip,
     decide,
+    decide_stored,
     is_unproven,
-    latest_facts_reply,
+    source_of,
+    stated_facts,
 )
-from meshprovision.dm.parse import DmCommand, device_facts, parse_reply
+from meshprovision.dm.parse import DmCommand, parse_reply
 from meshprovision.dm.store import REPLIES_DIRNAME, ReplyStore
 from meshprovision.errors import DmReplyError, MeshprovisionError
 from meshprovision.learn.decide import Fact, Known, Trust
@@ -66,6 +69,7 @@ if TYPE_CHECKING:
     from meshprovision.cli.common import CliContext, DbSession
     from meshprovision.cli.db_discard import DiscardedContent
     from meshprovision.db.nodes import NodeRecord
+    from meshprovision.dm.autorecord import StoredDecision
     from meshprovision.dm.store import StoredReply
     from meshprovision.nodeid import NodeId
 
@@ -77,10 +81,19 @@ __all__ = [
     "record_option",
     "record_reply",
     "say_interrupted",
+    "show_unrecorded",
 ]
 
 _WHY: Final[Mapping[Skip, str]] = {
     Skip.NOT_READ: "this is no ver reply in a format mesh knows",
+    Skip.IMAGE_LEFT_OVER: (
+        "{name} had that image installed already when it answered to ver that it runs another "
+        "version"
+    ),
+    Skip.IMAGE_IN_DOUBT: (
+        "{name} calls the image it holds installed, but the database or its last answer to ver "
+        "suggests that another version runs; an answer to ver tells"
+    ),
     Skip.NOT_IN_DATABASE: "{name} is not in the database",
     Skip.ARCHIVED: "{name} is archived",
     Skip.NO_KEY: "no key shows that {name} sent it",
@@ -105,7 +118,8 @@ record_option: Final = click.option(
     default=None,
     help=(
         "Whether a ver reply updates the firmware version, build and bootloader version in the "
-        "node's database row. It does by default; MESHPROVISION_NO_AUTO_RECORD=1 turns that off."
+        "node's database row, and an ota reply the version of an installed image. They do by "
+        "default; MESHPROVISION_NO_AUTO_RECORD=1 turns that off."
     ),
 )
 """The shared option; the command receives ``None`` when neither is given."""
@@ -197,16 +211,25 @@ def record_reply(
     Raises:
         KeyboardInterrupt: On Ctrl-C, or on a signal that counts as one.
     """
-    parsed = parse_reply(reply.command, reply.parts)
+    has_facts = bool(stated_facts(reply))
     if not mode.is_on:
-        return Recorded(skip=Skip.TURNED_OFF if device_facts(parsed) else None)
-    if not device_facts(parsed):
-        if "ota_state" in parsed.fields:
-            _note_unknown_build(ctx, reply.node)
+        return Recorded(skip=Skip.TURNED_OFF if has_facts else None)
+    note_lora_ota(ctx, cache_dir, reply, sender_key=sender_key)
+    if not has_facts:
         if reply.command is not DmCommand.VER:
             return Recorded()
         return _not_recorded(ctx, reply.node.display, reply.node, Skip.NOT_READ)
+    return _record_facts(ctx, cache_dir, reply, mode, sender_key)
 
+
+def _record_facts(
+    ctx: CliContext,
+    cache_dir: Path,
+    reply: StoredReply,
+    mode: RecordMode,
+    sender_key: bytes | None,
+) -> Recorded:
+    """Write the facts of a reply that states some, as :func:`record_reply` describes."""
     seen: list[tuple[NodeRecord | None, Decision]] = []  # what each look at the database found
 
     def judge(db: DbSession) -> tuple[Judged, ...]:
@@ -253,7 +276,7 @@ def say_interrupted(ctx: CliContext, reply: StoredReply, mode: RecordMode) -> No
         reply: The reply; nothing is said of one that states no such facts.
         mode: Whether it was to be recorded at all.
     """
-    if mode.is_on and device_facts(parse_reply(reply.command, reply.parts)):
+    if mode.is_on and stated_facts(reply):
         ctx.warn(
             f"interrupted: the answer of {reply.node.display} is stored but may not be recorded; "
             f"run `mesh dm record {reply.node.hex}`"
@@ -267,9 +290,8 @@ def _known(ctx: CliContext, cache_dir: Path, node: NodeId) -> Mapping[str, tuple
 
 def _judged(row: NodeRecord, reply: StoredReply, decision: Decision) -> Judged:
     """Put a decision in the form the writer takes; with a skip nothing is to be written."""
-    facts = {
-        name: Fact(value, REPLY_SOURCE, reply.stored_at) for name, value in decision.facts.items()
-    }
+    source = source_of(reply)
+    facts = {name: Fact(value, source, reply.stored_at) for name, value in decision.facts.items()}
     changes = decision.changes if decision.skip is None else ()
     return Judged(row, Trust.DIRECT, facts, changes)
 
@@ -288,27 +310,56 @@ def _not_recorded(ctx: CliContext, name: str, node: NodeId, skip: Skip, why: str
     return Recorded(skip=skip)
 
 
-def _note_unknown_build(ctx: CliContext, node: NodeId) -> None:
-    """Say so when a node answered about LoRaOTA and its row does not name its build."""
-    # Only a remark: without a database that loads there is nothing to compare with.
+def show_unrecorded(ctx: CliContext, cache_dir: Path, node: NodeId) -> None:
+    """Say what :func:`dm_record` would write of a node's stored replies; changes nothing.
+
+    Nothing is said when none states a fact, the node has no active row or the database cannot
+    be read: this only follows what the caller printed.
+
+    Args:
+        ctx: The shared CLI context.
+        cache_dir: The cache directory, once it passed the trust check.
+        node: The node.
+    """
     with contextlib.suppress(MeshprovisionError, OSError, ValueError):
         if not has_database(ctx):
             return
         with ctx.open_database(refresh_copy=False, is_quiet=True) as db:
             row = db.nodes.find(node)
-        if row is not None and not row.is_archived and not row.build_env.strip():
-            ctx.info(
-                f"note: {_name(row, node)} has LoRaOTA, as this reply shows, but no build is "
-                "recorded for it. A reply to ver records that."
+        if row is None:
+            return
+        replies = ReplyStore(cache_dir / REPLIES_DIRNAME).of_node(node).replies
+        known = _known(ctx, cache_dir, node)
+        found = decide_stored(row, replies, now=time.time(), known=known)
+        after = row.with_updates(**{c.column: c.after for c in found.changes})
+        print_changes(ctx, "not in the database", row, after, found.changes, facts=found.facts)
+        if found.changes:
+            ctx.info(f"`mesh dm record {node.hex}` writes that.")
+        elif found.replies:
+            ctx.info(f"The database has what {row_name(row)} answered about its firmware.")
+        _say_held(ctx, row_name(row), found)
+
+
+def _say_held(ctx: CliContext, name: str, found: StoredDecision) -> None:
+    """Say why the version of an installed image is left aside, if so."""
+    for reply, skip in found.held:
+        if skip in IMAGE_DOUBTS:
+            ctx.info(f"left aside: {_WHY[skip].format(name=name)} ({reply.id}).")
+
+
+def _print_doubts(
+    ctx: CliContext, name: str, replies: Sequence[StoredReply], recorded_key: bytes
+) -> None:
+    """Say why such replies are not recorded without a request, if so."""
+    for reply in replies:
+        if is_unproven(reply, recorded_key):
+            ctx.warn(
+                f"Nothing proves that {name} sent it: the node has no recorded key ({reply.id})."
             )
-
-
-def _print_doubts(ctx: CliContext, name: str, reply: StoredReply, recorded_key: bytes) -> None:
-    """Say why such a reply is not recorded without a request, if so."""
-    if is_unproven(reply, recorded_key):
-        ctx.warn(f"Nothing proves that {name} sent it: the node has no recorded key ({reply.id}).")
-    if parse_reply(reply.command, reply.parts).unparsed:
-        ctx.warn(f"mesh cannot read all of it; the lines it cannot read are left out ({reply.id}).")
+        if parse_reply(reply.command, reply.parts).unparsed:
+            ctx.warn(
+                f"mesh cannot read all of it; the lines it cannot read are left out ({reply.id})."
+            )
 
 
 @click.command(
@@ -338,9 +389,10 @@ def dm_record(
     """Write what a node last answered about its firmware to its database row.
 
     Goes by the newest stored reply of NODE to ver: its firmware version,
-    build and bootloader version. mesh dm ask, listen and import do that by
-    themselves; this is for a reply they left out, such as with --no-record or
-    while another command held the database. Lines of the reply that mesh
+    build and bootloader version. A later reply to ota gives the version when
+    it calls a newer image installed. mesh dm ask, listen and import do that
+    by themselves; this is for a reply they left out, such as with --no-record
+    or while another command held the database. Lines of a reply that mesh
     cannot read are left aside.
 
     Offline: it sends nothing.
@@ -367,40 +419,50 @@ def dm_record(
         for_write=not dry_run, discard_extra_content=discard_extra_content and not dry_run
     ) as db:
         row = require_active_node(db.nodes, node_id)
-        now = time.time()
         replies = store.of_node(node_id).replies
-        reply = latest_facts_reply(replies, now=now)
-        if reply is None:
-            raise DmReplyError(
-                f"No stored reply of {node_id.display} states what it runs.",
-                hint=(
-                    f"`mesh dm import {node_id.hex} ver FILE` stores one you got in the phone app."
-                ),
-            )
-        key = db.keys.public_key_map().get(row.public_key_ref, b"")
         known = _known(ctx, cache_dir, node_id)
-        decision = decide(row, reply, replies, now=now, allow_partly_read=True, known=known)
-        if decision.changes and decision.skip is not None:
-            why = _WHY[decision.skip].format(name=_name(row, node_id))
-            raise DmReplyError(f"Not recorded: {why}.")
-        after = row.with_updates(**{c.column: c.after for c in decision.changes})
+        found = decide_stored(row, replies, now=time.time(), known=known)
+        name = _name(row, node_id)
+        _require_facts(found, node_id, name)
+        key = db.keys.public_key_map().get(row.public_key_ref, b"")
+        after = row.with_updates(**{c.column: c.after for c in found.changes})
         if not dry_run:
-            save_changes(ctx, cache_dir, db, (_judged(row, reply, decision),))
-    print_changes(ctx, "would record" if dry_run else "recorded", row, after, decision.changes)
-    if decision.changes:
-        _print_doubts(ctx, _name(row, node_id), reply, key)
+            save_changes(
+                ctx, cache_dir, db, (Judged(row, Trust.DIRECT, found.facts, found.changes),)
+            )
+    print_changes(ctx, "would record" if dry_run else "recorded", row, after, found.changes)
+    newest = (found.replies or tuple(reply for reply, _ in found.held))[-1]
+    if found.changes:
+        _print_doubts(ctx, name, found.replies, key)
     else:
-        ctx.info(f"The database already has what {_name(row, node_id)} answered ({reply.id}).")
+        ctx.info(f"The database already has what {name} answered ({newest.id}).")
+    _say_held(ctx, name, found)
     if json_output:
         echo_json(
             {
-                "id": reply.id,
+                "id": newest.id,
                 "node_id": node_id.hex,
                 "dry_run": dry_run,
-                "stated": dict(decision.facts),
-                "changed": [change.column for change in decision.changes],
+                "stated": {column: fact.value for column, fact in found.facts.items()},
+                "changed": [change.column for change in found.changes],
                 "discarded_extra_content": discarded_json(db.discarded),
             }
         )
         return
     ctx.require_report_written()
+
+
+def _require_facts(found: StoredDecision, node: NodeId, name: str) -> None:
+    """Refuse when no stored reply counts.
+
+    Raises:
+        DmReplyError: If none states a fact, or something is against each that does.
+    """
+    if found.replies:
+        return
+    if found.held:
+        raise DmReplyError(f"Not recorded: {_WHY[found.held[-1][1]].format(name=name)}.")
+    raise DmReplyError(
+        f"No stored reply of {node.display} states what it runs.",
+        hint=f"`mesh dm import {node.hex} ver FILE` stores one you got in the phone app.",
+    )

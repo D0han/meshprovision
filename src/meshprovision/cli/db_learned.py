@@ -74,7 +74,7 @@ def _since_callback(
     default=False,
     help=(
         "Instead list what the sources say otherwise than the database and mesh does not write: "
-        "names, role, region, and values it left out."
+        "names, role, region, LoRaOTA, and values it left out."
     ),
 )
 @click.option(

@@ -64,7 +64,6 @@ from meshprovision.dm.ask import (
     Peer,
     live_findings,
 )
-from meshprovision.dm.autorecord import Skip
 from meshprovision.dm.parse import DmCommand, parse_reply
 from meshprovision.dm.store import REPLIES_DIRNAME, ReplyStore
 from meshprovision.errors import CacheError, ConnectionFailedError, DbError, ExitCode
@@ -413,7 +412,7 @@ def transmit_command(
                     plan,
                     run.answer,
                     written=run.recorded.facts,
-                    is_left_out=run.recorded.skip is Skip.TURNED_OFF,
+                    skip=run.recorded.skip,
                 )
     if run.answer is None or run.answer.outcome is not Outcome.REPLY:
         raise SystemExit(int(ExitCode.PROVISIONING))

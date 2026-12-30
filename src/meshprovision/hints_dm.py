@@ -16,6 +16,7 @@ from typing import Final
 
 from meshprovision.dm.estimate import USUAL_AIRTIME, Estimate, ask_again_text, percent, speed_text
 from meshprovision.dm.seed_lines import ActAnswer, SeedState
+from meshprovision.dm.versions import VersionOrder, compare_versions
 from meshprovision.hints import GATEWAY, NODE, PACKAGE, Hint, Slot, mesh_line, named
 from meshprovision.lora_ota import LoraOta, lora_ota_support
 
@@ -259,6 +260,7 @@ def after_ota(
     when: str = SOON,
     *,
     names_progress: bool = True,
+    is_left_out: bool = False,
 ) -> tuple[Hint, ...]:
     """Return what follows an answer to ``!ota``: nothing when there is nothing to do.
 
@@ -269,6 +271,7 @@ def after_ota(
         recorded_version: The node's version in the database.
         when: When the next command may go out.
         names_progress: Whether to name ``mesh dm progress`` while a transfer runs.
+        is_left_out: Whether the operator turned recording off.
     """
     progress = [_progress_hint(node)] if names_progress else []
     again = route.plans if isinstance(route.gateway, Slot) else route.sends
@@ -326,10 +329,21 @@ def after_ota(
     installed = str(state.fields.get("ota_version", ""))
     is_installed = state.fields.get("ota_state") == "installed"
     if is_installed and installed != recorded_version and not isinstance(route.gateway, Slot):
+        differs = (
+            f"{node} says that it installed {installed}; the database has "
+            f"{recorded_version or 'no version'}."
+        )
+        is_newer = not recorded_version or (
+            compare_versions(installed, recorded_version) is VersionOrder.NEWER
+        )
         hints.append(
             Hint(
-                f"{node} says it runs {installed}; the database has "
-                f"{recorded_version or 'no version'}. {when} ask it, which updates the database:",
+                f"{differs} Write what it answered there, without the radio:",
+                mesh_line("dm", "record", node),
+            )
+            if is_left_out and is_newer
+            else Hint(
+                f"{differs} {when} ask what it runs, which updates the database:",
                 route.sends("ask", node, "ver"),
             )
         )

@@ -168,7 +168,7 @@ the second line says how old its newest facts are.
 | 2 | `transfer` | A transfer started with `mesh dm seed` runs (ask when it is time to, until then `mesh dm progress`), its sender was busy, or it ended and the receiver neither answered since nor runs that version or a newer one. A transfer you stopped is not listed |
 | 3 | `install` | A node of yours said that a whole image waits that is newer than what it runs, or was asked to install one and has not said what it runs since |
 | 4 | `critical` | A node watched as [`critical`](#watch-levels) was last heard longer ago than `mesh status` allows it, or the image it received failed its check |
-| 5 | `firmware` | A node is behind the newest nightly fork version in the database and one with the same build could send it, or a node's newest `ver` reply states something else than its row (`mesh dm record`; only its `--dry-run` when the row has a newer version, nothing proves who sent the reply, or mesh cannot read all of it, and it says which), or a website gave another version in the last 7 days that mesh left out because the node answered later. One transfer at a time |
+| 5 | `firmware` | A node is behind the newest nightly fork version in the database and one with the same build could send it, or a node's newest `ver` reply, or a later `ota` reply about an installed image, states something else than its row (`mesh dm record`; only its `--dry-run` when the row has a newer version, nothing proves who sent the reply, or mesh cannot read all of it, and it says which), or a website gave another version in the last 7 days that mesh left out because the node answered later. One transfer at a time |
 | 6 | `fleet` | Nodes without a fleet and a watch level: your own when `fleets.yaml` has a fleet for them, observed ones always |
 | 7 | `admin_key` | An admin label of the template has no key |
 
@@ -181,7 +181,8 @@ the second line says how old its newest facts are.
 - **What a node runs** is what its row says, or its own answer to `ver` or `ota` if that is newer than
   the row's `last_updated_ts` and than a version mesh recorded [by itself](#what-mesh-changed-by-itself)
   since. `installed` in an answer to `ota` counts only when that is no older
-  version. A note of an old transfer never leads to sending an older version. When every possible
+  version, and not when the image was installed already as the node answered to `ver` that it runs
+  another one. A note of an old transfer never leads to sending an older version. When every possible
   sender said that its image is no update, the list says so, and how old the answer is: one over
   24 h old, or older than the sender's row, leads to asking again.
 - **`Nothing to do`** goes by what is stored. When even the newest of that is over 24 h old, the
@@ -2498,14 +2499,20 @@ answer](#what-a-reply-changes-in-the-database), the oldest first:
 ```text
 2026-12-29 23:48  Hilltop (deadbe01) firmware 2.8.3.2611010000 -> 2.8.4.2612281054 (loranet 22:48)
 2026-12-29 23:48  Hilltop (deadbe01) hardware (empty) -> RAK4631 (loranet 22:48)
+2026-12-30 01:37  Hilltop (deadbe01) firmware 2.8.4.2612281054 -> 2.8.4.2612290930 (ota reply 01:37)
 ```
 
-First is when mesh wrote it, last the source and from when its value is. `--differs` lists what is
+First is when mesh wrote it, last the source (`reply` is an answer to `ver`, `ota reply` one to `ota`)
+and from when its value is. `--differs` lists what is
 only reported, until the database or the source changes:
 
 ```text
 2026-12-29 23:48  Hilltop (deadbe01) role: the database has ROUTER, but CLIENT was seen (loranet 22:48)
+2026-12-30 01:37  Hilltop (deadbe01) LoRaOTA: the database has none, but node or hub was seen (ota reply 01:37)
 ```
+
+The second line is a node that answered to `ota` although its recorded build has no LoRaOTA. That column
+follows from the build, so mesh does not write it: an answer to `ver` gives the build and ends the line.
 
 It is offline and changes no file. The list is `learn/learned.jsonl` in the cache directory, one
 line per change, readable by you only and without any key. At 256 KB it becomes `learned.1.jsonl`,
@@ -2759,7 +2766,7 @@ takes many hours, so check the package first.
 
 `inspect FILE` reads the package and the database. It is offline and changes
 nothing: it flashes nothing, contacts no node and no website, and never asks
-for or reads a private key. It prints:
+for or reads a private key. Nothing is recorded, as the file says nothing of what a node runs. It prints:
 
 - the file's name and SHA-256, the names of the files inside, and the size of
   the firmware image;
@@ -2818,8 +2825,9 @@ recorded key signed it) and `nodes` (the active nodes that list the key, each `n
 mesh dm ask deadbe01 ver --gateway deadbe0a --dry-run   # an estimate; sends nothing
 mesh dm ask deadbe01 ver --gateway deadbe0a --host 192.0.2.10 --transmit  # sends it, updates the row
 mesh dm import deadbe01 ver reply.txt                # updates the row too
+mesh dm import deadbe01 ota ota.txt                  # so does an installed image
 mesh dm import deadbe01 directs -                    # paste, then Ctrl-D
-mesh dm record deadbe01 --dry-run                    # what its last ver reply changes in the row
+mesh dm record deadbe01 --dry-run                    # what its last replies change in the row
 mesh dm show deadbe01
 mesh dm fixture deadbe01-20261228T200000Z --out ver.json
 mesh dm listen --gateway deadbe0a --host 192.0.2.10  # receive replies; sends nothing
@@ -2862,7 +2870,7 @@ database), `COMMAND` is `ver`, `help`, `ota`, `directs`, `seed`, `seed-stop` or 
 with or without its `!`, and `FILE` holds the text, or is `-` for STDIN. Put the messages of one
 reply in one file, in any order, and leave out what the app adds, such as
 names and times. At most 16 KiB. With `--json` it prints `id`, `node_id`,
-`command`, `parsed`, `recorded` (the facts of a `ver` reply, when the row has them now, else
+`command`, `parsed`, `recorded` (the facts of a `ver` or `ota` reply, when the row has them now, else
 `null`), `changed` (the columns that changed), `not_recorded` (why not; see [What a reply changes in
 the database](#what-a-reply-changes-in-the-database)) and `discarded_extra_content`.
 
@@ -2907,11 +2915,26 @@ The second one is a node that went back to an older version: it says so itself, 
 too. `(only observed)` after the name marks a node mesh does not manage. A fact the reply does not
 state leaves its cell as it is, and no key, name or other cell changes, `last_updated_ts` included.
 
+**An `ota` reply** gives the `firmware_version` too, and only that, when its first line calls a whole
+image `installed` (`OTA installed 2.8.4.2612281054 277/277 seed`). Any other state (`rx`, `verify`,
+`ready`, `failed`) is about an image that does not run. `installed` is weaker than `ver`: the image
+keeps that state when the node is flashed over USB later. So it counts only when it is newer than the
+recorded version, no older than the last `ver` reply says, and was not installed already when `ver`
+named another version. Otherwise nothing is written, and an answer to `ver` tells. mesh cannot see one
+case: a node flashed over USB with an *older* version, of which no earlier `ota` or `ver` reply is
+stored. Its first `ota` reply then puts the version of the image in the row, until `ver` corrects it.
+
+**The other replies change nothing.** `OK installing` only says that an install began, `verified` at
+the end of a transfer is about an image, and `directs` lists other nodes with values the database has
+no column for.
+
 A reply is left out, with a line `not recorded (...)` that says why, when:
 
 | `not_recorded` | The reason |
 |---|---|
 | `not_read` | It is no `ver` reply that `ver/1` reads. |
+| `image_in_doubt` | An `ota` reply calls an image installed, but the database or the last `ver` reply has a version that is newer or cannot be compared, or the image was there before the device was last read. Ask for `ver`. |
+| `image_left_over` | The same, and the node had that image installed already when it answered to `ver` that it runs another version. There is nothing to do. |
 | `partly_read` | mesh cannot read every line of it. `mesh dm record NODE` takes the lines it can read. |
 | `not_in_database`, `archived` | The node has no row, or an archived one. |
 | `wrong_key` | It came under another key than the one recorded for the node now, so the recorded key was replaced meanwhile. (`ask` and `listen` do not even store a reply whose key is wrong when it comes in.) The key is not stored with the reply, so `mesh dm record` and `mesh next` cannot tell this later. |
@@ -2934,16 +2957,17 @@ when you get it, or with `--no-record`.
 or in `.env`; `--record` turns it on for one run then. `--record` and `--yes` from older scripts are
 still accepted; nothing is asked any more.
 
-**`record NODE`** does the same later, offline, from the newest stored reply of NODE that states
-these facts: after `--no-record`, or when the database was busy. **`--dry-run`** prints the lines as
+**`record NODE`** does the same later, offline, from the newest stored `ver` reply of NODE and a later
+`ota` reply about an installed image: after `--no-record`, or when the database was busy. **`--dry-run`** prints the lines as
 `would record: ...` and writes nothing. `--discard-extra-content` is that of the other commands that
-[write the database](#content-mesh-does-not-keep). `--json` prints `id` (the reply's), `node_id`,
-`dry_run`, `stated` (what the reply states), `changed` (the columns that differ) and
+[write the database](#content-mesh-does-not-keep). `--json` prints `id` (of the newest reply that counts), `node_id`,
+`dry_run`, `stated` (what the replies state), `changed` (the columns that differ) and
 `discarded_extra_content`. It says so when nothing proves that NODE sent the reply (`no_key`) or mesh
 cannot read all of it (`partly_read`), and writes what it can read. What it cannot do is an error here, with the exit codes below.
 
-An `ota` reply names no build. When it comes from a node whose row has none, STDERR has a `note:`
-that the node has LoRaOTA; nothing is written.
+An `ota` reply names no build. When it comes from a node whose row has none, or one without LoRaOTA,
+STDERR has a `note:` that says so, and `mesh db learned --differs` lists the second. So does the
+result of a transfer, which only such a node sends. Ask for `ver` to record the build.
 
 **`show NODE`** prints the stored replies of a node, the oldest first: the id,
 the text as it came (control characters escaped) and what mesh reads out of it
@@ -2951,7 +2975,9 @@ now, so a newer mesh may read more out of an old reply. `--json` prints
 `node_id`, `replies` (each `id`, `command` (`null` for a reply `listen`
 received), `stored_at`, `parts`: the raw text,
 and `parsed`: `parser`, `fields`, `unparsed`) and `unusable`, the number of
-damaged files left out.
+damaged files left out. Without `--json`, the last lines say whether the database has what the replies
+state about the firmware: `not in the database: ...` for each cell that `mesh dm record NODE` would
+write. It writes nothing itself, and works without a database.
 
 **`fixture ID --out FILE`** writes a copy to share, for example with a bug
 report: a JSON file with `command`, `parser` and `parts`. Node ids become

@@ -81,6 +81,7 @@ CLI_HELPER_MODULES: Final[frozenset[str]] = frozenset(
         "db_renumber_list",
         "dm_inputs",
         "dm_install_log",
+        "dm_lora_ota",
         "dm_next",
         "dm_seed_confirm",
         "dm_seed_log",
@@ -252,6 +253,7 @@ FORBIDDEN_IMPORTS: Final[tuple[tuple[str, tuple[str, ...]], ...]] = (
     ),
     ("cli/dm_progress.py", _REMOTE_CLI_FORBIDDEN),
     ("cli/dm_record.py", (*_WAYS_OUT, "meshprovision.provisioning", "meshprovision.cli.dm")),
+    ("cli/dm_lora_ota.py", (*_CLI_COMMANDS, *_WAYS_OUT, "meshprovision.provisioning")),
     ("cli/recording.py", (*_CLI_COMMANDS, *_WAYS_OUT, "meshprovision.provisioning")),
     ("cli/learning.py", (*_CLI_COMMANDS, *_WAYS_OUT, "meshprovision.provisioning")),
     (
@@ -373,6 +375,7 @@ STDLIB_PLUS: Final[tuple[tuple[str, tuple[str, ...]], ...]] = (
         (
             "meshprovision.dm.estimate",
             "meshprovision.dm.seed_lines",
+            "meshprovision.dm.versions",
             "meshprovision.hints",
             "meshprovision.lora_ota",
         ),
@@ -401,8 +404,10 @@ STDLIB_PLUS: Final[tuple[tuple[str, tuple[str, ...]], ...]] = (
     (
         "dm/autorecord.py",
         (
+            "meshprovision.dm.known_versions",
             "meshprovision.dm.parse",
             "meshprovision.dm.store",
+            "meshprovision.dm.versions",
             "meshprovision.learn.decide",
         ),
     ),

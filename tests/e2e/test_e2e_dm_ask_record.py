@@ -181,13 +181,13 @@ def test_nothing_else_than_a_known_reply_of_that_node_is_recorded(
     [
         ("ver", ("--record", "--dry-run"), "--record needs --transmit"),
         ("ver", ("--record",), "needs --dry-run or --transmit"),
-        ("ota", ("--record", "--transmit"), "--record needs a reply to ver"),
+        ("directs", ("--record", "--transmit"), "--record needs a reply to ver or ota"),
         (
             "ver",
             ("--transmit", "--no-record", "--discard-extra-content"),
             "only applies when the reply is recorded",
         ),
-        ("ota", ("--transmit", "--discard-extra-content"), "needs a reply to ver"),
+        ("help", ("--transmit", "--discard-extra-content"), "needs a reply to ver or ota"),
     ],
 )
 def test_record_where_it_cannot_work_is_a_usage_error(

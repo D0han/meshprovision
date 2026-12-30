@@ -21,6 +21,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   before. To keep these commands read-only, for example in cron, use `--no-record` or
   `MESHPROVISION_NO_AUTO_RECORD=1`, which switches off the recording of `mesh dm` too. See
   `docs/database.md`.
+- **Behaviour change: an answer to `ota` updates the database too.** When it calls a whole image
+  `installed` that is newer than the recorded version, `mesh dm ask --transmit`, `listen` and `import`
+  write that version to `firmware_version`, under the same rules as for `ver`; before, only a `ver`
+  reply was recorded. It is left out (`image_in_doubt`, `image_left_over`) when another version may
+  run, as after flashing over USB. An image that is only received, checked or ready, `OK installing`
+  and the result of a transfer change nothing. `mesh dm record` and `mesh next` go by both kinds of
+  reply, `--record` is accepted for `ota`, and `mesh dm show` says at its end what is not in the
+  database. A node that answers to `ota` although its recorded build has no LoRaOTA is named in a
+  `note:` and in `mesh db learned --differs`. `--no-record` and `MESHPROVISION_NO_AUTO_RECORD=1`
+  switch it off.
 - `mesh db learned` lists what mesh changed in the database by itself, from websites and from nodes'
   answers, with time and source; `--differs` lists where a website says something else and mesh does
   not write it. `--since`, `--json`; offline and read-only. `mesh next` names a website's

@@ -314,7 +314,7 @@ class _Judge:
         if decision.changes or decision.held:
             # The replies are many files: read only for a node that differs at all.
             replies = ReplyStore(self.cache_dir / REPLIES_DIRNAME).of_node(row.node).replies
-            answers = known_from_replies(replies, now=self.now)
+            answers = known_from_replies(replies, row, now=self.now)
             known: dict[str, tuple[Known, ...]] = {
                 column: (
                     *from_journal.get(column, ()),

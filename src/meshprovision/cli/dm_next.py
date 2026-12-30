@@ -47,6 +47,7 @@ from meshprovision.hints_dm import (
     after_silence,
     after_ver,
 )
+from meshprovision.learn.decide import Skip
 from meshprovision.lora_ota import LoraOta, lora_ota_support
 from meshprovision.nodeid import NodeId
 from meshprovision.remote.dm_install import install_findings
@@ -164,7 +165,7 @@ def next_after_answer(
     answer: Answer,
     *,
     written: Mapping[str, str],
-    is_left_out: bool = False,
+    skip: Skip | None = None,
 ) -> None:
     """Say what to do after a command that was handed to the gateway.
 
@@ -175,7 +176,7 @@ def next_after_answer(
         plan: The plan of the command.
         answer: What came; it is stored already.
         written: The facts of the answer that the database has now, if any.
-        is_left_out: Whether the operator turned recording off.
+        skip: Why the facts of the answer were not recorded, if they were not.
     """
     route = Route(typed_node(asked.gateway), reach_options())
     node, when = typed_node(asked.node), _next_command_when(plan)
@@ -220,7 +221,7 @@ def next_after_answer(
             node=node,
             route=route,
             when=when,
-            is_left_out=is_left_out,
+            skip=skip,
         )
         if "seed_state" not in parsed.fields or parsed.parser == SEED_RESULT_PARSER:
             result = _after_result(cache_dir, asked.node, answer.parts, node, route, asked.gateway)
@@ -279,12 +280,15 @@ def _after_facts(
     node: str,
     route: Route,
     when: str,
-    is_left_out: bool,
+    skip: Skip | None,
 ) -> tuple[Hint, ...]:
     """What follows an answer to ``!ver`` or ``!ota``; none for one mesh cannot read."""
     if (parsed.parser or "").startswith(f"{DmCommand.OTA}/"):
         state = ota_state(cache_dir, asked.node, parsed.fields, gateway=asked.gateway)
-        return after_ota(node, route, state, known.get("firmware_version", ""), when)
+        recorded = known.get("firmware_version", "")
+        if skip is Skip.IMAGE_LEFT_OVER:  # it answered to ver after that image was installed
+            recorded = str(parsed.fields.get("ota_version", ""))
+        return after_ota(node, route, state, recorded, when, is_left_out=skip is Skip.TURNED_OFF)
     stated = device_facts(parsed)
     if not stated:
         return ()
@@ -292,7 +296,7 @@ def _after_facts(
         node,
         route,
         stated=stated,
-        recorded=known if is_left_out else stated,
+        recorded=known if skip is Skip.TURNED_OFF else stated,
         lora_ota=lora_ota_support(known.get("build_env", "")) in (LoraOta.NODE, LoraOta.HUB),
         image_waits=parsed.fields.get("ota_state") == "ready",
         when=when,

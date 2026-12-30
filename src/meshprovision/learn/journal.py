@@ -68,8 +68,15 @@ OLDER_FILENAME: Final[str] = "learn/learned.1.jsonl"
 MAX_BYTES: Final[int] = 256 * 1024
 """From this size on a new file is begun; a line takes about 300 bytes."""
 
-COLUMNS: Final[frozenset[str]] = RECORDABLE | {"short_name", "long_name", "role", "region"}
-"""The columns a line may be about. The last four are only reported, never written."""
+COLUMNS: Final[frozenset[str]] = RECORDABLE | {
+    "short_name",
+    "long_name",
+    "role",
+    "region",
+    "lora_ota",
+}
+"""The columns a line may be about. The last five are only reported: ``lora_ota`` follows from
+the build, and a person decides the others."""
 
 _VERSION: Final[int] = 1
 _TEXTS: Final[Mapping[str, str]] = {

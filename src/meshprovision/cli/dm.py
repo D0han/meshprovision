@@ -12,7 +12,7 @@ and connect to no device. Those that can are in their own modules, which
 and ``install`` plan a command and, with ``--transmit``, send it
 (:mod:`meshprovision.cli.dm_ask`, :mod:`meshprovision.cli.dm_seed`,
 :mod:`meshprovision.cli.dm_install`). ``import`` also updates the node's database row
-from a reply to ``!ver``, through :mod:`meshprovision.cli.dm_record`. Otherwise these
+from a reply to ``!ver`` or ``!ota``, through :mod:`meshprovision.cli.dm_record`. Otherwise these
 commands write only to the reply store in the cache directory
 (:mod:`meshprovision.dm.store`), the note of a transfer that a stored reply says is over
 (:mod:`meshprovision.dm.seeds`), and the file named (opening the database refreshes its
@@ -41,7 +41,12 @@ from meshprovision.cli.common import (
 )
 from meshprovision.cli.db_discard import DISCARD_FLAG, discard_extra_content_option
 from meshprovision.cli.dm_next import next_after_import, next_after_show
-from meshprovision.cli.dm_record import record_mode, record_option, record_reply
+from meshprovision.cli.dm_record import (
+    record_mode,
+    record_option,
+    record_reply,
+    show_unrecorded,
+)
 from meshprovision.cli.dm_seed_log import note_finish
 from meshprovision.cli.help_format import MeshGroup, examples
 from meshprovision.cli.streams import print_operator_line
@@ -217,7 +222,8 @@ def dm_import(
     order. Leave out what the app adds, such as names and times.
 
     What a ver reply states about the firmware updates the node's database
-    row, when that is older. So import a reply when you got it, not later.
+    row, when that is older, and so does the newer version of an image that
+    an ota reply calls installed. So import a reply when you got it, not later.
 
     Offline: it sends nothing. Text in a format mesh does not know is
     stored too, and is no error.
@@ -237,7 +243,7 @@ def dm_import(
 
     Raises:
         click.UsageError: If ``--record`` or ``--discard-extra-content`` is
-            given for another command than ver, or the second when nothing
+            given for another command than ver or ota, or the second when nothing
             is recorded.
         DmReplyError: If the text cannot be read, is empty or is too long
             (exit code 2).
@@ -278,16 +284,18 @@ def dm_import(
 def _require_record_use(
     command: DmCommand, record: bool | None, *, discard_extra_content: bool
 ) -> None:
-    """Refuse ``--record`` and ``--discard-extra-content`` for another command than ver.
+    """Refuse ``--record`` and ``--discard-extra-content`` for a command whose reply has no facts.
 
     Raises:
         click.UsageError: If so.
     """
-    if command is DmCommand.VER:
+    if command in (DmCommand.VER, DmCommand.OTA):
         return
     for name, is_given in (("--record", record), (DISCARD_FLAG, discard_extra_content)):
         if is_given:
-            raise click.UsageError(f"{name} needs a reply to ver: no other states these facts.")
+            raise click.UsageError(
+                f"{name} needs a reply to ver or ota: no other states these facts."
+            )
 
 
 @dm.command(
@@ -304,7 +312,9 @@ def dm_show(ctx: CliContext, *, node_id: NodeId, json_output: bool) -> None:
     """Show the stored replies of a node, the oldest first.
 
     Each with its id, the lines as they came, and what mesh reads out of
-    them. Reads only the cache directory.
+    them. Then whether the database has what they state about the firmware.
+    Offline and read-only; what is missing there is written with
+    mesh dm record.
 
     Args:
         ctx: The shared CLI context, injected by :data:`~meshprovision.
@@ -334,6 +344,8 @@ def dm_show(ctx: CliContext, *, node_id: NodeId, json_output: bool) -> None:
         ctx.info(f"{reply.id}: {asked}, stored {reply.stored_at:%Y-%m-%d %H:%M:%S} UTC")
         _print_parts(ctx, reply.parts)
         _print_parsed(ctx, parse_reply(reply.command, reply.parts))
+    if found.replies:
+        show_unrecorded(ctx, ctx.trusted_cache_dir(create=False), node_id)
     ctx.require_report_written()
     next_after_show(ctx, ctx.trusted_cache_dir(create=False), node_id, found.replies)
 

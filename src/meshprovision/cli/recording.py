@@ -57,6 +57,7 @@ LABELS: Final[Mapping[str, str]] = {
     "long_name": "long name",
     "role": "role",
     "region": "region",
+    "lora_ota": "LoRaOTA",
 }
 """What a line calls a column."""
 

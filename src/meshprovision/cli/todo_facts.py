@@ -31,7 +31,7 @@ from meshprovision.db.fleet_select import select_fleets
 from meshprovision.db.schema import ManagementMode
 from meshprovision.db.verify import DbProblemKind, ProblemSeverity, verify_database
 from meshprovision.dm.airtime import JOURNAL_FILENAME, read_journal
-from meshprovision.dm.autorecord import Skip, decide, is_unproven, latest_facts_reply
+from meshprovision.dm.autorecord import Skip, decide_stored, is_unproven
 from meshprovision.dm.installs import (
     INSTALLS_FILENAME,
     install_facts,
@@ -664,23 +664,19 @@ class _Desk:
         )
 
     def _unrecorded(self, record: NodeRecord) -> Iterator[Todo]:
-        replies = self._of(record.node)
-        reply = latest_facts_reply(replies, now=self._now)
-        if reply is None:
-            return
         known = known_by_column(self._learned, record.node_id)
-        decision = decide(
-            record, reply, replies, now=self._now, allow_partly_read=True, known=known
-        )
-        if decision.changes and decision.skip is None:
+        found = decide_stored(record, self._of(record.node), now=self._now, known=known)
+        if found.changes:
             key = self._book.public_keys.get(record.public_key_ref, b"")
             yield todo.answer_not_recorded(
                 record.node_id,
-                self._now - reply.stored_at.timestamp(),
-                [(change.column, change.after) for change in decision.changes],
-                newer=next((change.before for change in decision.changes if change.is_older), ""),
-                is_unproven=is_unproven(reply, key),
-                is_partly_read=bool(parse_reply(reply.command, reply.parts).unparsed),
+                self._now - found.replies[-1].stored_at.timestamp(),
+                [(change.column, change.after) for change in found.changes],
+                newer=next((change.before for change in found.changes if change.is_older), ""),
+                is_unproven=any(is_unproven(reply, key) for reply in found.replies),
+                is_partly_read=any(
+                    parse_reply(reply.command, reply.parts).unparsed for reply in found.replies
+                ),
             )
 
     def _left_out(self) -> Iterator[Todo]:

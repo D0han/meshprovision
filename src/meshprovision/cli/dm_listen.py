@@ -410,7 +410,8 @@ def dm_listen(
     mesh dm seed has ended. Messages of one node less than 20 s apart are
     stored as one reply. Every other packet is counted and left alone;
     mesh -v dm listen names the reason for each. What a ver reply states about
-    the firmware updates the node's database row, unless --no-record is given.
+    the firmware, or an ota reply about an installed image, updates the node's
+    database row, unless --no-record is given.
 
     What the gateway hands to mesh it does not hand to the phone app as well,
     and connecting over TCP may disconnect another program from it.

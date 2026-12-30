@@ -89,6 +89,8 @@ class Skip(StrEnum):
     PARTLY_READ = "partly_read"
     FUTURE_DATED = "future_dated"
     NOT_NEWEST = "not_newest"
+    IMAGE_LEFT_OVER = "image_left_over"
+    IMAGE_IN_DOUBT = "image_in_doubt"
     ROW_IS_NEWER = "row_is_newer"
     DIRECT_IS_NEWER = "direct_is_newer"
     NOT_DATED = "not_dated"

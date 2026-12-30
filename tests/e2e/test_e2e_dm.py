@@ -383,8 +383,8 @@ def test_without_a_database_a_reply_is_stored(
 @pytest.mark.parametrize(
     "argv",
     [
-        ("ota", "-", "--record"),
-        ("ota", "-", "--discard-extra-content"),
+        ("directs", "-", "--record"),
+        ("install", "-", "--discard-extra-content"),
         ("ver", "-", "--no-record", "--discard-extra-content"),
     ],
 )

@@ -175,8 +175,9 @@ def dm_ask(
     you share with others: it connects to the gateway, normally with --host,
     checks it, sends the command once, and stores and prints the reply.
     Connecting over TCP may disconnect another program, such as the phone
-    app, from the gateway. What a ver reply states about the firmware then
-    updates NODE's database row, unless --no-record is given.
+    app, from the gateway. What a ver reply states about the firmware, or an
+    ota reply about an installed image, then updates NODE's database row,
+    unless --no-record is given.
 
     Exit code 5 when a rule refuses the command, or no reply came.
 
@@ -204,7 +205,7 @@ def dm_ask(
 
     Raises:
         click.UsageError: If ``--record`` is given without ``--transmit`` or
-            for another command than ver, or ``--discard-extra-content``
+            for another command than ver or ota, or ``--discard-extra-content``
             for another command or when nothing is recorded.
         SettingsError: Without exactly one of ``--dry-run`` and ``--transmit``,
             or with ``--transmit`` on a system without file locks (exit code 2),

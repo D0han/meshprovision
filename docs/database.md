@@ -15,7 +15,7 @@ LibreOffice, not a CSV dump.
 | `hw_model` | ENUM (dropdown `mp_hw_model`) | Hardware model, from the installed `HardwareModel` protobuf enum |
 | `main_chipset` | DERIVED, code-only | Main MCU/SoC for `hw_model`, derived by code (`meshprovision.chipsets.main_chipset`); not expressible as an ODF formula, so this column has no OpenFormula template |
 | `firmware_type` | ENUM (dropdown `mp_firmware_type`) | Firmware flavor running on this node: `vanilla`, `loranet`, or `other` |
-| `firmware_version` | TEXT | Firmware version string as reported by the device. [`mesh dm`](#cells-a-nodes-reply-changes) also updates it, from a `ver` reply |
+| `firmware_version` | TEXT | Firmware version string as reported by the device. [`mesh dm`](#cells-mesh-changes-by-itself) also updates it, from a `ver` reply or an `ota` reply about an installed image |
 | `gps_lat` | FLOAT, `[-90, 90]` | Latitude in decimal degrees |
 | `gps_lon` | FLOAT, `[-180, 180]` | Longitude in decimal degrees |
 | `gps_alt` | INT | Altitude in meters (int32 range) |
@@ -33,8 +33,8 @@ LibreOffice, not a CSV dump.
 | `unregistered_admin_keys` | BASE64_KEY_LIST (`;`-separated), SECRET | Legacy/hand-edit-only column: raw base64-encoded admin public keys (32 bytes each) observed live on this node's `security.adminKey` that couldn't be resolved to any `Keys` sheet ref. `mesh adopt` never writes into this column — every admin key it observes gets a real `Keys` sheet row instead (see [`observed-*` rows](#observed--rows) below) — and drains it on any node it re-adopts. A value here was typed in by hand or left by an older version of meshprovision, and the node has not been re-adopted since; `mesh db verify` and `mesh adopt` still check it against other nodes, warning (not the CVE-2025-52464 signature -- see [`observed-*` rows](#observed--rows)) when the same key is shared but has never been imported. Marked SECRET to match `key_value`'s treatment, even though an admin key is itself a public, not secret, value |
 | `archived_at` | TIMESTAMP | UTC timestamp this node was archived (soft-deleted) via `mesh db forget`, or empty if active. Excludes the node from `mesh status` and refuses `mesh provision`/`mesh admin bootstrap`/`mesh adopt`, but every other cell on the row is preserved |
 | `device_id` | DEVICE_ID (lowercase hex, 1-16 bytes), legacy-optional | The node's hardware id (`MyNodeInfo.device_id`) as `mesh provision`/`mesh adopt` last read it; empty when the device reported none (locked down for the client, a native node with no MAC, a failed efuse read), and never cleared by a run that reads none. A native (`PORTDUINO`) node's id is recorded but never compared: it is configured or a host MAC, which containers on one host or on different hosts can share. Survives the node id change firmware >= 2.8 makes when the key changes, and moves with the row on `mesh db renumber`, so a renumbered node is recognised by it (see [Device facts](commands.md#device-facts)). A database written before this column existed loads with it empty; the next save adds it. In such a database a column of your own in this slot (titled or not) stays yours: it is extra content, never read as `device_id`, and saves are refused until you move it or run with `--discard-extra-content`. A hardware fingerprint, not a secret |
-| `build_env` | TEXT, legacy-optional | Name of the firmware build (its PlatformIO environment, for example `rak4631` or `seeed_solar-tiny-router`), as `mesh provision`/`mesh adopt` last read it from the device (`MyNodeInfo.pio_env`); never cleared by a run that reads none. Type it in for a node you cannot connect to. This and the next two columns load empty from a database written before they existed, and the next save adds them; a column of your own in their place stays extra content, as for `device_id`. [`mesh dm`](#cells-a-nodes-reply-changes) also updates it, from a `ver` reply. `mesh dm ask` reads it: `ota` needs a build with LoRaOTA. So does [`mesh dm seed`](commands.md#sending-a-firmware-image-to-a-neighbour), which needs the same build on both nodes, and [`mesh dm install`](commands.md#installing-a-received-image) |
-| `bootloader_version` | TEXT, legacy-optional | Bootloader version as `X.Y.Z`, as `mesh provision`/`mesh adopt` last read it from the device (`DeviceMetadata.bootloader_version`); empty when the device reported none, and never cleared by a run that reads none. May be typed in. [`mesh dm`](#cells-a-nodes-reply-changes) also updates it, from a `ver` reply |
+| `build_env` | TEXT, legacy-optional | Name of the firmware build (its PlatformIO environment, for example `rak4631` or `seeed_solar-tiny-router`), as `mesh provision`/`mesh adopt` last read it from the device (`MyNodeInfo.pio_env`); never cleared by a run that reads none. Type it in for a node you cannot connect to. This and the next two columns load empty from a database written before they existed, and the next save adds them; a column of your own in their place stays extra content, as for `device_id`. [`mesh dm`](#cells-mesh-changes-by-itself) also updates it, from a `ver` reply. `mesh dm ask` reads it: `ota` needs a build with LoRaOTA. So does [`mesh dm seed`](commands.md#sending-a-firmware-image-to-a-neighbour), which needs the same build on both nodes, and [`mesh dm install`](commands.md#installing-a-received-image) |
+| `bootloader_version` | TEXT, legacy-optional | Bootloader version as `X.Y.Z`, as `mesh provision`/`mesh adopt` last read it from the device (`DeviceMetadata.bootloader_version`); empty when the device reported none, and never cleared by a run that reads none. May be typed in. [`mesh dm`](#cells-mesh-changes-by-itself) also updates it, from a `ver` reply |
 | `lora_ota` | DERIVED, code-only, legacy-optional | What the build can do with firmware updates over LoRa (LoRaOTA), derived by code from `build_env` (`meshprovision.lora_ota.lora_ota_support`): `node` for a `*-tiny-router*` build, `hub` for a `*-ota-hub` build, `none` for any other, empty when `build_env` is. A value typed here is replaced, with a warning. [`mesh fleet firmware`](commands.md#firmware-report) shows it with the build, the bootloader and the firmware version |
 | `fleet` | TEXT, legacy-optional | Name of the fleet this node belongs to, empty for none: a name of your own, letters a-z, digits and dashes, at most 32 characters, not starting with a dash (`hilltops`); capitals are read as lower case. Typed here or set with [`mesh fleet`](commands.md#mesh-fleet); what the fleet is goes in an optional [`fleets.yaml`](configuration.md#fleets-fleetsyaml), and `mesh db verify` warns of a name that file does not define, and of filled cells when there is no such file. `mesh provision` writes that fleet's settings, and sets this cell when run with `--fleet` and successful; `mesh status`, `mesh health`, `mesh db list` and `mesh fleet firmware` show it and filter by it (`--fleet`); `mesh adopt` and `mesh db renumber` keep it. Loads empty from a database written before it existed, as `build_env` does |
 | `watch` | TEXT (dropdown `mp_watch`), legacy-optional | How closely this node is watched: `critical`, `normal` or `quiet`, empty for its fleet's default. It decides which of the node's states make `mesh status` and `mesh health` exit `7` (see [Watch levels](commands.md#watch-levels)). Typed here or set with [`mesh fleet`](commands.md#mesh-fleet), kept and loaded like `fleet` |
@@ -52,14 +52,19 @@ These columns change without a question when mesh learns something newer:
 | From | By | Columns |
 |---|---|---|
 | The node's own answer to `ver` | `mesh dm ask --transmit`, `mesh dm listen`, `mesh dm import` | `firmware_version`, `build_env`, `bootloader_version`, each only when the reply states it; `lora_ota` follows from `build_env` |
+| The node's own answer to `ota` | the same | `firmware_version`, only when the answer calls a whole image `installed` that is newer than the recorded version |
 | loranet.pl | `mesh status`, `mesh health`, `mesh network relays` and `graph` | `firmware_version`; `hw_model` only into an empty cell; `main_chipset` follows from the model |
 | lorastats.pl | `mesh status`, `mesh health`, `mesh network` | `hw_model`, only into an empty cell, as it gives no time; `main_chipset` follows |
 
-Nothing else does, `last_updated_ts`, `notes`, names, role, region and keys included. A node's
-newer answer replaces a value you typed. What a node said itself counts more than a website: a website
-never replaces it with something older. The rules are in [What the websites change in the
-database](commands.md#what-the-websites-change-in-the-database). `mesh db learned` lists every
-change, and with `--differs` where a website says something else.
+No other command does by itself: other answers of a node (`directs`, `help`, `seed`, `install`, the
+result of a transfer) state nothing the sheet has a column for, and `mesh ota inspect` reads a file
+about an image, not a node. `mesh provision` and `mesh adopt` write what they read from the device,
+as ever. Other columns stay as they are, `last_updated_ts`, `notes`, names, role, region and keys
+included. A node's newer answer replaces a value you typed. What a node said itself counts more than
+a website: a website never replaces it with something older. The rules are in [What the websites
+change in the database](commands.md#what-the-websites-change-in-the-database). `mesh db learned`
+lists every change, and with `--differs` where a website says something else, or where a node
+answered as only a build with LoRaOTA does and the recorded build has none.
 
 **Your corrections stay.** mesh remembers at which value a website and a cell agreed. When you change
 the cell afterwards, the website does not undo that, however new its report, until it says something
@@ -78,7 +83,7 @@ on all the same. Each change is a line `recorded:
 database](commands.md#what-a-reply-changes-in-the-database).
 
 To keep mesh from doing it, use `--no-record` or `MESHPROVISION_NO_AUTO_RECORD=1`. `mesh dm record
-NODE --dry-run` then shows what the newest reply would change, and without `--dry-run` writes it.
+NODE --dry-run` then shows what the newest replies would change, and without `--dry-run` writes it.
 A website's value is written by the next `mesh status` with `--record`.
 
 While LibreOffice has the file open, a website's value is not written (`not recorded (open in

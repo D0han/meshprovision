@@ -7,7 +7,7 @@ and ``mesh next`` all go by this.
 from __future__ import annotations
 
 import dataclasses
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from datetime import datetime
 from typing import TYPE_CHECKING, Final
 
@@ -18,11 +18,47 @@ from meshprovision.remote.plan_types import KnownVersion, VersionSource
 if TYPE_CHECKING:
     from meshprovision.dm.store import StoredReply
 
-__all__ = ["held_version", "running_version"]
+__all__ = ["held_version", "installed_image", "is_left_over", "running_version"]
 
 _VER_PARSER_PREFIX: Final[str] = f"{DmCommand.VER}/"
 _CAN_BE_SENT: Final[frozenset[str]] = frozenset({"ready", "installed"})
 """The states of an image that a node can send on (the fork's answer ``NO IMAGE to seed``)."""
+
+
+def installed_image(fields: Mapping[str, object]) -> str:
+    """Return the version of the image a node says it installed, all of it; else ``""``.
+
+    Args:
+        fields: The parsed fields of its answer.
+    """
+    if fields.get("ota_state") != "installed" or fields.get("ota_done") != fields.get("ota_total"):
+        return ""
+    return str(fields.get("ota_version", ""))
+
+
+def is_left_over(reply: StoredReply, replies: Sequence[StoredReply]) -> bool:
+    """Whether the image an answer calls installed was so already when another version ran.
+
+    An image stays installed when the node is flashed over USB later. An answer to ``!ver`` that
+    names another version than the image installed then shows it. That holds until the node has
+    another image, or the same one in another state.
+
+    Args:
+        reply: The answer.
+        replies: The node's stored replies, the oldest first.
+    """
+    version = installed_image(parse_reply(reply.command, reply.parts).fields)
+    held = left_over = ""
+    for earlier in replies:
+        if earlier.id == reply.id or earlier.stored_at > reply.stored_at:
+            break
+        fields = parse_reply(earlier.command, earlier.parts).fields
+        if "ota_state" in fields:
+            held = installed_image(fields)
+            left_over = left_over if held == left_over else ""
+        if runs := fields.get("firmware_version"):
+            left_over = held if held != runs else ""
+    return bool(version) and version == left_over
 
 
 def running_version(
@@ -33,7 +69,8 @@ def running_version(
     Its row and ``FW`` in an answer to ``!ver`` tell what runs, and the newest of them ends what
     was said before. ``installed`` tells the state of the image the node holds, which can stay
     when the node is updated in another way. So it counts only when it is not older than what the
-    node is otherwise known to run; else it is kept beside that, as a doubt.
+    node is otherwise known to run, nor known to be left over (:func:`is_left_over`); else it is
+    kept beside that, as a doubt.
 
     Args:
         replies: Its stored replies, the oldest first, without those dated in the future.
@@ -47,7 +84,7 @@ def running_version(
     at = None if updated is None else updated.timestamp()
     runs = KnownVersion(recorded.strip(), VersionSource.DATABASE, at)
     has_row = bool(runs.version)
-    installed: list[KnownVersion] = []
+    installed: list[tuple[KnownVersion, bool]] = []
     for reply in replies:
         if has_row and updated is not None and reply.stored_at <= updated:
             continue
@@ -57,9 +94,10 @@ def running_version(
             runs, installed = KnownVersion(str(said), source, stored_at), []
         elif parsed.fields.get("ota_state") == "installed":
             version = str(parsed.fields.get("ota_version", ""))
-            installed.append(KnownVersion(version, source, stored_at))
-    for image in installed:
-        if compare_versions(image.version, runs.version) is VersionOrder.OLDER:
+            image = KnownVersion(version, source, stored_at)
+            installed.append((image, is_left_over(reply, replies)))
+    for image, is_old in installed:
+        if is_old or compare_versions(image.version, runs.version) is VersionOrder.OLDER:
             runs = dataclasses.replace(runs, disputed_by=image)
         else:
             runs = image

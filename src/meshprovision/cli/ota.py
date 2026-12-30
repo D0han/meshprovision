@@ -115,7 +115,8 @@ def ota_inspect(ctx: CliContext, *, file: Path, json_output: bool) -> None:
 
     Offline and read-only: it flashes nothing, contacts no node and no
     website, and needs no private key. It cannot tell whether the firmware
-    inside is the one you want, or safe.
+    inside is the one you want, or safe. Nothing is recorded in the database:
+    the file tells about an image, not about what a node runs.
 
     Exits 0 when a key in the Keys sheet signed the package and at least
     one active node is recorded with it as an admin key. Exits 6 when no
