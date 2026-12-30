@@ -568,13 +568,16 @@ change nothing, add `--no-record`:
 mesh probe deadbe01 --gateway deadbe0a --host 192.0.2.10 --transmit --no-record
 ```
 
+Then type the names you want to keep into the database yourself: a node sends its node info to the same
+asker once in 12 h, so a second probe brings the position again, but no names.
+
 `not recorded: ...` names a value that was left out, and why: for example a position that the node
 rounds, when the database has a more exact one. `--trace` asks for the route too; `--no-position` and `--no-telemetry`
 leave a question out. A node often does not answer everything: firmware 2.8 sends its node info to
 the same asker once in 12 h. `channel key only` under `Proof` is normal for a position. Wait at least 60 s before you ask again, or mesh refuses with `too_soon`.
 
-`KEY CONFLICT` and exit code `5` mean that an answer came with another key than the recorded one. Do
-not trust it, and see [Check keys and moved ids](#check-keys-and-moved-ids).
+`KEY CONFLICT` and exit code `5` mean that an answer came with another key than the recorded one, or,
+with none recorded, than the gateway has, or with another node's. Nothing is written then. Do not trust it, and see [Check keys and moved ids](#check-keys-and-moved-ids).
 
 ## Update over LoRa
 

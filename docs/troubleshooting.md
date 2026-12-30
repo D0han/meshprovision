@@ -177,10 +177,12 @@ Part of the meshprovision docs — see the [README](../README.md).
 - `mesh probe` says `KEY CONFLICT`, or refuses with `target_key_mismatch`? The node, or your gateway's
   list, has another key than the database. After you gave the node a new key the gateway may still
   have the old one (`mesh peers` says how to renew it); otherwise somebody may use its id: see
-  `mesh network keys`.
+  `mesh network keys`. With no key in the database, it means that the node names another key than your
+  gateway has for it, or the key of another node of yours: connect to it and run `mesh adopt`.
 - `mesh probe` shows the answers, but `not recorded (database busy)`? Another `mesh` had the database
-  locked. The answer to `!ver` is stored: `mesh dm record NODE` writes it. For the rest wait 60 s and
-  probe again.
+  locked. The answer to `!ver` is stored: `mesh dm record NODE` writes it. The position
+  you can ask for again after 3 minutes. Names, hardware model and role come only once in 12 h: type them
+  from the output into the database, or probe again after that time.
 - `mesh probe` says `not recorded: ... the node rounds its position`? The node, or its channel, is set
   to share only an approximate position, and yours is more exact. Yours stays. If the node was
   moved, type the new position or clear the cells and probe again.
