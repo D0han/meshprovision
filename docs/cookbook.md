@@ -35,6 +35,7 @@ follows, with your own ids filled in.
 | find copied keys and nodes that changed id | [Check keys and moved ids](#check-keys-and-moved-ids) |
 | know what firmware runs where | [Record firmware versions](#record-firmware-versions) |
 | compare the database with what the gateway has heard | [Keep the database current](#keep-the-database-current) |
+| ask a node over the radio who and where it is | [Ask a node over the radio](#ask-a-node-over-the-radio) |
 | update a node over LoRa | [Update over LoRa](#update-over-lora) |
 | undo a mistake in the database, retire a node | [Back up, restore, forget](#back-up-restore-forget) |
 
@@ -519,6 +520,50 @@ mesh db learned --differs
 
 `mesh next` reminds you when mesh noted no news of your nodes for 14 days. `--no-record`, or
 `MESHPROVISION_NO_AUTO_RECORD=1` for every command, leaves the database alone.
+
+## Ask a node over the radio
+
+*Who is it, where is it, and how is its battery? Any Meshtastic node in the database can be asked,
+also a friend's. Your gateway sends the questions.*
+
+First look at what would be sent, and what it costs the relays on the way. This contacts nothing:
+
+```bash
+mesh probe deadbe01 --gateway deadbe0a --host 192.0.2.10
+```
+
+```text
+Dry run of a probe of !deadbe01: nothing was sent and no radio was contacted.
+...
+Verdict: allowed offline (every rule that can be checked without the gateway passes)
+...
+Requests, one packet each, sent to !deadbe01 only, one after the other (sizes are upper bounds):
+  node info NODEINFO_APP     the channel's key  205 B, answer 220 B, up to 91 s
+  position  POSITION_APP     the channel's key  105 B, answer 170 B, up to 87 s
+  telemetry TELEMETRY_APP    the node's key      80 B, answer 85 B, up to 83 s
+...
+```
+
+Then send it. It takes a few minutes at most:
+
+```bash
+mesh probe deadbe01 --gateway deadbe0a --host 192.0.2.10 --transmit
+```
+
+```text
+...
+node info: short name HILL, long name Hilltop, hardware RAK4631, role CLIENT
+position: 50.12346, 20.12346, 300 m
+telemetry: battery 87 %, 4.05 V, up for 2 h
+differs from database: long name Old hill -> Hilltop (not written)
+```
+
+The database is not changed. `--trace` asks for the route too; `--no-position` and `--no-telemetry`
+leave a question out. A node often does not answer everything: firmware 2.8 sends its node info to
+the same asker once in 12 h. Wait at least 60 s before you ask again, or mesh refuses with `too_soon`.
+
+`KEY CONFLICT` and exit code `6` mean that an answer came with another key than the recorded one. Do
+not trust it, and see [Check keys and moved ids](#check-keys-and-moved-ids).
 
 ## Update over LoRa
 

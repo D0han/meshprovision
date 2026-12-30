@@ -80,7 +80,7 @@ documented here rather than buried.
    X25519 small-order points** — no public CVE-2025-52464 key list
    exists. See [What `known_bad_keys.txt` does and does NOT
    cover](security.md#what-dataknown_bad_keystxt-does-and-does-not-cover).
-10. **Remote admin is offline groundwork, with three narrow exceptions.**
+10. **Remote admin is offline groundwork, with four narrow exceptions.**
     `meshprovision.remote` plans a read-only diff of a node over the mesh
     (`mesh remote diff --dry-run`) or one admin command to a node of the
     nightly fork (`mesh dm ask --dry-run`), and sends nothing; there is no
@@ -92,9 +92,12 @@ documented here rather than buried.
     person typed the receiver's name. The third is `mesh dm install`: it makes a node
     install an image it received that way, and reboot, only when the node said within the
     last hour that a complete copy waits, and only once a person typed its name.
+    The fourth is `mesh probe --transmit`: it asks any node for node info, position,
+    telemetry and, if asked to, the route, one packet each. Those are the mesh's ordinary
+    requests, not admin messages.
     "Firmware updates are a site visit" in `remote/refused.py` stays true for
-    `AdminMessage` updates. All sending is in
-    `cli/dm_transmit.py`, the only module that sends one. Its docstrings cite the maintainer's research documents
+    `AdminMessage` updates. All sending is in `cli/dm_transmit.py` (commands) and
+    `cli/probe_transmit.py` (questions). The docstrings cite the maintainer's research documents
     on remote admin (OPINION-REMOTE-ADMIN, COMPARE, T1 to T7, PRESETS-PL,
     SIM-REVIEW, REFINED, PLAN-REVIEW-59 and simulator runs such as "A1 run
     s01_3"), which are not part of this repository; the Meshtastic

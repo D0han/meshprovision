@@ -75,6 +75,7 @@ These commands get facts about nodes too and leave the rows alone:
 | `mesh dm seed`, `mesh dm seed-stop`, `mesh dm install` | the node's answer | It says what was begun or refused, not what runs |
 | the same, `mesh dm ask` and `mesh dm listen` | the gateway's own version and node list | They check at most who the gateway is and which key it has for the node. `mesh db scan` records it |
 | `mesh dm show`, `mesh dm progress`, `mesh dm seed-status`, `mesh next` | stored answers | They only read; `mesh next` and `mesh dm show` name what is not recorded yet |
+| `mesh probe` | the node's answers: names, hardware, role, position, battery | It shows what differs. What `ver` said is stored, and `mesh dm record` writes it |
 | `mesh ota inspect` | a firmware file | It is about an image, not a node |
 | `mesh remote diff`, `mesh db renumber` | what is stored already | They ask nobody |
 

@@ -13,6 +13,7 @@ import meshprovision
 from meshprovision.cli.dm_progress import estimate_json
 from meshprovision.cli.dm_transmit import not_sent_json
 from meshprovision.cli.main import cli
+from meshprovision.cli.probe_output import _values, result_json
 from meshprovision.dm.ask import (
     CLOCK_TOLERANCE_SECONDS,
     PAGE_QUIET_SECONDS,
@@ -37,6 +38,16 @@ from meshprovision.dm.listen import IgnoreReason
 from meshprovision.dm.parse import DmCommand
 from meshprovision.dm.store import CLOCK_SLACK_SECONDS
 from meshprovision.lora_regions import REGION_BANDS
+from meshprovision.probe.collect import Outcome as ProbeOutcome
+from meshprovision.probe.collect import ProbeReply, Trust
+from meshprovision.probe.compare import _SCATTER_METRES
+from meshprovision.probe.messages import (
+    MetricFacts,
+    PositionFacts,
+    RouteFacts,
+    RouteHop,
+    UserFacts,
+)
 from meshprovision.provisioning.plan import PlanWarningCode
 from meshprovision.remote import render
 from meshprovision.remote.budget import TYPICAL_CW, relay_budget_seconds
@@ -65,9 +76,11 @@ from meshprovision.remote.plan_types import (
     DryRunInputs,
     Gateway,
     NoteCode,
+    ProbeNoteCode,
     RefusalCode,
     ReplySize,
 )
+from meshprovision.remote.probe_plan import PORT_NAMES, ProbeKind, plan_probe
 from tests.unit.test_followup_constants import _standalone
 
 pytestmark = pytest.mark.unit
@@ -413,3 +426,52 @@ def test_the_dm_ask_json_keys_are_documented() -> None:
     keys |= set(requests[0])
 
     assert sorted(key for key in keys if f"`{key}`" not in _ask_section()) == []
+
+
+def _probe_section() -> str:
+    return _between(_DOCS, "## `mesh probe`", "## `mesh template`")
+
+
+def _probe_values() -> set[str]:
+    position = PositionFacts(50.0, 20.0, 300, 32, 5)
+    metrics = MetricFacts(80, False, 4.0, 1.0, 1.0, 60)
+    route = RouteFacts((RouteHop(1, 1.0),), ())
+    columns = dict.fromkeys(("long_name", "short_name", "hw_model", "role"), "x")
+    facts = (UserFacts(columns, b""), position, metrics, route)
+    kinds = (ProbeKind.NODE_INFO, ProbeKind.POSITION, ProbeKind.TELEMETRY, ProbeKind.TRACE)
+    replies = tuple(
+        ProbeReply(kind, ProbeOutcome.ANSWERED, facts=fact)
+        for kind, fact in zip(kinds, facts, strict=True)
+    )
+    return {key for reply in replies for key in _values(reply)}
+
+
+def test_every_probe_option_has_a_row() -> None:
+    transport = {name for param in cli.commands["peers"].params for name in param.opts}
+    first_table = _probe_section().split("It takes the same connection options")[0]
+    rows = re.findall(r"^\| (`.*?) \|", first_table, flags=re.MULTILINE)
+    named = {name for row in rows for name in re.findall(r"`(--[\w-]+)", row)}
+    options = {
+        name
+        for param in cli.commands["probe"].params
+        if isinstance(param, click.Option)
+        for name in (*param.opts, *param.secondary_opts)
+        if name.startswith("--")
+    }
+
+    assert named - options == set()
+    assert options - named - transport == set()
+
+
+def test_what_a_probe_reports_is_documented() -> None:
+    section = _probe_section()
+    text = " ".join(section.split())
+    plan = plan_probe(_DM_INPUTS, (ProbeKind.NODE_INFO,), version=False)
+    document = result_json(plan, None)
+
+    assert [word for word in (*ProbeKind, *ProbeOutcome, *Trust) if f"`{word}`" not in text] == []
+    assert [code for code in ProbeNoteCode if f"`{code}`" not in text] == []
+    assert [port for port in PORT_NAMES.values() if f"`{port}`" not in text] == []
+    assert [key for key in document if f"`{key}`" not in text] == []
+    assert [key for key in _probe_values() if f"`{key}`" not in text] == []
+    assert f"beyond {_SCATTER_METRES} m" in text

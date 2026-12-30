@@ -73,7 +73,9 @@ def _require_known(line: str) -> None:
 def _sent_to(line: str) -> str | None:
     """Return the node a line sends a command to over the radio, or ``None``."""
     words = shlex.split(line, comments=True)
-    return words[3] if words[1] == "dm" and "--transmit" in words else None
+    if "--transmit" not in words:
+        return None
+    return {"dm": words[3], "probe": words[2]}.get(words[1])
 
 
 def _paths(group: click.Group, prefix: tuple[str, ...] = ()) -> Iterator[tuple[str, ...]]:

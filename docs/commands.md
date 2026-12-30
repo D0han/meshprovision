@@ -13,13 +13,13 @@ subcommand** — for example `mesh --no-cache status --json`, not
 **Output contract:** STDOUT carries only what a script reads: `--json`
 documents, the `mesh status`, `mesh health` and `mesh network` reports,
 the `mesh remote diff --dry-run` report, those of `mesh dm ask`, `seed`,
-`seed-stop` and `install` with `--dry-run`,
+`seed-stop` and `install` with `--dry-run`, that of `mesh probe` without `--transmit`,
 `--dry-run` change lines and the
 `mesh db backup --list` listing. Logging, prompts, warnings and errors go
 to STDERR, and so does the human-readable result of `mesh init`, `mesh db list`, `mesh fleet list`,
 `mesh fleet firmware`, `mesh next`, `mesh ota inspect`, `mesh dm show`, `mesh dm fixture`, `mesh dm listen`,
 `mesh dm seed-status`, `mesh dm progress`, `mesh dm ask`, `seed`, `seed-stop` and `install` with `--transmit` once
-they have sent the command,
+they have sent the command, `mesh probe --transmit` once it was allowed to send,
 `mesh admin list`, `mesh db verify`
 and `mesh template validate` (with `--json`, their document goes to
 STDOUT). So `mesh status --json | jq .` never needs filtering. A STDERR
@@ -46,7 +46,7 @@ comes after the document: `2` or `4` from `mesh next` when a file of the setup d
 (no data for any selected region; STDERR says so), `6` and `7` from
 `mesh network`, `4` and `6` from `mesh db verify`, `6` from `mesh ota
 inspect`, `5` from a `mesh remote
-diff --dry-run` or `mesh dm ask`, `seed`, `seed-stop` or `install` refusal, from their `--transmit` without a reply and from `mesh peers` when a change failed or did
+diff --dry-run` or `mesh dm ask`, `seed`, `seed-stop` or `install` refusal, from their `--transmit` without a reply, `5` or `6` from [`mesh probe`](#mesh-probe) and `5` from `mesh peers` when a change failed or did
 not survive the read-back, `2` from `mesh admin list` for a template admin
 missing from `Keys`.
 
@@ -3707,6 +3707,123 @@ One node on a desk was updated by `!install` sent by hand: it answered in a seco
 back about 30 s later, with the same id and key. `mesh dm install` itself was not
 tried on a real node yet.
 
+## `mesh probe`
+
+```bash
+mesh probe deadbe01 --gateway deadbe0a --host 192.0.2.10
+mesh probe deadbe01 --gateway deadbe0a --host 192.0.2.10 --transmit
+```
+
+Asks NODE over the radio who it is, where it is and how it does, through the node that is
+connected (the gateway), and shows what differs from the database. NODE can be any Meshtastic node
+in the database, also a friend's: these are the questions the phone app asks, not admin commands,
+and no setting is read or changed. **The database is not changed.** Of the answers only the one to
+`!ver` is stored, in the cache as for `mesh dm ask`.
+
+Without `--transmit` it is a dry run: it shows each request and what all of them cost, and
+contacts nothing. With `--transmit` it sends them at once, without a question.
+
+| Option | Meaning |
+|---|---|
+| `--gateway NODE_ID` | The node whose radio asks. Required; it must be the one that is connected |
+| `--dry-run` | Only show the plan. That is also what happens without `--transmit` |
+| `--transmit` | Connect to the gateway and send the requests |
+| `--no-position` | Do not ask for the position |
+| `--no-telemetry` | Do not ask for the battery and radio metrics |
+| `--trace` | Also ask for the route there and back |
+| `--ver`, `--no-ver` | Ask, or do not ask, a nightly fork build for its version with `!ver`. Without either it is asked when the recorded build has LoRaOTA and [the rules for `mesh dm ask`](#planning-a-command) allow it |
+| `--wait SECONDS` | How long to wait for each answer at most, 1 to 600. The default is the longest deadline of the estimate |
+| `--record`, `--no-record` | No effect yet: a probe never writes to the database |
+| `-y`, `--yes` | No effect: nothing is asked |
+| `--json` | Emit JSON |
+
+It takes the same connection options as `mesh provision`: `--port`, `--host`, `--ble-address`,
+`--ble-scan`, `--interface`, `--timeout` (for connecting, not for the answers) and
+`--ble-scan-timeout`.
+
+**What is sent.** At most one packet for each line, to NODE only, with the gateway's own hop limit.
+mesh waits for one answer before it sends the next request and never sends one again; the gateway's
+firmware repeats a packet nobody acknowledged by itself, which the estimate includes.
+
+| Request | `kind` | Port | Encrypted with | What it carries |
+|---|---|---|---|---|
+| node info | `node_info` | `NODEINFO_APP` | the channel's key | The gateway's own node info (id, names, hardware, role, public key), as NODE stores what it gets |
+| position | `position` | `POSITION_APP` | the channel's key | The time, not the gateway's position |
+| telemetry | `telemetry` | `TELEMETRY_APP` | NODE's key | The gateway's battery level and voltage |
+| route | `trace` | `TRACEROUTE_APP` | the channel's key | Nothing; relays add themselves |
+| version | `version` | `TEXT_MESSAGE_APP` | NODE's key | `!ver` |
+
+The firmware never encrypts node info, position and route to one node's key, so whoever has the
+channel's key can read those requests and answers. If the gateway does not know NODE's key,
+telemetry goes out under the channel's key too, and `!ver` is not asked.
+
+**The cost** counts as for `mesh dm ask`: all requests and answers together are written to the same
+airtime journal before the first is sent, and stay there. [The same refusals](#planning-a-command)
+apply, those [after connecting](#sending-a-command) included, with these differences:
+
+- `not_a_fork_build`, `not_template_managed`, `gateway_not_authorized` and `target_key_unknown` are
+  only about `!ver`. They refuse the probe with `--ver`. Without it `!ver` is left out, with the
+  note `version_left_out`.
+- `target_unknown_to_gateway` refuses only with `--ver`.
+- `target_key_mismatch` ends with exit code `6`: the gateway holds another key for NODE than the
+  recorded one. Nothing is sent.
+- The note `key_not_checked` says that the database has no key of NODE, so nothing shows that an
+  answer is its own.
+
+**What counts as an answer:** a packet from NODE that names the request. Packets that name one but
+come from another node, are of another kind, cannot be read or came before are ignored and counted.
+An answer that comes late still counts while mesh waits for a later one.
+
+| `outcome` | Meaning |
+|---|---|
+| `answered` | The answer came |
+| `no_answer` | None came in time. That is not an error of NODE, see below |
+| `refused` | An error came instead. From NODE, `NO_RESPONSE` means that it has nothing to share, such as no position. From the gateway, for example `RATE_LIMIT_EXCEEDED`, it means that it did not send the request |
+| `other_key` | An answer came under, or names, another key than the recorded one. Its contents are not shown, and nothing more is sent |
+| `not_sent` | The request was not sent; `reason` says why |
+
+| `trust` | What shows that the answer is NODE's own |
+|---|---|
+| `key` | It was encrypted with the recorded key |
+| `signed` | The gateway checked its signature (firmware 2.8) against the recorded key |
+| `names_key` | It names the recorded key. Anybody could copy that |
+| `nothing` | Nothing: anybody with the channel's key could have sent it, or no key is recorded |
+
+**No answer is common.** Firmware 2.8 sends its node info to the same asker once in 12 h, and a
+position at most every 3 minutes, whoever asks; it stays silent otherwise. mesh says when NODE got
+the request all the same. A gateway passes on one route request in 30 s.
+
+**JSON.** A dry run prints `dry_run`, `sent`, `node`, `gateway` (`node`, `unanswered_attempts`),
+`hop_limit`, `verdict` (`allowed` or `refused`), `refusals`, `notes`, `requests` (`kind`, `port`,
+`encryption`: `channel` or `node_key`, `request_bytes`, `reply_bytes`, `wait_seconds`) and
+`estimate`, as in [Planning a command](#planning-a-command). With `--transmit` `dry_run` is `false`,
+and there are:
+
+| Key | Value |
+|---|---|
+| `sent` | Whether at least one request was handed to the gateway |
+| `answers` | One for each planned request: `kind`, `outcome`, `reason`, `is_acknowledged` (NODE itself showed that it got the request), `trip_seconds`, `hops` (relays on the way back), `snr` of the last hop, `trust`, `values` |
+| `ignored` | How many packets were ignored, by reason |
+| `key_conflict` | `answered_key_digest`, when an answer came with another key, else `null` |
+| `differs` | What the answers say that the row does not: `column`, `recorded`, `answered`, `kind`. A position differs beyond its own rounding, an altitude beyond 30 m |
+| `reply_id` | The id of the stored answer to `!ver`, or `null` |
+
+`values` has for `node_info` the columns `long_name`, `short_name`, `hw_model` and `role`, those that
+were stated, and `key_digest`; for `position` `latitude`, `longitude`, `altitude`, `precision_bits`
+and `position_at`; for `telemetry` `battery_percent`, `is_powered`, `voltage`,
+`channel_utilization`, `air_util_tx` and `uptime_seconds`; for `trace` `towards` and `back`, lists of
+`node` and `snr`; for `version` `texts` and `parsed`. Names come as the node sent them, cut to a
+sane length: escape them before you print them.
+
+**Exit codes:** `0` when at least one request was answered, and after a dry run without a refusal.
+`5` when a rule refuses the probe, the gateway cannot be reached or nothing was answered. `6` when
+an answer, or the gateway, has another key for NODE than the recorded one: do not trust the
+answers, and see `mesh network keys`. `3` when NODE is not in the database, or the answer to `!ver`
+could not be stored. `2` for wrong options. On Ctrl-C (`130`) STDERR says how many requests went out.
+
+The packets and answers were tested against a stand-in for the gateway, and the behaviour of the
+firmware was read in the source of 2.6, 2.7 and 2.8, not tried.
+
 ## `mesh template`
 
 ```bash
@@ -3982,7 +4099,7 @@ exits 130 as well, with nothing changed in the database.
 
 Exit code 130 (`INTERRUPTED`) also covers SIGTERM (`kill`) and SIGHUP (a
 dropped SSH session) while `mesh provision`, `mesh admin bootstrap`,
-`mesh peers`, `mesh dm listen` or `mesh dm ask`, `seed`, `seed-stop` or `install` with `--transmit` has a device connected: they act like Ctrl-C, so an
+`mesh peers`, `mesh dm listen`, `mesh probe --transmit` or `mesh dm ask`, `seed`, `seed-stop` or `install` with `--transmit` has a device connected: they act like Ctrl-C, so an
 open settings transaction is still committed, a pending keypair is still
 reported and the connection is closed, and the command prints
 `Interrupted by SIGTERM.` (or `SIGHUP`). A second signal ends the process at
@@ -3993,11 +4110,12 @@ short. Under `nohup`, SIGHUP stays ignored.
 Exit code 2 (`CONFIG`) also covers command-line usage errors, which
 click reports with a `Usage:` line: an unknown option, a missing
 argument, or a node id that does not parse (`mesh status --node`,
-`mesh adopt --node-id`, `mesh db forget`, `mesh db renumber`, `mesh fleet add`, `mesh fleet set`, `mesh dm`). It also covers `mesh remote diff` without `--dry-run`, and `mesh dm ask`, `seed`, `seed-stop` and `install` without exactly one of `--dry-run` and `--transmit`, which stop before reading anything.
+`mesh adopt --node-id`, `mesh db forget`, `mesh db renumber`, `mesh fleet add`, `mesh fleet set`, `mesh dm`, `mesh probe`). It also covers `mesh remote diff` without `--dry-run`, and `mesh dm ask`, `seed`, `seed-stop` and `install` without exactly one of `--dry-run` and `--transmit`, which stop before reading anything.
 
 Exit code 6 (`CRYPTO`) is also what `mesh ota inspect` ends with unless a key
 in the `Keys` sheet signed the package and an active node lists it as an admin
-key; exit code 2 when the file is no such package or is damaged.
+key; exit code 2 when the file is no such package or is damaged. `mesh probe` ends with 6 when an
+answer, or the gateway, has another key for the node than the recorded one.
 
 Exit code 4 (`DB`) also covers "another mesh command is running": a
 write command that could not acquire the database's write lock within
@@ -4008,7 +4126,7 @@ itself — both share exit code 4, since the message text is the intended
 disambiguation channel between them, not the exit code.
 
 Exit code 3 (`DATASOURCE`) also covers a node id that is not in the
-database for `mesh db forget`, `mesh db renumber`, `mesh fleet set` and `mesh dm record` (`NodeNotFoundError`),
+database for `mesh db forget`, `mesh db renumber`, `mesh fleet set`, `mesh dm record` and `mesh probe` (`NodeNotFoundError`),
 not exit code 4: the database was read fine, the node is not in it.
 
 Exit code 5 (`PROVISIONING`) also covers `NonInteractiveError`: a run
@@ -4029,7 +4147,8 @@ disambiguated by message text, not exit code. `mesh adopt --from-backup`
 adds `NodeIdentityError` to this same code: its node id could not be
 resolved at all, or resolved ambiguously without `--force` (see
 [Adopting from a config backup](#mesh-adopt) above). It is also the exit code of a refusal by `mesh remote diff --dry-run`
-or `mesh dm ask`, `seed`, `seed-stop` or `install` with `--dry-run`, which print their report first.
+or `mesh dm ask`, `seed`, `seed-stop` or `install` with `--dry-run`, which print their report first, and of
+`mesh probe` when a rule refuses it or nothing was answered.
 
 Exit codes 2 and 4 of [`mesh next`](#mesh-next) mean that a file of the setup does not load; its list is printed
 all the same. It also exits 2, without a list, for a fleet that is not known and a cache directory that is not safe to use.

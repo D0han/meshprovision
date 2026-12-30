@@ -166,6 +166,15 @@ Part of the meshprovision docs — see the [README](../README.md).
   keys`). A website's value that is older than the row's `last_updated_ts` is not listed: `mesh
   provision` or `mesh adopt` read the node since. To see what it runs now, ask it: `mesh dm ask NODE
   ver --gateway GW --transmit`.
+- `mesh probe` gets no answer? `the node got the request and did not answer` is mostly a limit of the
+  firmware: 2.8 sends its node info to the same asker once in 12 h, and a position at most every 3
+  minutes. `no answer and no acknowledgement` means that nothing came back: the node is off, out of
+  reach or on another channel. `mesh status` shows whether anybody else hears it. For a far node give
+  the answers more time with `--wait 300`.
+- `mesh probe` says `KEY CONFLICT`, or refuses with `target_key_mismatch`? The node, or your gateway's
+  list, has another key than the database. After you gave the node a new key the gateway may still
+  have the old one (`mesh peers` says how to renew it); otherwise somebody may use its id: see
+  `mesh network keys`.
 - `mesh db scan` cannot connect? Close whatever else uses the device: a serial port and Bluetooth
   serve one program at a time, so end the phone app's connection or another `mesh` first.
 - `mesh db scan` shows `OTHER` under `Key`, or warns that a key is listed for another id? It is not
