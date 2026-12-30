@@ -1,4 +1,4 @@
-"""Only ``cli/dm_transmit.py`` sends; the rest of ``mesh dm`` names no way to a radio.
+"""Of ``mesh dm`` only ``cli/dm_transmit.py`` sends; the rest names no way to a radio.
 
 ``cli/dm_record.py`` alone writes the database, from replies that are stored. No module of
 ``mesh dm`` but the sending ones may name a way to a radio or the network.
@@ -165,14 +165,15 @@ def test_the_confirmation_looks_at_nothing_that_could_answer_for_a_person() -> N
     assert names & {"assume_yes", "with_assume_yes", "confirm", "environ", "getenv"} == set()
 
 
-def test_one_call_in_the_whole_package_sends_a_text() -> None:
+def test_two_calls_in_the_whole_package_send_a_packet() -> None:
+    """One for a command, one for a question of ``mesh probe``: a third is deliberate."""
     calls = [
         path.relative_to(_PACKAGE).as_posix()
-        for path in _PACKAGE.rglob("*.py")
+        for path in sorted(_PACKAGE.rglob("*.py"))
         for node in ast.walk(_tree(path))
         if isinstance(node, ast.Attribute) and node.attr in {"sendData", "sendText"}
     ]
-    assert calls == ["cli/dm_transmit.py"]
+    assert calls == ["cli/dm_transmit.py", "cli/probe_transmit.py"]
 
 
 def test_the_sending_module_names_no_other_way_to_send() -> None:

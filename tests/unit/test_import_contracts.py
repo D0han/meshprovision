@@ -63,6 +63,7 @@ CLI_COMMAND_MODULES: Final[frozenset[str]] = frozenset(
         "network",
         "ota",
         "peers",
+        "probe",
         "provision",
         "remote",
         "status",
@@ -98,6 +99,8 @@ CLI_HELPER_MODULES: Final[frozenset[str]] = frozenset(
         "next_steps",
         "peers_sync",
         "plan_output",
+        "probe_output",
+        "probe_transmit",
         "progress",
         "provision_apply",
         "provision_fleet",
@@ -122,6 +125,7 @@ _WAYS_OUT: Final[tuple[str, ...]] = (
     "bleak",
     "httpx",
     "meshprovision.cli.dm_transmit",
+    "meshprovision.cli.probe_transmit",
     "meshprovision.cli.transport",
     "meshtastic",
     "serial",
@@ -269,6 +273,14 @@ FORBIDDEN_IMPORTS: Final[tuple[tuple[str, tuple[str, ...]], ...]] = (
     ("learn/looked.py", ("meshtastic", "httpx", "meshprovision.cli", "meshprovision.config")),
     ("learn/agreed.py", ("meshtastic", "httpx", "meshprovision.cli", "meshprovision.config")),
     ("learn/journal.py", ("meshtastic", "httpx", "meshprovision.cli", "meshprovision.config")),
+    (
+        "cli/probe_output.py",
+        (*_CLI_COMMANDS, *_WAYS_OUT, "meshprovision.provisioning", "meshprovision.db"),
+    ),
+    *(
+        (f"probe/{name}.py", ("httpx", "meshprovision.cli", "meshprovision.db"))
+        for name in ("collect", "compare", "messages")
+    ),
     ("cli/dm_inputs.py", (*_CLI_COMMANDS, *_REMOTE_CLI_FORBIDDEN)),
     ("cli/todo.py", _REMOTE_CLI_FORBIDDEN),
     ("cli/todo_facts.py", (*_CLI_COMMANDS, *_TODO_FACTS_FORBIDDEN)),
@@ -478,6 +490,28 @@ STDLIB_PLUS: Final[tuple[tuple[str, tuple[str, ...]], ...]] = (
             "meshprovision.remote.dm_plan",
             "meshprovision.remote.plan",
             "meshprovision.remote.plan_types",
+            "meshprovision.remote.render",
+            "meshprovision.termsafe",
+        ),
+    ),
+    (
+        "remote/probe_plan.py",
+        (
+            "meshprovision.dm.parse",
+            "meshprovision.lora_ota",
+            "meshprovision.remote.budget",
+            "meshprovision.remote.dm_plan",
+            "meshprovision.remote.ledger",
+            "meshprovision.remote.plan",
+            "meshprovision.remote.plan_types",
+        ),
+    ),
+    (
+        "remote/probe_render.py",
+        (
+            "meshprovision.remote.dm_render",
+            "meshprovision.remote.plan_types",
+            "meshprovision.remote.probe_plan",
             "meshprovision.remote.render",
             "meshprovision.termsafe",
         ),

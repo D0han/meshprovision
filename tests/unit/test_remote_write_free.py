@@ -41,6 +41,8 @@ _REMOTE_MODULES: Final[frozenset[str]] = frozenset(
         "ledger.py",
         "plan.py",
         "plan_types.py",
+        "probe_plan.py",
+        "probe_render.py",
         "refused.py",
         "render.py",
     }
@@ -274,6 +276,9 @@ _IMPORTERS: Final[dict[str, tuple[str, ...]]] = {
     "cli/dm_seed_confirm.py": ("dm_install", "dm_plan", "plan_types"),
     "cli/dm_seed_log.py": ("dm_plan", "plan_types"),
     "cli/dm_transmit.py": ("dm_plan", "dm_render", "plan_types"),
+    "cli/probe.py": ("dm_plan", "probe_plan", "probe_render"),
+    "cli/probe_output.py": ("probe_plan", "probe_render"),
+    "cli/probe_transmit.py": ("dm_plan", "plan_types", "probe_plan", "probe_render"),
     "cli/remote.py": ("plan", "plan_types", "render"),
     "cli/remote_facts.py": ("plan_types",),
     "cli/todo_facts.py": ("dm_install", "dm_plan", "plan_types"),
@@ -284,6 +289,9 @@ _IMPORTERS: Final[dict[str, tuple[str, ...]]] = {
     "dm/known_versions.py": ("plan_types",),
     "dm/progress.py": ("plan_types",),
     "dm/seeds.py": ("plan_types",),
+    "probe/collect.py": ("probe_plan",),
+    "probe/compare.py": ("probe_plan",),
+    "probe/messages.py": ("probe_plan",),
 }
 """Who imports the package, and which of its modules; a new importer is deliberate."""
 

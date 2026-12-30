@@ -1,0 +1,73 @@
+"""``mesh probe`` sends from one place, one packet a call, and writes no database.
+
+``cli/probe_transmit.py`` has the only ``sendData``. Neither it nor any other module of the
+command names another way to send, an admin message, or a database write.
+"""
+
+from __future__ import annotations
+
+import ast
+from pathlib import Path
+from typing import Final
+
+import pytest
+
+from tests.library_sends import mesh_senders
+from tests.unit.test_readonly_dm_boundary import _PACKAGE, _TRANSPORT
+from tests.unit.test_remote_write_free import _identifiers, _imported, _tree
+
+pytestmark = pytest.mark.unit
+
+_COMMAND: Final[Path] = _PACKAGE / "cli" / "probe.py"
+_OUTPUT: Final[Path] = _PACKAGE / "cli" / "probe_output.py"
+_SENDER: Final[Path] = _PACKAGE / "cli" / "probe_transmit.py"
+_PURE: Final[tuple[Path, ...]] = tuple(sorted((_PACKAGE / "probe").glob("*.py")))
+_ALL: Final[tuple[Path, ...]] = (_COMMAND, _OUTPUT, _SENDER, *_PURE)
+
+
+def test_the_command_itself_only_declares_the_transport_options() -> None:
+    assert _identifiers(_tree(_COMMAND)) & _TRANSPORT == {"transport_options"}
+
+
+@pytest.mark.parametrize("path", [_OUTPUT, *_PURE], ids=lambda path: path.name)
+def test_what_reads_and_prints_the_answers_names_no_transport(path: Path) -> None:
+    assert _identifiers(_tree(path)) & (_TRANSPORT - {"getattr"}) == set()
+
+
+def test_the_sender_has_one_call_that_sends_and_names_no_other_way() -> None:
+    tree = _tree(_SENDER)
+    calls = [
+        node
+        for node in ast.walk(tree)
+        if isinstance(node, ast.Attribute) and node.attr in mesh_senders()
+    ]
+
+    assert [node.attr for node in calls] == ["sendData"]
+    never = {"ToRadio", "_sendToRadio", "_sendToRadioImpl", "sendHeartbeat", "localNode"}
+    assert _identifiers(tree) & never == set()
+
+
+def test_the_request_is_sent_from_no_loop_of_its_own() -> None:
+    """A loop or a retry around ``sendData`` would send a request twice."""
+    [function] = [
+        node
+        for node in ast.walk(_tree(_SENDER))
+        if isinstance(node, ast.FunctionDef) and "iface.sendData(" in ast.unparse(node)
+    ]
+    assert function.name == "_send"
+    assert not any(isinstance(node, ast.For | ast.While) for node in ast.walk(function))
+
+
+@pytest.mark.parametrize("path", _ALL, ids=lambda path: path.name)
+def test_no_module_names_an_admin_message_or_a_database_write(path: Path) -> None:
+    names = _identifiers(_tree(path))
+    assert names & {"admin_pb2", "AdminMessage", "ADMIN_APP"} == set()
+    assert names & {"upsert", "save", "for_write", "record_observations", "save_changes"} == set()
+    assert not [name for name in _imported(_tree(path)) if "ods_write" in name]
+    keywords = {
+        keyword.arg
+        for node in ast.walk(_tree(path))
+        if isinstance(node, ast.Call)
+        for keyword in node.keywords
+    }
+    assert "for_write" not in keywords

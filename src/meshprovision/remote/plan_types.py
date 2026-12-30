@@ -34,6 +34,7 @@ __all__ = [
     "MeshFacts",
     "NoteCode",
     "OtaReply",
+    "ProbeNoteCode",
     "RefusalCode",
     "ReplySize",
     "Request",
@@ -167,6 +168,13 @@ class DmNoteCode(StrEnum):
     INSTALL_REBOOTS = "install_reboots"
 
 
+class ProbeNoteCode(StrEnum):
+    """What a plan of a probe tells, besides the codes of the plan of an admin command."""
+
+    VERSION_LEFT_OUT = "version_left_out"
+    KEY_NOT_CHECKED = "key_not_checked"
+
+
 @dataclass(frozen=True, slots=True)
 class Finding:
     """One refusal or note.
@@ -176,7 +184,7 @@ class Finding:
         message: The sentence shown to the user.
     """
 
-    code: RefusalCode | NoteCode | DmRefusalCode | DmLiveRefusalCode | DmNoteCode
+    code: RefusalCode | NoteCode | DmRefusalCode | DmLiveRefusalCode | DmNoteCode | ProbeNoteCode
     message: str
 
 

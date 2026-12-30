@@ -128,7 +128,7 @@ jobs:
       - name: Smoke-test the built wheel in a clean environment
         # The point of this job: prove the single console script
         # `mesh = "meshprovision.cli.main:cli"` is actually installed and
-        # that all twelve subcommands register, from a built wheel
+        # that every subcommand registers, from a built wheel
         # rather than from an editable install.
         #
         # `mesh --help` (and each subcommand's --help) is side-effect free by
@@ -155,6 +155,7 @@ jobs:
           /tmp/smoke/bin/mesh fleet --help
           /tmp/smoke/bin/mesh ota --help
           /tmp/smoke/bin/mesh dm --help
+          /tmp/smoke/bin/mesh probe --help
           /tmp/smoke/bin/mesh next --help
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

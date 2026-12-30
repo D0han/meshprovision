@@ -55,6 +55,16 @@ def _ver(**more: Any) -> tuple[Hint, ...]:
     return hints_dm.after_ver("deadbe01", _ROUTE, **{**given, **more})
 
 
+def _probed(**more: Any) -> tuple[Hint, ...]:
+    given = {
+        "has_other_key": False,
+        "has_answer": True,
+        "has_version": False,
+        "lora_ota": False,
+    }
+    return hints_dm.after_probe("deadbe01", _ROUTE, _PROBE, **{**given, **more})
+
+
 def _seeded(answer: ActAnswer) -> tuple[Hint, ...]:
     return hints_dm.after_seed(
         "deadbe01", "deadbe02", _ROUTE, answer=answer, target_is_gateway=False
@@ -67,6 +77,7 @@ def _ended(state: SeedState, **more: bool) -> tuple[Hint, ...]:
 
 _SEED = "mesh dm seed deadbe03 deadbe01 --gateway <GATEWAY> --dry-run"
 _STATUS = "mesh dm seed-status"
+_PROBE = "mesh probe deadbe01 --gateway deadbe0a --transmit"
 _PROGRESS = "mesh dm progress deadbe01"
 
 _CASES: dict[str, tuple[Callable[[], tuple[Hint, ...]], list[str]]] = {
@@ -164,6 +175,19 @@ _CASES: dict[str, tuple[Callable[[], tuple[Hint, ...]], list[str]]] = {
     "ver, another version": (
         lambda: _ver(recorded={**_FACTS, "firmware_version": _OLD}, lora_ota=False),
         ["mesh dm record deadbe01"],
+    ),
+    "probe, answered": (_probed, []),
+    "probe, another version": (
+        lambda: _probed(has_version=True, lora_ota=True),
+        ["mesh dm record deadbe01", f"mesh dm ask deadbe01 ota {_VIA}"],
+    ),
+    "probe, no answer": (
+        lambda: _probed(has_answer=False, lora_ota=True),
+        ["mesh status", _PROBE],
+    ),
+    "probe, another key": (
+        lambda: _probed(has_other_key=True, has_version=True, lora_ota=True),
+        ["mesh network keys"],
     ),
     "ver, no LoRaOTA": (lambda: _ver(lora_ota=False), []),
     "ota, ready": (

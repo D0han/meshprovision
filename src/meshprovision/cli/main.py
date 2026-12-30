@@ -7,7 +7,8 @@ wrapper. Declares every global option, builds the layered
 :class:`~meshprovision.cli.common.Settings` and the shared
 :class:`~meshprovision.cli.common.CliContext`, and registers the
 subcommands: ``provision``, ``status``, ``health``, ``network``, ``remote``, ``admin``,
-``db``, ``adopt``, ``template``, ``init``, ``peers``, ``fleet``, ``ota``, ``dm``, ``next``.
+``db``, ``adopt``, ``template``, ``init``, ``peers``, ``fleet``, ``ota``, ``dm``,
+``probe``, ``next``.
 
 The group callback does no I/O beyond building settings and configuring
 logging on a help-only invocation -- ``mesh --help`` and ``mesh <cmd>
@@ -54,6 +55,7 @@ from meshprovision.cli.logging_setup import LOG_LEVELS, configure_logging, resol
 from meshprovision.cli.network import network
 from meshprovision.cli.ota import ota
 from meshprovision.cli.peers import peers
+from meshprovision.cli.probe import probe
 from meshprovision.cli.provision import provision
 from meshprovision.cli.remote import remote
 from meshprovision.cli.status import status
@@ -323,6 +325,7 @@ for command in (
     fleet,
     ota,
     dm,
+    probe,
     next_command,
 ):
     cli.add_command(command)
