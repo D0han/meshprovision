@@ -22,12 +22,13 @@ Pure: no I/O and no clock.
 from __future__ import annotations
 
 import unicodedata
-from collections.abc import Mapping, Sequence
+from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from enum import StrEnum
 from typing import Final, Protocol, TypeAlias
 
+from meshprovision.coordinates import stated_bits, tolerance_degrees
 from meshprovision.crypto.weakkeys import audit_public_key
 from meshprovision.learn.decide import (
     CLOCK_GRACE,
@@ -61,7 +62,6 @@ __all__ = [
     "first_key",
     "identity_doubt",
     "named_key",
-    "stated_bits",
 ]
 
 SOURCE: Final[str] = "probe"
@@ -87,11 +87,22 @@ _NAME_BYTES: Final[Mapping[str, int]] = {
 _UNFIT_CATEGORIES: Final[frozenset[str]] = frozenset({"Cc", "Cf", "Cs", "Zl", "Zp"})
 """Control, invisible formatting, surrogate, line and paragraph separator."""
 
-_JOINER: Final[str] = "\u200d"
-"""The one invisible character a name may have: it joins emoji."""
+_BLANKS: Final[frozenset[str]] = frozenset("\u115f\u1160\u2800\u3164\uffa0")
+"""Letters and symbols that show nothing."""
 
-_SCALE: Final[int] = 10**7
-_BITS: Final[int] = 32
+_JOINER: Final[str] = "\u200d"
+"""The one invisible character a name may have, and only between two emoji, which it joins."""
+
+_BEFORE_JOINER: Final[frozenset[str]] = frozenset({"So", "Sk", "Mn", "Cn"})
+"""An emoji, its skin tone or its variation selector. ``Cn``: an emoji newer than this Python."""
+
+_AFTER_JOINER: Final[frozenset[str]] = frozenset({"So", "Cn"})
+_NON_CHARACTER: Final[int] = 0xFFFE
+"""The last two code points of each plane; the sheet cannot hold them."""
+
+_MIN_BITS: Final[int] = 10
+"""A position with fewer real bits, more than 20 km off, says nothing worth a cell."""
+
 _NOWHERE_DEGREES: Final[float] = 0.01
 """So near to 0, 0 no node stands; it is what a receiver without a fix may say."""
 
@@ -101,6 +112,7 @@ class LeftOut(StrEnum):
 
     NOT_VALID = "not_valid"
     COARSER = "coarser_than_recorded"
+    TOO_COARSE = "too_coarse"
     KEY_NOT_CONFIRMED = "key_not_confirmed"
     KEY_IN_USE = "key_in_use"
     KEY_IS_WEAK = "key_is_weak"
@@ -115,7 +127,13 @@ class KeyDoubt(StrEnum):
 
     OTHER_KEY = "other_key"
     CHANGED_MEANWHILE = "changed_meanwhile"
+    KEY_OF_ANOTHER_NODE = "key_of_another_node"
     GATEWAY_DISAGREES = "gateway_disagrees"
+
+    @property
+    def is_conflict(self) -> bool:
+        """Whether two devices may be using the node's id, and not only somebody edited a row."""
+        return self is not KeyDoubt.CHANGED_MEANWHILE
 
 
 class Row(LearnRow, ComparedRow, Protocol):
@@ -162,7 +180,12 @@ def named_key(result: ProbeResult) -> bytes:
 
 
 def identity_doubt(
-    result: ProbeResult, *, asked_key: bytes, recorded_key: bytes, gateway_key: bytes
+    result: ProbeResult,
+    *,
+    asked_key: bytes,
+    recorded_key: bytes,
+    gateway_key: bytes,
+    keys_of_others: Collection[bytes],
 ) -> KeyDoubt | None:
     """Say what shows that the answers may be another device's; then nothing is taken over.
 
@@ -171,13 +194,18 @@ def identity_doubt(
         asked_key: The recorded key when the node was asked, by which the answers were judged.
         recorded_key: The recorded key now.
         gateway_key: The key the gateway held for the node before the probe.
+        keys_of_others: The recorded keys of all other nodes.
     """
     if result.other_key:
         return KeyDoubt.OTHER_KEY
     if asked_key != recorded_key:
         return KeyDoubt.CHANGED_MEANWHILE
     named = named_key(result)
-    if not recorded_key and named and gateway_key and named != gateway_key:
+    if recorded_key or not named:
+        return None
+    if named in keys_of_others:
+        return KeyDoubt.KEY_OF_ANOTHER_NODE
+    if gateway_key and named != gateway_key:
         return KeyDoubt.GATEWAY_DISAGREES
     return None
 
@@ -284,31 +312,27 @@ def _is_fit(column: str, name: str) -> bool:
         size = len(name.encode("utf-8"))
     except UnicodeEncodeError:
         return False
-    return size <= _NAME_BYTES[column] and not any(
-        unicodedata.category(char) in _UNFIT_CATEGORIES and char != _JOINER for char in name
+    return size <= _NAME_BYTES[column] and all(
+        _joins_emoji(name, index) if char == _JOINER else _is_shown(char)
+        for index, char in enumerate(name)
     )
 
 
-def stated_bits(latitude: float, longitude: float) -> int:
-    """Return how many leading bits of a position are real, as far as the values show.
-
-    A node that rounds clears the rest of the bits and sets the first of them, so the place is in
-    the middle of the area (``PositionModule``). A value typed with few decimals looks more exact
-    than it is, which only keeps it from being replaced.
-
-    Args:
-        latitude: Degrees.
-        longitude: Degrees.
-    """
-    return max(_real_bits(latitude), _real_bits(longitude))
+def _is_shown(char: str) -> bool:
+    return (
+        unicodedata.category(char) not in _UNFIT_CATEGORIES
+        and char not in _BLANKS
+        and ord(char) & _NON_CHARACTER != _NON_CHARACTER
+    )
 
 
-def _real_bits(degrees: float) -> int:
-    number = abs(round(degrees * _SCALE))
-    if number == 0:
-        return 0
-    cleared = (number & -number).bit_length() - 1
-    return max(0, _BITS - 1 - cleared)
+def _joins_emoji(name: str, index: int) -> bool:
+    before, after = name[:index][-1:], name[index + 1 :][:1]
+    return (
+        bool(before and after)
+        and unicodedata.category(before) in _BEFORE_JOINER
+        and unicodedata.category(after) in _AFTER_JOINER
+    )
 
 
 def _is_coarser(row: Row, facts: PositionFacts) -> bool:
@@ -335,8 +359,12 @@ def _why_not_there(
     """Return why a value of a position must not be written, ``None`` when nothing is against it."""
     if max(abs(facts.latitude), abs(facts.longitude)) < _NOWHERE_DEGREES:
         return LeftOut.NOT_VALID
-    if not row.to_row()[column] or not _is_coarser(row, facts):
+    if _bits_of(facts) < _MIN_BITS:
+        return LeftOut.TOO_COARSE
+    if not row.to_row()[column]:
         return None
+    if not _is_coarser(row, facts):
+        return Skip.ROW_IS_NEWER if _is_before(row, facts, known) else None
     if _is_within(row, facts) or not _is_later(row, facts, known, now):
         return LeftOut.COARSER  # the place is kept whole, its altitude included
     return None
@@ -345,7 +373,7 @@ def _why_not_there(
 def _is_within(row: Row, facts: PositionFacts) -> bool:
     """Whether the recorded place lies in the area that the rounded one stands for."""
     pairs = ((row.gps_lat, facts.latitude), (row.gps_lon, facts.longitude))
-    reach = 2 ** (_BITS - _bits_of(facts)) / _SCALE / 2 + SCATTER_DEGREES
+    reach = tolerance_degrees(_bits_of(facts)) + SCATTER_DEGREES
     return all(recorded is not None and abs(recorded - value) <= reach for recorded, value in pairs)
 
 
@@ -353,10 +381,29 @@ def _is_later(
     row: Row, facts: PositionFacts, known: Mapping[str, Sequence[Known]], now: float
 ) -> bool:
     """Whether the node was there after the recorded place was written, by what it says itself."""
-    try:
-        at = datetime.fromtimestamp(now if facts.time is None else facts.time, tz=UTC)
-    except (OverflowError, ValueError, OSError):
+    at = datetime.fromtimestamp(now, tz=UTC) if facts.time is None else _time_of(facts)
+    if at is None or is_future(at, now):
         return False
+    return all(at > date + CLOCK_GRACE for date in _dates(row, known))
+
+
+def _is_before(row: Row, facts: PositionFacts, known: Mapping[str, Sequence[Known]]) -> bool:
+    """Whether the node says it was there before the recorded place was written."""
+    at = _time_of(facts)
+    return at is not None and any(at < date for date in _dates(row, known))
+
+
+def _time_of(facts: PositionFacts) -> datetime | None:
+    """Return when the node was there, ``None`` when it does not say or no such time exists."""
+    if facts.time is None:
+        return None
+    try:
+        return datetime.fromtimestamp(facts.time, tz=UTC)
+    except (OverflowError, ValueError, OSError):
+        return None
+
+
+def _dates(row: Row, known: Mapping[str, Sequence[Known]]) -> list[datetime]:
+    """Return when the recorded place was last written, or read."""
     dates = [said.at for column in _PLACE for said in known.get(column, ())]
-    dates += [] if row.last_updated_ts is None else [row.last_updated_ts]
-    return not is_future(at, now) and all(at > date + CLOCK_GRACE for date in dates)
+    return dates if row.last_updated_ts is None else [*dates, row.last_updated_ts]

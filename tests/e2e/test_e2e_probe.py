@@ -19,7 +19,7 @@ from meshtastic.mesh_interface import MeshInterface
 from meshtastic.protobuf import mesh_pb2, portnums_pb2, telemetry_pb2
 from meshtastic.tcp_interface import TCPInterface
 
-from meshprovision.cli.probe_output import _within
+from meshprovision.coordinates import within_text
 from meshprovision.db.keys import KeyRecord
 from meshprovision.db.nodes import NodeRecord
 from meshprovision.db.schema import KeyType, ManagementMode, ref_for
@@ -772,7 +772,7 @@ def test_a_rounded_position_says_how_far_off_it_may_be(probe: Callable[..., Resu
     [(0, ""), (6, "within about 6 m"), (729, "within about 700 m"), (960, "within about 1 km")],
 )
 def test_a_rounding_is_told_to_one_digit(metres: int, words: str) -> None:
-    assert _within(metres) == words
+    assert within_text(metres) == words
 
 
 def test_ver_that_is_refused_refuses_the_whole_probe(probe: Callable[..., Result]) -> None:

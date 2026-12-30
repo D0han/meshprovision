@@ -41,6 +41,7 @@ from meshprovision.probe.record import (
     decide_probe,
     first_key,
     identity_doubt,
+    named_key,
 )
 from meshprovision.remote.probe_plan import ProbeKind
 from meshprovision.status.timefmt import isoformat_z
@@ -52,22 +53,33 @@ if TYPE_CHECKING:
     from meshprovision.cli.common import CliContext, DbSession
     from meshprovision.db.nodes import NodeRecord
     from meshprovision.dm.store import StoredReply
+    from meshprovision.nodeid import NodeId
     from meshprovision.probe.collect import ProbeResult
 
-__all__ = ["Answered", "ProbeRecorded", "record_probe", "say_recorded"]
+__all__ = [
+    "NAMES_ONCE",
+    "Answered",
+    "ProbeRecorded",
+    "owners_by_key",
+    "record_probe",
+    "say_recorded",
+]
 
 _WHY: Final[Mapping[Reason, str]] = {
-    LeftOut.NOT_VALID: "no valid value: a name has at most 4 or 24 bytes and no control characters",
+    LeftOut.NOT_VALID: (
+        "no valid value: a name has at most 4 or 24 bytes and no control or invisible characters"
+    ),
     LeftOut.COARSER: (
         "the node rounds its position, and the more exact one on record lies within that or is "
         "the later one"
     ),
+    LeftOut.TOO_COARSE: "the node rounds its position to more than 20 km",
     LeftOut.KEY_NOT_CONFIRMED: "the gateway did not have the same key before the probe",
     LeftOut.KEY_IN_USE: "the Keys sheet has that key, or a private key of this node, already",
     LeftOut.KEY_IS_WEAK: "the key is weak or known to others",
     LeftOut.KEY_OF_ADMIN: "the node is named as an admin, and the key would get it that right",
     Skip.CHANGED_SINCE: "the cell was changed while the node was asked",
-    Skip.ROW_IS_NEWER: "the row was updated later than the answer came",
+    Skip.ROW_IS_NEWER: "the row was updated later than that was so",
     Skip.FUTURE_DATED: "the answer is dated in the future: is the clock right?",
     Skip.PARTLY_READ: "mesh cannot read all of the answer to !ver",
     Skip.NOT_NEWEST: "a newer answer to !ver is stored",
@@ -87,13 +99,19 @@ _WHY_NOTHING: Final[Mapping[Skip, str]] = {
     Skip.NOT_IN_DATABASE: "the node is not in the database any more",
     Skip.ARCHIVED: "the node is archived",
 }
+_ANSWERED_ONCE: Final[frozenset[Skip]] = frozenset(
+    {Skip.TURNED_OFF, Skip.DATABASE_BUSY, Skip.DATABASE_ERROR, Skip.NO_DATABASE}
+)
+NAMES_ONCE: Final[str] = (
+    "A node sends its node info to the same asker at most once in 12 hours, so another probe may "
+    "bring no names, hardware or role before that: type those you want to keep into the database. "
+    "It sends its position again after 3 minutes."
+)
 _WHY_DOUBT: Final[Mapping[KeyDoubt, str]] = {
     KeyDoubt.OTHER_KEY: "key conflict",
     KeyDoubt.CHANGED_MEANWHILE: "the recorded key was changed while the node was asked",
-    KeyDoubt.GATEWAY_DISAGREES: (
-        "the database has no key of the node, and its node info names another one than the gateway "
-        "has: to tell which is right, connect to the node and run `mesh adopt`"
-    ),
+    KeyDoubt.KEY_OF_ANOTHER_NODE: "key conflict",
+    KeyDoubt.GATEWAY_DISAGREES: "key conflict",
 }
 
 
@@ -108,6 +126,7 @@ class Answered:
         gateway_key: The key the gateway held for the node before the probe.
         version: The stored answer to ``!ver``, if there is one.
         admins: The admins the template names.
+        owners: The other nodes with a recorded key when it was asked, by that key.
     """
 
     result: ProbeResult
@@ -116,6 +135,18 @@ class Answered:
     gateway_key: bytes = field(repr=False)
     version: StoredReply | None
     admins: tuple[str, ...]
+    owners: Mapping[bytes, NodeId] = field(repr=False)
+
+    @property
+    def doubt(self) -> KeyDoubt | None:
+        """What spoke against the node's identity already when it was asked."""
+        return identity_doubt(
+            self.result,
+            asked_key=self.asked_key,
+            recorded_key=self.asked_key,
+            gateway_key=self.gateway_key,
+            keys_of_others=self.owners,
+        )
 
 
 @dataclass(frozen=True, slots=True)
@@ -128,6 +159,8 @@ class ProbeRecorded:
         left_out: What differs and was left out by itself.
         skip: What kept everything from being written, ``None`` when nothing did.
         why: The same in words.
+        doubt: What speaks against the node's identity.
+        owner: Another node that has the named key on record, then.
     """
 
     judged: Judged | None = None
@@ -135,6 +168,13 @@ class ProbeRecorded:
     left_out: tuple[NotTaken, ...] = ()
     skip: Skip | None = None
     why: str = ""
+    doubt: KeyDoubt | None = None
+    owner: NodeId | None = None
+
+    @property
+    def is_conflict(self) -> bool:
+        """Whether two devices may be using the node's id."""
+        return self.doubt is not None and self.doubt.is_conflict
 
     @property
     def has_version(self) -> bool:
@@ -186,23 +226,29 @@ class _Judge:
     left_out: tuple[NotTaken, ...] = ()
     skip: Skip | None = None
     why: str = ""
+    doubt: KeyDoubt | None = None
+    owner: NodeId | None = None
 
     def __call__(self, db: DbSession) -> tuple[Judged, ...]:
         asked = self.answered
-        self.left_out, self.skip, self.why = (), None, ""
+        self.left_out, self.skip, self.why, self.doubt, self.owner = (), None, "", None, None
         row = db.nodes.find(asked.row.node)
         if row is None or row.is_archived:
             self.skip = Skip.NOT_IN_DATABASE if row is None else Skip.ARCHIVED
             self.why = _WHY_NOTHING[self.skip]
             return ()
-        recorded_key = db.keys.public_key_map().get(row.public_key_ref, b"")
-        doubt = identity_doubt(
+        keys = db.keys.public_key_map()
+        recorded_key = keys.get(row.public_key_ref, b"")
+        owners = owners_by_key(db.nodes.all(), keys, row.node)
+        doubt = self.doubt = identity_doubt(
             asked.result,
             asked_key=asked.asked_key,
             recorded_key=recorded_key,
             gateway_key=asked.gateway_key,
+            keys_of_others=owners,
         )
         if doubt is not None:
+            self.owner = owners.get(named_key(asked.result))
             self.skip, self.why = Skip.WRONG_KEY, _WHY_DOUBT[doubt]
             return ()
         return (self._of_row(db, row, recorded_key),)
@@ -286,6 +332,23 @@ def _changes(row: NodeRecord, facts: Mapping[str, Fact]) -> tuple[Change, ...]:
     )
 
 
+def owners_by_key(
+    rows: Sequence[NodeRecord], keys: Mapping[str, bytes], node: NodeId
+) -> dict[bytes, NodeId]:
+    """Return which other node has each recorded key as its own; a label's key is nobody's.
+
+    Args:
+        rows: Every row.
+        keys: The recorded public keys, by ref.
+        node: The node to leave out.
+    """
+    return {
+        keys[row.public_key_ref]: row.node
+        for row in rows
+        if row.node != node and row.public_key_ref in keys
+    }
+
+
 def _against_key(
     db: DbSession, row: NodeRecord, key: bytes, admins: Sequence[str]
 ) -> LeftOut | None:
@@ -318,8 +381,9 @@ def record_probe(ctx: CliContext, answered: Answered, *, is_on: bool) -> ProbeRe
     Raises:
         KeyboardInterrupt: On Ctrl-C, or on a signal that counts as one.
     """
-    if answered.result.other_key:
-        return ProbeRecorded(skip=Skip.WRONG_KEY, why=_WHY_DOUBT[KeyDoubt.OTHER_KEY])
+    if (doubt := answered.doubt) is not None:
+        owner = answered.owners.get(named_key(answered.result))
+        return ProbeRecorded(skip=Skip.WRONG_KEY, why=_WHY_DOUBT[doubt], doubt=doubt, owner=owner)
     if not answered.result.has_answer:
         return ProbeRecorded()
     if not is_on:
@@ -335,16 +399,21 @@ def record_probe(ctx: CliContext, answered: Answered, *, is_on: bool) -> ProbeRe
 
 def _recorded(judge: _Judge, outcome: Outcome) -> ProbeRecorded:
     judged, after = outcome.written[0] if outcome.written else (None, None)
-    return ProbeRecorded(judged, after, judge.left_out, judge.skip, judge.why)
+    return ProbeRecorded(
+        judged, after, judge.left_out, judge.skip, judge.why, judge.doubt, judge.owner
+    )
 
 
-def say_recorded(ctx: CliContext, recorded: ProbeRecorded, row: NodeRecord) -> None:
+def say_recorded(
+    ctx: CliContext, recorded: ProbeRecorded, row: NodeRecord, *, has_names: bool
+) -> None:
     """Print a line for each cell that was written, and for what was not and why.
 
     Args:
         ctx: The shared CLI context.
         recorded: What came of it.
         row: The node's row when it was asked.
+        has_names: Whether the node sent its node info, and that differs from the row.
     """
     judged, after = recorded.judged, recorded.after
     if judged is not None and after is not None:
@@ -364,3 +433,5 @@ def say_recorded(ctx: CliContext, recorded: ProbeRecorded, row: NodeRecord) -> N
     if recorded.skip is not None:
         say = ctx.info if recorded.skip is Skip.TURNED_OFF else ctx.warn
         say(f"not recorded ({terminal_safe(recorded.why)})")
+        if recorded.skip in _ANSWERED_ONCE and has_names:
+            ctx.info(NAMES_ONCE)

@@ -14,7 +14,7 @@ import click
 
 from meshprovision.cli.common import CONTEXT_SETTINGS, echo_json, handle_cli_errors, pass_cli
 from meshprovision.cli.help_format import MeshCommand, examples
-from meshprovision.cli.recording import LABELS, said_text
+from meshprovision.cli.recording import LABELS, exactness, said_text
 from meshprovision.learn.decide import KEY_COLUMN, Change, Skip
 from meshprovision.learn.journal import EntryKind, database_name, open_differences, read_entries
 from meshprovision.learn.sources import compared_cell
@@ -149,7 +149,7 @@ def _still_has(row: NodeRecord, entry: Entry) -> bool:
 def _line(entry: Entry, now: datetime) -> str:
     """Render one line of the journal."""
     at = entry.at.astimezone().strftime("%Y-%m-%d %H:%M")
-    before, after = terminal_safe(entry.before) or "(empty)", terminal_safe(entry.after)
+    before, after = terminal_safe(entry.before) or "(empty)", exactness(entry.column, entry.after)
     said = said_text(entry.source, entry.observed_at, entry.proof, now)
     what = f"{at}  {terminal_safe(entry.name)} ({entry.node}) {LABELS[entry.column]}"
     if entry.kind is EntryKind.RECORDED:

@@ -21,6 +21,7 @@ from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Final
 
 from meshprovision.cli.db_discard import discarded_json
+from meshprovision.coordinates import rounding_text
 from meshprovision.db.schema import KeyOrigin, KeyType, ManagementMode
 from meshprovision.errors import DatabaseLockedError, MeshprovisionError
 from meshprovision.learn.decide import KEY_COLUMN, PROOFS, Change, Fact, Skip, Trust
@@ -40,6 +41,7 @@ __all__ = [
     "Judged",
     "Outcome",
     "Recorded",
+    "exactness",
     "has_database",
     "print_changes",
     "record_observations",
@@ -298,6 +300,17 @@ def time_text(at: datetime, now: datetime) -> str:
     return local.strftime("%H:%M" if is_today else "%Y-%m-%d %H:%M")
 
 
+def exactness(column: str, value: str) -> str:
+    """Return a value as a line shows it: a rounded coordinate with how far off it may be.
+
+    Args:
+        column: Its column.
+        value: The value as the cell has it.
+    """
+    within = rounding_text(value) if column in ("gps_lat", "gps_lon") and value else ""
+    return f"{terminal_safe(value)}, {within}" if within else terminal_safe(value)
+
+
 def said_text(source: str, at: datetime, proof: str, now: datetime) -> str:
     """Say who stated a value, when, and for a probe what shows that it was the node.
 
@@ -340,7 +353,8 @@ def print_changes(
         flag = " (older than before)" if change.is_older else ""
         ctx.info(
             f"{verb}: {name} {LABELS[change.column]} "
-            f"{terminal_safe(change.before) or '(empty)'} -> {change.after}{said}{flag}"
+            f"{terminal_safe(change.before) or '(empty)'} -> "
+            f"{exactness(change.column, change.after)}{said}{flag}"
         )
     if row.lora_ota is not after.lora_ota:
         ctx.info(

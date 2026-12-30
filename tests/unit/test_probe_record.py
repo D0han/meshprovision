@@ -10,6 +10,7 @@ from typing import Any
 
 import pytest
 
+from meshprovision.coordinates import rounding_text, stated_bits
 from meshprovision.db.nodes import NodeRecord
 from meshprovision.learn.decide import PROOFS, RECORDABLE, Known, Skip
 from meshprovision.learn.decide import Trust as Nearness
@@ -24,7 +25,6 @@ from meshprovision.probe.record import (
     decide_probe,
     first_key,
     identity_doubt,
-    stated_bits,
 )
 from meshprovision.remote.probe_plan import ProbeKind
 
@@ -164,6 +164,20 @@ def test_a_row_that_agrees_changes_nothing() -> None:
         ("long_name", "hid\N{ZERO WIDTH SPACE}den", False),
         ("long_name", "line\N{LINE SEPARATOR}two", False),
         ("long_name", "lone\ud800", False),
+        ("long_name", "A\uffffB", False),
+        ("long_name", "A\ufffeB", False),
+        ("long_name", "A\U0010ffffB", False),
+        ("long_name", "A\ufffdB", True),
+        ("long_name", "\u200d", False),
+        ("long_name", "Hill\u200dtop", False),
+        ("long_name", "\N{MAN}\u200d", False),
+        ("long_name", "\N{MAN}\u200dA", False),
+        ("long_name", "A\u200d\N{MAN}", False),
+        ("long_name", "\N{HEAVY BLACK HEART}\ufe0f\u200d\N{FIRE}", True),
+        ("long_name", "\N{MAN}\N{EMOJI MODIFIER FITZPATRICK TYPE-4}\u200d\N{ROCKET}", True),
+        ("long_name", "\U0001fbff\u200d\N{ROCKET}", True),  # not assigned yet
+        ("long_name", "\u3164", False),
+        ("long_name", "\u2800", False),
         ("long_name", "\N{MAN}\N{ZERO WIDTH JOINER}\N{PERSONAL COMPUTER}", True),
     ],
 )
@@ -333,13 +347,21 @@ def test_what_speaks_against_the_identity(
     asked: bytes, recorded: bytes, gateway: bytes, named: bytes, doubt: KeyDoubt | None
 ) -> None:
     result = _result(_user(named))
-    found = identity_doubt(result, asked_key=asked, recorded_key=recorded, gateway_key=gateway)
+    found = identity_doubt(
+        result,
+        asked_key=asked,
+        recorded_key=recorded,
+        gateway_key=gateway,
+        keys_of_others=(),
+    )
     assert found is doubt
 
 
 def test_an_answer_under_another_key_is_a_doubt_whatever_else_agrees() -> None:
     result = _result(_user(_KEY), other_key=_OTHER)
-    found = identity_doubt(result, asked_key=_KEY, recorded_key=_KEY, gateway_key=_KEY)
+    found = identity_doubt(
+        result, asked_key=_KEY, recorded_key=_KEY, gateway_key=_KEY, keys_of_others=()
+    )
     assert found is KeyDoubt.OTHER_KEY
 
 
@@ -380,3 +402,76 @@ def test_a_node_that_says_its_position_is_exact_is_believed() -> None:
     """Also where the numbers happen to look rounded."""
     exact = PositionFacts(50.331648, 20.1326592, None, 32, None)
     assert "gps_lat" in _written(_decide(_row(gps_lat=50.3412345, gps_lon=20.1326592), _at(exact)))
+
+
+@pytest.mark.parametrize(
+    ("minutes", "is_taken"), [(None, True), (-61, False), (-60, True), (-59, True), (6, True)]
+)
+def test_an_exact_place_from_before_the_recorded_one_stays_out(
+    minutes: int | None, is_taken: bool
+) -> None:
+    row = _row(gps_lat=10.1234567, gps_lon=10.1234567, last_updated_ts=_NOW - timedelta(hours=1))
+    then = None if minutes is None else int((_NOW + timedelta(minutes=minutes)).timestamp())
+
+    found = _decide(row, _at(_place(time=then)))
+
+    assert ("gps_lat" in _written(found)) is is_taken
+    assert _left(found).get("gps_lat") == (None if is_taken else Skip.ROW_IS_NEWER)
+    assert _written(found)["gps_alt"] == "300"  # an empty cell loses nothing
+
+
+def test_an_old_exact_place_is_taken_when_nothing_dates_the_recorded_one() -> None:
+    row = _row(gps_lat=10.1234567, gps_lon=10.1234567)
+    assert "gps_lat" in _written(_decide(row, _at(_place(time=1_000_000_000))))
+
+
+def test_a_senseless_time_of_an_exact_place_counts_as_none() -> None:
+    row = _row(gps_lat=10.0, gps_lon=10.0, last_updated_ts=_NOW - timedelta(hours=1))
+    assert "gps_lat" in _written(_decide(row, _at(_place(time=2**63))))
+
+
+@pytest.mark.parametrize(("bits", "is_taken"), [(1, False), (9, False), (10, True)])
+def test_a_place_that_says_next_to_nothing_fills_no_cell(bits: int, is_taken: bool) -> None:
+    found = _decide(_row(), _at(_place(bits=bits)))
+    assert bool(found.changes) is is_taken
+    assert set(_left(found).values()) == (set() if is_taken else {LeftOut.TOO_COARSE})
+
+
+@pytest.mark.parametrize(
+    ("degrees", "text"),
+    [
+        (_rounded(50.1234567, 15), "within about 700 m"),
+        (_rounded(50.1234567, 20), "within about 20 m"),
+        (_rounded(50.1234567, 21), ""),
+        (50.1234567, ""),
+        (50.5, ""),
+    ],
+)
+def test_a_coordinate_says_how_exact_it_is(degrees: float, text: str) -> None:
+    assert rounding_text(str(degrees)) == text
+
+
+@pytest.mark.parametrize(
+    ("recorded", "gateway", "doubt"),
+    [
+        (b"", b"", KeyDoubt.KEY_OF_ANOTHER_NODE),
+        (b"", _OTHER, KeyDoubt.KEY_OF_ANOTHER_NODE),
+        (b"", _KEY, KeyDoubt.KEY_OF_ANOTHER_NODE),
+        (_KEY, _KEY, None),
+    ],
+)
+def test_a_node_that_names_the_key_of_another_one(
+    recorded: bytes, gateway: bytes, doubt: KeyDoubt | None
+) -> None:
+    found = identity_doubt(
+        _result(_user(_KEY)),
+        asked_key=recorded,
+        recorded_key=recorded,
+        gateway_key=gateway,
+        keys_of_others={_KEY},
+    )
+    assert found is doubt
+
+
+def test_only_an_edited_row_is_no_conflict() -> None:
+    assert [doubt for doubt in KeyDoubt if not doubt.is_conflict] == [KeyDoubt.CHANGED_MEANWHILE]

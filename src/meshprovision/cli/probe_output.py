@@ -15,6 +15,7 @@ from typing import TYPE_CHECKING, Any, Final
 from rich import box
 from rich.table import Table
 
+from meshprovision.coordinates import within_text
 from meshprovision.crypto.redact import fingerprint
 from meshprovision.dm.ask import MAX_RETRANSMIT
 from meshprovision.dm.estimate import span_text
@@ -39,7 +40,14 @@ from meshprovision.termsafe import terminal_safe
 if TYPE_CHECKING:
     from meshprovision.cli.common import CliContext
 
-__all__ = ["key_warning", "print_differences", "print_result", "result_json"]
+__all__ = [
+    "conflict_json",
+    "doubt_warning",
+    "key_warning",
+    "print_differences",
+    "print_result",
+    "result_json",
+]
 
 _OUTCOMES: Final[Mapping[Outcome, str]] = {
     Outcome.ANSWERED: "answered",
@@ -71,6 +79,9 @@ _COLUMNS: Final[Mapping[str, str]] = {
     "bootloader_version": "bootloader",
 }
 """What a line calls a column of the database."""
+
+_FRESH_SECONDS: Final[int] = 600
+"""A position that was so within this time of the answer is shown without its time."""
 
 _WHY_SILENT: Final[Mapping[ProbeKind, str]] = {
     ProbeKind.NODE_INFO: (
@@ -105,6 +116,36 @@ def key_warning(node: NodeId, recorded: bytes, other: bytes) -> str:
         f"database has {fingerprint(recorded)}. Nothing more was asked, nothing of it is taken "
         f"over, and the database is unchanged. {why}"
     )
+
+
+def doubt_warning(node: NodeId, named: bytes, gateway: bytes, owner: NodeId | None) -> str:
+    """Say what is wrong with the key a node info names for a node without a recorded one.
+
+    Args:
+        node: The node asked.
+        named: The key its node info names.
+        gateway: The key the gateway held for it before, empty for none.
+        owner: Another node that has the named key on record, ``None`` when there is none.
+    """
+    start = f"KEY CONFLICT: the node info of {node.display} names key {fingerprint(named)}, "
+    end = "Nothing of the answers is taken over, and the database is unchanged."
+    if owner is None:
+        return (
+            f"{start}but the gateway has {fingerprint(gateway)} for it, and the database has none. "
+            f"{end} Another device may use its id. To tell, connect to the node itself and run "
+            "`mesh adopt`."
+        )
+    if key_derived_id(named) == node:
+        why = (
+            f"Its id derives from that key, so it may be {owner.display} under a new id: see "
+            "`mesh db renumber`."
+        )
+    else:
+        why = (
+            f"Another device may use its id, or have a copy of {owner.display}'s key. To tell, "
+            "connect to the node itself and run `mesh adopt`."
+        )
+    return f"{start}which is the recorded key of {owner.display}. {end} {why}"
 
 
 def _values(reply: ProbeReply) -> dict[str, Any]:
@@ -154,6 +195,7 @@ def result_json(
     differs: Sequence[Difference] = (),
     *,
     recorded: Mapping[str, object],
+    conflict: Mapping[str, object] | None = None,
     reply_id: str | None = None,
 ) -> dict[str, object]:
     """Return the ``--json`` document of a probe with ``--transmit``.
@@ -163,17 +205,17 @@ def result_json(
         result: What came, ``None`` when nothing was sent.
         differs: What the answers say that the row does not.
         recorded: What of it was written to the database, as keys of the document.
+        conflict: What :func:`conflict_json` says of a key conflict, ``None`` without one.
         reply_id: The id of the stored answer to ``!ver``.
     """
     replies = () if result is None else result.replies
-    other = b"" if result is None else result.other_key
     return {
         **probe_plan_to_json(plan),
         "dry_run": False,
         "sent": any(reply.outcome is not Outcome.NOT_SENT for reply in replies),
         "answers": [_answer_json(reply) for reply in replies],
         "ignored": {} if result is None else dict(result.ignored),
-        "key_conflict": {"answered_key_digest": fingerprint(other)} if other else None,
+        "key_conflict": conflict,
         "differs": [
             {
                 "column": found.column,
@@ -185,6 +227,25 @@ def result_json(
         ],
         "reply_id": reply_id,
         **recorded,
+    }
+
+
+def conflict_json(
+    reason: str, answered: bytes, gateway: bytes, owner: NodeId | None
+) -> dict[str, object]:
+    """Return a key conflict as ``--json`` has it, keys as their digest.
+
+    Args:
+        reason: What contradicts what.
+        answered: The key an answer came under or named.
+        gateway: The key the gateway held for the node before, empty for none.
+        owner: Another node that has the answered key on record.
+    """
+    return {
+        "answered_key_digest": fingerprint(answered),
+        "reason": reason,
+        "gateway_key_digest": fingerprint(gateway) if gateway else None,
+        "key_of_node": None if owner is None else owner.hex,
     }
 
 
@@ -249,27 +310,19 @@ def _why_not(reply: ProbeReply, encryption: Encryption | None) -> str:
     return f"{name}: no answer and no acknowledgement{lost}."
 
 
-def _within(metres: int) -> str:
-    """Return a rounding in words, to one digit; ``""`` for none worth telling."""
-    if metres < 1:
-        return ""
-    rounded = round(metres, 1 - len(str(metres)))
-    return f"within about {rounded // 1000} km" if rounded >= 1000 else f"within about {rounded} m"
-
-
 def _answer_lines(reply: ProbeReply) -> list[str]:
     facts = reply.facts
     if isinstance(facts, UserFacts):
         return [", ".join(f"{_COLUMNS[name]} {value}" for name, value in facts.columns.items())]
     if isinstance(facts, PositionFacts):
-        within = _within(facts.tolerance_metres)
+        within = within_text(facts.tolerance_metres)
         near = (
             f", rounded by the node for privacy, to {within} ({facts.precision_bits} bits)"
             if within
             else ""
         )
         height = "" if facts.altitude is None else f", {facts.altitude} m"
-        return [f"{facts.latitude:.5f}, {facts.longitude:.5f}{height}{near}"]
+        return [f"{facts.latitude:.5f}, {facts.longitude:.5f}{height}{near}{_age(facts, reply.at)}"]
     if isinstance(facts, MetricFacts):
         return [_metrics_line(facts)]
     if isinstance(facts, RouteFacts):
@@ -283,6 +336,17 @@ def _answer_lines(reply: ProbeReply) -> list[str]:
         known = ", ".join(f"{_COLUMNS[name]} {value}" for name, value in stated.items())
         return [known] if known else [*reply.texts]
     return []
+
+
+def _age(facts: PositionFacts, came: float | None) -> str:
+    """Say from when a position is, unless that is about when the answer came."""
+    if facts.time is None or came is None or abs(came - facts.time) < _FRESH_SECONDS:
+        return ""
+    try:
+        at = datetime.fromtimestamp(facts.time, tz=UTC).astimezone()
+    except (OverflowError, ValueError, OSError):
+        return ", with no valid time"
+    return f", from {at:%Y-%m-%d %H:%M} by the node's clock"
 
 
 def _metrics_line(facts: MetricFacts) -> str:
@@ -349,7 +413,7 @@ def print_differences(ctx: CliContext, differs: Sequence[Difference], new_key: b
 
 
 def _difference_line(found: Difference) -> str:
-    within = _within(found.tolerance_metres)
+    within = within_text(found.tolerance_metres)
     return (
         f"differs from database: {_COLUMNS[found.column]} "
         f"{terminal_safe(found.recorded) or '(empty)'} -> {terminal_safe(found.answered)}"

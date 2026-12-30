@@ -13,7 +13,7 @@ import meshprovision
 from meshprovision.cli.dm_progress import estimate_json
 from meshprovision.cli.dm_transmit import not_sent_json
 from meshprovision.cli.main import cli
-from meshprovision.cli.probe_output import _values, result_json
+from meshprovision.cli.probe_output import _values, conflict_json, result_json
 from meshprovision.cli.probe_record import _WHY, _WHY_NOTHING, ProbeRecorded
 from meshprovision.dm.ask import (
     CLOCK_TOLERANCE_SECONDS,
@@ -49,7 +49,7 @@ from meshprovision.probe.messages import (
     RouteHop,
     UserFacts,
 )
-from meshprovision.probe.record import WRITABLE, LeftOut
+from meshprovision.probe.record import WRITABLE, KeyDoubt, LeftOut
 from meshprovision.provisioning.plan import PlanWarningCode
 from meshprovision.remote import render
 from meshprovision.remote.budget import TYPICAL_CW, relay_budget_seconds
@@ -487,3 +487,7 @@ def test_what_a_probe_writes_and_leaves_out_is_documented() -> None:
     assert named == WRITABLE - {"lora_ota"}  # that one follows from the build
     reasons = {*LeftOut, *_WHY, *_WHY_NOTHING, Skip.WRONG_KEY, Skip.DATABASE_ERROR}
     assert [reason for reason in reasons if f"`{reason}`" not in section] == []
+    conflicts = [doubt for doubt in KeyDoubt if doubt.is_conflict]
+    assert [doubt for doubt in conflicts if f"`{doubt}`" not in section] == []
+    conflict = conflict_json("", b"", b"", None)
+    assert [key for key in conflict if f"`{key}`" not in section] == []

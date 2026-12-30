@@ -390,6 +390,7 @@ def after_probe(
     retry: str,
     *,
     has_other_key: bool,
+    has_key_doubt: bool,
     has_answer: bool,
     has_recorded: bool,
     has_version: bool,
@@ -403,6 +404,8 @@ def after_probe(
         route: How it was asked.
         retry: The same command line.
         has_other_key: Whether an answer came with another key than the recorded one.
+        has_key_doubt: Whether the database has no key of the node, and what its node info names
+            is another node's, or another one than the gateway has.
         has_answer: Whether the node answered anything.
         has_recorded: Whether the database was changed.
         has_version: Whether its answer to ``!ver``, which is stored, still differs from the
@@ -410,6 +413,8 @@ def after_probe(
         lora_ota: Whether the build on record has LoRaOTA.
         when: When the next command may go out.
     """
+    if has_key_doubt:  # `mesh network keys` compares with recorded keys, and there is none
+        return (Hint("To record its key, connect to the node itself and run:", mesh_line("adopt")),)
     if has_other_key:
         return (
             Hint("See who else was heard with a key of yours:", mesh_line("network", "keys")),

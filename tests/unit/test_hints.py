@@ -58,6 +58,7 @@ def _ver(**more: Any) -> tuple[Hint, ...]:
 def _probed(**more: Any) -> tuple[Hint, ...]:
     given = {
         "has_other_key": False,
+        "has_key_doubt": False,
         "has_answer": True,
         "has_recorded": False,
         "has_version": False,
@@ -186,6 +187,10 @@ _CASES: dict[str, tuple[Callable[[], tuple[Hint, ...]], list[str]]] = {
     "probe, no answer": (
         lambda: _probed(has_answer=False, lora_ota=True),
         ["mesh status", _PROBE],
+    ),
+    "probe, a key in doubt": (
+        lambda: _probed(has_key_doubt=True, has_version=True, lora_ota=True),
+        ["mesh adopt"],
     ),
     "probe, another key": (
         lambda: _probed(has_other_key=True, has_version=True, lora_ota=True),

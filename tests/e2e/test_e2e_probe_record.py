@@ -445,7 +445,9 @@ def test_an_interrupt_while_it_is_written_loses_no_answer(
 # --- a database that changes meanwhile ---------------------------------------------------
 
 
-def _meanwhile(path: Path, change: Callable[[OdsDatabase], None]) -> FakeDaemon:
+def _meanwhile(
+    path: Path, change: Callable[[OdsDatabase], None], *, proven: bool = True, **answers: Any
+) -> FakeDaemon:
     """A probe during whose last request somebody else changes the database."""
 
     def _change(request: mesh_pb2.MeshPacket) -> list[mesh_pb2.FromRadio]:
@@ -455,9 +457,10 @@ def _meanwhile(path: Path, change: Callable[[OdsDatabase], None]) -> FakeDaemon:
         ods_write.write_database(
             path, nodes=[n.to_row() for n in nodes], keys=[k.to_row() for k in keys], backup=False
         )
-        return [_answer(request, _METRICS, key=_TARGET_KEY)]
+        return [_answer(request, _METRICS, **({"key": _TARGET_KEY} if proven else {}))]
 
-    return _daemon(telemetry=_change)
+    listed = _settings(target_key=_TARGET_KEY if proven else b"")
+    return _daemon(settings=listed, telemetry=_change, **answers)
 
 
 def _update(db: OdsDatabase, **cells: Any) -> None:
@@ -665,19 +668,6 @@ def test_a_first_key_the_gateway_lacks_is_only_reported(
     assert "`mesh adopt`" in result.stderr
     assert _key(path) is None
     assert _row(path).role == "CLIENT"  # the other answers are as good as with a recorded key
-
-
-def test_a_gateway_with_another_key_than_the_node_names_stops_everything(
-    probe: Callable[..., Result], seed_db: Callable[..., Path]
-) -> None:
-    path = _seed(seed_db, has_key=False, role="ROUTER")
-    before = db_fingerprint(path)
-
-    result = probe(_keyless(listed=_STRONGER), "--json")
-
-    assert _document(result)["not_recorded"] == "wrong_key"
-    assert "names another one than the gateway has" in result.stderr
-    assert db_fingerprint(path) == before
 
 
 @pytest.mark.parametrize(

@@ -58,7 +58,7 @@ from meshprovision.remote.probe_plan import (
 from meshprovision.remote.probe_render import KIND_NAMES
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator
+    from collections.abc import Callable, Iterator
     from pathlib import Path
 
     from meshtastic.mesh_interface import MeshInterface
@@ -81,6 +81,7 @@ _NO_OWN_RECORD: Final[str] = (
 _OTHER_KEY: Final[str] = "an answer came with another key than the recorded one"
 _LINK_LOST: Final[str] = "the connection to the gateway was lost or made again"
 _IN_DOUBT: Final[str] = "the connection failed while it was handed over; it may have been sent"
+_INTERRUPTED: Final[str] = "mesh was interrupted"
 
 
 @dataclass(frozen=True, slots=True)
@@ -146,6 +147,13 @@ class ProbeRun:
             other_key=self.collector.other_key,
         )
 
+    def name_unsent(self) -> None:
+        """After an interrupt, say of each request that did not go out why."""
+        waiting = [kind for kind, reason in self.unsent.items() if not reason]
+        for place, kind in enumerate(waiting):
+            is_in_doubt = self.is_sending and place == 0
+            self.unsent[kind] = _IN_DOUBT if is_in_doubt else _INTERRUPTED
+
     def store_version(self, ctx: CliContext, cache_dir: Path) -> None:
         """Store what has come of the answer to ``!ver``, unless that was done or tried."""
         texts = [] if self.collector is None else self.collector.texts()
@@ -161,8 +169,10 @@ class ProbeRun:
 
 
 @contextmanager
-def _told_on_interrupt(ctx: CliContext, run: ProbeRun, cache_dir: Path) -> Iterator[None]:
-    """On an interrupt, store what had come and say what was sent and charged."""
+def _told_on_interrupt(
+    ctx: CliContext, run: ProbeRun, cache_dir: Path, tell: Callable[[ProbeRun], None]
+) -> Iterator[None]:
+    """On an interrupt, store and show what had come and say what was sent and charged."""
     try:
         yield
     except KeyboardInterrupt:
@@ -173,16 +183,25 @@ def _told_on_interrupt(ctx: CliContext, run: ProbeRun, cache_dir: Path) -> Itera
                 f"{run.sent} of {len(run.plan.packets)} request(s) went out{more}. The whole "
                 "probe stays charged to the airtime journal."
             )
+        run.name_unsent()
+        tell(run)
         raise
 
 
-def transmit_probe(ctx: CliContext, request: ProbeRequest, options: TransportOptions) -> ProbeRun:
+def transmit_probe(
+    ctx: CliContext,
+    request: ProbeRequest,
+    options: TransportOptions,
+    *,
+    on_interrupt: Callable[[ProbeRun], None],
+) -> ProbeRun:
     """Send the requests of a probe through the gateway and collect the answers.
 
     Args:
         ctx: The shared CLI context.
         request: The probe, which no offline rule refuses.
         options: How to reach the gateway.
+        on_interrupt: Shows what had come when the run is interrupted, once disconnected.
 
     Returns:
         The run: its ``result`` is ``None`` when the connected gateway refused the probe, and
@@ -199,7 +218,7 @@ def transmit_probe(ctx: CliContext, request: ProbeRequest, options: TransportOpt
     with (
         collect_packets() as packets,
         terminate_as_interrupt(),
-        _told_on_interrupt(ctx, run, cache_dir),
+        _told_on_interrupt(ctx, run, cache_dir, on_interrupt),
         connected_with_progress(ctx, backend) as iface,
     ):
         link = _Link(iface, packets)

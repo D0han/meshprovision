@@ -25,6 +25,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, Final, TypeAlias
 
+from meshprovision.coordinates import tolerance_degrees, tolerance_metres
 from meshprovision.learn.sources import model_name, role_name
 from meshprovision.remote.probe_plan import PORT_NAMES, ProbeKind
 
@@ -53,7 +54,6 @@ MAX_NAME: Final[int] = 64
 
 _KEY_BYTES: Final[int] = 32
 _DEGREES: Final[float] = 1e-7
-_METRES_PER_DEGREE: Final[int] = 111_320
 _FULL_PRECISION: Final[int] = 32
 _MAX_ALTITUDE_METRES: Final[int] = 100_000
 _POWERED: Final[int] = 101
@@ -100,13 +100,16 @@ class PositionFacts:
     @property
     def tolerance_degrees(self) -> float:
         """How far the real coordinates may be off, as the node cut them for privacy."""
-        bits = _FULL_PRECISION if self.precision_bits is None else self.precision_bits
-        return float(2 ** (_FULL_PRECISION - bits)) * _DEGREES / 2
+        return tolerance_degrees(self._bits)
 
     @property
     def tolerance_metres(self) -> int:
         """The same in metres of latitude, ``0`` when less than one."""
-        return int(self.tolerance_degrees * _METRES_PER_DEGREE)
+        return tolerance_metres(self._bits)
+
+    @property
+    def _bits(self) -> int:
+        return _FULL_PRECISION if self.precision_bits is None else self.precision_bits
 
 
 @dataclass(frozen=True, slots=True)

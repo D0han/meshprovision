@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import time
 from dataclasses import dataclass
+from functools import partial
 from typing import TYPE_CHECKING, Final
 
 import click
@@ -30,12 +31,21 @@ from meshprovision.cli.help_format import MeshCommand, examples
 from meshprovision.cli.known_nodes import print_missing_nodes
 from meshprovision.cli.next_steps import command_again, print_next, reach_options, typed_node
 from meshprovision.cli.probe_output import (
+    conflict_json,
+    doubt_warning,
     key_warning,
     print_differences,
     print_result,
     result_json,
 )
-from meshprovision.cli.probe_record import Answered, ProbeRecorded, record_probe, say_recorded
+from meshprovision.cli.probe_record import (
+    NAMES_ONCE,
+    Answered,
+    ProbeRecorded,
+    owners_by_key,
+    record_probe,
+    say_recorded,
+)
 from meshprovision.cli.probe_transmit import ProbeRequest, ProbeRun, transmit_probe
 from meshprovision.cli.recording import row_name
 from meshprovision.cli.signals import terminate_as_interrupt
@@ -215,8 +225,8 @@ def probe(
     listed. --no-record only shows them. NODE's settings are not changed.
 
     Exit code 5 when a rule refuses the probe, nothing was answered, or an answer
-    came with another key than the recorded one (KEY CONFLICT), 3 when NODE is
-    not in the database.
+    has a key that contradicts the database or the gateway (KEY CONFLICT), 3 when
+    NODE is not in the database.
 
     Args:
         ctx: The shared CLI context, injected by :data:`~meshprovision.
@@ -283,7 +293,8 @@ def probe(
             timeout=timeout,
             ble_scan_timeout=ble_scan_timeout,
         )
-        run = transmit_probe(ctx, request, options)
+        tell = partial(_show_interrupted, ctx, book=book, json_output=json_output)
+        run = transmit_probe(ctx, request, options, on_interrupt=tell)
         _report(ctx, run, book, is_on=record, json_output=json_output)
         return
     _report_plan(ctx, plan, transmit=transmit, json_output=json_output)
@@ -329,91 +340,144 @@ def _report(ctx: CliContext, run: ProbeRun, book: _Book, *, is_on: bool, json_ou
     Raises:
         CacheError: If the answer to ``!ver`` could not be stored, once it is printed.
         KeyboardInterrupt: On Ctrl-C while the database is written, once the answers are printed.
-        SystemExit: With exit code 5 when it was refused, nothing was answered, or an answer
-            came with another key than the recorded one.
+        SystemExit: With exit code 5 when it was refused, nothing was answered, or a key in an
+            answer contradicts the database or the gateway.
     """
-    plan, result, target = run.plan, run.result, run.request.target
-    if plan is None or result is None:
-        if plan is not None:
-            _report_plan(ctx, plan, transmit=True, json_output=json_output)
+    if run.plan is None or run.result is None:
+        if run.plan is not None:
+            _report_plan(ctx, run.plan, transmit=True, json_output=json_output)
         raise SystemExit(int(ExitCode.PROVISIONING))
+    answered = _answered(run, run.result, book)
     if not json_output:
-        print_result(ctx, row_name(book.node), plan, result)
-    recorded = _record(ctx, run, plan, result, book, is_on=is_on, json_output=json_output)
-    if result.ignored:
-        counts = ", ".join(f"{count} {reason}" for reason, count in result.ignored.items())
-        ctx.warn(f"Ignored packet(s): {counts}.")
-    if result.other_key:
-        ctx.warn(key_warning(target.node, target.key, result.other_key))
+        print_result(ctx, row_name(book.node), run.plan, run.result)
+    recorded = _record(ctx, run.plan, answered, is_on=is_on, json_output=json_output)
+    _warn(ctx, answered, recorded)
     if not json_output:
         ctx.require_report_written()
     if run.failure is not None:
         raise run.failure
-    print_next(ctx, _hints(run, result, book, recorded), json_output=json_output)
-    if result.other_key or not result.has_answer:
+    print_next(ctx, _hints(run, answered, recorded), json_output=json_output)
+    if recorded.is_conflict or not run.result.has_answer:
         raise SystemExit(int(ExitCode.PROVISIONING))
 
 
-def _record(
-    ctx: CliContext,
-    run: ProbeRun,
-    plan: ProbePlan,
-    result: ProbeResult,
-    book: _Book,
-    *,
-    is_on: bool,
-    json_output: bool,
-) -> ProbeRecorded:
-    """Write the answers to the database and say what was written.
-
-    The answers cost airtime: whatever ends the writing, the document has them.
-    """
-    differs = differences(result, book.node)
-    reply_id = None if run.stored is None else run.stored.id
-    answered = Answered(
+def _answered(run: ProbeRun, result: ProbeResult, book: _Book) -> Answered:
+    """Return the answers with what they are judged by."""
+    return Answered(
         result=result,
         row=book.node,
         asked_key=run.request.target.key,
         gateway_key=run.gateway_key,
         version=run.stored,
         admins=book.admins,
+        owners=owners_by_key(book.rows, book.keys, book.node.node),
     )
+
+
+def _document(
+    plan: ProbePlan, answered: Answered, recorded: ProbeRecorded | None
+) -> dict[str, object]:
+    """Return the ``--json`` document; ``recorded`` is ``None`` when mesh was interrupted."""
+    result, version = answered.result, answered.version
+    found = recorded or ProbeRecorded(doubt=answered.doubt, owner=_owner(answered))
+    unknown = {"recorded": [], "not_recorded": "interrupted", "left_out": []}
+    conflict = None
+    if found.doubt is not None and found.is_conflict:
+        key = result.other_key or named_key(result)
+        conflict = conflict_json(found.doubt.value, key, answered.gateway_key, found.owner)
+    return result_json(
+        plan,
+        result,
+        () if conflict else differences(result, answered.row),
+        recorded=unknown if recorded is None else recorded.to_json_dict(),
+        conflict=conflict,
+        reply_id=None if version is None else version.id,
+    )
+
+
+def _owner(answered: Answered) -> NodeId | None:
+    return answered.owners.get(named_key(answered.result))
+
+
+def _warn(ctx: CliContext, answered: Answered, recorded: ProbeRecorded) -> None:
+    """Say which packets were ignored, and what a key contradicts."""
+    result = answered.result
+    if result.ignored:
+        counts = ", ".join(f"{count} {reason}" for reason, count in result.ignored.items())
+        ctx.warn(f"Ignored packet(s): {counts}.")
+    if result.other_key:
+        ctx.warn(key_warning(result.node, answered.asked_key, result.other_key))
+    elif recorded.is_conflict:
+        named = named_key(result)
+        ctx.warn(doubt_warning(result.node, named, answered.gateway_key, recorded.owner))
+
+
+def _show_interrupted(ctx: CliContext, run: ProbeRun, book: _Book, *, json_output: bool) -> None:
+    """Print the answers that came before mesh was interrupted; nothing of them is recorded."""
+    plan, result = run.plan, run.result
+    if plan is None or result is None or not (result.has_answer or result.other_key):
+        return
+    answered = _answered(run, result, book)
+    found = ProbeRecorded(doubt=answered.doubt, owner=_owner(answered))
+    if json_output:
+        echo_json(_document(plan, answered, None))
+    else:
+        print_result(ctx, row_name(book.node), plan, result)
+        if not found.is_conflict:
+            print_differences(ctx, differences(result, book.node), b"")
+    _warn(ctx, answered, found)
+    ctx.warn("not recorded (interrupted)")
+    if _has_names(answered) and not found.is_conflict:
+        ctx.info(NAMES_ONCE)
+
+
+def _has_names(answered: Answered) -> bool:
+    """Whether a node info came that says something else than the row."""
+    found = differences(answered.result, answered.row)
+    return any(difference.kind is ProbeKind.NODE_INFO for difference in found)
+
+
+def _record(
+    ctx: CliContext, plan: ProbePlan, answered: Answered, *, is_on: bool, json_output: bool
+) -> ProbeRecorded:
+    """Write the answers to the database and say what was written.
+
+    The answers cost airtime: whatever ends the writing, the document has them.
+    """
     try:
         with terminate_as_interrupt():
             recorded = record_probe(ctx, answered, is_on=is_on)
     except BaseException:
         if json_output:
-            unknown = {"recorded": [], "not_recorded": "interrupted", "left_out": []}
-            echo_json(result_json(plan, result, differs, recorded=unknown, reply_id=reply_id))
+            echo_json(_document(plan, answered, None))
         ctx.warn("not finished: the answers may not be recorded; see `mesh db learned`")
         raise
     if json_output:
-        document = recorded.to_json_dict()
-        echo_json(result_json(plan, result, differs, recorded=document, reply_id=reply_id))
-    is_new_key = not answered.asked_key and not result.other_key
+        echo_json(_document(plan, answered, recorded))
+    if recorded.is_conflict:  # the warning says it
+        return recorded
     if recorded.skip is not None and not json_output:
-        print_differences(ctx, differs, named_key(result) if is_new_key else b"")
-    if not result.other_key:  # the warning says it
-        say_recorded(ctx, recorded, book.node)
+        new_key = b"" if answered.asked_key else named_key(answered.result)
+        print_differences(ctx, differences(answered.result, answered.row), new_key)
+    say_recorded(ctx, recorded, answered.row, has_names=_has_names(answered))
     is_same = recorded.skip is None and recorded.judged is None and not recorded.left_out
-    if result.has_answer and is_same and not json_output:
+    if answered.result.has_answer and is_same and not json_output:
         ctx.info("Nothing it answered differs from the database.")
     return recorded
 
 
-def _hints(
-    run: ProbeRun, result: ProbeResult, book: _Book, recorded: ProbeRecorded
-) -> tuple[Hint, ...]:
+def _hints(run: ProbeRun, answered: Answered, recorded: ProbeRecorded) -> tuple[Hint, ...]:
     """Return what to do next."""
-    target = run.request.target
-    version_differs = any(d.kind is ProbeKind.VERSION for d in differences(result, book.node))
+    result, row = answered.result, answered.row
+    version_differs = any(d.kind is ProbeKind.VERSION for d in differences(result, row))
     return after_probe(
-        typed_node(target.node),
+        typed_node(row.node),
         Route(typed_node(run.request.gateway.node), reach_options()),
         command_again(),
         has_other_key=bool(result.other_key),
+        has_key_doubt=recorded.is_conflict and not result.other_key,
         has_answer=result.has_answer,
         has_recorded=recorded.judged is not None,
         has_version=run.stored is not None and version_differs and not recorded.has_version,
-        lora_ota=(recorded.after or book.node).lora_ota in (LoraOta.NODE, LoraOta.HUB),
+        lora_ota=(recorded.after or row).lora_ota in (LoraOta.NODE, LoraOta.HUB),
     )
