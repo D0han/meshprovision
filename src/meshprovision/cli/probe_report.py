@@ -36,12 +36,15 @@ from meshprovision.cli.probe_run import INTERRUPTED
 from meshprovision.cli.recording import row_name
 from meshprovision.cli.signals import terminate_as_interrupt
 from meshprovision.errors import ExitCode
+from meshprovision.hints import mesh_line
 from meshprovision.hints_probe import after_probe, after_probes
 from meshprovision.learn.journal import database_name
 from meshprovision.lora_ota import LoraOta
 from meshprovision.probe.collect import Outcome
 from meshprovision.probe.compare import differences
 from meshprovision.probe.record import named_key
+from meshprovision.probe.silence import silence_text
+from meshprovision.remote.plan_types import ProbeNoteCode, ProbeRefusalCode
 from meshprovision.remote.probe_group import GroupPlan, group_to_json, render_group_text
 from meshprovision.remote.probe_plan import ProbeKind, ProbePlan
 from meshprovision.remote.probe_render import (
@@ -210,7 +213,8 @@ class Report:
         if answered is None:
             raise SystemExit(int(ExitCode.PROVISIONING))
         if not is_json:
-            print_result(ctx, row_name(planned.row), run.plan, run.result)
+            silence = self._silence(asked)
+            print_result(ctx, row_name(planned.row), run.plan, run.result, silence=silence)
         [recorded] = self._record([asked], lambda found: _document(asked, found[0]))
         self._say(asked, recorded)
         if not is_json:
@@ -267,7 +271,8 @@ class Report:
             for asked in everyone:
                 if asked.answered is not None:
                     name = row_name(asked.planned.row)
-                    print_result(ctx, name, asked.plan, asked.answered.result)
+                    result, silence = asked.answered.result, self._silence(asked)
+                    print_result(ctx, name, asked.plan, result, silence=silence)
 
         def documented(found: Sequence[ProbeRecorded | None]) -> dict[str, object]:
             results = [_in_group(asked, one) for asked, one in zip(everyone, found, strict=True)]
@@ -402,6 +407,17 @@ class Report:
                 note_node_info(cache_dir, everyone[place].run, recorded_in=name)
         return recorded
 
+    def _silence(self, asked: _Asked) -> str:
+        """Say what it may mean that nothing came back; an interrupt cut the wait short."""
+        if asked.answered is None or asked.is_cut:
+            return ""
+        return silence_text(
+            row_name(asked.planned.row),
+            asked.answered.result.replies,
+            heard_ago=asked.run.heard_ago,
+            scan=mesh_line("db", "scan", *self.reach.words),
+        )
+
     def _say(self, asked: _Asked, recorded: ProbeRecorded) -> None:
         """Say what of a node's answers was written, what was not and why, and what is odd."""
         ctx, answered, is_json = self.ctx, asked.answered, self.options.json_output
@@ -460,7 +476,9 @@ def _why_not(session: ProbeSession, run: ProbeRun, *, is_cut: bool) -> str:
     if session.refusals:
         return session.refusals[0].message
     if run.plan is not None and run.plan.refusals:
-        return run.plan.refusals[0].message
+        first, why = run.plan.refusals[0], run.plan.why_left_out
+        is_empty = first.code is ProbeRefusalCode.NOTHING_TO_ASK and why
+        return why if is_empty else first.message
     if is_cut:
         return INTERRUPTED
     return session.stopped
@@ -536,7 +554,9 @@ def _answered_text(asked: _Asked) -> str:
     if asked.answered.result.other_key:
         return "KEY CONFLICT"
     kinds = [KIND_NAMES[reply.kind] for reply in replies if reply.outcome is Outcome.ANSWERED]
-    return ", ".join(kinds) or "nothing"
+    said = ", ".join(kinds) or "nothing"
+    is_dropped = any(note.code is ProbeNoteCode.VERSION_LEFT_OUT for note in asked.plan.notes)
+    return f"{said} (!ver left out)" if is_dropped else said
 
 
 def _written_text(asked: _Asked, recorded: ProbeRecorded) -> str:

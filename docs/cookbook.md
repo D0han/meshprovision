@@ -635,6 +635,9 @@ recorded: Old hill (only observed) long name Old hill -> Hilltop (probe 13:37, c
   Tower (deadbe03)      nothing                          -             5
 ```
 
+With `--ver` the nodes that can answer `!ver` are asked for their firmware version too. For the others
+a note says why not, and they are asked for the rest.
+
 A fleet over 5 nodes needs `--max-nodes`. One that costs more than the hour has left is refused, and
 mesh says how many of them fit now. Name those, and the others an hour later:
 

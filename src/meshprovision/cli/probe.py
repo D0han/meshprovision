@@ -66,8 +66,9 @@ def probe(ctx: CliContext, options: ProbeOptions) -> None:
 
     Several NODEs, or those of a --fleet, are asked one after the other over one
     connection, 30 s apart. If one may not be asked, or all of them together
-    cost more than an hour's share has left, nothing is sent. A node answers
-    node info once in 12 hours; until then it is asked for the rest only.
+    cost more than an hour's share has left, nothing is sent. With --ver, a node
+    that cannot answer !ver is asked for the rest, and a note says why. A node
+    answers node info once in 12 hours; until then it is asked for the rest only.
 
     Exit code 5 when a rule refuses the probe, nothing was answered, or an answer
     has a key that contradicts the database or the gateway (KEY CONFLICT), 3 when

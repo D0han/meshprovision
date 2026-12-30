@@ -81,6 +81,11 @@ class ProbeOptions:
         """Whether one node was named: its report and document are those of one node."""
         return len(self.nodes) == 1 and not self.fleets
 
+    @property
+    def may_drop_version(self) -> bool:
+        """Whether ``--ver`` is for those of the nodes that can answer it, not for each."""
+        return not self.is_single
+
 
 @dataclass(frozen=True, slots=True)
 class Reach:
@@ -145,8 +150,9 @@ _OPTIONS: Final = (
         default=None,
         help=(
             "Whether to ask !ver too, for the firmware version. By default only a node whose "
-            "recorded build has LoRaOTA is asked. With --ver a rule against !ver refuses the "
-            "whole probe; without it, !ver is left out and the rest is asked."
+            "recorded build has LoRaOTA is asked. A rule against !ver refuses the probe of one "
+            "NODE with --ver. With several, or without --ver, !ver is left out for that node and "
+            "the rest is asked."
         ),
     ),
     click.option(

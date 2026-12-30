@@ -283,7 +283,7 @@ _IMPORTERS: Final[dict[str, tuple[str, ...]]] = {
     "cli/probe_options.py": ("probe_plan",),
     "cli/probe_output.py": ("plan_types", "probe_plan", "probe_render"),
     "cli/probe_record.py": ("probe_plan",),
-    "cli/probe_report.py": ("probe_group", "probe_plan", "probe_render"),
+    "cli/probe_report.py": ("plan_types", "probe_group", "probe_plan", "probe_render"),
     "cli/probe_run.py": ("dm_plan", "plan_types", "probe_plan"),
     "cli/probe_select.py": ("dm_plan", "plan_types", "probe_group", "probe_plan"),
     "cli/probe_transmit.py": (

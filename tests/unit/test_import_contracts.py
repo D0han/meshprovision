@@ -294,7 +294,7 @@ FORBIDDEN_IMPORTS: Final[tuple[tuple[str, tuple[str, ...]], ...]] = (
     ("cli/probe_record.py", (*_CLI_COMMANDS, *_WAYS_OUT, "meshprovision.provisioning")),
     *(
         (f"probe/{name}.py", ("httpx", "meshprovision.cli", "meshprovision.db"))
-        for name in ("collect", "compare", "messages", "record")
+        for name in ("collect", "compare", "messages", "record", "silence")
     ),
     ("cli/dm_inputs.py", (*_CLI_COMMANDS, *_REMOTE_CLI_FORBIDDEN)),
     ("cli/todo.py", _REMOTE_CLI_FORBIDDEN),

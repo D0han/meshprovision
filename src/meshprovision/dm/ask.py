@@ -103,6 +103,8 @@ class LiveGateway:
         knows_target: Whether the node to ask is in its node list.
         target_key: The key it holds for that node, empty when none.
         queue_full: Whether it has no room for another packet to send.
+        target_heard_at: When it last heard that node by radio, in Unix seconds by its own clock;
+            ``None`` when it does not say.
     """
 
     number: int
@@ -110,6 +112,7 @@ class LiveGateway:
     knows_target: bool
     target_key: bytes = field(repr=False)
     queue_full: bool
+    target_heard_at: int | None = None
 
 
 def live_findings(live: LiveGateway, *, gateway: Peer, target: Peer) -> tuple[Finding, ...]:

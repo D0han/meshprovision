@@ -163,6 +163,11 @@ _JUDGED_HERE: Final[frozenset[StrEnum]] = frozenset(
 )
 """What depends on the cost, which is that of all requests together. [policy]"""
 
+_LEFT_OUT: Final[frozenset[StrEnum]] = frozenset(
+    {ProbeNoteCode.NODE_INFO_LEFT_OUT, ProbeNoteCode.VERSION_LEFT_OUT}
+)
+"""The notes that say why a request is not sent. [policy]"""
+
 PROBE_REFUSAL_ORDER: Final[tuple[StrEnum, ...]] = (
     ProbeRefusalCode.NOTHING_TO_ASK,
     RefusalCode.NOT_IN_DATABASE,
@@ -185,7 +190,7 @@ PROBE_REFUSAL_ORDER: Final[tuple[StrEnum, ...]] = (
     DmLiveRefusalCode.TARGET_KEY_MISMATCH,
 )
 """Every refusal of this plan, in report order. The last two only for ``!ver`` asked for by
-name, once connected. [policy]"""
+name of one node, once connected. [policy]"""
 
 PROBE_NOTE_ORDER: Final[tuple[StrEnum, ...]] = (
     ProbeNoteCode.NODE_INFO_LEFT_OUT,
@@ -242,6 +247,11 @@ class ProbePlan:
     def verdict(self) -> Verdict:
         """``REFUSED`` when any refusal stands, else ``ALLOWED``."""
         return Verdict.REFUSED if self.refusals else Verdict.ALLOWED
+
+    @property
+    def why_left_out(self) -> str:
+        """Why each request that is wanted and left out is, ``""`` when none is."""
+        return " ".join(note.message for note in self.notes if note.code in _LEFT_OUT)
 
 
 def _deadline(preset: str, links: int, size: PacketSize, cw: int) -> float:
@@ -307,19 +317,20 @@ def _links(inputs: DmInputs) -> int:
 
 
 def _version(
-    inputs: DmInputs, wanted: bool | None, blocked: Sequence[Finding]
+    inputs: DmInputs, wanted: bool | None, blocked: Sequence[Finding], *, may_drop: bool
 ) -> tuple[bool, tuple[Finding, ...]]:
     """Decide on ``!ver``: whether it is sent, and what to say when it is not.
 
-    Asked for by name, what forbids it refuses the probe. By default it is only sent where a
-    build with LoRaOTA is recorded, and left out with a note when something forbids it.
+    Asked for by name, what forbids it refuses the probe, unless it may be dropped. By default
+    it is only sent where a build with LoRaOTA is recorded, and left out with a note when
+    something forbids it.
     """
     has_lora_ota = lora_ota_support(inputs.build_env) in (LoraOta.NODE, LoraOta.HUB)
     if wanted is False or (wanted is None and not has_lora_ota):
         return False, ()
     if not blocked:
         return True, ()
-    if wanted:
+    if wanted and not may_drop:
         return True, tuple(blocked)
     left_out = Finding(ProbeNoteCode.VERSION_LEFT_OUT, f"!ver is left out: {blocked[0].message}")
     return False, (left_out,)
@@ -330,6 +341,7 @@ def plan_probe(
     kinds: Sequence[ProbeKind],
     *,
     version: bool | None = None,
+    may_drop_version: bool = False,
     no_key: Finding | None = None,
     no_node_info: Finding | None = None,
 ) -> ProbePlan:
@@ -339,6 +351,8 @@ def plan_probe(
         inputs: The facts, as for the command ``!ver``.
         kinds: What to ask for besides the version.
         version: Whether to ask ``!ver`` too; ``None`` for a recorded build with LoRaOTA only.
+        may_drop_version: Whether a ``!ver`` that is asked for and forbidden is left out with a
+            note, as one of several nodes, instead of refusing the probe.
         no_key: Why the connected gateway cannot encrypt to the node, ``None`` when it can or
             nothing is connected.
         no_node_info: Why node info is left out though it is in ``kinds``, as a note.
@@ -353,10 +367,9 @@ def plan_probe(
         raise ValueError("a probe is planned from the facts for !ver")
     asked = plan_dm(inputs)
     found = [f for f in (*asked.refusals, *asked.notes) if f.code not in _JUDGED_HERE]
-    blocked = [f for f in found if f.code in _REFUSES_ONLY_VERSION]
-    if no_key is not None:
-        blocked.append(no_key)
-    has_version, said = _version(inputs, version, blocked)
+    unencrypted = () if no_key is None else (no_key,)
+    blocked = [*(f for f in found if f.code in _REFUSES_ONLY_VERSION), *unencrypted]
+    has_version, said = _version(inputs, version, blocked, may_drop=may_drop_version)
     wanted = {*kinds, *((ProbeKind.VERSION,) if has_version else ())}
     if not wanted:
         raise ValueError("a probe asks for something")

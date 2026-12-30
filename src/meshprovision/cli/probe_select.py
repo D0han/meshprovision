@@ -1,7 +1,8 @@
 """Which nodes ``mesh probe`` asks, and the plan of each, from the database and the cache only.
 
 A node named on the command line that cannot be asked refuses the run. Of a fleet, what cannot
-be asked is left out and named. Reads only; names no transport.
+be asked is left out and named. Of several nodes, those that cannot answer ``!ver`` are asked for
+the rest. Reads only; names no transport.
 """
 
 from __future__ import annotations
@@ -85,6 +86,7 @@ class Planned:
             target=Peer(self.row.node, book.keys.get(self.row.public_key_ref, b"")),
             wait=options.wait,
             no_node_info=self.no_node_info,
+            may_drop_version=options.may_drop_version,
         )
 
 
@@ -196,7 +198,13 @@ def plan_nodes(
         if ProbeKind.NODE_INFO in options.kinds and not options.is_forced:
             last = last_asked(asked, gateway.hex, row.node.hex)
             silent = left_out_finding(last, database=database, now=now)
-        plan = plan_probe(inputs, options.kinds, version=options.version, no_node_info=silent)
+        plan = plan_probe(
+            inputs,
+            options.kinds,
+            version=options.version,
+            may_drop_version=options.may_drop_version,
+            no_node_info=silent,
+        )
         found.append(Planned(row, plan, inputs, silent))
     group = plan_group(
         gateway.display, [one.plan for one in found], book.left_out, wait=options.wait

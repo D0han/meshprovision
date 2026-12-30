@@ -94,7 +94,15 @@ def read_gateway(iface: MeshInterface, target: Peer) -> LiveGateway:
         knows_target=known is not None,
         target_key=_node_key(known or {}),
         queue_full=status is not None and status.free <= 0,
+        target_heard_at=_heard_at(known or {}),
     )
+
+
+def _heard_at(node: dict[str, Any]) -> int | None:
+    """Return when an entry was last heard by radio; over the internet says nothing of range."""
+    at = node.get("lastHeard")
+    is_time = isinstance(at, int) and not isinstance(at, bool) and at > 0
+    return at if is_time and not node.get("viaMqtt") else None
 
 
 def _node_key(node: dict[str, Any]) -> bytes:

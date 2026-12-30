@@ -378,6 +378,8 @@ def print_result(
     name: str,
     plan: ProbePlan,
     result: ProbeResult,
+    *,
+    silence: str = "",
 ) -> None:
     """Print the answers for a person, on STDERR.
 
@@ -386,6 +388,7 @@ def print_result(
         name: What to call the node.
         plan: The plan it was sent by.
         result: What the probe found out.
+        silence: What it may mean that nothing came back, ``""`` for nothing to say.
     """
     ctx.info(f"{terminal_safe(name)} ({result.node.hex}), asked through {result.gateway.hex}:")
     ctx.err.print(_table(result), markup=False, highlight=False)
@@ -397,6 +400,8 @@ def print_result(
             ctx.info(f"{KIND_NAMES[reply.kind]}: {terminal_safe(line)}")
         if why := _why_not(reply, encryption.get(reply.kind)):
             ctx.info(terminal_safe(why))
+    if silence:
+        ctx.info(terminal_safe(silence))
     for note in plan.notes:
         if note.code in _SHOWN_NOTES:
             ctx.info(f"Note: {terminal_safe(note.message)}")

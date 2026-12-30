@@ -45,6 +45,7 @@ class ProbeRequest:
         target: The node to ask and its recorded key, empty when none is recorded.
         wait: How long to wait for each answer at most, ``None`` for the model's deadline.
         no_node_info: Why node info is left out, ``None`` when it is not.
+        may_drop_version: Whether a forbidden ``!ver`` is left out instead of refusing the probe.
     """
 
     inputs: DmInputs
@@ -54,6 +55,7 @@ class ProbeRequest:
     target: Peer
     wait: float | None
     no_node_info: Finding | None = None
+    may_drop_version: bool = False
 
 
 @dataclass(slots=True)
@@ -73,6 +75,8 @@ class ProbeRun:
         gateway_key: The key the gateway held for the node before the first request, empty
             for none; one other than the recorded one refuses the probe.
         node_info_at: When its node info was asked for, in Unix seconds.
+        heard_ago: How many seconds before it was asked the gateway had heard it by radio,
+            ``None`` when it does not say.
     """
 
     request: ProbeRequest
@@ -86,6 +90,7 @@ class ProbeRun:
     failure: CacheError | None = None
     gateway_key: bytes = field(default=b"", repr=False)
     node_info_at: float | None = None
+    heard_ago: float | None = None
 
     @property
     def result(self) -> ProbeResult | None:

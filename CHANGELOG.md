@@ -21,6 +21,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   nothing is sent; `--max-nodes` is 5 by default. The end is a table with each node's exit code, and the
   highest one is that of the run. After Ctrl-C the nodes that were done are recorded. With several nodes `--json` is
   one document with a list `results`. This was tested against a simulated gateway only.
+- `mesh probe` of several nodes or a `--fleet` with `--ver` sends `!ver` only to the nodes that can answer it.
+  For each of the others a note names the node and the reason, and it is asked for the rest. The run is
+  refused only when nothing is left to ask. One node with `--ver` is refused as before.
+- When nothing comes back from a node, `mesh probe` says once what that may mean, and whether the gateway
+  had heard the node in the 2 hours before.
 - `mesh probe` leaves node info out when this gateway asked the node in the last 12 hours and the
   node got that, because the firmware may not answer again. `--force-node-info` asks all the same;
   firmware up to 2.8.3 then begins the 12 hours again.

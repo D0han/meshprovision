@@ -242,6 +242,7 @@ class _Facts:
         findings: What the gateway says against it.
         no_key: Why the gateway cannot encrypt to the node, ``None`` when it can.
         gateway_key: The key it has for the node.
+        heard_at: When it last heard the node by radio, in Unix seconds, if it says.
     """
 
     request: ProbeRequest
@@ -249,6 +250,7 @@ class _Facts:
     findings: tuple[Finding, ...]
     no_key: Finding | None
     gateway_key: bytes = field(repr=False)
+    heard_at: int | None
 
     def plan(self, journal: tuple[AirtimeCharge, ...] | None, now: float) -> ProbePlan:
         """Plan the probe with the journal as it is now."""
@@ -256,6 +258,7 @@ class _Facts:
             dataclasses.replace(self.inputs, journal=journal, now=now),
             self.request.kinds,
             version=self.request.version,
+            may_drop_version=self.request.may_drop_version,
             no_key=self.no_key,
             no_node_info=self.request.no_node_info,
         )
@@ -268,7 +271,7 @@ def _read_facts(iface: MeshInterface, request: ProbeRequest) -> _Facts:
     inputs = request.inputs
     if not any(finding.code is DmLiveRefusalCode.WRONG_GATEWAY for finding in findings):
         inputs = with_live_settings(iface, inputs)
-    return _Facts(request, inputs, findings, no_key, live.target_key)
+    return _Facts(request, inputs, findings, no_key, live.target_key, live.target_heard_at)
 
 
 def _refusals_together(
@@ -303,6 +306,7 @@ def _check_and_charge(
     link.require_same(charged=False)
     facts = _read_facts(iface, run.request)
     run.gateway_key = facts.gateway_key
+    run.heard_ago = None if facts.heard_at is None else time.time() - facts.heard_at
     journal, now = run.request.inputs.journal, run.request.inputs.now
     journal_path = cache_dir / JOURNAL_FILENAME
     try:

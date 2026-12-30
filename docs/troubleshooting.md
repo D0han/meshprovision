@@ -169,8 +169,10 @@ Part of the meshprovision docs — see the [README](../README.md).
 - `mesh probe` gets no answer? `the node got the request and did not answer` is mostly a limit of the
   firmware: 2.8 sends its node info to the same asker once in 12 h, and a position at most every 3
   minutes. It also stays silent for 30
-  minutes after it sent its node info to anybody; from 2.8.4 on a later try helps then, with `--force-node-info`. `no answer and no acknowledgement` means that nothing came back: the node is off, out of
-  reach or on another channel. `mesh status` shows whether anybody else hears it. For a far node give
+  minutes after it sent its node info to anybody; from 2.8.4 on a later try helps then, with `--force-node-info`. `no answer and no acknowledgement` means that nothing came back: the node is off, asleep, out of
+  reach or on another channel, or the channel was busy. If mesh adds that the gateway had heard it shortly before, it is
+  probably in range and may not answer requests. `mesh db scan` shows when the gateway last heard it and sends nothing;
+  `mesh status` shows whether anybody else hears it. For a far node give
   the answers more time with `--wait 300`.
 - `mesh probe` says `node info is left out`? This gateway asked the node in the last 12 h, and the node
   answered or at least got the request. It may stay silent until the time in that line.
@@ -181,6 +183,7 @@ Part of the meshprovision docs — see the [README](../README.md).
   command.
 - `mesh probe` says `gateway_not_authorized` or `version_left_out`? That is about `!ver` only: the node does not
   have your gateway's key among its admin keys. Node info, position and telemetry need no admin key, so leave `--ver` out.
+  With several nodes or `--fleet` you can keep it: `!ver` then goes only to the nodes that can answer it.
 - `mesh probe` says `not asked: ...`? The line gives the reason. A node of the fleet is archived or is
   the gateway, the gateway has another key for it, or the run ended early because the connection
   was lost or you pressed Ctrl-C. Nothing was charged for these nodes.

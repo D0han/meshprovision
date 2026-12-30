@@ -3,6 +3,7 @@
 The nodes are asked one after the other through one gateway, :data:`PAUSE_SECONDS` apart. What
 refuses one of them refuses the whole run before anything is sent, and so does an hour's share of
 airtime that is not enough for all of them: half a list is never asked because nobody counted.
+What forbids only ``!ver`` to a node leaves that out, and the node is asked for the rest.
 Pure, like :mod:`~meshprovision.remote.probe_plan`.
 """
 
@@ -103,7 +104,7 @@ def plan_group(
     """
     asked = tuple(plan for plan in plans if not _is_empty(plan))
     empty = (
-        LeftOutNode(plan.destination, ProbeRefusalCode.NOTHING_TO_ASK.value, plan.notes[0].message)
+        LeftOutNode(plan.destination, ProbeRefusalCode.NOTHING_TO_ASK.value, plan.why_left_out)
         for plan in plans
         if _is_empty(plan)
     )

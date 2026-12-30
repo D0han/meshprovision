@@ -101,6 +101,40 @@ def test_what_forbids_only_the_version_leaves_the_rest(facts: dict[str, Any], co
     assert "version_left_out" not in _codes(_plan(version=False, **facts).notes)
 
 
+@pytest.mark.parametrize(
+    "facts",
+    [
+        {"destination": _dest(template_managed=False)},
+        {"destination": _dest(authorized_keys=frozenset())},
+        {"destination": _dest(firmware="2.7.11")},
+        {"destination": _dest(key_recorded=False)},
+        {"no_key": _NO_KEY},
+    ],
+)
+def test_a_version_that_may_be_dropped_refuses_nothing(facts: dict[str, Any]) -> None:
+    no_key = facts.get("no_key")
+    inputs = _inputs(**{name: value for name, value in facts.items() if name != "no_key"})
+
+    plan = plan_probe(inputs, BASIC, version=True, may_drop_version=True, no_key=no_key)
+
+    assert plan.verdict is Verdict.ALLOWED
+    assert _kinds(plan) == ["node_info", "position", "telemetry"]
+    assert "!ver is left out: " in plan.why_left_out
+    assert plan.estimate == _plan(version=False).estimate
+
+
+def test_a_version_that_may_be_dropped_is_asked_where_nothing_forbids_it() -> None:
+    plan = plan_probe(_inputs(), BASIC, version=True, may_drop_version=True)
+    assert _kinds(plan)[-1] == "version"
+    assert plan.why_left_out == ""
+
+
+def test_what_forbids_the_whole_probe_is_not_dropped_with_the_version() -> None:
+    inputs = _inputs(destination=_dest(archived=True))
+    plan = plan_probe(inputs, BASIC, version=True, may_drop_version=True)
+    assert "archived" in _codes(plan.refusals)
+
+
 def test_a_gateway_without_the_key_asks_telemetry_under_the_channels_key() -> None:
     plan = _plan(no_key=_NO_KEY)
 

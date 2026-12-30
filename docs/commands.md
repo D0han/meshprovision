@@ -3743,7 +3743,7 @@ contacts nothing. With `--transmit` it sends them at once, without a question.
 | `--no-position` | Do not ask for the position |
 | `--no-telemetry` | Do not ask for the battery and radio metrics |
 | `--trace` | Also ask for the route there and back |
-| `--ver`, `--no-ver` | Ask, or do not ask, a nightly fork build for its version with `!ver`. Without either it is asked when the recorded build has LoRaOTA and [the rules for `mesh dm ask`](#planning-a-command) allow it. With `--ver` a rule against `!ver` refuses the whole probe |
+| `--ver`, `--no-ver` | Ask, or do not ask, a nightly fork build for its version with `!ver`. Without either it is asked when the recorded build has LoRaOTA and [the rules for `mesh dm ask`](#planning-a-command) allow it. With `--ver` a rule against `!ver` refuses the probe of one node; of [several](#several-nodes), only the nodes that can answer it are asked for it |
 | `--force-node-info` | Ask for node info also when NODE will probably not answer it, see [Node info once in 12 hours](#node-info-once-in-12-hours) |
 | `--wait SECONDS` | How long to wait for each answer at most, 1 to 600. The default is the longest deadline of the estimate |
 | `--record`, `--no-record` | Whether the answers go to the database. They do by default, also with `MESHPROVISION_NO_AUTO_RECORD=1`: that is for what mesh records by itself, and here you ask for it |
@@ -3781,9 +3781,9 @@ airtime journal before the first is sent, and stay there. [The same refusals](#p
 apply, those [after connecting](#sending-a-command) included, with these differences:
 
 - `not_a_fork_build`, `not_template_managed`, `gateway_not_authorized` and `target_key_unknown` are
-  only about `!ver`. They refuse the probe with `--ver`. Without it `!ver` is left out, with the
-  note `version_left_out`.
-- `target_unknown_to_gateway` refuses only with `--ver`.
+  only about `!ver`. They refuse the probe of one node with `--ver`. Without it, or with several nodes,
+  `!ver` is left out, with the note `version_left_out`, which gives the reason.
+- `target_unknown_to_gateway` is about `!ver` too, and is treated the same way.
 - `target_key_mismatch`: the gateway holds another key for NODE than the
   recorded one. Nothing is sent.
 - `nothing_to_ask`: what you want of NODE is left out, so no request remains.
@@ -3811,15 +3811,21 @@ Before anything is sent, all of them must be allowed. Nothing goes out when
 Of a fleet, archived nodes and the gateway are left out and named. So is any node with nothing left
 to ask.
 
+With `--ver`, `!ver` goes only to the nodes that can answer it. For each of the others, such as one that
+is not template-managed or runs no fork build, a note names the node and the reason, and it is still
+asked for the rest. What is left out costs no airtime. The run is refused only when nothing is left to ask
+any node. This also holds for a `--fleet` with one node.
+
 Each node is checked and charged to the airtime journal just before it is asked. If the gateway
-holds another key for one node, or has no key for it with `--ver`, or the node got a command from
-another run meanwhile, only that node is left out. A key conflict in an answer stops the requests to that node, and the
+holds another key for one node, or the node got a command from
+another run meanwhile, only that node is left out. If it has no key for a node, `!ver` is left out for
+that node. A key conflict in an answer stops the requests to that node, and the
 others are still asked. Anything else, such as a lost connection or a gateway that has used up its own airtime
 (`DUTY_CYCLE_LIMIT`), ends the run; mesh says which nodes were not
 asked, and they are not charged. If the connection is lost just after a node was charged, mesh says that its charge stays.
 
 The answers are printed and written to the database at the end, in one save. A table then lists for
-each node what it answered, what was written and its exit code. After Ctrl-C the nodes that were
+each node what it answered, whether `!ver` was left out, what was written and its exit code. After Ctrl-C the nodes that were
 finished are recorded; those of the node that was being asked are only shown.
 
 ### Node info once in 12 hours
@@ -3926,8 +3932,18 @@ from firmware 2.8.4, does it help to ask again soon, with `--force-node-info`: b
 got the request all the same. `NO_CHANNEL` and `PKI_UNKNOWN_PUBKEY` from NODE mean that it could not
 decrypt the request. A gateway passes on one route request in 30 s.
 
+`no answer and no acknowledgement` means that nothing came back for that request. mesh then says once for
+the node what that may mean:
+
+- Nothing came back for any request: it is out of range or too many hops away, it is asleep or off, the
+  channel was busy, or it lacks the gateway's channel or key. `mesh db scan` shows when the gateway last
+  heard it, and sends nothing.
+- The same, but the gateway had heard it by radio in the 2 h before: it is probably in range, and may not
+  answer requests. mesh reads that from the node list the gateway sends when mesh connects.
+- It confirmed or answered another request: it is in range, and that one packet was probably lost.
+
 **JSON.** A dry run prints `dry_run`, `sent`, `node`, `gateway` (`node`, `unanswered_attempts`),
-`hop_limit`, `verdict` (`allowed` or `refused`), `refusals`, `notes`, `requests` (`kind`, `port`,
+`hop_limit`, `verdict` (`allowed` or `refused`), `refusals`, `notes` (each `code` and `message`; `version_left_out` says that `!ver` is not asked, and why), `requests` (`kind`, `port`,
 `encryption`: `channel` or `node_key`, `request_bytes`, `reply_bytes`, `wait_seconds`) and
 `estimate`, as in [Planning a command](#planning-a-command). With `--transmit` `dry_run` is `false`,
 and there are:
