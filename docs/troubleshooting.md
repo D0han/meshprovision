@@ -116,9 +116,13 @@ Part of the meshprovision docs — see the [README](../README.md).
   checkout; any other install keeps the code it was made from), for `pipx` `pipx install --force .`
   from the checkout. A command that is in `mesh --help` is in your copy.
 - An `AttributeError` about a field of a packet or of a device message (once it was `xeddsa_signed`)
-  means the `meshtastic` library in your environment is older than the one this version pins. Reinstall
-  it as `docs/installation.md` says (`pip install --force-reinstall --no-deps "meshtastic @ git+..."` with
-  the commit from `pyproject.toml`), then run the command again.
+  means the `meshtastic` library in your environment is older than the one this version pins.
+  `pip install -U -e .` does not fix it: pip keeps an installed `meshtastic` of the same version number
+  even when it was built from another commit (it prints "Collecting meshtastic @ git+..." and then does not
+  install it). Reinstall it as `docs/installation.md` says (`pip install --force-reinstall --no-deps
+  "meshtastic @ git+..."` with the commit from `pyproject.toml`). Check it with
+  `python -c "from meshtastic.protobuf import mesh_pb2; print('xeddsa_signed' in [f.name for f in mesh_pb2.MeshPacket.DESCRIPTOR.fields])"`,
+  which prints `True` for the right one. Then run the command again.
 - Not sure what to do next? `mesh next` lists what is open, with the commands. It goes by what is
   stored, so if it names something you already did elsewhere, for example in the phone app,
   refresh that first: `mesh health`, or ask the node with `mesh dm ask`.
