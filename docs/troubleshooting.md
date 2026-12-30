@@ -169,6 +169,14 @@ Part of the meshprovision docs — see the [README](../README.md).
 - A firmware version or model in the database changed and you did not do it? `mesh db learned` says
   when and from which source. To undo it, correct the cell: websites leave it alone until they
   say something else than before. `MESHPROVISION_NO_AUTO_RECORD=1` switches it off.
+- `not recorded (... calls the image it holds installed, but ...)` after an answer to `ota`? The row or
+  the last answer to `ver` has a version that is newer or cannot be compared, so another one may run,
+  as after flashing over USB. Ask what runs: `mesh dm ask NODE ver --gateway GW --transmit`. If the
+  line says that the image was installed already when the node answered to `ver`, there is nothing to
+  do: the row has what `ver` said.
+- `note: ... has LoRaOTA, as this reply shows, but the build recorded for it ... has none`? The node
+  got another build since the row was written. Ask it for `ver`, which records the build, or connect
+  to it and run `mesh adopt`.
 - `not recorded (it came under another key ...)`, or `mesh -v dm listen` ignores a reply as
   `encrypted with another key than the recorded one`? The key in the database is not the one the
   node uses now, or somebody else sent the message, so its row stays as it is. If the node got a new

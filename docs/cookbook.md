@@ -435,6 +435,19 @@ mesh dm record deadbe01 --dry-run
 mesh dm record deadbe01
 ```
 
+An answer to `ota` that calls a newer image `installed` updates the version as well. `mesh dm show`
+says at its end whether the database has it:
+
+```bash
+mesh dm show deadbe01
+```
+
+```text
+    OTA installed 2.8.4.2612281054 277/277 seed
+...
+The database has what Hilltop answered about its firmware.
+```
+
 `mesh status`, `mesh health` and `mesh network` do the same with what loranet.pl says, unless the
 node answered later. To see what mesh changed by itself, and where a website has another name, role
 or region than the database:
