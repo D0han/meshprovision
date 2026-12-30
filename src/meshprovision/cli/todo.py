@@ -19,6 +19,7 @@ from meshprovision.cli.command_text import mesh_command
 from meshprovision.cli.common import CONTEXT_SETTINGS, echo_json, handle_cli_errors, pass_cli
 from meshprovision.cli.fleet_views import fleet_filter_option, fleet_text
 from meshprovision.cli.help_format import MeshCommand, examples
+from meshprovision.cli.node_words import named_line
 from meshprovision.cli.todo_facts import OLD_SECONDS, find_todos
 from meshprovision.dm.estimate import span_text
 from meshprovision.todo import MAX_SHOWN, shown
@@ -26,7 +27,6 @@ from meshprovision.todo import MAX_SHOWN, shown
 if TYPE_CHECKING:
     from meshprovision.cli.common import CliContext
     from meshprovision.cli.todo_facts import Findings, Stored
-    from meshprovision.todo import Todo
 
 __all__ = ["next_command"]
 
@@ -108,7 +108,7 @@ def _print(
     for number, item in enumerate(listed, start=1):
         ctx.info(f"{number}. {item.text}")
         if item.command:
-            ctx.info(f"      {_line(item)}")
+            ctx.info(f"      {_line(named_line(item.command, found.records))}")
     if more:
         words = ["next", *(word for name in fleets for word in ("--fleet", name)), "--all"]
         ctx.info(f"and {more} more (`{mesh_command(shlex.join(words))}`)")
@@ -128,9 +128,9 @@ def _nothing_text(stored: Stored, now: float, about: str) -> str:
     )
 
 
-def _line(item: Todo) -> str:
-    """Return an item's command with the file options of this run."""
-    return mesh_command(item.command.removeprefix("mesh "))
+def _line(command: str) -> str:
+    """Return a command with the file options of this run."""
+    return mesh_command(command.removeprefix("mesh "))
 
 
 def _stored_text(stored: Stored, now: float) -> str:
@@ -175,7 +175,7 @@ def _document(found: Findings, now: float) -> dict[str, object]:
                 "node_id": item.node or None,
                 "target_id": item.target or None,
                 "text": item.text,
-                "command": _line(item) if item.command else None,
+                "command": _line(item.command) if item.command else None,
                 "blocked_by": list(item.blocked_by),
             }
             for item in found.items

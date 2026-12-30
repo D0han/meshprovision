@@ -89,7 +89,7 @@ def test_the_block_after_an_ota_answer_that_is_ready(
             _SENDING,
             [f"mesh dm ask deadbe01 ota {_VIA} --transmit", "mesh dm progress deadbe01"],
         ),
-        (_VERIFIED, ["mesh dm ask deadbe02 ota --gateway deadbe0a --dry-run"]),
+        (_VERIFIED, ["mesh dm ask EX02 ota --gateway deadbe0a --dry-run"]),
     ],
 )
 def test_an_ota_answer_leads_on_by_its_state(
@@ -434,7 +434,7 @@ def test_a_receiver_that_runs_the_image_is_not_asked_again(
     nodes: Path,  # noqa: F811
 ) -> None:
     assert nodes.is_file()
-    ask = "mesh dm ask deadbe02 ota --gateway <GATEWAY> --dry-run"
+    ask = "mesh dm ask EX02 ota --gateway <GATEWAY> --dry-run"
     cache = Path(env["MESHPROVISION_CACHE_DIR"])
     cache.mkdir(mode=0o700, exist_ok=True)
     note = SeedNote("!deadbe01", "!deadbe02", 1e9, "2.8.4.2612262108", finished_at=1.1e9)

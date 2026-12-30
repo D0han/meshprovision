@@ -294,9 +294,7 @@ def test_a_hint_to_another_command_spells_the_settings_out(
     probe: Callable[..., Result], seed_db: Callable[..., Path]
 ) -> None:
     """``mesh dm ask`` does not read them."""
-    _seed(seed_db, **_FORK)
+    database = _seed(seed_db, **_FORK)
     commands = next_commands(probe(_daemon()).stderr)
-    assert commands[-1] == (
-        "mesh dm ask deadbe01 ota --gateway deadbe0a --host 192.0.2.1 --transmit"
-    )
-    require_runnable(commands[-1])
+    assert commands[-1] == "mesh dm ask deadbe01 ota --gateway BASE --host 192.0.2.1 --transmit"
+    require_runnable(commands[-1], database)

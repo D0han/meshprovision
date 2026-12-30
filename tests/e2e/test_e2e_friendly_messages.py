@@ -1,4 +1,4 @@
-"""Messages that say what to do: a node typed by name, a typing error, an empty database.
+"""Messages that say what to do: a node typed by its long name, a typing error, an empty database.
 
 None of them changes an exit code or STDOUT, and nothing acts on a suggestion.
 """
@@ -37,13 +37,13 @@ _ASK = ("dm", "ask", "deadbe01", "ver", "--gateway", "deadbe0a", "--dry-run")
         ("dm", "ask", "Hilltop", "ver", "--gateway", "deadbe0a", "--dry-run"),
         ("dm", "show", "hilltop"),
         ("fleet", "set", "Hiltop", "--fleet", "hills"),
-        ("status", "--node", "HT01"),
+        ("status", "--node", "HT0"),
         ("health", "Hilltop"),
         ("db", "forget", "Hilltop", "--yes"),
         ("remote", "diff", "Hilltop", "--gateway", "deadbe0a", "--dry-run"),
     ],
 )
-def test_a_node_typed_by_its_name_is_answered_with_its_id(
+def test_a_node_typed_by_its_long_name_or_a_part_is_answered_with_its_id(
     runner: CliRunner, env: dict[str, str], seed_db: Callable[..., Path], argv: tuple[str, ...]
 ) -> None:
     before = db_fingerprint(seed_db(nodes=_NODES))
@@ -64,7 +64,10 @@ def test_a_node_typed_by_its_name_is_answered_with_its_id(
     "argv",
     [
         ("fleet", "add", "Hilltop"),
+        ("fleet", "add", "HT01"),
         ("db", "renumber", "deadbe01", "Hilltop"),
+        ("db", "renumber", "deadbe01", "GW0A"),
+        ("adopt", "--from-backup", __file__, "--node-id", "HT01"),
     ],
 )
 def test_the_id_of_a_new_node_is_not_guessed(
@@ -76,6 +79,7 @@ def test_the_id_of_a_new_node_is_not_guessed(
 
     assert result.exit_code == ExitCode.CONFIG
     assert "8 hex digits" in " ".join(result.stderr.split())
+    assert "and no name" in " ".join(result.stderr.split())
     assert "Did you mean" not in result.stderr
 
 

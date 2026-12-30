@@ -151,12 +151,14 @@ class Findings:
         stored: How new the facts are.
         broken: The exit code of the first file of the setup that does not load, else 0.
         is_partial: Whether a missing or broken file kept the rest from being looked at.
+        records: The database's rows, archived ones too, for the names of the nodes.
     """
 
     items: tuple[Todo, ...]
     stored: Stored
     broken: int = 0
     is_partial: bool = False
+    records: tuple[NodeRecord, ...] = ()
 
 
 def find_todos(ctx: CliContext, *, only: tuple[str, ...], now: float) -> Findings:
@@ -223,7 +225,7 @@ def find_todos(ctx: CliContext, *, only: tuple[str, ...], now: float) -> Finding
     lora, keys, gateway = template.lora, book.public_keys, ctx.settings.gateway
     probes = ProbeDesk(cache_dir, database, lora, book.active, keys, learned, agreed, gateway, now)
     items += probes.items(desk.chosen, others=items)
-    return Findings(todo.in_order(items), stored, broken)
+    return Findings(todo.in_order(items), stored, broken, records=book.records)
 
 
 def _not_compared(stored: Stored, now: float) -> tuple[Todo, ...]:

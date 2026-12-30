@@ -50,9 +50,32 @@ diff --dry-run` or `mesh dm ask`, `seed`, `seed-stop` or `install` refusal, from
 not survive the read-back, `2` from `mesh admin list` for a template admin
 missing from `Keys`.
 
-Node ids are 8 hex digits (`deadbe01`), the form every example here uses.
+### How a node is named
+
+Node ids are 8 hex digits (`deadbe01`), the form nearly every example here uses.
 `!deadbe01` works too, but quote it in a shell (`'!deadbe01'`): bash reads
 an unquoted `!` as history expansion.
+
+Where a command takes a node that is in the database (`NODE`, `TARGET`, `OLD`, `--gateway`,
+`mesh status --node`), its **short name** works as well. mesh says on STDERR which node it took:
+
+```text
+$ mesh dm show HILL
+Node name 'HILL' is !deadbe01.
+...
+```
+
+- What reads as an id is an id, never a name: 1 to 8 hex digits or a decimal number. A node whose
+  short name is `BEEF`, `be01` or `1234` is named by its id only.
+- The whole short name has to match; upper and lower case are the same. The long name does not
+  count, nor does a part of a name. For those the error names the node that comes close.
+- A name that two rows have is refused with exit code `2` and both ids. An archived row counts
+  too, and a name that only an archived row has is refused as well: use the id.
+- `mesh fleet add`, the `NEW` of `mesh db renumber`, `mesh adopt --node-id`, `MESHPROVISION_GATEWAY`
+  and the template take an id only.
+- The commands that `mesh next` and the `Next:` lines suggest use the short name if it leads back to that
+  one node and needs no quotes: up to 24 letters, digits, `.`, `_` and `-`, not at the start a `-`.
+  For any other node they use the id. `--json` always has the id.
 
 Tables fit the terminal width, or 80 columns when the output is piped:
 long cells wrap or are cut with `…`, though node ids are never cut (nor
@@ -117,8 +140,9 @@ Next:
       mesh dm progress deadbe01
 ```
 
-- There are at most three, built from what just happened, with the node ids,
-  the gateway and the transport options as you typed them, quoted for a shell. A
+- There are at most three, built from what just happened, with the nodes,
+  the gateway and the transport options as you typed them, quoted for a shell. A node you did not
+  type gets its [short name](#how-a-node-is-named) where that is safe. A
   word in angle brackets, such as `<GATEWAY>`, is one mesh does not know:
   replace it, brackets included.
 - A hint runs nothing. Where mesh cannot tell whether a command is allowed, it
@@ -155,8 +179,11 @@ What to do now, by what is stored here; no node was asked.
   Stored: newest answer of a node 30 min ago (deadbe02); no health history; database changed 2 h ago.
   To refresh that: `mesh health` (from the web), or `mesh dm ask NODE ota --gateway GW --transmit` (over the radio).
 1. deadbe02 holds all of 2.8.4.2612262108. Installing it reboots the node. See first whether that is allowed:
-      mesh dm install deadbe02 --gateway deadbe0a --dry-run
+      mesh dm install MILL --gateway BASE --dry-run
 ```
+
+The command names a node by its [short name](#how-a-node-is-named) where that is safe, the line above by
+its id.
 
 **It is offline and read-only.** It asks no node and no website, writes no file, not even the
 known-good copy of the database, and charges no airtime. So it cannot know what changed since:
@@ -1184,7 +1211,7 @@ mesh status --no-history-refresh
 | `--json` | Emit JSON instead of a table |
 | `--watch` | Poll repeatedly instead of running once |
 | `--interval` | Poll interval, in seconds (`--watch` only); defaults to the cache TTL (at least 5 s, at most one week) |
-| `--node` | Report on this node only (repeatable) |
+| `--node` | Report on this node only, by its id or [short name](#how-a-node-is-named) (repeatable) |
 | `--fleet` | Report on the active nodes of this fleet only (repeatable; not together with `--node`) |
 | `--source` | Restrict to `loranet` or `lorastats` (repeatable) |
 | `--region` | lorastats region to query (repeatable; overrides `MESHPROVISION_LORASTATS_REGIONS`) |
@@ -4284,7 +4311,7 @@ short. Under `nohup`, SIGHUP stays ignored.
 
 Exit code 2 (`CONFIG`) also covers command-line usage errors, which
 click reports with a `Usage:` line: an unknown option, a missing
-argument, or a node id that does not parse (`mesh status --node`,
+argument, or a node that is neither an id nor the [short name](#how-a-node-is-named) of exactly one node (`mesh status --node`,
 `mesh adopt --node-id`, `mesh db forget`, `mesh db renumber`, `mesh fleet add`, `mesh fleet set`, `mesh dm`, `mesh probe`). It also covers `mesh remote diff` without `--dry-run`, and `mesh dm ask`, `seed`, `seed-stop` and `install` without exactly one of `--dry-run` and `--transmit`, which stop before reading anything.
 
 Exit code 6 (`CRYPTO`) is also what `mesh ota inspect` ends with unless a key

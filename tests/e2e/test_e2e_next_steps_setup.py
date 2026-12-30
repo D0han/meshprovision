@@ -59,7 +59,7 @@ def test_a_dry_run_then_the_run_itself(
     # The peers were sent by the run itself; mesh manages the nodes of hills only.
     assert next_commands(done.stderr) == [
         "mesh db verify",
-        "mesh fleet set deadbe01 --fleet hills",
+        "mesh fleet set MT00 --fleet hills",
     ]
     assert next_commands(unchanged.stderr) == again
     assert "Apply this plan" not in next_block(unchanged.stderr)

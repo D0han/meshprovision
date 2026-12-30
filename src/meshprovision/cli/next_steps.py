@@ -3,10 +3,11 @@
 A hint is one or two lines of the block ``Next:`` on STDERR, after everything else a command
 prints. :func:`print_next` prints none with ``--json``, ``--no-hints`` or
 ``MESHPROVISION_NO_HINTS=1``. The other functions read the running click command, so that a
-hint repeats the node, the gateway and the options the way they were given. Outside of a
+hint repeats the node, the gateway and the options the way they were given. A node that was
+not typed gets its short name (:mod:`meshprovision.cli.node_words`). Outside of a
 command (a test that calls a function directly) they fall back to plain values.
 
-Names no transport, no database and no command module.
+Names no transport, no database layer and no command module.
 """
 
 from __future__ import annotations
@@ -18,6 +19,7 @@ from click.core import ParameterSource
 
 from meshprovision.cli.command_text import mesh_command
 from meshprovision.cli.help_format import typed_arguments
+from meshprovision.cli.node_words import named_hint
 from meshprovision.errors import NodeIdError
 from meshprovision.hints import mesh_line
 from meshprovision.nodeid import NodeId
@@ -58,7 +60,8 @@ def print_next(ctx: CliContext, hints: Sequence[Hint], *, json_output: bool = Fa
     for hint in hints:
         ctx.info(f"  - {hint.text}")
         if hint.command:
-            ctx.info(f"      {mesh_command(hint.command.removeprefix('mesh '))}")
+            command = named_hint(ctx, hint.command)
+            ctx.info(f"      {mesh_command(command.removeprefix('mesh '))}")
 
 
 def command_again(*added: str, before: Sequence[str] = ()) -> str:

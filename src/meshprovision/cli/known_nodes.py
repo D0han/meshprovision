@@ -1,8 +1,8 @@
 """Looks a mistyped node up in the database, to say which one may have been meant.
 
 Only for an error message: whatever keeps the database from being read here is
-left for the command itself to report, on a run that gets that far. Imports
-the database layer inside the function, as :mod:`meshprovision.cli.common` does.
+left for the command itself to report, on a run that gets that far. The rows
+come from :mod:`meshprovision.cli.node_names`.
 """
 
 from __future__ import annotations
@@ -10,7 +10,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Final
 
 from meshprovision.cli.command_text import with_invocation_globals
-from meshprovision.errors import MeshprovisionError
+from meshprovision.cli.node_names import node_rows
 from meshprovision.node_match import LIST_HINT, close_nodes, did_you_mean, missing_node_hint
 
 if TYPE_CHECKING:
@@ -20,7 +20,13 @@ if TYPE_CHECKING:
     from meshprovision.db.nodes import NodeRecord
     from meshprovision.nodeid import NodeId
 
-__all__ = ["ADD_A_NODE", "ID_FORM_HINT", "known_node_hint", "print_missing_nodes"]
+__all__ = [
+    "ADD_A_NODE",
+    "ID_FORM_HINT",
+    "NEW_ID_FORM_HINT",
+    "known_node_hint",
+    "print_missing_nodes",
+]
 
 ADD_A_NODE: Final[str] = (
     "Add one with `mesh provision` or `mesh adopt` (a device you can connect to), or with "
@@ -29,21 +35,15 @@ ADD_A_NODE: Final[str] = (
 """What an empty list of nodes leads to."""
 
 ID_FORM_HINT: Final[str] = (
-    "A node is named by its id, 8 hex digits such as deadbe01 or '!deadbe01', not by its name."
+    "A node is named by its id, 8 hex digits such as deadbe01 or '!deadbe01', or by the short name "
+    "it has in the database."
 )
+"""How to name a node that is in the database."""
 
-
-def _rows(ctx: CliContext) -> tuple[NodeRecord, ...]:
-    """Return the database's rows, or none when it cannot be read."""
-    from meshprovision.db.nodes import NodeRepository
-    from meshprovision.db.ods import OdsDatabase
-
-    try:
-        db = OdsDatabase(ctx.settings.db_path)
-        db.load()
-        return tuple(NodeRepository(db).all())
-    except (MeshprovisionError, OSError):
-        return ()
+NEW_ID_FORM_HINT: Final[str] = (
+    "This takes an id, 8 hex digits such as deadbe01 or '!deadbe01', and no name."
+)
+"""How to name a node that may not be in the database yet."""
 
 
 def known_node_hint(typed: str, ctx: CliContext | None) -> str:
@@ -56,7 +56,7 @@ def known_node_hint(typed: str, ctx: CliContext | None) -> str:
     Returns:
         ``""`` when there is no database with nodes to look in.
     """
-    rows = () if ctx is None else _rows(ctx)
+    rows = () if ctx is None else node_rows(ctx)
     if not rows:
         return ""
     guess = did_you_mean(close_nodes(typed, rows))

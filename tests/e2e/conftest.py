@@ -33,6 +33,7 @@ import socket
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
+from itertools import pairwise
 from pathlib import Path
 from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any, Final
@@ -1153,8 +1154,10 @@ def invoke(
         was checked to exist, with these options.
     """
     result = runner.invoke(cli, list(args), env=dict(env), input=input, catch_exceptions=False)
+    given = [Path(path) for option, path in pairwise(args) if option == "--db-path"]
+    database = given[0] if given else Path(env.get("MESHPROVISION_DB_PATH", "data/nodes_db.ods"))
     for line in next_commands(result.stderr):
-        require_runnable(line)
+        require_runnable(line, database)
     return result
 
 

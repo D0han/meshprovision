@@ -457,8 +457,8 @@ def _watch_loop(
     "nodes",
     multiple=True,
     callback=node_ids_callback,
-    metavar="ID",
-    help="Report on this node only (repeatable).",
+    metavar="NODE",
+    help="Report on this node only, by its id or short name (repeatable).",
 )
 @fleet_filter_option(
     help_text="Report on the active nodes of this fleet only (repeatable; not with --node)."

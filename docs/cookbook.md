@@ -7,13 +7,14 @@ something goes wrong, see [When it fails](#when-it-fails).
 
 **How to read it.** Run the commands from the directory that holds `.env`, in the
 order shown. The nodes are invented: `deadbe0a` is an admin node that also serves as
-the gateway, `deadbe01` is Hilltop, `deadbe02` is Old mill. Replace
+the gateway (short name BASE), `deadbe01` is Hilltop (HILL), `deadbe02` is Old mill (MILL). Replace
 
 - `/dev/ttyACM0` with your port, or use another [link](#provision-a-new-node);
 - `192.0.2.10` with your gateway's address, or drop `--host` for a gateway on USB;
 - anything in `<ANGLE BRACKETS>`.
 
-A node is named by its **id**, 8 hex digits, not by its name. This shows both:
+A node is named by its **id**, 8 hex digits, or by its **short name** if only one node has it. This
+shows both:
 
 ```bash
 mesh db list
@@ -21,7 +22,8 @@ mesh db list
 
 The output below was printed by these commands against simulated devices; `...`
 marks what was left out. Most commands end with `Next:` and the command that usually
-follows, with your own ids filled in.
+follows, with your own nodes filled in. The recipes use ids; the commands mesh suggests use the short
+name [where that is safe](commands.md#how-a-node-is-named).
 
 | I want to | Recipe |
 |---|---|
@@ -52,7 +54,7 @@ What to do now, by what is stored here; no node was asked.
   Stored: newest answer of a node 30 min ago (deadbe02); no health history; database changed 2 h ago.
   To refresh that: `mesh health` (from the web), or `mesh dm ask NODE ota --gateway GW --transmit` (over the radio).
 1. deadbe02 holds all of 2.8.4.2612262108. Installing it reboots the node. See first whether that is allowed:
-      mesh dm install deadbe02 --gateway deadbe0a --dry-run
+      mesh dm install MILL --gateway BASE --dry-run
 ```
 
 The most urgent comes first: the setup, then firmware transfers and installs, critical nodes,
@@ -218,7 +220,7 @@ Record !deadbe02's current state in the database? [y/N]: y
 Recorded !deadbe02 as observed.
 Next:
   - It is in no fleet. Put it in one:
-      mesh fleet set deadbe02 --fleet <FLEET>
+      mesh fleet set MILL --fleet <FLEET>
 ```
 
 `observed` means that `mesh provision` leaves it alone. To put it under the template
@@ -332,7 +334,7 @@ Verdict: CRIT
 ...
 Next:
   - deadbe02 is watched as critical and was not heard lately. If it is off on purpose, watch it less closely:
-      mesh fleet set deadbe02 --watch quiet
+      mesh fleet set MILL --watch quiet
 ```
 
 **In a script or cron**, the exit code is the alarm: `0` all is well, `7` a node needs
@@ -834,7 +836,7 @@ It is done when that line says `verified`:
 ...
 Next:
   - !deadbe02 has the whole image. Before it can be installed there, it has to say so itself. See whether you may ask it, and install it after that:
-      mesh dm ask deadbe02 ota --gateway deadbe0a --dry-run
+      mesh dm ask MILL ota --gateway deadbe0a --dry-run
 ```
 
 The "result" that follows is a private message the sender writes to the gateway at the end. mesh

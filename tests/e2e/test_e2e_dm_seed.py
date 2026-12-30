@@ -822,8 +822,8 @@ def test_a_pasted_result_ends_the_noted_transfer(
 
     assert "read as seed-result/1" in result.stderr
     assert next_commands(result.stderr) == [
-        "mesh dm ask deadbe02 ota --gateway <GATEWAY> --dry-run",
-        "mesh dm ask deadbe02 ver --gateway <GATEWAY> --dry-run",
+        "mesh dm ask EX02 ota --gateway <GATEWAY> --dry-run",
+        "mesh dm ask EX02 ver --gateway <GATEWAY> --dry-run",
     ]
     [note] = _seeds(env) or ()
     assert (note.state, note.received) == ("verified", True)
@@ -915,9 +915,7 @@ def test_a_busy_node_keeps_the_note_until_it_says_that_nothing_runs(
     assert active_seeds(_cache(env)) == (note,)
     status = _status(runner, env)
     assert "answered that it was busy" in _flat(status)
-    assert next_commands(status.stderr) == [
-        "mesh dm ask deadbe01 ota --gateway <GATEWAY> --dry-run"
-    ]
+    assert next_commands(status.stderr) == ["mesh dm ask EX01 ota --gateway <GATEWAY> --dry-run"]
 
     later = datetime.now(tz=UTC) + timedelta(minutes=2)
     ReplyStore(_cache(env) / REPLIES_DIRNAME, clock=lambda: later).add(
@@ -987,7 +985,7 @@ def test_a_result_that_comes_with_another_answer_leads_on(run: Run, env: dict[st
     )
 
     assert next_commands(result.stderr)[0] == (
-        "mesh dm seed deadbe01 deadbe02 --gateway deadbe0a --dry-run"
+        "mesh dm seed deadbe01 EX02 --gateway deadbe0a --dry-run"
     )
     [note] = _seeds(env) or ()
     assert note.state == "refused"

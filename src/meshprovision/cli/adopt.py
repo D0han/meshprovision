@@ -38,7 +38,7 @@ from meshprovision.cli.common import (
     CONTEXT_SETTINGS,
     echo_json,
     handle_cli_errors,
-    node_id_callback,
+    new_node_id_callback,
     pass_cli,
 )
 from meshprovision.cli.db_discard import discard_extra_content_option, discarded_json
@@ -518,7 +518,7 @@ def _refuse_admin_key_rotation(
     "--node-id",
     "node_id_opt",
     default=None,
-    callback=node_id_callback,
+    callback=new_node_id_callback,
     metavar="ID",
     help="Authoritative node id for --from-backup: 8 hex digits, '!'-prefixed, or decimal.",
 )
@@ -617,7 +617,7 @@ def adopt(
         backup_paths: Backup file(s) to adopt from, from ``--from-backup``.
             Empty means adopt from a live device, as before.
         node_id_opt: The ``--node-id`` value, already parsed by
-            :func:`~meshprovision.cli.common.node_id_callback`, or ``None``.
+            :func:`~meshprovision.cli.common.new_node_id_callback`, or ``None``.
         no_lookup: Whether to skip the loranet long-name suggestion, from
             ``--no-lookup``.
         no_fetch: Whether the mesh key check uses stored data only (asks

@@ -43,7 +43,8 @@ import click
 from rich.console import Console
 
 from meshprovision.cli.command_text import with_invocation_globals
-from meshprovision.cli.known_nodes import ID_FORM_HINT, known_node_hint
+from meshprovision.cli.known_nodes import ID_FORM_HINT, NEW_ID_FORM_HINT, known_node_hint
+from meshprovision.cli.node_names import UnusableNameError, resolve_name
 from meshprovision.cli.signals import TerminationSignal
 from meshprovision.cli.streams import (
     OperatorConsole,
@@ -235,36 +236,50 @@ def echo_json_text(document: str) -> None:
 def _parse_node_id_param(
     value: str, param: click.Parameter, *, ctx: click.Context | None = None
 ) -> NodeId:
-    """Parse one operator-typed node id, failing as a click usage error.
+    """Parse one operator-typed node, failing as a click usage error.
+
+    What reads as an id is an id, also when a node has that for its name.
 
     Args:
         value: The raw command-line value.
         param: The option or argument it was given for, named in the
             error.
-        ctx: The click context, to look for a node of that name; ``None``
-            for the id of a node that is not in the database yet.
+        ctx: The click context, to look for a node of that short name;
+            ``None`` for the id of a node that is not in the database yet,
+            where no name is taken.
 
     Returns:
-        The parsed node id.
+        The node's id.
 
     Raises:
         click.BadParameter: If ``value`` is not a node id in any accepted
-            form -- a usage error (exit code 2), not the unexpected-error
-            exit code 1 a :class:`~meshprovision.errors.NodeIdError`
-            escaping a command body would get.
+            form, nor the short name of exactly one node -- a usage error
+            (exit code 2), not the unexpected-error exit code 1 a
+            :class:`~meshprovision.errors.NodeIdError` escaping a command
+            body would get.
     """
     try:
         return NodeId.parse(value)
     except NodeIdError as exc:
-        known = "" if ctx is None else known_node_hint(value, ctx.find_root().obj)
-        message = f"{exc.message}. {ID_FORM_HINT}{known}"
+        if ctx is None:
+            message = f"{exc.message}. {NEW_ID_FORM_HINT}"
+            raise click.BadParameter(terminal_safe(message), param=param) from exc
+        shared: CliContext | None = ctx.find_root().obj
+        try:
+            node = resolve_name(value, shared)
+        except UnusableNameError as unusable:
+            message = f"{unusable}."
+            raise click.BadParameter(terminal_safe(message), param=param) from unusable
+        if node is not None:
+            return node
+        message = f"{exc.message}. {ID_FORM_HINT}{known_node_hint(value, shared)}"
         raise click.BadParameter(terminal_safe(message), param=param) from exc
 
 
 def node_id_callback(
     ctx: click.Context, param: click.Parameter, value: str | None
 ) -> NodeId | None:
-    """Click callback parsing a single node-id option or argument at the CLI boundary.
+    """Click callback for a node of the database, by id or short name, at the CLI boundary.
 
     A callback rather than a :class:`click.ParamType`: ``ParamType`` is
     generic only from click 8.4 on, and this package does not pin click.
@@ -281,7 +296,8 @@ def node_id_callback(
         The parsed node id, or ``None`` when ``value`` is ``None``.
 
     Raises:
-        click.BadParameter: If ``value`` is not a node id (exit code 2).
+        click.BadParameter: If ``value`` is neither a node id nor the short
+            name of exactly one node (exit code 2).
     """
     return None if value is None else _parse_node_id_param(value, param, ctx=ctx)
 
@@ -289,7 +305,7 @@ def node_id_callback(
 def new_node_id_callback(
     ctx: click.Context, param: click.Parameter, value: str | None
 ) -> NodeId | None:
-    """Click callback like :func:`node_id_callback`, for a node the database does not have yet.
+    """Click callback for the id of a node the database may not have yet; it takes no name.
 
     Args:
         ctx: The click context (unused).
@@ -310,7 +326,7 @@ def new_node_id_callback(
 def node_ids_callback(
     ctx: click.Context, param: click.Parameter, value: tuple[str, ...]
 ) -> tuple[NodeId, ...]:
-    """Click callback parsing a repeatable node-id option at the CLI boundary.
+    """Click callback for several nodes of the database, by id or short name.
 
     See :func:`node_id_callback`. Duplicates are kept: de-duplicating
     equivalent spellings is the command's own job.
@@ -324,8 +340,8 @@ def node_ids_callback(
         The parsed node ids, in the same order.
 
     Raises:
-        click.BadParameter: On the first value that is not a node id
-            (exit code 2).
+        click.BadParameter: On the first value that is neither a node id
+            nor the short name of exactly one node (exit code 2).
     """
     return tuple(_parse_node_id_param(item, param, ctx=ctx) for item in value)
 

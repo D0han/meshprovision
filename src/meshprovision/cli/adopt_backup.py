@@ -128,7 +128,7 @@ def resolve_node_id(
         ctx: The shared CLI context.
         bundle: The merged backup bundle.
         node_id_opt: The ``--node-id`` value, already parsed by
-            :func:`~meshprovision.cli.common.node_id_callback`, or ``None``.
+            :func:`~meshprovision.cli.common.new_node_id_callback`, or ``None``.
         db_keys: The open ``Keys`` sheet repository.
         db_nodes: The open ``Nodes`` sheet repository.
         no_lookup: Whether to skip the loranet long-name suggestion.
@@ -281,7 +281,7 @@ def _load_backup_bundle(
         db_keys: The open ``Keys`` sheet repository.
         db_nodes: The open ``Nodes`` sheet repository.
         node_id_opt: The ``--node-id`` value, already parsed by
-            :func:`~meshprovision.cli.common.node_id_callback`, or ``None``.
+            :func:`~meshprovision.cli.common.new_node_id_callback`, or ``None``.
         no_lookup: Whether to skip the loranet long-name suggestion.
         force: Whether to proceed despite conflicting node-id evidence.
 
@@ -425,7 +425,7 @@ def read_backup_source(
         db_keys: The open ``Keys`` sheet repository.
         db_nodes: The open ``Nodes`` sheet repository.
         node_id_opt: The ``--node-id`` value, already parsed by
-            :func:`~meshprovision.cli.common.node_id_callback`, or ``None``.
+            :func:`~meshprovision.cli.common.new_node_id_callback`, or ``None``.
         no_lookup: Whether to skip the loranet long-name suggestion.
         force: Whether to proceed despite conflicting node-id evidence.
         no_channel_psk: Whether to skip recording a decoded channel PSK.

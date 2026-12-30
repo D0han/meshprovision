@@ -21,6 +21,8 @@ import click
 import pytest
 
 from meshprovision.cli.main import cli
+from meshprovision.db.nodes import NodeRecord
+from meshprovision.db.ods_write import write_database
 from tests.hint_lines import require_runnable
 
 if TYPE_CHECKING:
@@ -62,6 +64,18 @@ def _inline(text: str) -> list[str]:
     """Return every command in backticks outside the fenced blocks, wrapped ones on one line."""
     spans = (" ".join(span.split()) for span in _SPAN.findall(_FENCE.sub("", text)))
     return [span for span in spans if span.startswith("mesh ") and "..." not in span]
+
+
+_NAMES: Final = {"deadbe01": "HILL", "deadbe02": "MILL", "deadbe0a": "BASE"}
+
+
+@pytest.fixture(scope="module")
+def example_db(tmp_path_factory: pytest.TempPathFactory) -> Path:
+    """The nodes the cookbook invents, with the short names it gives them."""
+    path = tmp_path_factory.mktemp("cookbook") / "nodes_db.ods"
+    rows = [NodeRecord(node_id=node, short_name=name).to_row() for node, name in _NAMES.items()]
+    write_database(path, nodes=rows, keys=[], backup=False)
+    return path
 
 
 def _require_known(line: str) -> None:
@@ -107,8 +121,8 @@ def _anchors(text: str) -> set[str]:
 
 
 @pytest.mark.parametrize("line", sorted(set(_commands(_COOKBOOK) + _commands(_README))))
-def test_every_command_shown_parses(line: str) -> None:
-    require_runnable(line)
+def test_every_command_shown_parses(line: str, example_db: Path) -> None:
+    require_runnable(line, example_db)
 
 
 @pytest.mark.parametrize("line", sorted({*_inline(_COOKBOOK), *_inline(_README)}))

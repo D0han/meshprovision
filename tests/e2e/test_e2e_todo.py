@@ -40,7 +40,7 @@ from meshprovision.remote.dm_plan import AirtimeCharge
 from meshprovision.remote.plan_types import InstallNote, SeedNote
 from tests.e2e.conftest import invoke
 from tests.e2e.test_e2e_dm_seed import _node
-from tests.hint_lines import require_runnable
+from tests.hint_lines import nodes_meant, require_runnable
 
 if TYPE_CHECKING:
     from click.testing import CliRunner
@@ -178,7 +178,14 @@ class Page:
         self.commands = [item["command"] for item in self.items]
         self.kinds = [item["kind"] for item in self.items]
         listed = [line.strip() for line in self.text.splitlines() if line.startswith("      ")]
-        assert listed == [command for command in self.commands if command][: len(listed)]
+        named = [command for command in self.commands if command][: len(listed)]
+        assert len(listed) == len(named)
+        database = Path(env["MESHPROVISION_DB_PATH"])
+        for line, command in zip(listed, named, strict=True):
+            # The text may name a node by its short name; it is the node of the document.
+            assert nodes_meant(line, database) == nodes_meant(command, database)
+            assert len(shlex.split(line)) == len(shlex.split(command))
+        self.listed = listed
         for command in filter(None, self.commands):
             require_runnable(command)
             if "--dry-run" in command and command.startswith("mesh dm "):
@@ -761,7 +768,7 @@ def test_the_whole_text_and_the_shape_of_the_document(
         "--transmit` (over the radio).\n"
         f"1. deadbe02 holds all of {_NEW}. Installing it reboots the node. See first whether "
         "that is allowed:\n"
-        "      mesh dm install deadbe02 --gateway deadbe0a --dry-run\n"
+        "      mesh dm install EX02 --gateway GW0A --dry-run\n"
     )
     document = shown.document
     assert list(document) == ["generated_at", "stored", "setup_loads", "partial", "items"]
@@ -785,4 +792,5 @@ def test_the_commands_carry_the_file_options_of_the_run(
 
     result = invoke(runner, ["--db-path", database, "next"], env)
 
-    assert f"      mesh --db-path {database} dm seed deadbe01 deadbe02 {_VIA}\n" in result.stderr
+    line = f"mesh --db-path {database} dm seed EX01 EX02 --gateway GW0A --dry-run"
+    assert f"      {line}\n" in result.stderr

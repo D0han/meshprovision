@@ -99,6 +99,8 @@ CLI_HELPER_MODULES: Final[frozenset[str]] = frozenset(
         "logging_setup",
         "mesh_keycheck",
         "next_steps",
+        "node_names",
+        "node_words",
         "peers_sync",
         "plan_output",
         "probe_asked",

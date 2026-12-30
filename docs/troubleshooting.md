@@ -130,9 +130,15 @@ Part of the meshprovision docs — see the [README](../README.md).
   way, listed under [Planning a command](commands.md#planning-a-command). `too soon` and `budget
   spent` pass by themselves within an hour, unless the list also says that the airtime journal
   cannot be read: then do what it says there.
-- `Cannot parse node id: 'Hilltop'`? Commands take a node's id, 8 hex digits,
-  not its name. The message names the node it thinks you meant; nothing was done
-  to it. `mesh db list` shows every id.
+- `Cannot parse node id: 'Hilltop'`? Commands take a node's id, 8 hex digits, or the whole
+  short name it has in the database, not the long name. The message names the node it thinks you
+  meant; nothing was done to it. `mesh db list` shows every id and short name. With `This takes
+  an id` the command is about a node that may not be in the database yet, so it takes no name.
+- `The name 'HILL' is used by 2 nodes`? mesh does not choose between them: use one of the ids it lists.
+  An archived node counts too, for example the old device after you replaced one and kept its
+  name. `is that of !deadbe01, which is archived` means that only an archived node has the name.
+- A short name such as `BEEF` or `1234` leads to `is not in the database`? It reads as an id, and an
+  id always counts first. Use the node's own id.
 - `is not in the database` for an id you typed? Check it against the closest
   one the message names. A node you have on your desk is added with `mesh adopt`
   or `mesh provision`, a friend's with `mesh fleet add`. After an upgrade to
