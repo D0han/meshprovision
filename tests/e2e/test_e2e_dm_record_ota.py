@@ -23,19 +23,21 @@ from meshprovision.learn.journal import JOURNAL_FILENAME
 from meshprovision.nodeid import NodeId
 from tests.e2e.conftest import db_fingerprint, invoke
 from tests.e2e.fake_daemon import FakeDaemon, text_packet
-from tests.e2e.test_e2e_dm_transmit import _daemon, _document, _reply, _short_waits, database
+from tests.e2e.test_e2e_dm_transmit import _daemon, _document, _reply, _seed, _short_waits
 
 if TYPE_CHECKING:
     from click.testing import CliRunner, Result
 
 pytestmark = pytest.mark.e2e
 
-__all__ = ["_short_waits", "database"]  # fixtures
+__all__ = ["_short_waits"]  # a fixture
 
 _OLD: Final = "2.8.3.2611010000"
 _MID: Final = "2.8.4.2612262108"
 _NEW: Final = "2.8.4.2612281054"
 _BUILD: Final = "rak4631-tiny-router"
+_BEFORE_NEW: Final = datetime(2026, 12, 27, tzinfo=UTC)
+"""Before ``_NEW`` was built, on any day the tests run."""
 _KEY: Final = bytes(range(1, 33))
 _OTA: Final = f"OTA installed {_NEW} 277/277 seed\n!seed duty 2.0%"
 _LINE: Final = f"recorded: Hilltop firmware {_OLD} -> {_NEW}"
@@ -50,7 +52,7 @@ def seed(seed_db: Callable[..., Path]) -> Callable[..., Path]:
             "firmware_version": _OLD,
             "build_env": _BUILD,
             "management": ManagementMode.TEMPLATE,
-            "last_updated_ts": datetime.now(tz=UTC) - timedelta(days=3),
+            "last_updated_ts": _BEFORE_NEW,
         }
         key = KeyRecord(
             key_ref=ref_for("deadbe01", KeyType.ADMIN_PUBLIC),
@@ -296,6 +298,7 @@ def test_record_puts_the_newest_of_each_reply_together(
 ) -> None:
     path = seed(build_env="rak4631")
     _store(env, DmCommand.VER, f"FW {_MID} @b91ac37 {_BUILD}", hours=3)
+    _store(env, DmCommand.OTA, _OTA.replace("installed", "ready"), hours=2.5)
     newest = _store(env, DmCommand.OTA, _OTA, hours=2)
     _store(env, DmCommand.OTA, "OTA rx 2.8.5.2612290000 5/277", hours=1)
     before = db_fingerprint(path)
@@ -365,6 +368,11 @@ def test_next_offers_the_reply_until_it_is_recorded(
 
 
 # --- ask --------------------------------------------------------------------------
+
+
+@pytest.fixture
+def database(seed_db: Callable[..., Path]) -> Path:
+    return _seed(seed_db, updated=_BEFORE_NEW)
 
 
 @pytest.fixture
@@ -441,7 +449,8 @@ def test_a_reply_older_than_a_row_that_says_the_same_is_no_error(
     command: DmCommand,
     text: str,
 ) -> None:
-    before = db_fingerprint(path := seed(firmware_version=_NEW))
+    updated = datetime.now(tz=UTC) - timedelta(days=3)
+    before = db_fingerprint(path := seed(firmware_version=_NEW, last_updated_ts=updated))
     _store(env, command, text, hours=100)
 
     result = mesh("dm", "record", "deadbe01", "--json")
@@ -451,3 +460,144 @@ def test_a_reply_older_than_a_row_that_says_the_same_is_no_error(
     document = json.loads(result.stdout)
     assert (document["stated"]["firmware_version"], document["changed"]) == (_NEW, [])
     assert db_fingerprint(path) == before
+
+
+# --- an image that may not run ----------------------------------------------------
+
+
+def _import(mesh: Callable[..., Result], text: str = _OTA, *options: str) -> Result:
+    result = mesh("dm", "import", "deadbe01", "ota", "-", *options, stdin=text)
+    assert result.exit_code == ExitCode.OK, result.stderr
+    return result
+
+
+def test_a_version_read_after_the_image_was_built_stays_until_the_node_tells(
+    seed: Callable[..., Path], mesh: Callable[..., Result], env: dict[str, str]
+) -> None:
+    """The image came once by radio; the node was flashed over USB since, and read."""
+    just_read = datetime.now(tz=UTC) - timedelta(minutes=30)
+    before = db_fingerprint(path := seed(last_updated_ts=just_read))
+
+    first = _import(mesh)
+    _import(mesh)
+
+    assert "nothing shows that it was installed after the other version was seen" in first.stderr
+    assert db_fingerprint(path) == before
+    journal = (Path(env["MESHPROVISION_CACHE_DIR"]) / JOURNAL_FILENAME).read_text("utf-8")
+    assert len(journal.splitlines()) == 1  # not again for the second answer
+    [entry] = _learned(mesh, "--differs")
+    assert (entry["before"], entry["after"], entry["source"], entry["reason"]) == (
+        _OLD,
+        _NEW,
+        "ota reply",
+        "image_in_doubt",
+    )
+    listed = mesh("db", "learned", "--differs").stderr
+    assert "holds that image as installed, which does not show what runs" in listed
+    assert f"holds {_NEW} as installed" in mesh("next", "--all").output
+
+    mesh("dm", "import", "deadbe01", "ver", "-", stdin=f"FW {_OLD} @b91ac37 {_BUILD}")
+
+    assert _learned(mesh, "--differs") == []
+    assert "as installed" not in mesh("next", "--all").output
+    assert "had that image installed already" in _import(mesh).stderr
+    assert _learned(mesh, "--differs") == []
+    assert _row(path).firmware_version == _OLD
+
+
+@pytest.mark.parametrize("state", ["rx", "verify", "ready"])
+def test_an_image_seen_on_its_way_since_is_recorded(
+    seed: Callable[..., Path], mesh: Callable[..., Result], env: dict[str, str], state: str
+) -> None:
+    path = seed(last_updated_ts=datetime.now(tz=UTC) - timedelta(hours=3))
+    _store(env, DmCommand.OTA, _OTA.replace("installed", state), hours=1)
+
+    assert _LINE in _import(mesh).stderr.splitlines()
+    assert _row(path).firmware_version == _NEW
+
+
+def test_record_lists_the_image_it_leaves_aside(
+    seed: Callable[..., Path], mesh: Callable[..., Result], env: dict[str, str]
+) -> None:
+    path = seed(last_updated_ts=datetime.now(tz=UTC) - timedelta(hours=9), build_env="")
+    _store(env, DmCommand.VER, f"FW {_MID} @b91ac37 {_BUILD}", hours=3)
+    _store(env, DmCommand.OTA, _OTA, hours=2)
+
+    mesh("dm", "record", "deadbe01", "--dry-run")
+    assert not (Path(env["MESHPROVISION_CACHE_DIR"]) / JOURNAL_FILENAME).exists()
+    result = mesh("dm", "record", "deadbe01")
+
+    assert "left aside: Hilltop calls the image" in result.stderr
+    assert _row(path).firmware_version == _MID
+    [entry] = _learned(mesh, "--differs")
+    assert (entry["before"], entry["after"]) == (_MID, _NEW)
+
+
+def test_a_refused_record_lists_the_image_too(
+    seed: Callable[..., Path], mesh: Callable[..., Result], env: dict[str, str]
+) -> None:
+    seed(last_updated_ts=datetime.now(tz=UTC) - timedelta(hours=9))
+    _store(env, DmCommand.OTA, _OTA, hours=2)
+
+    assert mesh("dm", "record", "deadbe01", "--dry-run").exit_code == ExitCode.CONFIG
+    assert _learned(mesh, "--differs") == []
+    assert mesh("dm", "record", "deadbe01").exit_code == ExitCode.CONFIG
+    assert [entry["after"] for entry in _learned(mesh, "--differs")] == [_NEW]
+
+
+def test_record_ends_the_doubt_by_a_ver_reply_that_was_left_out(
+    seed: Callable[..., Path], mesh: Callable[..., Result]
+) -> None:
+    seed(last_updated_ts=datetime.now(tz=UTC) - timedelta(hours=9))
+    _import(mesh)
+    said = f"FW {_OLD} @b91ac37 {_BUILD}"
+    mesh("dm", "import", "deadbe01", "ver", "-", "--no-record", stdin=said)
+    assert len(_learned(mesh, "--differs")) == 1
+
+    assert mesh("dm", "record", "deadbe01").exit_code == ExitCode.OK
+
+    assert _learned(mesh, "--differs") == []
+
+
+def test_the_images_of_a_hub_say_nothing_of_its_version(
+    seed: Callable[..., Path], mesh: Callable[..., Result], env: dict[str, str]
+) -> None:
+    before = db_fingerprint(path := seed(build_env="rak4631-ota-hub"))
+
+    document = json.loads(_import(mesh, _OTA, "--json").stdout)
+
+    assert (document["recorded"], document["not_recorded"]) == (None, "hub_image")
+    result = mesh("dm", "record", "deadbe01")
+    assert result.exit_code == ExitCode.CONFIG
+    assert "is a hub, which holds images for other boards" in result.stderr
+    assert db_fingerprint(path) == before
+    assert _learned(mesh, "--differs") == []
+
+
+@pytest.mark.parametrize("case", ["in_doubt", "left_over", "other_unrecorded"])
+def test_without_recording_no_hint_names_a_record_that_would_refuse(
+    ask: Callable[..., Result],
+    mesh: Callable[..., Result],
+    env: dict[str, str],
+    case: str,
+) -> None:
+    more = f"\nOTA installed {_NEW} 277/277 seed" if case == "left_over" else ""
+    runs = _OLD if case == "other_unrecorded" else _MID  # not what the database has
+    _store(env, DmCommand.VER, f"FW {runs} @b91ac37 {_BUILD}{more}", hours=5)
+
+    result = ask(_OTA, "--no-record")
+
+    assert "mesh dm record" not in result.stderr
+    assert ("mesh dm ask deadbe01 ver" in result.stderr) is (case != "left_over")
+    assert _learned(mesh, "--differs") == []  # it writes nothing at all
+
+
+@pytest.mark.parametrize("is_doubted", [False, True])
+def test_import_without_recording_names_record_only_when_it_would_write(
+    seed: Callable[..., Path], mesh: Callable[..., Result], is_doubted: bool
+) -> None:
+    seed(last_updated_ts=datetime.now(tz=UTC) if is_doubted else _BEFORE_NEW)
+
+    result = _import(mesh, _OTA, "--no-record")
+
+    assert ("mesh dm record deadbe01" in result.stderr) is not is_doubted

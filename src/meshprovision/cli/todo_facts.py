@@ -277,7 +277,7 @@ class _Desk:
         self._has_contact = has_contact
         self._learned = learned
         self._rows = {record.node_id: record for record in book.records}
-        self._runs: dict[str, str] = {}
+        self._runs: dict[str, KnownVersion] = {}
         self._holds: dict[str, KnownVersion] = {}
         rules = {} if fleets is None else fleets.rules
         self._scope = FleetScope(
@@ -304,6 +304,12 @@ class _Desk:
             *self._critical(),
             *self._behind(served),
             *(item for record in self._chosen for item in self._unrecorded(record)),
+            *(
+                item
+                for record in self._chosen
+                if record.node_id not in served
+                for item in self._unclear(record)
+            ),
             *self._left_out(),
             *self._gaps(),
         ]
@@ -382,12 +388,32 @@ class _Desk:
         Every advice to send or install an image goes by this, never by what a note says of the
         time when it was written.
         """
+        return self._known_to_run(node).version
+
+    def _known_to_run(self, node: str) -> KnownVersion:
         if node not in self._runs:
             row = self._rows.get(node)
             recorded, updated = ("", None) if row is None else _on_record(row, self._learned)
             replies = self._of(NodeId.from_hex(node))
-            self._runs[node] = running_version(replies, recorded, updated).version
+            self._runs[node] = running_version(
+                replies, recorded, updated, is_hub=row is not None and row.lora_ota is LoraOta.HUB
+            )
         return self._runs[node]
+
+    def _unclear_image(self, node: str) -> KnownVersion | None:
+        """Return the image a node may run instead of the older version it is known to run."""
+        runs = self._known_to_run(node)
+        image = runs.disputed_by
+        if image is None or compare_versions(image.version, runs.version) is VersionOrder.OLDER:
+            return None
+        return image
+
+    def _unclear(self, record: NodeRecord) -> Iterator[Todo]:
+        image = self._unclear_image(record.node_id)
+        if image is not None:
+            runs, ago = self._version_of(record.node_id), self._ago(image.at or 0.0)
+            access = self._access(DmCommand.VER, record.node_id)
+            yield todo.image_in_doubt(record.node_id, runs, image.version, ago, access)
 
     def _has_nothing_newer(self, source: NodeRecord, target: str) -> bool:
         """Whether the image a node would send is known to be no newer than what another runs."""
@@ -596,6 +622,7 @@ class _Desk:
             if node.behind
             and node.record.node_id in self._ids - served
             and lora_ota_support(node.record.build_env) is LoraOta.NODE
+            and self._unclear_image(node.record.node_id) is None
         ]
         sources = [
             node.record

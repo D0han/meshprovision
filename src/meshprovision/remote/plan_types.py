@@ -321,8 +321,8 @@ class KnownVersion:
         state: For an image, what the node said of it, such as ``installed``.
         is_assumed: For an image, that the node named none and it is taken to be the version
             the node runs.
-        disputed_by: For what a node runs, a later answer that says it installed an older
-            version, ``None`` without one.
+        disputed_by: For what a node runs, a later answer that calls another image
+            installed, which may not run; ``None`` without one.
     """
 
     version: str

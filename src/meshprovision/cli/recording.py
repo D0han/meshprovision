@@ -15,10 +15,11 @@ Names no transport and no send API (``tests/unit/test_readonly_dm_boundary.py``)
 from __future__ import annotations
 
 from collections.abc import Callable, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Final
 
+from meshprovision.cli.db_discard import discarded_json
 from meshprovision.db.schema import ManagementMode
 from meshprovision.errors import DatabaseLockedError, MeshprovisionError
 from meshprovision.learn.decide import Change, Fact, Skip, Trust
@@ -37,6 +38,7 @@ __all__ = [
     "LOCK_SECONDS",
     "Judged",
     "Outcome",
+    "Recorded",
     "has_database",
     "print_changes",
     "record_observations",
@@ -60,6 +62,37 @@ LABELS: Final[Mapping[str, str]] = {
     "lora_ota": "LoRaOTA",
 }
 """What a line calls a column."""
+
+
+@dataclass(frozen=True, slots=True)
+class Recorded:
+    """What was written of a reply.
+
+    Attributes:
+        facts: What the reply states, when the row has it now; else empty.
+        changed: The columns that changed.
+        discarded: What ``--discard-extra-content`` let go.
+        skip: Why it was not written; ``None`` also for a reply that states no such facts.
+        doubt: Why the image it calls installed may not run, also with recording turned off.
+        would_change: With recording turned off, whether ``mesh dm record`` would write
+            something; ``None`` when that is not known.
+    """
+
+    facts: Mapping[str, str] = field(default_factory=dict)
+    changed: tuple[str, ...] = ()
+    discarded: DiscardedContent | None = None
+    skip: Skip | None = None
+    doubt: Skip | None = None
+    would_change: bool | None = None
+
+    def to_json_dict(self) -> dict[str, object]:
+        """Render it for ``--json``."""
+        return {
+            "recorded": dict(self.facts) or None,
+            "changed": list(self.changed),
+            "not_recorded": None if self.skip is None else self.skip.value,
+            "discarded_extra_content": discarded_json(self.discarded),
+        }
 
 
 @dataclass(frozen=True, slots=True)

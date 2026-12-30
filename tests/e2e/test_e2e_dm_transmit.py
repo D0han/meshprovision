@@ -14,6 +14,7 @@ import signal
 import socket
 import threading
 import time
+from datetime import datetime
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -130,7 +131,12 @@ def database(seed_db: Callable[..., Path]) -> Path:
     return _seed(seed_db)
 
 
-def _seed(seed_db: Callable[..., Path], *, build_env: str = "rak4631-tiny-router") -> Path:
+def _seed(
+    seed_db: Callable[..., Path],
+    *,
+    build_env: str = "rak4631-tiny-router",
+    updated: datetime | None = None,
+) -> Path:
     return seed_db(
         nodes=[
             NodeRecord(
@@ -138,6 +144,7 @@ def _seed(seed_db: Callable[..., Path], *, build_env: str = "rak4631-tiny-router
                 management=ManagementMode.TEMPLATE,
                 firmware_version="2.8.4.2612262108",
                 build_env=build_env,
+                last_updated_ts=updated,
                 authorized_admin_keys=("deadbe0a_pub",),
             ),
             NodeRecord(

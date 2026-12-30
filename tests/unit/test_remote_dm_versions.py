@@ -144,6 +144,29 @@ def test_sources_that_disagree_are_told_with_both() -> None:
     )
 
 
+@pytest.mark.parametrize(
+    ("image", "code", "text"),
+    [
+        ("2.8.4.2612281054", "image_older", "this may be a downgrade"),
+        (B, "image_same", "this may be the same version, with nothing to gain"),
+        (A, "", ""),
+    ],
+)
+def test_an_image_the_receiver_may_run_by_now_is_warned_of(
+    image: str, code: str, text: str
+) -> None:
+    """The other way round of the above: by the database this is an update."""
+    said = _known(image, VersionSource.OTA, _HOUR, state="installed")
+    runs = _known("2.8.3.2611010000", age=50 * _HOUR, disputed_by=said)
+    plan = _seed(_known(B, VersionSource.OTA), runs)
+
+    assert _said(plan) == ([code] if code else [])
+    if code:
+        message = _message(plan, code)
+        assert message.startswith(text)
+        assert f"says that {TARGET} installed {image}" in message
+
+
 def test_a_gateway_is_not_told_to_ask_itself() -> None:
     gateway = _inputs().gateway
     assert gateway is not None

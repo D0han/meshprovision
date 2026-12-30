@@ -276,7 +276,7 @@ def dm_import(
         ctx,
         cache_dir,
         stored,
-        is_left_out=recorded.skip is Skip.TURNED_OFF,
+        is_left_out=recorded.skip is Skip.TURNED_OFF and recorded.would_change is not False,
         json_output=json_output,
     )
 

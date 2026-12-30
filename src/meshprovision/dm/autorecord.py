@@ -9,8 +9,8 @@ the node's key and be the newest of its kind.
 
 A version in ``ver`` that is older than the recorded one is no reason to leave it out: the node
 says so itself. An installed image is weaker: it stays "installed" when the node is flashed over
-USB later. So it counts only when it is newer than the recorded version, not older than the last
-``ver`` and not known to be left over (:func:`~meshprovision.dm.known_versions.is_left_over`).
+USB later. So it counts only with a sign that it was installed since the recorded version was seen
+(:func:`~meshprovision.dm.known_versions.image_doubt`), and never for a hub.
 
 No other reply states a fact of its sender's row: ``OK installing`` tells what was begun, the
 result of a transfer is about an image, and a list of neighbours about other nodes.
@@ -26,12 +26,12 @@ from dataclasses import dataclass, field
 from types import MappingProxyType
 from typing import TYPE_CHECKING, Final
 
-from meshprovision.dm.known_versions import installed_image, is_left_over
+from meshprovision.dm.known_versions import image_doubt, installed_image
 from meshprovision.dm.parse import device_facts, parse_reply
 from meshprovision.dm.store import until
-from meshprovision.dm.versions import VersionOrder, compare_versions
 from meshprovision.learn.decide import Change, Fact, Known, Observation, Row, Skip, Trust
 from meshprovision.learn.decide import decide as decide_observation
+from meshprovision.lora_ota import LoraOta, lora_ota_support
 
 if TYPE_CHECKING:
     from datetime import datetime
@@ -149,7 +149,11 @@ def latest_facts_reply(replies: Sequence[StoredReply], *, now: float) -> StoredR
 
 
 def known_from_replies(
-    replies: Sequence[StoredReply], row: Row, *, now: float
+    replies: Sequence[StoredReply],
+    row: Row,
+    *,
+    now: float,
+    known: Mapping[str, Sequence[Known]] = MappingProxyType({}),
 ) -> Mapping[str, Known]:
     """Return when the node last answered about each column, recorded or not.
 
@@ -157,6 +161,7 @@ def known_from_replies(
         replies: The stored replies of one node, the oldest first.
         row: Its row, which tells whether the image of an answer to ``!ota`` counts.
         now: The time, in Unix seconds. A reply dated after it does not count.
+        known: What was recorded of each column by itself before, by the journal.
     """
     dated = until(replies, now)
     return {
@@ -164,48 +169,29 @@ def known_from_replies(
         for reply in dated
         for column in stated_facts(reply)
         if _is_ver(reply)
-        or not (parse_reply(reply.command, reply.parts).unparsed or _image_doubt(row, reply, dated))
+        or not (
+            parse_reply(reply.command, reply.parts).unparsed
+            or _image_doubt(row, reply, dated, known)
+        )
     }
 
 
 def _image_doubt(
-    row: Row | None, reply: StoredReply, replies: Sequence[StoredReply]
+    row: Row | None,
+    reply: StoredReply,
+    replies: Sequence[StoredReply],
+    known: Mapping[str, Sequence[Known]],
 ) -> Skip | None:
     """Return why the image a reply calls installed may not be what the node runs."""
-    updated = None if row is None else row.last_updated_ts
-    if updated is not None and reply.stored_at <= updated:
-        return None  # the row is newer, which is the reason that counts
-    image = stated_facts(reply)["firmware_version"]
-    if is_left_over(reply, replies):
-        return Skip.IMAGE_LEFT_OVER
-    recorded = "" if row is None else row.to_row()["firmware_version"].strip()
-    if recorded and recorded != image:
-        is_newer = compare_versions(image, recorded) is VersionOrder.NEWER
-        if not (is_newer or image.startswith(f"{recorded}.")):
-            return Skip.IMAGE_IN_DOUBT
-        if updated is not None and _was_installed(image, updated, replies):
-            return Skip.IMAGE_IN_DOUBT  # the device was read after that, and ran another one
-    ran = [
-        device_facts(parsed)["firmware_version"]
-        for earlier in replies
-        if earlier.stored_at <= reply.stored_at
-        and (updated is None or earlier.stored_at > updated)
-        and device_facts(parsed := parse_reply(earlier.command, earlier.parts))
-    ]
-    if ran and compare_versions(image, ran[-1]) not in (VersionOrder.NEWER, VersionOrder.EQUAL):
-        return Skip.IMAGE_IN_DOUBT
-    return None
-
-
-def _was_installed(image: str, at: datetime, replies: Sequence[StoredReply]) -> bool:
-    """Whether the last word about the image a node held at a time is that it had this one."""
-    states = (
-        parsed.fields
-        for reply in reversed(replies)
-        if reply.stored_at <= at
-        and "ota_state" in (parsed := parse_reply(reply.command, reply.parts)).fields
-    )
-    return installed_image(next(states, {})) == image
+    if row is None:
+        return None  # another reason counts
+    updated, cells = row.last_updated_ts, row.to_row()
+    dates = [said.at for said in known.get("firmware_version", ())]
+    since = max((*dates, *(() if updated is None else (updated,))), default=None)
+    if since is not None and reply.stored_at <= since:
+        return None  # another reason counts
+    is_hub = lora_ota_support(cells["build_env"]) is LoraOta.HUB
+    return image_doubt(reply, replies, cells["firmware_version"].strip(), since, is_hub=is_hub)
 
 
 def is_unproven(reply: StoredReply, recorded_key: bytes) -> bool:
@@ -266,7 +252,9 @@ def decide(
     elif until((reply,), now) and newest is not None and newest.stored_at > reply.stored_at:
         doubt = Skip.NOT_NEWEST
     elif not is_ver:
-        doubt = _image_doubt(row, reply, replies)
+        doubt = _image_doubt(row, reply, replies, known)
+        if doubt is Skip.HUB_IMAGE:
+            return Decision(skip=doubt)
     source = source_of(reply)
     stated = {name: Fact(value, source, reply.stored_at) for name, value in facts.items()}
     found = decide_observation(row, Observation(Trust.DIRECT, stated, doubt), now=now, known=known)
@@ -329,7 +317,7 @@ def decide_stored(
     held: list[tuple[StoredReply, Skip]] = []
     for reply in chosen:
         decision = decide(after, reply, replies, now=now, allow_partly_read=True, known=known)
-        if decision.skip is not None and decision.changes:
+        if decision.skip is Skip.HUB_IMAGE or (decision.skip and decision.changes):
             held.append((reply, decision.skip))
             continue
         counted.append(reply)  # also one that must not be written, when the row says the same

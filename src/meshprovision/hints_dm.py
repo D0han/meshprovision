@@ -16,7 +16,6 @@ from typing import Final
 
 from meshprovision.dm.estimate import USUAL_AIRTIME, Estimate, ask_again_text, percent, speed_text
 from meshprovision.dm.seed_lines import ActAnswer, SeedState
-from meshprovision.dm.versions import VersionOrder, compare_versions
 from meshprovision.hints import GATEWAY, NODE, PACKAGE, Hint, Slot, mesh_line, named
 from meshprovision.lora_ota import LoraOta, lora_ota_support
 
@@ -271,7 +270,7 @@ def after_ota(
         recorded_version: The node's version in the database.
         when: When the next command may go out.
         names_progress: Whether to name ``mesh dm progress`` while a transfer runs.
-        is_left_out: Whether the operator turned recording off.
+        is_left_out: Whether ``mesh dm record`` would write it, as recording was turned off.
     """
     progress = [_progress_hint(node)] if names_progress else []
     again = route.plans if isinstance(route.gateway, Slot) else route.sends
@@ -333,15 +332,12 @@ def after_ota(
             f"{node} says that it installed {installed}; the database has "
             f"{recorded_version or 'no version'}."
         )
-        is_newer = not recorded_version or (
-            compare_versions(installed, recorded_version) is VersionOrder.NEWER
-        )
         hints.append(
             Hint(
                 f"{differs} Write what it answered there, without the radio:",
                 mesh_line("dm", "record", node),
             )
-            if is_left_out and is_newer
+            if is_left_out
             else Hint(
                 f"{differs} {when} ask what it runs, which updates the database:",
                 route.sends("ask", node, "ver"),

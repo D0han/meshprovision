@@ -201,6 +201,74 @@ def test_what_keeps_an_installed_image_out_of_the_row(
     assert decide(row, reply, replies, now=_NOW, **given).skip is skip  # type: ignore[arg-type]
 
 
+_AFTER_C: Final = datetime(2026, 12, 29, tzinfo=UTC)
+_C_BUILT: Final = datetime(2026, 12, 28, 10, 54, tzinfo=UTC)
+
+
+@pytest.mark.parametrize(
+    ("since", "states", "counts"),
+    [
+        (_C_BUILT - timedelta(minutes=1), (), True),
+        (_C_BUILT, (), False),
+        (_AFTER_C, (), False),
+        (None, (), False),
+        (_AFTER_C, (_ota("rx", days=10, parts="5/277"),), True),
+        (_AFTER_C, (_ota("verify", days=10),), True),
+        (_AFTER_C, (_ota("ready", days=10),), True),
+        # Before the other version was seen, another image, or no sign of an install.
+        (_AFTER_C, (_ota("ready", days=8),), False),
+        (_AFTER_C, (_ota("ready", "2.8.4.2612290000", days=10),), False),
+        (_AFTER_C, (_ota("failed", days=10),), False),
+        (_AFTER_C, (_ota("installed", days=10),), False),
+        # Seen by the node itself later than the row, and on its way before or after that.
+        (_ROW_AT, (_ver(B, days=9),), False),
+        (_ROW_AT, (_ota("ready", days=9), _ver(B, days=10)), False),
+        (_ROW_AT, (_ver(B, days=9), _ota("ready", days=10)), True),
+        (_ROW_AT, (_ver(B, days=9, more=f"\nOTA ready {C} 277/277"),), True),
+    ],
+)
+@pytest.mark.parametrize("by_journal", [False, True])
+def test_an_image_needs_a_sign_that_it_was_installed_since(
+    since: datetime | None, states: tuple[StoredReply, ...], counts: bool, by_journal: bool
+) -> None:
+    """The same for what is written and for what ``mesh next`` and the plans go by."""
+    if by_journal and since is None:
+        return
+    reply = _ota("installed", days=12)
+    replies = (*states, reply)
+    row = _row(last_updated_ts=_ROW_AT - timedelta(days=90) if by_journal else since)
+    known = {"firmware_version": (Known(since, Trust.AGGREGATOR),)} if by_journal and since else {}
+
+    decision = decide(row, reply, replies, now=_NOW, known=known)
+    runs = running_version(replies, B, since)
+    website = known_from_replies((reply,), row, now=_NOW, known=known)
+
+    assert decision.skip is (None if counts else Skip.IMAGE_IN_DOUBT)
+    assert decision.changes == (Change("firmware_version", B, C),)
+    assert runs.version == (C if counts else B)
+    assert ("" if runs.disputed_by is None else runs.disputed_by.version) == ("" if counts else C)
+    if not states:
+        assert ("firmware_version" in website) is counts
+
+
+def test_an_answer_from_before_the_cell_is_old_and_not_in_doubt() -> None:
+    later = {"firmware_version": (Known(_ROW_AT + timedelta(days=5), Trust.AGGREGATOR),)}
+    reply = _ota("installed", A, days=2)
+
+    assert decide(_row(), reply, (reply,), now=_NOW, known=later).skip is Skip.ROW_IS_NEWER
+
+
+def test_the_image_of_a_hub_states_nothing_it_runs() -> None:
+    reply, row = _ota("installed"), _row(build_env="rak4631-ota-hub")
+
+    decision = decide(row, reply, (reply,), now=_NOW)
+    runs = running_version((reply,), B, _ROW_AT, is_hub=True)
+
+    assert (decision.skip, decision.facts, decision.changes) == (Skip.HUB_IMAGE, {}, ())
+    assert known_from_replies((reply,), row, now=_NOW) == {}
+    assert (runs.version, runs.disputed_by) == (B, None)
+
+
 def test_what_a_later_time_recorded_stays() -> None:
     later = {"firmware_version": (Known(_ROW_AT + timedelta(days=5), Trust.AGGREGATOR),)}
 

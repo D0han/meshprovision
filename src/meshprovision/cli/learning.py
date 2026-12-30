@@ -39,6 +39,7 @@ from meshprovision.learn.decide import (
     Held,
     Known,
     Skip,
+    Trust,
     decide,
     says_the_same,
 )
@@ -314,7 +315,7 @@ class _Judge:
         if decision.changes or decision.held:
             # The replies are many files: read only for a node that differs at all.
             replies = ReplyStore(self.cache_dir / REPLIES_DIRNAME).of_node(row.node).replies
-            answers = known_from_replies(replies, row, now=self.now)
+            answers = known_from_replies(replies, row, now=self.now, known=from_journal)
             known: dict[str, tuple[Known, ...]] = {
                 column: (
                     *from_journal.get(column, ()),
@@ -379,6 +380,11 @@ def _differ_line(differs: Sequence[_Seen]) -> str:
     return f"{nodes} from {' and '.join(sources)}: see `mesh db learned --differs`"
 
 
+def _is_said_later(entry: Entry, fact: Fact) -> bool:
+    """Whether the node itself said what differs after a website said what the row has."""
+    return entry.trust is Trust.DIRECT and fact.at <= entry.observed_at
+
+
 def _notes(
     looked: Sequence[_Seen], still_open: Mapping[tuple[str, str], Entry], database: str
 ) -> list[Entry]:
@@ -392,7 +398,7 @@ def _notes(
         for column in sorted(seen.columns - written):
             entry = still_open.get((row.node_id, column))
             change, why = differs.get(column, (None, None))
-            if change is None and entry is None:
+            if change is None and (entry is None or _is_said_later(entry, facts[column])):
                 continue
             if (
                 change is not None

@@ -689,6 +689,24 @@ def answer_not_recorded(
     return Todo(Kind.FIRMWARE, text, mesh_line("dm", "record", node, "--dry-run"), node)
 
 
+def image_in_doubt(node: str, runs: str, image: str, ago: float, access: Access) -> Todo:
+    """Say that a node may run the image it calls installed, or still what is on record.
+
+    Args:
+        node: Its hex digits.
+        runs: The version it is known to run.
+        image: The version of the image.
+        ago: How long ago it answered, in seconds.
+        access: Whether it may be asked for ``ver``.
+    """
+    text = (
+        f"{node} answered {span_text(ago)} ago that it holds {image} as installed, but by the "
+        f"database or its last answer to ver it runs {runs}. Ask what it runs:"
+    )
+    item = Todo(Kind.FIRMWARE, text, "", node)
+    return _asks(item, access, "ask", node, "ver", instead=mesh_line("dm", "show", node))
+
+
 def value_left_out(
     node: str, column: str, recorded: str, seen: str, source: str, ago: float
 ) -> Todo:

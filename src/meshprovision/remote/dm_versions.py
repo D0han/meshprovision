@@ -70,11 +70,31 @@ def _compared(
             f"{now_runs}, which do not say which one is newer; {record_hint(runner)}."
         )
         return Finding(DmNoteCode.IMAGE_AGE_UNKNOWN, message)
-    return None
+    return _compared_with_doubt(holder, holds, runner, runs, now)
+
+
+def _compared_with_doubt(
+    holder: str, holds: KnownVersion, runner: str, runs: KnownVersion, now: float
+) -> Finding | None:
+    """Judge an update by the image the receiver may run by now instead; ``None`` without one."""
+    other = runs.disputed_by
+    if other is None:
+        return None
+    order = compare_versions(holds.version, other.version)
+    if order not in (VersionOrder.OLDER, VersionOrder.EQUAL):
+        return None
+    is_older = order is VersionOrder.OLDER
+    what = "a downgrade" if is_older else "the same version, with nothing to gain"
+    message = (
+        f"this may be {what}: {_held(holder, holds, now)}, and {runner} runs {runs.version} "
+        f"({_by(runs, now)})."
+    )
+    code = DmNoteCode.IMAGE_OLDER if is_older else DmNoteCode.IMAGE_SAME
+    return Finding(code, message + _doubt(runner, runs, now))
 
 
 def _doubt(runner: str, runs: KnownVersion, now: float) -> str:
-    """Say that a later answer names an older version than the one gone by; blank without one."""
+    """Say that a later answer names another version than the one gone by; blank without one."""
     other = runs.disputed_by
     if other is None:
         return ""

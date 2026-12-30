@@ -33,6 +33,7 @@ _WHY = {
     Skip.NOT_DATED: "the source does not say from when that is",
     Skip.MODEL_IS_RECORDED: "a website never replaces a recorded model",
     Skip.CHANGED_SINCE: "the database had the same and was changed since",
+    Skip.IMAGE_IN_DOUBT: "the node holds that image as installed, which does not show what runs",
     Skip.WRONG_KEY: "the node was last heard with another key than the recorded one",
 }
 

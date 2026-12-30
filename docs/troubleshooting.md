@@ -168,10 +168,14 @@ Part of the meshprovision docs — see the [README](../README.md).
   ver --gateway GW --transmit`.
 - A firmware version or model in the database changed and you did not do it? `mesh db learned` says
   when and from which source. To undo it, correct the cell: websites leave it alone until they
-  say something else than before. `MESHPROVISION_NO_AUTO_RECORD=1` switches it off.
+  say something else than before. When the source is `ota reply`, that is not enough: a later answer to
+  `ota` can write the same version again. Ask the node what it runs, `mesh dm ask NODE ver --gateway GW
+  --transmit`, or connect to it and run `mesh adopt`. `MESHPROVISION_NO_AUTO_RECORD=1` switches it all
+  off.
 - `not recorded (... calls the image it holds installed, but ...)` after an answer to `ota`? The row or
-  the last answer to `ver` has a version that is newer or cannot be compared, so another one may run,
-  as after flashing over USB. Ask what runs: `mesh dm ask NODE ver --gateway GW --transmit`. If the
+  the last answer to `ver` has another version, and nothing shows that the image was installed after
+  that one was seen, so the other one may still run, as after flashing over USB. `mesh db learned
+  --differs` lists it. Ask what runs: `mesh dm ask NODE ver --gateway GW --transmit`. If the
   line says that the image was installed already when the node answered to `ver`, there is nothing to
   do: the row has what `ver` said.
 - `note: ... has LoRaOTA, as this reply shows, but the build recorded for it ... has none`? The node

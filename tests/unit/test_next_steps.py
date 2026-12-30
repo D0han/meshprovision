@@ -136,6 +136,15 @@ def test_a_receiver_that_runs_the_image_is_known_from_its_newest_answer(
     assert not is_installed(tmp_path, _NODE, _VERSION, since=0.0)
 
 
+def test_an_image_left_over_from_before_is_not_what_runs(tmp_path: Path) -> None:
+    store = ReplyStore(tmp_path / REPLIES_DIRNAME)
+    image = f"OTA installed {_VERSION} 277/277 seed"
+    store.add(_NODE, DmCommand.VER, [f"FW 2.8.3.2611010000 @b91ac37 rak4631-tiny-router\n{image}"])
+    store.add(_NODE, DmCommand.OTA, [image])
+
+    assert not is_installed(tmp_path, _NODE, _VERSION, since=0.0)
+
+
 def test_a_ver_answer_tells_the_version_too(tmp_path: Path) -> None:
     parts = json.loads((_REPLIES / "ver-1.json").read_text(encoding="utf-8"))["parts"]
     version = parse_reply(DmCommand.VER, parts).fields["firmware_version"]

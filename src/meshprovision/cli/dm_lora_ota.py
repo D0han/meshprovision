@@ -9,22 +9,13 @@ Names no transport and no send API (``tests/unit/test_readonly_dm_boundary.py``)
 from __future__ import annotations
 
 import contextlib
-from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Final
 
+from meshprovision.cli.dm_differs import note_difference
 from meshprovision.cli.recording import has_database, row_name
-from meshprovision.dm.autorecord import OTA_REPLY_SOURCE
 from meshprovision.dm.parse import SEED_RESULT_PARSER, DmCommand, parse_reply
 from meshprovision.errors import MeshprovisionError
-from meshprovision.learn.decide import Trust
-from meshprovision.learn.journal import (
-    Entry,
-    EntryKind,
-    append_entries,
-    database_name,
-    open_differences,
-    read_entries,
-)
+from meshprovision.learn.decide import Change
 from meshprovision.lora_ota import LoraOta
 from meshprovision.termsafe import terminal_safe
 
@@ -32,7 +23,6 @@ if TYPE_CHECKING:
     from pathlib import Path
 
     from meshprovision.cli.common import CliContext
-    from meshprovision.db.nodes import NodeRecord
     from meshprovision.dm.store import StoredReply
 
 __all__ = ["note_lora_ota"]
@@ -82,27 +72,5 @@ def note_lora_ota(
             "records the build."
         )
         if build:
-            _note_difference(ctx, cache_dir, row, reply)
-
-
-def _note_difference(ctx: CliContext, cache_dir: Path, row: NodeRecord, reply: StoredReply) -> None:
-    """Add the difference to the journal, unless it is there."""
-    database = database_name(ctx.settings.db_path)
-    recorded = "" if row.lora_ota is None else row.lora_ota.value
-    noted = open_differences(read_entries(cache_dir, database)).get((row.node_id, _COLUMN))
-    if noted is not None and (noted.before, noted.after) == (recorded, _ANY):
-        return
-    entry = Entry(
-        EntryKind.DIFFERS,
-        datetime.now(tz=UTC),
-        database,
-        row.node_id,
-        row_name(row),
-        _COLUMN,
-        recorded,
-        _ANY,
-        OTA_REPLY_SOURCE,
-        Trust.DIRECT,
-        reply.stored_at,
-    )
-    append_entries(cache_dir, [entry])
+            recorded = "" if row.lora_ota is None else row.lora_ota.value
+            note_difference(ctx, cache_dir, row, Change(_COLUMN, recorded, _ANY), reply)

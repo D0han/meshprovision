@@ -168,7 +168,7 @@ the second line says how old its newest facts are.
 | 2 | `transfer` | A transfer started with `mesh dm seed` runs (ask when it is time to, until then `mesh dm progress`), its sender was busy, or it ended and the receiver neither answered since nor runs that version or a newer one. A transfer you stopped is not listed |
 | 3 | `install` | A node of yours said that a whole image waits that is newer than what it runs, or was asked to install one and has not said what it runs since |
 | 4 | `critical` | A node watched as [`critical`](#watch-levels) was last heard longer ago than `mesh status` allows it, or the image it received failed its check |
-| 5 | `firmware` | A node is behind the newest nightly fork version in the database and one with the same build could send it, or a node's newest `ver` reply, or a later `ota` reply about an installed image, states something else than its row (`mesh dm record`; only its `--dry-run` when the row has a newer version, nothing proves who sent the reply, or mesh cannot read all of it, and it says which), or a website gave another version in the last 7 days that mesh left out because the node answered later. One transfer at a time |
+| 5 | `firmware` | A node is behind the newest nightly fork version in the database and one with the same build could send it, or a node's newest `ver` reply, or a later `ota` reply about an installed image, states something else than its row (`mesh dm record`; only its `--dry-run` when the row has a newer version, nothing proves who sent the reply, or mesh cannot read all of it, and it says which), or a node holds a newer image as `installed` and nothing shows that it runs it (ask it for `ver`; it is not told to get an update until then), or a website gave another version in the last 7 days that mesh left out because the node answered later. One transfer at a time |
 | 6 | `fleet` | Nodes without a fleet and a watch level: your own when `fleets.yaml` has a fleet for them, observed ones always |
 | 7 | `admin_key` | An admin label of the template has no key |
 
@@ -180,9 +180,8 @@ the second line says how old its newest facts are.
   refusals, and the command shows what is stored instead. Other rules can still refuse later.
 - **What a node runs** is what its row says, or its own answer to `ver` or `ota` if that is newer than
   the row's `last_updated_ts` and than a version mesh recorded [by itself](#what-mesh-changed-by-itself)
-  since. `installed` in an answer to `ota` counts only when that is no older
-  version, and not when the image was installed already as the node answered to `ver` that it runs
-  another one. A note of an old transfer never leads to sending an older version. When every possible
+  since. `installed` in an answer to `ota` counts only under the rules by which mesh
+  [records it](#mesh-dm). A note of an old transfer never leads to sending an older version. When every possible
   sender said that its image is no update, the list says so, and how old the answer is: one over
   24 h old, or older than the sender's row, leads to asking again.
 - **`Nothing to do`** goes by what is stored. When even the newest of that is over 24 h old, the
@@ -2504,7 +2503,8 @@ answer](#what-a-reply-changes-in-the-database), the oldest first:
 
 First is when mesh wrote it, last the source (`reply` is an answer to `ver`, `ota reply` one to `ota`)
 and from when its value is. `--differs` lists what is
-only reported, until the database or the source changes:
+only reported, until the database or the source changes. An image that may not run (`image_in_doubt`)
+is listed until the node answers to `ver`, or a website reports the recorded version later than that:
 
 ```text
 2026-12-29 23:48  Hilltop (deadbe01) role: the database has ROUTER, but CLIENT was seen (loranet 22:48)
@@ -2918,11 +2918,19 @@ state leaves its cell as it is, and no key, name or other cell changes, `last_up
 **An `ota` reply** gives the `firmware_version` too, and only that, when its first line calls a whole
 image `installed` (`OTA installed 2.8.4.2612281054 277/277 seed`). Any other state (`rx`, `verify`,
 `ready`, `failed`) is about an image that does not run. `installed` is weaker than `ver`: the image
-keeps that state when the node is flashed over USB later. So it counts only when it is newer than the
-recorded version, no older than the last `ver` reply says, and was not installed already when `ver`
-named another version. Otherwise nothing is written, and an answer to `ver` tells. mesh cannot see one
-case: a node flashed over USB with an *older* version, of which no earlier `ota` or `ver` reply is
-stored. Its first `ota` reply then puts the version of the image in the row, until `ver` corrects it.
+keeps that state when the node is flashed over USB later. So where the row or a later `ver` reply has
+another version, the image must be newer than that one, and one of these must show that it was
+installed after the other version was seen:
+
+- it was built after that, by the time at the end of a fork version, or
+- another `ota` reply stored since then had it as `rx`, `verify` or `ready`.
+
+The other version was seen when the row was last updated, when mesh recorded it by itself, or when the
+node answered to `ver`, whichever is latest. Without such a sign nothing is written,
+`mesh db learned --differs` lists the image, and an answer to `ver` settles it. The images of a hub
+(`LoRaOTA` `hub`) are for other boards and never count. mesh cannot see one case: an image that was
+installed after the row was written and replaced over USB before the node was asked again. The row then
+has the version of the image until `ver` or `mesh adopt` corrects it.
 
 **The other replies change nothing.** `OK installing` only says that an install began, `verified` at
 the end of a transfer is about an image, and `directs` lists other nodes with values the database has
@@ -2933,7 +2941,8 @@ A reply is left out, with a line `not recorded (...)` that says why, when:
 | `not_recorded` | The reason |
 |---|---|
 | `not_read` | It is no `ver` reply that `ver/1` reads. |
-| `image_in_doubt` | An `ota` reply calls an image installed, but the database or the last `ver` reply has a version that is newer or cannot be compared, or the image was there before the device was last read. Ask for `ver`. |
+| `image_in_doubt` | An `ota` reply calls an image installed, but the database or the last `ver` reply has another version, and that one is newer or cannot be compared, or nothing shows that the image was installed after it was seen. `mesh db learned --differs` lists it. Ask for `ver`. |
+| `hub_image` | An `ota` reply of a hub: its images are for other boards. |
 | `image_left_over` | The same, and the node had that image installed already when it answered to `ver` that it runs another version. There is nothing to do. |
 | `partly_read` | mesh cannot read every line of it. `mesh dm record NODE` takes the lines it can read. |
 | `not_in_database`, `archived` | The node has no row, or an archived one. |
@@ -3194,8 +3203,8 @@ cases you can delete the file once an hour has passed since the last command.
 | `busy_unknown` | No air-utilization reading for NODE from the last day (`mesh health` refreshes it). |
 | `answer_not_seen` | NODE's build is not a `*-tiny-router*` one, or not recorded: no other was seen to answer yet. |
 | `page_count_unknown` | `directs`: how many pages will come is not known. |
-| `image_older` | `seed` and `install`: the image is older than what the node that gets it runs now, so this is a downgrade. Both versions are shown, with where mesh has them from and how old that is. A warning, also before the question of `--transmit`. See [An older image](#an-older-image). |
-| `image_same` | `seed` and `install`: the image is the version that node runs already, so there is nothing to gain. |
+| `image_older` | `seed` and `install`: the image is older than what the node that gets it runs now, so this is a downgrade, or may be one when the node holds a newer image as installed. Both versions are shown, with where mesh has them from and how old that is. A warning, also before the question of `--transmit`. See [An older image](#an-older-image). |
+| `image_same` | `seed` and `install`: the image is the version that node runs already, or may run by an image it holds as installed, so there is nothing to gain. |
 | `image_age_unknown` | `seed` and `install`: the two versions cannot be compared. Says which one is missing, and how to get it. |
 | `seed_airtime` | `seed`, always: what the transfer costs beyond the command, and how to end it. |
 | `target_not_listed` | `seed`: NODE's newest stored answer to `directs` is at most 24 h old, has all its neighbours, and TARGET is not one of them. NODE refuses such a TARGET (`NOT DIRECT`). The list can be out of date, so mesh only warns, also before the question of `--transmit`, and names the command that gets a new one. Without such an answer it says nothing. |
@@ -3491,8 +3500,10 @@ and TARGET's name still has to be typed. The versions come from what is stored; 
 - **What TARGET runs**: TARGET's row, or its own answer to `ver` if that is newer than the row's
   `last_updated_ts` and than a version mesh recorded by itself since, as in [`mesh
   next`](#mesh-next). `installed` in a later answer to `ota` counts
-  too, unless it names an older version: it tells the state of the image, which can stay when a node
-  is updated in another way. Then mesh goes by the newer version and says that the sources disagree.
+  too when something shows that the image was installed after the other version was seen, as for
+  [recording](#mesh-dm): it tells the state of the image, which can stay when a node is updated in
+  another way. Otherwise mesh goes by the other version and says that the sources disagree. If the image
+  sent is older than that `installed` one, the warning says `this may be a downgrade`.
 
 So look at the ages: an old answer may no longer be true. Two builds of the nightly fork are
 compared by the time at the end of the version, any others by the first three numbers. When a

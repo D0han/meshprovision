@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import dataclasses
 from dataclasses import dataclass
+from functools import partial
 from typing import TYPE_CHECKING
 
 from meshprovision.cli.remote_facts import (
@@ -27,6 +28,7 @@ from meshprovision.dm.seeds import active_seeds
 from meshprovision.dm.store import REPLIES_DIRNAME, ReplyStore, until
 from meshprovision.health.store import HISTORY_DIRNAME, HistoryStore
 from meshprovision.learn.journal import cell_date
+from meshprovision.lora_ota import LoraOta
 from meshprovision.remote.dm_plan import DmInputs
 
 if TYPE_CHECKING:
@@ -118,7 +120,7 @@ def _seed(
         active_seeds(cache_dir),
         last_directs(cache_dir, asking.node, now=now),
         holds=_version(held_version, cache_dir, asking.node, asking.record, learned, now),
-        runs=_version(running_version, cache_dir, target, asking.receiver, learned, now),
+        runs=_runs(cache_dir, target, asking.receiver, learned, now),
     )
 
 
@@ -127,8 +129,21 @@ def _install(
 ) -> InstallFacts | None:
     if asking.command is not DmCommand.INSTALL:
         return None
-    runs = _version(running_version, cache_dir, asking.node, asking.record, learned, now)
+    runs = _runs(cache_dir, asking.node, asking.record, learned, now)
     return dataclasses.replace(install_facts(cache_dir, asking.node), runs=runs)
+
+
+def _runs(
+    cache_dir: Path,
+    node: NodeId,
+    record: NodeRecord | None,
+    learned: Sequence[Entry],
+    now: float,
+) -> KnownVersion:
+    """Read what a node runs; the images of a hub say nothing of that."""
+    is_hub = record is not None and record.lora_ota is LoraOta.HUB
+    read = partial(running_version, is_hub=is_hub)
+    return _version(read, cache_dir, node, record, learned, now)
 
 
 def _version(

@@ -52,7 +52,7 @@ These columns change without a question when mesh learns something newer:
 | From | By | Columns |
 |---|---|---|
 | The node's own answer to `ver` | `mesh dm ask --transmit`, `mesh dm listen`, `mesh dm import` | `firmware_version`, `build_env`, `bootloader_version`, each only when the reply states it; `lora_ota` follows from `build_env` |
-| The node's own answer to `ota` | the same | `firmware_version`, only when the answer calls a whole image `installed` that is newer than the recorded version |
+| The node's own answer to `ota` | the same | `firmware_version`, only when the answer calls a whole image `installed` that is newer than the recorded version, and that was built after that version was seen or was on its way (`rx`, `verify`, `ready`) since. Never for a hub |
 | loranet.pl | `mesh status`, `mesh health`, `mesh network relays` and `graph` | `firmware_version`; `hw_model` only into an empty cell; `main_chipset` follows from the model |
 | lorastats.pl | `mesh status`, `mesh health`, `mesh network` | `hw_model`, only into an empty cell, as it gives no time; `main_chipset` follows |
 
@@ -63,8 +63,9 @@ as ever. Other columns stay as they are, `last_updated_ts`, `notes`, names, role
 included. A node's newer answer replaces a value you typed. What a node said itself counts more than
 a website: a website never replaces it with something older. The rules are in [What the websites
 change in the database](commands.md#what-the-websites-change-in-the-database). `mesh db learned`
-lists every change, and with `--differs` where a website says something else, or where a node
-answered as only a build with LoRaOTA does and the recorded build has none.
+lists every change, and with `--differs` where a website says something else, where a node
+answered as only a build with LoRaOTA does and the recorded build has none, or where a node holds an
+image as `installed` and nothing shows that it runs it.
 
 **Your corrections stay.** mesh remembers at which value a website and a cell agreed. When you change
 the cell afterwards, the website does not undo that, however new its report, until it says something

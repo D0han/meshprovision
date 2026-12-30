@@ -435,7 +435,8 @@ mesh dm record deadbe01 --dry-run
 mesh dm record deadbe01
 ```
 
-An answer to `ota` that calls a newer image `installed` updates the version as well. `mesh dm show`
+An answer to `ota` that calls a newer image `installed` updates the version as well, when the image is
+newer than what mesh last knew of the node or was seen on its way since. `mesh dm show`
 says at its end whether the database has it:
 
 ```bash

@@ -180,6 +180,36 @@ def test_an_older_installed_image_does_not_make_a_node_run_less(
     assert f"deadbe01 runs {_NEW}, and deadbe02 has the same build and runs {_NEWEST}" in shown.text
 
 
+def test_a_node_that_may_run_the_image_by_now_is_asked_and_sent_nothing(
+    page: Show, fleet: Fleet, answer: Answer
+) -> None:
+    fleet(second={"last_updated_ts": _NOW - timedelta(hours=2)})
+    answer("deadbe02", 1, f"OTA installed {_NEW} 277/277 seed")
+
+    shown = page()
+
+    assert _seeds(shown) == []
+    assert "mesh dm ask deadbe02 ver --gateway deadbe0a --dry-run" in shown.commands
+    assert f"holds {_NEW} as installed" in shown.text
+
+
+@pytest.mark.parametrize("why", ["hub", "transfer"])
+def test_a_node_is_not_asked_about_its_image_without_reason(
+    page: Show, fleet: Fleet, answer: Answer, cache: Path, why: str
+) -> None:
+    """The images of a hub are not its own, and a node that receives one is busy."""
+    build = {"build_env": "rak4631-ota-hub"} if why == "hub" else {}
+    fleet(second={"last_updated_ts": _NOW - timedelta(hours=2), **build})
+    answer("deadbe02", 1, f"OTA installed {_NEW} 277/277 seed")
+    if why == "transfer":
+        _note(cache, 0.5)
+
+    shown = page()
+
+    assert "as installed" not in shown.text
+    assert not any(command and "deadbe02 ver" in command for command in shown.commands)
+
+
 @pytest.mark.parametrize(
     ("hours", "row_hours", "command"),
     [

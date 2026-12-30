@@ -412,7 +412,7 @@ def transmit_command(
                     plan,
                     run.answer,
                     written=run.recorded.facts,
-                    skip=run.recorded.skip,
+                    recording=run.recorded,
                 )
     if run.answer is None or run.answer.outcome is not Outcome.REPLY:
         raise SystemExit(int(ExitCode.PROVISIONING))

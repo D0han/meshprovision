@@ -16,9 +16,10 @@ Names no transport and no send API (``tests/unit/test_readonly_dm_boundary.py``)
 from __future__ import annotations
 
 import contextlib
+import dataclasses
 import time
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from typing import TYPE_CHECKING, Final
 
 import click
@@ -35,10 +36,12 @@ from meshprovision.cli.db_discard import (
     discard_extra_content_option,
     discarded_json,
 )
+from meshprovision.cli.dm_differs import end_image_doubt, note_difference
 from meshprovision.cli.dm_lora_ota import note_lora_ota
 from meshprovision.cli.help_format import MeshCommand, examples
 from meshprovision.cli.recording import (
     Judged,
+    Recorded,
     has_database,
     print_changes,
     record_observations,
@@ -59,7 +62,7 @@ from meshprovision.dm.autorecord import (
 from meshprovision.dm.parse import DmCommand, parse_reply
 from meshprovision.dm.store import REPLIES_DIRNAME, ReplyStore
 from meshprovision.errors import DmReplyError, MeshprovisionError
-from meshprovision.learn.decide import Fact, Known, Trust
+from meshprovision.learn.decide import Change, Fact, Known, Trust
 from meshprovision.learn.journal import database_name, known_by_column, read_entries
 from meshprovision.termsafe import terminal_safe
 
@@ -67,7 +70,6 @@ if TYPE_CHECKING:
     from pathlib import Path
 
     from meshprovision.cli.common import CliContext, DbSession
-    from meshprovision.cli.db_discard import DiscardedContent
     from meshprovision.db.nodes import NodeRecord
     from meshprovision.dm.autorecord import StoredDecision
     from meshprovision.dm.store import StoredReply
@@ -91,9 +93,10 @@ _WHY: Final[Mapping[Skip, str]] = {
         "version"
     ),
     Skip.IMAGE_IN_DOUBT: (
-        "{name} calls the image it holds installed, but the database or its last answer to ver "
-        "suggests that another version runs; an answer to ver tells"
+        "{name} calls the image it holds installed, but nothing shows that it was installed "
+        "after the other version was seen there; an answer to ver tells"
     ),
+    Skip.HUB_IMAGE: "{name} is a hub, which holds images for other boards",
     Skip.NOT_IN_DATABASE: "{name} is not in the database",
     Skip.ARCHIVED: "{name} is archived",
     Skip.NO_KEY: "no key shows that {name} sent it",
@@ -136,32 +139,6 @@ class RecordMode:
 
     is_on: bool = True
     discard_extra_content: bool = False
-
-
-@dataclass(frozen=True, slots=True)
-class Recorded:
-    """What was written of a reply.
-
-    Attributes:
-        facts: What the reply states, when the row has it now; else empty.
-        changed: The columns that changed.
-        discarded: What ``--discard-extra-content`` let go.
-        skip: Why it was not written; ``None`` also for a reply that states no such facts.
-    """
-
-    facts: Mapping[str, str] = field(default_factory=dict)
-    changed: tuple[str, ...] = ()
-    discarded: DiscardedContent | None = None
-    skip: Skip | None = None
-
-    def to_json_dict(self) -> dict[str, object]:
-        """Render it for ``--json``."""
-        return {
-            "recorded": dict(self.facts) or None,
-            "changed": list(self.changed),
-            "not_recorded": None if self.skip is None else self.skip.value,
-            "discarded_extra_content": discarded_json(self.discarded),
-        }
 
 
 def record_mode(
@@ -213,7 +190,7 @@ def record_reply(
     """
     has_facts = bool(stated_facts(reply))
     if not mode.is_on:
-        return Recorded(skip=Skip.TURNED_OFF if has_facts else None)
+        return _left_out(ctx, cache_dir, reply) if has_facts else Recorded()
     note_lora_ota(ctx, cache_dir, reply, sender_key=sender_key)
     if not has_facts:
         if reply.command is not DmCommand.VER:
@@ -255,17 +232,62 @@ def _record_facts(
         say_interrupted(ctx, reply, mode)
         raise
     row, decision = seen[-1] if seen else (None, Decision())
+    if outcome.skip is None and row is not None:
+        _settle(ctx, cache_dir, row, reply, decision)
     name = _name(row, reply.node)
     if outcome.skip is not None:
         return _not_recorded(ctx, name, reply.node, outcome.skip, outcome.why)
     if row is None or (decision.skip is not None and decision.changes):
-        return _not_recorded(ctx, name, reply.node, decision.skip or Skip.NOT_IN_DATABASE)
+        left = _not_recorded(ctx, name, reply.node, decision.skip or Skip.NOT_IN_DATABASE)
+        return dataclasses.replace(left, doubt=_doubt_of(decision.skip))
     if decision.skip is not None:
-        return Recorded(skip=decision.skip)
+        return Recorded(skip=decision.skip, doubt=_doubt_of(decision.skip))
     for judged, after in outcome.written:
         print_changes(ctx, "recorded", judged.row, after, judged.changes)
     changed = tuple(c.column for judged, _ in outcome.written for c in judged.changes)
     return Recorded(decision.settled, changed, outcome.discarded)
+
+
+def _doubt_of(skip: Skip | None) -> Skip | None:
+    return skip if skip in IMAGE_DOUBTS or skip is Skip.HUB_IMAGE else None
+
+
+def _left_out(ctx: CliContext, cache_dir: Path, reply: StoredReply) -> Recorded:
+    """Say for the hints what recording would have come to; writes nothing."""
+    with contextlib.suppress(MeshprovisionError, OSError, ValueError):
+        found = _find(ctx, cache_dir, reply.node)
+        if found is not None:
+            doubt = next((_doubt_of(skip) for held, skip in found[1].held if held == reply), None)
+            return Recorded(skip=Skip.TURNED_OFF, doubt=doubt, would_change=bool(found[1].changes))
+    return Recorded(skip=Skip.TURNED_OFF)
+
+
+def _find(
+    ctx: CliContext, cache_dir: Path, node: NodeId
+) -> tuple[NodeRecord, StoredDecision] | None:
+    """Return what the stored replies would change; ``None`` without a database or a row."""
+    if not has_database(ctx):
+        return None
+    with ctx.open_database(refresh_copy=False, is_quiet=True) as db:
+        row = db.nodes.find(node)
+    if row is None:
+        return None
+    replies = ReplyStore(cache_dir / REPLIES_DIRNAME).of_node(node).replies
+    known = _known(ctx, cache_dir, node)
+    return row, decide_stored(row, replies, now=time.time(), known=known)
+
+
+def _settle(
+    ctx: CliContext, cache_dir: Path, row: NodeRecord, reply: StoredReply, decision: Decision
+) -> None:
+    """Note an image that may not run for ``mesh db learned --differs``, or end that note."""
+    if decision.skip is Skip.IMAGE_IN_DOUBT:
+        for change in decision.changes:
+            note_difference(ctx, cache_dir, row, change, reply, decision.skip)
+    elif decision.skip is Skip.IMAGE_LEFT_OVER or (
+        decision.skip is None and "firmware_version" in decision.settled
+    ):
+        end_image_doubt(ctx, cache_dir, row, reply)
 
 
 def say_interrupted(ctx: CliContext, reply: StoredReply, mode: RecordMode) -> None:
@@ -322,15 +344,10 @@ def show_unrecorded(ctx: CliContext, cache_dir: Path, node: NodeId) -> None:
         node: The node.
     """
     with contextlib.suppress(MeshprovisionError, OSError, ValueError):
-        if not has_database(ctx):
+        looked = _find(ctx, cache_dir, node)
+        if looked is None:
             return
-        with ctx.open_database(refresh_copy=False, is_quiet=True) as db:
-            row = db.nodes.find(node)
-        if row is None:
-            return
-        replies = ReplyStore(cache_dir / REPLIES_DIRNAME).of_node(node).replies
-        known = _known(ctx, cache_dir, node)
-        found = decide_stored(row, replies, now=time.time(), known=known)
+        row, found = looked
         after = row.with_updates(**{c.column: c.after for c in found.changes})
         print_changes(ctx, "not in the database", row, after, found.changes, facts=found.facts)
         if found.changes:
@@ -390,10 +407,11 @@ def dm_record(
 
     Goes by the newest stored reply of NODE to ver: its firmware version,
     build and bootloader version. A later reply to ota gives the version when
-    it calls a newer image installed. mesh dm ask, listen and import do that
-    by themselves; this is for a reply they left out, such as with --no-record
-    or while another command held the database. Lines of a reply that mesh
-    cannot read are left aside.
+    it calls a newer image installed and something shows that this happened
+    after the recorded version was seen. mesh dm ask, listen and import do
+    that by themselves; this is for a reply they left out, such as with
+    --no-record or while another command held the database. Lines of a reply
+    that mesh cannot read are left aside.
 
     Offline: it sends nothing.
 
@@ -423,6 +441,8 @@ def dm_record(
         known = _known(ctx, cache_dir, node_id)
         found = decide_stored(row, replies, now=time.time(), known=known)
         name = _name(row, node_id)
+        if not found.replies and not dry_run:
+            _settle_stored(ctx, cache_dir, row, found)
         _require_facts(found, node_id, name)
         key = db.keys.public_key_map().get(row.public_key_ref, b"")
         after = row.with_updates(**{c.column: c.after for c in found.changes})
@@ -430,6 +450,8 @@ def dm_record(
             save_changes(
                 ctx, cache_dir, db, (Judged(row, Trust.DIRECT, found.facts, found.changes),)
             )
+    if not dry_run:
+        _settle_stored(ctx, cache_dir, row, found)
     print_changes(ctx, "would record" if dry_run else "recorded", row, after, found.changes)
     newest = (found.replies or tuple(reply for reply, _ in found.held))[-1]
     if found.changes:
@@ -450,6 +472,21 @@ def dm_record(
         )
         return
     ctx.require_report_written()
+
+
+def _settle_stored(
+    ctx: CliContext, cache_dir: Path, row: NodeRecord, found: StoredDecision
+) -> None:
+    """Do for all stored replies what :func:`_settle` does for one."""
+    after = row.with_updates(**{c.column: c.after for c in found.changes})
+    for reply, skip in found.held:
+        if skip is Skip.IMAGE_IN_DOUBT:
+            image = stated_facts(reply)["firmware_version"]
+            change = Change("firmware_version", after.firmware_version, image)
+            note_difference(ctx, cache_dir, after, change, reply, skip)
+            return
+    if found.replies:
+        end_image_doubt(ctx, cache_dir, after, found.replies[-1])
 
 
 def _require_facts(found: StoredDecision, node: NodeId, name: str) -> None:

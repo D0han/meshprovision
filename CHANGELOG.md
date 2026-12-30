@@ -22,10 +22,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `MESHPROVISION_NO_AUTO_RECORD=1`, which switches off the recording of `mesh dm` too. See
   `docs/database.md`.
 - **Behaviour change: an answer to `ota` updates the database too.** When it calls a whole image
-  `installed` that is newer than the recorded version, `mesh dm ask --transmit`, `listen` and `import`
+  `installed` that is newer than the recorded version, and that was built after that version was seen
+  or was on its way since, `mesh dm ask --transmit`, `listen` and `import`
   write that version to `firmware_version`, under the same rules as for `ver`; before, only a `ver`
-  reply was recorded. It is left out (`image_in_doubt`, `image_left_over`) when another version may
-  run, as after flashing over USB. An image that is only received, checked or ready, `OK installing`
+  reply was recorded. It is left out when another version may run, as after flashing over
+  USB (`image_in_doubt`, listed by `mesh db learned --differs`, or `image_left_over`), and for a hub
+  (`hub_image`). An image that is only received, checked or ready, `OK installing`
   and the result of a transfer change nothing. `mesh dm record` and `mesh next` go by both kinds of
   reply, `--record` is accepted for `ota`, and `mesh dm show` says at its end what is not in the
   database. A node that answers to `ota` although its recorded build has no LoRaOTA is named in a
@@ -66,8 +68,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   that is. It is in `--dry-run`, in the hint after it and before the question, and is a note
   (`image_older`), not a refusal: the name still has to be typed. `image_same` says that there is
   nothing to gain, and `image_age_unknown` which version is missing and how to get it.
-  When an answer to `ota` says `installed` for an older version than the row or `ver`, mesh goes by
-  the newer one and says that the sources disagree. `mesh next` compares in the same way, says when
+  When an answer to `ota` says `installed` for another version than the row or `ver`, and nothing shows
+  that it was installed later, mesh goes by the row or `ver` and says that the sources disagree;
+  `mesh next` then says to ask `ver`, and names no transfer to bring that node up to date before. `mesh next` compares in the same way, says when
   no sender holds a newer image, and says how old what is stored is when that is over a day.
 - `mesh dm seed` warns when the sending node's own list of direct neighbours, at most 24 h old,
   does not have the receiver, as the node then refuses (`NOT DIRECT`). It is a note

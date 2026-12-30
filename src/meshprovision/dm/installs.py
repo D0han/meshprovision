@@ -20,6 +20,7 @@ from pathlib import Path
 from typing import Final
 
 from meshprovision.datasources.json_store import read_json, write_json
+from meshprovision.dm.known_versions import is_left_over
 from meshprovision.dm.parse import DmCommand, parse_reply
 from meshprovision.dm.seed_lines import ActAnswer
 from meshprovision.dm.seeds import _label, _time, last_ota_reply
@@ -154,11 +155,12 @@ def is_installed(cache_dir: Path, node: NodeId, version: str, *, since: float) -
     label = node.display
     if any(n.node == label and n.asked_at > since for n in read_installs(cache_dir) or ()):
         return True
-    for reply in reversed(ReplyStore(cache_dir / REPLIES_DIRNAME).of_node(node).replies):
+    replies = ReplyStore(cache_dir / REPLIES_DIRNAME).of_node(node).replies
+    for reply in reversed(replies):
         fields = parse_reply(reply.command, reply.parts).fields
         runs = fields.get("firmware_version")
         if runs is None and fields.get("ota_state") == "installed":
-            runs = fields.get("ota_version")
+            runs = "" if is_left_over(reply, replies) else fields.get("ota_version")
         if runs is not None or "ota_state" in fields:
             return bool(version) and runs == version
     return False

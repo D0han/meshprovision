@@ -492,6 +492,62 @@ def test_an_answer_of_the_node_counts_more_than_an_older_map_report(
     assert (
         f"loranet has firmware_version {_OLD} for deadbe01" in following.stdout + following.stderr
     )
+    # What a website said is not ended by another answer of the node.
+    said = f"FW {_NEW} @b91ac37 rak4631-tiny-router"
+    invoke(runner, ["dm", "import", "deadbe01", "ver", "-"], env, input=said)
+    assert _learned(runner, env, "--differs")["differs"] == [held]
+
+
+def _store_image(env: dict[str, str]) -> None:
+    """Store an answer from an hour ago that calls the newer image installed."""
+    cache = Path(env["MESHPROVISION_CACHE_DIR"])
+    cache.mkdir(mode=0o700, parents=True, exist_ok=True)
+    then = datetime.now(tz=UTC) - timedelta(hours=1)
+    ReplyStore(cache / REPLIES_DIRNAME, clock=lambda: then).add(
+        NodeId.from_hex("deadbe01"), DmCommand.OTA, (f"OTA installed {_NEW} 277/277 seed",)
+    )
+
+
+@pytest.mark.parametrize("version", [_OLD, _NEW])
+def test_an_image_that_may_not_run_leaves_the_websites_their_say(
+    run: Callable[..., Result],
+    seed: Callable[..., Path],
+    runner: CliRunner,
+    env: dict[str, str],
+    version: str,
+) -> None:
+    now = int(time.time())
+    path = seed(last_updated_ts=datetime.now(tz=UTC) - timedelta(hours=5), hw_model="RAK4631")
+    run("status", said=_said(fwVersion=_OLD, lastMapReport=now - 4 * _HOUR))  # agrees
+    _store_image(env)
+    assert invoke(runner, ["dm", "record", "deadbe01"], env).exit_code != 0
+    assert _row(path).firmware_version == _OLD
+
+    # An older report settles nothing; a later one does.
+    run("status", said=_said(fwVersion=_OLD, lastMapReport=now - 2 * _HOUR))
+    [held] = _learned(runner, env, "--differs")["differs"]
+    assert (held["source"], held["reason"]) == ("ota reply", "image_in_doubt")
+    run("status", said=_said(fwVersion=version, lastMapReport=now - 60))
+
+    assert _row(path).firmware_version == version
+    assert _learned(runner, env, "--differs") == {"differs": []}
+
+
+def test_a_version_a_website_recorded_since_dates_the_cell(
+    run: Callable[..., Result], seed: Callable[..., Path], runner: CliRunner, env: dict[str, str]
+) -> None:
+    """The row is from before the image was built, the version in it from after that."""
+    recorded = "2.8.4.2612262108"
+    path = seed(firmware_version=recorded, last_updated_ts=datetime(2026, 12, 27, tzinfo=UTC))
+    _store_image(env)
+    _note(env, path, recorded, datetime.now(tz=UTC) - timedelta(hours=2))
+
+    assert invoke(runner, ["dm", "record", "deadbe01"], env).exit_code != 0
+    assert _row(path).firmware_version == recorded
+
+    # Nor does the image keep out what was seen later than the cell and before the answer.
+    run("status", said=_said(fwVersion=_OLD, lastMapReport=int(time.time()) - 90 * 60))
+    assert _row(path).firmware_version == _OLD
 
 
 def test_a_node_heard_with_another_key_is_not_believed(
