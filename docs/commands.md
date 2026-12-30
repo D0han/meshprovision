@@ -168,7 +168,7 @@ the second line says how old its newest facts are.
 | 2 | `transfer` | A transfer started with `mesh dm seed` runs (ask when it is time to, until then `mesh dm progress`), its sender was busy, or it ended and the receiver neither answered since nor runs that version or a newer one. A transfer you stopped is not listed |
 | 3 | `install` | A node of yours said that a whole image waits that is newer than what it runs, or was asked to install one and has not said what it runs since |
 | 4 | `critical` | A node watched as [`critical`](#watch-levels) was last heard longer ago than `mesh status` allows it, or the image it received failed its check |
-| 5 | `firmware` | A node is behind the newest nightly fork version in the database and one with the same build could send it, or a node's newest `ver` reply, or a later `ota` reply about an installed image, states something else than its row (`mesh dm record`; only its `--dry-run` when the row has a newer version, nothing proves who sent the reply, or mesh cannot read all of it, and it says which), or a node holds a newer image as `installed` and nothing shows that it runs it (ask it for `ver`; it is not told to get an update until then), or a website gave another version in the last 7 days that mesh left out because the node answered later. One transfer at a time |
+| 5 | `firmware` | A node is behind the newest nightly fork version in the database and one with the same build could send it, or a node's newest `ver` reply, or a later `ota` reply about an installed image, states something else than its row (`mesh dm record`; only its `--dry-run` when the row has a newer version, nothing proves who sent the reply, or mesh cannot read all of it, and it says which), or a node holds a newer image as `installed` and nothing shows that it runs it (ask it for `ver`; it is not told to get an update until that or a later website report settles it), or a website gave another version in the last 7 days that mesh left out because the node answered later. One transfer at a time |
 | 6 | `fleet` | Nodes without a fleet and a watch level: your own when `fleets.yaml` has a fleet for them, observed ones always |
 | 7 | `admin_key` | An admin label of the template has no key |
 
@@ -2928,8 +2928,8 @@ installed after the other version was seen:
 The other version was seen when the row was last updated, when mesh recorded it by itself, or when the
 node answered to `ver`, whichever is latest. Without such a sign nothing is written,
 `mesh db learned --differs` lists the image, and an answer to `ver` settles it. The images of a hub
-(`LoRaOTA` `hub`) are for other boards and never count. A website that reports the recorded version later ends the line in `--differs`, but
-`mesh next` still says to ask `ver`.
+(`LoRaOTA` `hub`) are for other boards and never count. A website that reports the recorded version
+later than the node's answer settles it as well, for `--differs` and for `mesh next`.
 
 mesh cannot see two cases, both with an image that arrived after the row was written: it was installed
 and then replaced over USB before the node was asked again, or its install failed and the node calls it

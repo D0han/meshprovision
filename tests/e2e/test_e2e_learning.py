@@ -527,10 +527,12 @@ def test_an_image_that_may_not_run_leaves_the_websites_their_say(
     run("status", said=_said(fwVersion=_OLD, lastMapReport=now - 2 * _HOUR))
     [held] = _learned(runner, env, "--differs")["differs"]
     assert (held["source"], held["reason"]) == ("ota reply", "image_in_doubt")
+    assert "as installed" in invoke(runner, ["next", "--all"], env).output
     run("status", said=_said(fwVersion=version, lastMapReport=now - 60))
 
     assert _row(path).firmware_version == version
     assert _learned(runner, env, "--differs") == {"differs": []}
+    assert "as installed" not in invoke(runner, ["next", "--all"], env).output
 
 
 def test_a_version_a_website_recorded_since_dates_the_cell(

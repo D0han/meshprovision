@@ -70,7 +70,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   nothing to gain, and `image_age_unknown` which version is missing and how to get it.
   When an answer to `ota` says `installed` for another version than the row or `ver`, and nothing shows
   that it was installed later, mesh goes by the row or `ver` and says that the sources disagree;
-  `mesh next` then says to ask `ver`, and names no transfer to bring that node up to date before. `mesh next` compares in the same way, says when
+  `mesh next` then says to ask `ver`, and names no transfer to bring that node up to date before
+  that or a later website report settles it. `mesh next` compares in the same way, says when
   no sender holds a newer image, and says how old what is stored is when that is over a day.
 - `mesh dm seed` warns when the sending node's own list of direct neighbours, at most 24 h old,
   does not have the receiver, as the node then refuses (`NOT DIRECT`). It is a note

@@ -20,6 +20,8 @@ from meshprovision.dm.installs import INSTALLS_FILENAME, write_installs
 from meshprovision.dm.parse import DmCommand
 from meshprovision.dm.seeds import SEEDS_FILENAME
 from meshprovision.errors import ExitCode
+from meshprovision.learn.agreed import Agreed, remember_agreed
+from meshprovision.learn.journal import database_name
 from meshprovision.remote.plan_types import InstallNote
 from tests.e2e.conftest import invoke
 from tests.e2e.test_e2e_dm_seed import _node
@@ -207,6 +209,37 @@ def test_an_image_that_ver_settled_is_not_asked_about_again(
 
     assert _seeds(before) == _seeds(shown) == [f"mesh dm seed deadbe01 deadbe02 {_VIA}"]
     assert "as installed" not in shown.text
+
+
+@pytest.mark.parametrize(
+    ("version", "hours", "is_settled"),
+    [
+        (_OLD, 0.5, True),
+        (_OLD, 1, False),  # no later than the answer
+        (_OLD, 1.5, False),
+        (_OLD, None, False),  # nobody knows from when
+        (_NEW, 0.5, False),  # not what the database has
+    ],
+)
+def test_a_website_that_confirms_the_recorded_version_later_ends_the_question(
+    page: Show,
+    fleet: Fleet,
+    answer: Answer,
+    cache: Path,
+    version: str,
+    hours: float | None,
+    is_settled: bool,
+) -> None:
+    database = fleet(second={"last_updated_ts": _NOW - timedelta(hours=9)})
+    answer("deadbe02", 1, f"OTA installed {_NEW} 277/277 seed")
+    said = Agreed(version, None if hours is None else _NOW - timedelta(hours=hours))
+    found = {("deadbe02", "firmware_version"): said}
+    assert remember_agreed(cache, database_name(database), found)
+
+    shown = page()
+
+    assert _seeds(shown) == ([f"mesh dm seed deadbe01 deadbe02 {_VIA}"] if is_settled else [])
+    assert ("as installed" in shown.text) is not is_settled
 
 
 @pytest.mark.parametrize("is_in_doubt", [False, True])

@@ -50,6 +50,7 @@ from meshprovision.firmware import fork_build_number
 from meshprovision.fleet import Watch
 from meshprovision.fleet_firmware import report_firmware
 from meshprovision.health.store import HISTORY_DIRNAME, HistoryStore
+from meshprovision.learn.agreed import read_agreed
 from meshprovision.learn.journal import (
     cell_date,
     database_name,
@@ -77,6 +78,7 @@ if TYPE_CHECKING:
     from meshprovision.db.verify import VerifyReport
     from meshprovision.dm.store import StoredReply
     from meshprovision.health.history import NodeHistory
+    from meshprovision.learn.agreed import Agreed
     from meshprovision.learn.journal import Entry
     from meshprovision.remote.plan_types import KnownVersion, SeedNote
     from meshprovision.todo import Access, Todo
@@ -199,8 +201,9 @@ def find_todos(ctx: CliContext, *, only: tuple[str, ...], now: float) -> Finding
     cache_dir = ctx.trusted_cache_dir(create=False)
     items += _database_items(book)
     try:
-        learned = read_entries(cache_dir, database_name(ctx.settings.db_path))
-        desk = _Desk(cache_dir, now, template, fleets, book, only, has_contact, learned)
+        database = database_name(ctx.settings.db_path)
+        learned, agreed = read_entries(cache_dir, database), read_agreed(cache_dir, database)
+        desk = _Desk(cache_dir, now, template, fleets, book, only, has_contact, learned, agreed)
     except SettingsError:
         if not has_broken_fleets:
             raise
@@ -268,6 +271,7 @@ class _Desk:
         only: tuple[str, ...],
         has_contact: bool,
         learned: Sequence[Entry],
+        agreed: Mapping[tuple[str, str], Agreed],
     ) -> None:
         self._cache_dir = cache_dir
         self._now = now
@@ -276,6 +280,7 @@ class _Desk:
         self._book = book
         self._has_contact = has_contact
         self._learned = learned
+        self._agreed = agreed
         self._rows = {record.node_id: record for record in book.records}
         self._runs: dict[str, KnownVersion] = {}
         self._holds: dict[str, KnownVersion] = {}
@@ -406,7 +411,17 @@ class _Desk:
         image = runs.disputed_by
         if image is None or compare_versions(image.version, runs.version) is VersionOrder.OLDER:
             return None
-        return image
+        return None if self._is_confirmed_after(node, runs.version, image) else image
+
+    def _is_confirmed_after(self, node: str, version: str, image: KnownVersion) -> bool:
+        """Whether a website said later than the node named the image that it runs a version."""
+        said = self._agreed.get((node, "firmware_version"))
+        return (
+            said is not None
+            and said.value == version
+            and said.at is not None
+            and said.at.timestamp() > (image.at or 0.0)
+        )
 
     def _unclear(self, record: NodeRecord) -> Iterator[Todo]:
         image = self._unclear_image(record.node_id)
