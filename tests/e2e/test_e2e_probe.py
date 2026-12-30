@@ -368,7 +368,7 @@ def test_the_text_output_shows_answers_and_differences(
     _daemon().install(monkeypatch)
     argv = ["probe", "deadbe01", "--gateway", "deadbe0a", "--host", "192.0.2.1", "--transmit"]
 
-    result = invoke(runner, argv, {**env, "COLUMNS": "120"})
+    result = invoke(runner, [*argv, "--no-record"], {**env, "COLUMNS": "120"})
 
     assert result.exit_code == ExitCode.OK, result.stderr
     assert result.stdout == ""
@@ -758,7 +758,7 @@ def test_a_rounded_position_says_how_far_off_it_may_be(probe: Callable[..., Resu
     rounded = mesh_pb2.Position(latitude_i=511234567, longitude_i=201234567, precision_bits=15)
     for options in ((), ("--json",)):
         daemon = _daemon(position=lambda r: [_answer(r, rounded)])
-        result = probe(daemon, *options, "--no-telemetry", clear_journal=True)
+        result = probe(daemon, *options, "--no-telemetry", "--no-record", clear_journal=True)
         if options:
             answers = {a["kind"]: a["values"] for a in _document(result)["answers"]}
             assert answers["position"]["tolerance_m"] == 729

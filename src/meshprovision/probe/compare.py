@@ -18,9 +18,9 @@ from meshprovision.probe.collect import Outcome, ProbeResult
 from meshprovision.probe.messages import PositionFacts, UserFacts
 from meshprovision.remote.probe_plan import ProbeKind
 
-__all__ = ["Difference", "Row", "differences"]
+__all__ = ["SCATTER_DEGREES", "Difference", "Row", "differences"]
 
-_SCATTER_DEGREES: Final[float] = 0.0002
+SCATTER_DEGREES: Final[float] = 0.0002
 """About 20 m of latitude: what a receiver that stands still reports to and fro."""
 
 _SCATTER_METRES: Final[int] = 30
@@ -97,7 +97,7 @@ def _texts(row: Row, stated: Mapping[str, str], kind: ProbeKind) -> list[Differe
 
 
 def _position(row: Row, facts: PositionFacts) -> list[Difference]:
-    near = max(_SCATTER_DEGREES, facts.tolerance_degrees)
+    near = max(SCATTER_DEGREES, facts.tolerance_degrees)
     pairs = (("gps_lat", row.gps_lat, facts.latitude), ("gps_lon", row.gps_lon, facts.longitude))
     found: list[Difference] = []
     if any(recorded is None or abs(recorded - value) > near for _, recorded, value in pairs):

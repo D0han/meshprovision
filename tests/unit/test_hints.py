@@ -59,6 +59,7 @@ def _probed(**more: Any) -> tuple[Hint, ...]:
     given = {
         "has_other_key": False,
         "has_answer": True,
+        "has_recorded": False,
         "has_version": False,
         "lora_ota": False,
     }
@@ -177,6 +178,7 @@ _CASES: dict[str, tuple[Callable[[], tuple[Hint, ...]], list[str]]] = {
         ["mesh dm record deadbe01"],
     ),
     "probe, answered": (_probed, []),
+    "probe, recorded": (lambda: _probed(has_recorded=True), ["mesh db learned"]),
     "probe, another version": (
         lambda: _probed(has_version=True, lora_ota=True),
         ["mesh dm record deadbe01", f"mesh dm ask deadbe01 ota {_VIA}"],
@@ -187,7 +189,7 @@ _CASES: dict[str, tuple[Callable[[], tuple[Hint, ...]], list[str]]] = {
     ),
     "probe, another key": (
         lambda: _probed(has_other_key=True, has_version=True, lora_ota=True),
-        ["mesh network keys"],
+        ["mesh network keys", "mesh adopt"],
     ),
     "ver, no LoRaOTA": (lambda: _ver(lora_ota=False), []),
     "ota, ready": (

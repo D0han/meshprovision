@@ -131,6 +131,13 @@ def test_what_is_no_answer_leaves_the_wait_open(
     assert collector.other_key == b""
 
 
+def test_an_answer_is_dated_by_the_clock_of_this_computer() -> None:
+    """The request went at 1000 s; the wait is by another clock, on which that was 10 s."""
+    collector = _collector(ProbeKind.POSITION)
+    collector.add(_packet(ProbeKind.POSITION), now=12.0)
+    assert _reply(collector, ProbeKind.POSITION).at == 1002.0
+
+
 def test_a_repeated_answer_counts_once_and_changes_nothing() -> None:
     collector = _collector(ProbeKind.POSITION)
     collector.add(_packet(ProbeKind.POSITION), now=12.0)

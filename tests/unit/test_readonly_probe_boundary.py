@@ -1,7 +1,8 @@
-"""``mesh probe`` sends from one place, one packet a call, and writes no database.
+"""``mesh probe`` sends from one place, one packet a call, and records from another.
 
 ``cli/probe_transmit.py`` has the only ``sendData``. Neither it nor any other module of the
-command names another way to send, an admin message, or a database write.
+command names another way to send or an admin message. Only ``cli/probe_record.py``, which reaches
+no transport, asks for a database write, by the shared writer.
 """
 
 from __future__ import annotations
@@ -21,6 +22,7 @@ pytestmark = pytest.mark.unit
 _COMMAND: Final[Path] = _PACKAGE / "cli" / "probe.py"
 _OUTPUT: Final[Path] = _PACKAGE / "cli" / "probe_output.py"
 _SENDER: Final[Path] = _PACKAGE / "cli" / "probe_transmit.py"
+_RECORD: Final[Path] = _PACKAGE / "cli" / "probe_record.py"
 _PURE: Final[tuple[Path, ...]] = tuple(sorted((_PACKAGE / "probe").glob("*.py")))
 _ALL: Final[tuple[Path, ...]] = (_COMMAND, _OUTPUT, _SENDER, *_PURE)
 
@@ -29,7 +31,7 @@ def test_the_command_itself_only_declares_the_transport_options() -> None:
     assert _identifiers(_tree(_COMMAND)) & _TRANSPORT == {"transport_options"}
 
 
-@pytest.mark.parametrize("path", [_OUTPUT, *_PURE], ids=lambda path: path.name)
+@pytest.mark.parametrize("path", [_OUTPUT, _RECORD, *_PURE], ids=lambda path: path.name)
 def test_what_reads_and_prints_the_answers_names_no_transport(path: Path) -> None:
     assert _identifiers(_tree(path)) & (_TRANSPORT - {"getattr"}) == set()
 
@@ -71,6 +73,13 @@ def test_no_module_names_an_admin_message_or_a_database_write(path: Path) -> Non
         for keyword in node.keywords
     }
     assert "for_write" not in keywords
+
+
+def test_the_recording_module_writes_by_the_shared_writer_only() -> None:
+    names = _identifiers(_tree(_RECORD))
+    assert "record_observations" in names
+    assert names & {"upsert", "save", "for_write", "save_changes", "open_database"} == set()
+    assert names & {"admin_pb2", "AdminMessage", "ADMIN_APP", "transmit_probe"} == set()
 
 
 def test_only_the_command_itself_starts_the_sending() -> None:

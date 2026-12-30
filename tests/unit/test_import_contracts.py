@@ -100,6 +100,7 @@ CLI_HELPER_MODULES: Final[frozenset[str]] = frozenset(
         "peers_sync",
         "plan_output",
         "probe_output",
+        "probe_record",
         "probe_transmit",
         "progress",
         "provision_apply",
@@ -277,9 +278,10 @@ FORBIDDEN_IMPORTS: Final[tuple[tuple[str, tuple[str, ...]], ...]] = (
         "cli/probe_output.py",
         (*_CLI_COMMANDS, *_WAYS_OUT, "meshprovision.provisioning", "meshprovision.db"),
     ),
+    ("cli/probe_record.py", (*_CLI_COMMANDS, *_WAYS_OUT, "meshprovision.provisioning")),
     *(
         (f"probe/{name}.py", ("httpx", "meshprovision.cli", "meshprovision.db"))
-        for name in ("collect", "compare", "messages")
+        for name in ("collect", "compare", "messages", "record")
     ),
     ("cli/dm_inputs.py", (*_CLI_COMMANDS, *_REMOTE_CLI_FORBIDDEN)),
     ("cli/todo.py", _REMOTE_CLI_FORBIDDEN),

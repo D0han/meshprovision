@@ -44,7 +44,7 @@ def test_a_node_without_a_recorded_key_is_asked_and_nothing_is_proven(
     assert not any(packet.pki_encrypted for packet in _packets(daemon))
 
 
-def test_a_key_the_database_lacks_is_told_and_not_written(
+def test_a_key_the_database_lacks_is_told_and_with_no_record_not_written(
     runner: CliRunner,
     env: dict[str, str],
     seed_db: Callable[..., Path],
@@ -55,7 +55,7 @@ def test_a_key_the_database_lacks_is_told_and_not_written(
     _daemon(telemetry=lambda r: [_answer(r, _METRICS)]).install(monkeypatch)
     argv = ["probe", "deadbe01", "--gateway", "deadbe0a", "--host", "192.0.2.1", "--transmit"]
 
-    result = invoke(runner, argv, env)
+    result = invoke(runner, [*argv, "--no-record"], env)
 
     assert "It names key sha256:" in result.stderr
     assert "the database has none (not written)" in result.stderr

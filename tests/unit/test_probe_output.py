@@ -12,7 +12,7 @@ from meshprovision.cli.probe_output import _values, _why_not, print_result
 from meshprovision.config.settings import Settings
 from meshprovision.nodeid import NodeId
 from meshprovision.probe.collect import Outcome, ProbeReply, ProbeResult, Trust
-from meshprovision.probe.messages import MetricFacts, PositionFacts, UserFacts
+from meshprovision.probe.messages import MetricFacts, PositionFacts
 from meshprovision.remote.probe_plan import Encryption, ProbeKind, plan_probe
 from tests.unit.test_remote_dm_plan import _inputs
 
@@ -64,7 +64,7 @@ def _printed(reply: ProbeReply) -> str:
         err=err,
     )
     plan = plan_probe(_inputs(), (reply.kind,), version=False)
-    print_result(ctx, "Hilltop", plan, ProbeResult(_NODE, _GATEWAY, (reply,)), ())
+    print_result(ctx, "Hilltop", plan, ProbeResult(_NODE, _GATEWAY, (reply,)))
     assert isinstance(err.file, io.StringIO)
     return err.file.getvalue()
 
@@ -73,11 +73,3 @@ def test_answers_with_proof_bring_no_line_about_the_channels_key() -> None:
     facts = MetricFacts(80, False, None, None, None, None)
     reply = ProbeReply(ProbeKind.TELEMETRY, Outcome.ANSWERED, trust=Trust.KEY, facts=facts)
     assert "Channel key only" not in _printed(reply)
-
-
-def test_a_named_key_is_only_new_when_the_database_has_none() -> None:
-    facts = UserFacts({"long_name": "Hilltop"}, bytes(range(32)))
-    reply = ProbeReply(ProbeKind.NODE_INFO, Outcome.ANSWERED, trust=Trust.CHANNEL, facts=facts)
-    printed = _printed(reply)
-    assert "It names key" not in printed
-    assert "Nothing it answered differs from the database." in printed

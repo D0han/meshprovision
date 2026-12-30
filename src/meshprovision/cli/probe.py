@@ -3,8 +3,9 @@
 The plan is offline, as for ``mesh dm ask``: the template, the database, the local health
 history and the airtime journal. It is printed and that is all, unless ``--transmit`` is given;
 then a probe no rule refuses goes on to :mod:`meshprovision.cli.probe_transmit`, which connects
-and sends. This module names no send API and opens no connection, and the database is only
-read (``tests/unit/test_readonly_probe_boundary.py``).
+and sends. Then :mod:`meshprovision.cli.probe_record` writes the answers to the node's row. This
+module names no send API, opens no connection and only reads the database
+(``tests/unit/test_readonly_probe_boundary.py``).
 """
 
 from __future__ import annotations
@@ -28,9 +29,16 @@ from meshprovision.cli.dm_inputs import Asking, command_inputs
 from meshprovision.cli.help_format import MeshCommand, examples
 from meshprovision.cli.known_nodes import print_missing_nodes
 from meshprovision.cli.next_steps import command_again, print_next, reach_options, typed_node
-from meshprovision.cli.probe_output import key_warning, print_result, result_json
+from meshprovision.cli.probe_output import (
+    key_warning,
+    print_differences,
+    print_result,
+    result_json,
+)
+from meshprovision.cli.probe_record import Answered, ProbeRecorded, record_probe, say_recorded
 from meshprovision.cli.probe_transmit import ProbeRequest, ProbeRun, transmit_probe
 from meshprovision.cli.recording import row_name
+from meshprovision.cli.signals import terminate_as_interrupt
 from meshprovision.cli.transport import TransportOptions, transport_options
 from meshprovision.dm.ask import Peer
 from meshprovision.dm.parse import DmCommand
@@ -40,6 +48,7 @@ from meshprovision.learn.journal import database_name, read_entries
 from meshprovision.lora_ota import LoraOta
 from meshprovision.node_match import missing_node_hint
 from meshprovision.probe.compare import differences
+from meshprovision.probe.record import named_key
 from meshprovision.provisioning.connection import Transport
 from meshprovision.remote.dm_plan import DmInputs
 from meshprovision.remote.probe_plan import ProbeKind, ProbePlan, plan_probe
@@ -48,7 +57,9 @@ from meshprovision.remote.probe_render import probe_plan_to_json, render_probe_t
 if TYPE_CHECKING:
     from meshprovision.cli.common import CliContext
     from meshprovision.db.nodes import NodeRecord
+    from meshprovision.hints import Hint
     from meshprovision.nodeid import NodeId
+    from meshprovision.probe.collect import ProbeResult
 
 __all__ = ["probe"]
 
@@ -64,20 +75,23 @@ class _Book:
         gateway: The row of the gateway, ``None`` without one.
         rows: Every row, to name what a mistyped id may mean.
         keys: The recorded public keys, by ref.
+        admins: The admins the template names.
     """
 
     node: NodeRecord
     gateway: NodeRecord | None
     rows: tuple[NodeRecord, ...]
     keys: dict[str, bytes]
+    admins: tuple[str, ...]
 
 
 def _read_book(ctx: CliContext, node: NodeId, gateway: NodeId) -> _Book:
-    """Read the rows, for reading only.
+    """Read the rows, for reading only, and the admins of the template.
 
     Raises:
         NodeNotFoundError: If the node to ask has no row.
     """
+    admins = tuple(ctx.load_template().admin_nodes)
     with ctx.open_database() as db:
         rows = tuple(db.nodes.all())
         record = db.nodes.find(node)
@@ -88,7 +102,8 @@ def _read_book(ctx: CliContext, node: NodeId, gateway: NodeId) -> _Book:
                 source="database",
                 hint=missing_node_hint(node, rows),
             )
-        return _Book(record, db.nodes.find(gateway), rows, dict(db.keys.public_key_map()))
+        keys = dict(db.keys.public_key_map())
+        return _Book(record, db.nodes.find(gateway), rows, keys, admins)
 
 
 @click.command(
@@ -148,8 +163,11 @@ def _read_book(ctx: CliContext, node: NodeId, gateway: NodeId) -> _Book:
 @click.option(
     "--record/--no-record",
     "record",
-    default=None,
-    help="Has no effect yet: a probe never writes to the database.",
+    default=True,
+    help=(
+        "Whether the answers go to NODE's database row. They do by default, also with "
+        "MESHPROVISION_NO_AUTO_RECORD=1, as you ask for them here; --no-record only shows them."
+    ),
 )
 @_yes_option
 @_json_option
@@ -168,7 +186,7 @@ def probe(
     trace: bool,
     version: bool | None,
     wait: int | None,
-    record: bool | None,
+    record: bool,
     yes: bool,
     json_output: bool,
     port: str | None,
@@ -179,7 +197,7 @@ def probe(
     timeout: int,
     ble_scan_timeout: float,
 ) -> None:
-    """Ask NODE over the radio for its names, position and battery.
+    """Ask NODE over the radio who and where it is, and update its database row.
 
     Without --transmit it only shows the requests and what they would cost each
     relay on the way, by the rules of mesh dm ask: all commands of an hour take
@@ -191,8 +209,10 @@ def probe(
     Meshtastic node may answer; it need not have your admin key. Connecting over
     TCP may disconnect another program, such as the phone app, from the gateway.
 
-    Shows the answers and what differs from the database, which is not changed.
-    Settings are neither read nor changed.
+    Then it writes to NODE's database row what the answers say: names, hardware
+    model, role, position, and with !ver the firmware version, build and
+    bootloader version. They replace what you typed there; each change is
+    listed. --no-record only shows them. NODE's settings are not changed.
 
     Exit code 5 when a rule refuses the probe, nothing was answered, or an answer
     came with another key than the recorded one (KEY CONFLICT), 3 when NODE is
@@ -211,7 +231,7 @@ def probe(
         version: Whether to ask ``!ver``, from ``--ver``/``--no-ver``; ``None`` to go by the
             recorded build.
         wait: The longest wait for each answer in seconds, from ``--wait``.
-        record: Ignored, from ``--record``/``--no-record``.
+        record: Whether to write the answers, from ``--record``/``--no-record``.
         yes: Ignored, from ``-y``/``--yes``.
         json_output: Whether to emit JSON, from ``--json``.
         port: Serial port, from ``--port``.
@@ -234,7 +254,7 @@ def probe(
         SystemExit: With exit code 5, as above.
     """
     require_mode(dry_run=dry_run or not transmit, transmit=transmit, command="probe")
-    del record, yes
+    del yes
     book = _read_book(ctx, node_id, gateway)
     left_out = {
         ProbeKind.POSITION: no_position,
@@ -263,7 +283,8 @@ def probe(
             timeout=timeout,
             ble_scan_timeout=ble_scan_timeout,
         )
-        _report(ctx, transmit_probe(ctx, request, options), book, json_output=json_output)
+        run = transmit_probe(ctx, request, options)
+        _report(ctx, run, book, is_on=record, json_output=json_output)
         return
     _report_plan(ctx, plan, transmit=transmit, json_output=json_output)
     if plan.refusals:
@@ -293,17 +314,21 @@ def _inputs(ctx: CliContext, book: _Book, node: NodeId, gateway: NodeId) -> DmIn
 def _report_plan(ctx: CliContext, plan: ProbePlan, *, transmit: bool, json_output: bool) -> None:
     """Print a plan that was not sent."""
     if json_output:
-        echo_json(result_json(plan, None) if transmit else probe_plan_to_json(plan))
+        nothing = ProbeRecorded().to_json_dict()
+        echo_json(
+            result_json(plan, None, recorded=nothing) if transmit else probe_plan_to_json(plan)
+        )
         return
     heading = f"The probe of {plan.destination} was not sent, and nothing was charged."
     ctx.print_out(render_probe_text(plan, heading=heading if transmit else None))
 
 
-def _report(ctx: CliContext, run: ProbeRun, book: _Book, *, json_output: bool) -> None:
-    """Print what came of a probe that connected, and end with its exit code.
+def _report(ctx: CliContext, run: ProbeRun, book: _Book, *, is_on: bool, json_output: bool) -> None:
+    """Print what came of a probe that connected, record it, and end with its exit code.
 
     Raises:
         CacheError: If the answer to ``!ver`` could not be stored, once it is printed.
+        KeyboardInterrupt: On Ctrl-C while the database is written, once the answers are printed.
         SystemExit: With exit code 5 when it was refused, nothing was answered, or an answer
             came with another key than the recorded one.
     """
@@ -312,12 +337,9 @@ def _report(ctx: CliContext, run: ProbeRun, book: _Book, *, json_output: bool) -
         if plan is not None:
             _report_plan(ctx, plan, transmit=True, json_output=json_output)
         raise SystemExit(int(ExitCode.PROVISIONING))
-    differs = differences(result, book.node)
-    if json_output:
-        reply_id = None if run.stored is None else run.stored.id
-        echo_json(result_json(plan, result, differs, reply_id=reply_id))
-    else:
-        print_result(ctx, row_name(book.node), plan, result, differs)
+    if not json_output:
+        print_result(ctx, row_name(book.node), plan, result)
+    recorded = _record(ctx, run, plan, result, book, is_on=is_on, json_output=json_output)
     if result.ignored:
         counts = ", ".join(f"{count} {reason}" for reason, count in result.ignored.items())
         ctx.warn(f"Ignored packet(s): {counts}.")
@@ -327,15 +349,71 @@ def _report(ctx: CliContext, run: ProbeRun, book: _Book, *, json_output: bool) -
         ctx.require_report_written()
     if run.failure is not None:
         raise run.failure
-    hints = after_probe(
+    print_next(ctx, _hints(run, result, book, recorded), json_output=json_output)
+    if result.other_key or not result.has_answer:
+        raise SystemExit(int(ExitCode.PROVISIONING))
+
+
+def _record(
+    ctx: CliContext,
+    run: ProbeRun,
+    plan: ProbePlan,
+    result: ProbeResult,
+    book: _Book,
+    *,
+    is_on: bool,
+    json_output: bool,
+) -> ProbeRecorded:
+    """Write the answers to the database and say what was written.
+
+    The answers cost airtime: whatever ends the writing, the document has them.
+    """
+    differs = differences(result, book.node)
+    reply_id = None if run.stored is None else run.stored.id
+    answered = Answered(
+        result=result,
+        row=book.node,
+        asked_key=run.request.target.key,
+        gateway_key=run.gateway_key,
+        version=run.stored,
+        admins=book.admins,
+    )
+    try:
+        with terminate_as_interrupt():
+            recorded = record_probe(ctx, answered, is_on=is_on)
+    except BaseException:
+        if json_output:
+            unknown = {"recorded": [], "not_recorded": "interrupted", "left_out": []}
+            echo_json(result_json(plan, result, differs, recorded=unknown, reply_id=reply_id))
+        ctx.warn("not finished: the answers may not be recorded; see `mesh db learned`")
+        raise
+    if json_output:
+        document = recorded.to_json_dict()
+        echo_json(result_json(plan, result, differs, recorded=document, reply_id=reply_id))
+    is_new_key = not answered.asked_key and not result.other_key
+    if recorded.skip is not None and not json_output:
+        print_differences(ctx, differs, named_key(result) if is_new_key else b"")
+    if not result.other_key:  # the warning says it
+        say_recorded(ctx, recorded, book.node)
+    is_same = recorded.skip is None and recorded.judged is None and not recorded.left_out
+    if result.has_answer and is_same and not json_output:
+        ctx.info("Nothing it answered differs from the database.")
+    return recorded
+
+
+def _hints(
+    run: ProbeRun, result: ProbeResult, book: _Book, recorded: ProbeRecorded
+) -> tuple[Hint, ...]:
+    """Return what to do next."""
+    target = run.request.target
+    version_differs = any(d.kind is ProbeKind.VERSION for d in differences(result, book.node))
+    return after_probe(
         typed_node(target.node),
         Route(typed_node(run.request.gateway.node), reach_options()),
         command_again(),
         has_other_key=bool(result.other_key),
         has_answer=result.has_answer,
-        has_version=run.stored is not None and any(d.kind is ProbeKind.VERSION for d in differs),
-        lora_ota=book.node.lora_ota in (LoraOta.NODE, LoraOta.HUB),
+        has_recorded=recorded.judged is not None,
+        has_version=run.stored is not None and version_differs and not recorded.has_version,
+        lora_ota=(recorded.after or book.node).lora_ota in (LoraOta.NODE, LoraOta.HUB),
     )
-    print_next(ctx, hints, json_output=json_output)
-    if result.other_key or not result.has_answer:
-        raise SystemExit(int(ExitCode.PROVISIONING))

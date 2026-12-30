@@ -147,6 +147,7 @@ class ProbeReply:
         hops: How many relays passed the answer on, if it says.
         snr: How well the gateway heard the answer, in dB, if known.
         trust: What shows that the answer is the node's own; ``None`` without one.
+        at: When its first packet came, in Unix seconds by this computer's clock.
         facts: What the answer says, except for the version.
         texts: For the version, the raw text of each message.
         version: For the version, what mesh reads in them.
@@ -163,6 +164,7 @@ class ProbeReply:
     facts: Facts | None = None
     texts: tuple[str, ...] = ()
     version: ParsedReply | None = None
+    at: float | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -305,6 +307,7 @@ class Collector:
                 trip_seconds=now - found.request.started,
                 hops=packet.hops,
                 snr=packet.snr,
+                at=_wall_time(found.request, now),
             )
 
     def _add_answer(self, found: _Open, packet: ReplyPacket, now: float) -> None:
@@ -329,6 +332,7 @@ class Collector:
             trip_seconds=now - found.request.started,
             hops=packet.hops,
             snr=packet.snr,
+            at=_wall_time(found.request, now),
         )
         if other:
             self.other_key = self.other_key or other
@@ -403,6 +407,11 @@ class Collector:
         found = self._open.get(ProbeKind.VERSION)
         texts = Counter[str]() if found is None or found.text is None else found.text.rejected
         return {str(why): count for why, count in (*self.ignored.items(), *texts.items()) if count}
+
+
+def _wall_time(request: Request, now: float) -> float:
+    """Return the time in Unix seconds for one by the clock of the collector."""
+    return request.sent_at + now - request.started
 
 
 def _finished(found: _Open) -> ProbeReply:

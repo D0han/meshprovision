@@ -68,7 +68,7 @@ def test_a_node_with_lora_ota_is_asked_ver_last_and_the_answer_is_stored(
 ) -> None:
     daemon = _daemon()
 
-    result = fork(daemon)
+    result = fork(daemon, "--no-record")
 
     assert result.exit_code == ExitCode.OK, result.stderr
     last = _packets(daemon)[-1]

@@ -278,6 +278,7 @@ _IMPORTERS: Final[dict[str, tuple[str, ...]]] = {
     "cli/dm_transmit.py": ("dm_plan", "dm_render", "plan_types"),
     "cli/probe.py": ("dm_plan", "probe_plan", "probe_render"),
     "cli/probe_output.py": ("plan_types", "probe_plan", "probe_render"),
+    "cli/probe_record.py": ("probe_plan",),
     "cli/probe_transmit.py": ("dm_plan", "plan_types", "probe_plan", "probe_render"),
     "cli/remote.py": ("plan", "plan_types", "render"),
     "cli/remote_facts.py": ("plan_types",),
@@ -292,6 +293,7 @@ _IMPORTERS: Final[dict[str, tuple[str, ...]]] = {
     "probe/collect.py": ("probe_plan",),
     "probe/compare.py": ("probe_plan",),
     "probe/messages.py": ("probe_plan",),
+    "probe/record.py": ("probe_plan",),
 }
 """Who imports the package, and which of its modules; a new importer is deliberate."""
 

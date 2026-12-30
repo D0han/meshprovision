@@ -391,6 +391,7 @@ def after_probe(
     *,
     has_other_key: bool,
     has_answer: bool,
+    has_recorded: bool,
     has_version: bool,
     lora_ota: bool,
     when: str = SOON,
@@ -403,18 +404,27 @@ def after_probe(
         retry: The same command line.
         has_other_key: Whether an answer came with another key than the recorded one.
         has_answer: Whether the node answered anything.
-        has_version: Whether its answer to ``!ver``, which is stored, differs from the database.
+        has_recorded: Whether the database was changed.
+        has_version: Whether its answer to ``!ver``, which is stored, still differs from the
+            database.
         lora_ota: Whether the build on record has LoRaOTA.
         when: When the next command may go out.
     """
     if has_other_key:
-        return (Hint("See who else was heard with a key of yours:", mesh_line("network", "keys")),)
+        return (
+            Hint("See who else was heard with a key of yours:", mesh_line("network", "keys")),
+            Hint(
+                "If you gave it a new key, connect to the node itself and run:", mesh_line("adopt")
+            ),
+        )
     if not has_answer:
         return (
             Hint("See whether anybody else hears it:", mesh_line("status")),
             Hint(f"{when} try once more:", retry),
         )
     hints = []
+    if has_recorded:
+        hints.append(Hint("See what mesh changed, and when:", mesh_line("db", "learned")))
     if has_version:
         hints.append(
             Hint(

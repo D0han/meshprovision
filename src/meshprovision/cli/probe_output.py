@@ -19,6 +19,7 @@ from meshprovision.crypto.redact import fingerprint
 from meshprovision.dm.ask import MAX_RETRANSMIT
 from meshprovision.dm.estimate import span_text
 from meshprovision.dm.parse import device_facts
+from meshprovision.learn.decide import PROOFS
 from meshprovision.nodeid import NodeId, key_derived_id
 from meshprovision.probe.collect import Outcome, ProbeReply, ProbeResult, Trust
 from meshprovision.probe.compare import Difference
@@ -38,7 +39,7 @@ from meshprovision.termsafe import terminal_safe
 if TYPE_CHECKING:
     from meshprovision.cli.common import CliContext
 
-__all__ = ["key_warning", "print_result", "result_json"]
+__all__ = ["key_warning", "print_differences", "print_result", "result_json"]
 
 _OUTCOMES: Final[Mapping[Outcome, str]] = {
     Outcome.ANSWERED: "answered",
@@ -46,11 +47,6 @@ _OUTCOMES: Final[Mapping[Outcome, str]] = {
     Outcome.REFUSED: "refused",
     Outcome.OTHER_KEY: "OTHER KEY",
     Outcome.NOT_SENT: "not sent",
-}
-_TRUST: Final[Mapping[Trust, str]] = {
-    Trust.KEY: "its key (encrypted)",
-    Trust.SIGNED: "its signature",
-    Trust.CHANNEL: "channel key only",
 }
 _CHANNEL_ONLY: Final[str] = (
     "Channel key only: anybody with the channel's key could have sent it. That is normal for node "
@@ -157,6 +153,7 @@ def result_json(
     result: ProbeResult | None,
     differs: Sequence[Difference] = (),
     *,
+    recorded: Mapping[str, object],
     reply_id: str | None = None,
 ) -> dict[str, object]:
     """Return the ``--json`` document of a probe with ``--transmit``.
@@ -165,6 +162,7 @@ def result_json(
         plan: The plan it was sent by, or that refused it.
         result: What came, ``None`` when nothing was sent.
         differs: What the answers say that the row does not.
+        recorded: What of it was written to the database, as keys of the document.
         reply_id: The id of the stored answer to ``!ver``.
     """
     replies = () if result is None else result.replies
@@ -186,6 +184,7 @@ def result_json(
             for found in differs
         ],
         "reply_id": reply_id,
+        **recorded,
     }
 
 
@@ -214,7 +213,7 @@ def _table(result: ProbeResult) -> Table:
             "-" if reply.trip_seconds is None else f"{reply.trip_seconds:.1f} s",
             "-" if reply.hops is None else str(reply.hops),
             "-" if reply.snr is None else f"{reply.snr:g}",
-            "-" if reply.trust is None else _TRUST[reply.trust],
+            "-" if reply.trust is None else PROOFS[reply.trust.value],
         )
     return table
 
@@ -311,16 +310,14 @@ def print_result(
     name: str,
     plan: ProbePlan,
     result: ProbeResult,
-    differs: Sequence[Difference],
 ) -> None:
-    """Print the report for a person, on STDERR.
+    """Print the answers for a person, on STDERR.
 
     Args:
         ctx: The shared CLI context.
         name: What to call the node.
         plan: The plan it was sent by.
         result: What the probe found out.
-        differs: What the answers say that the row does not.
     """
     ctx.info(f"{terminal_safe(name)} ({result.node.hex}), asked through {result.gateway.hex}:")
     ctx.err.print(_table(result), markup=False, highlight=False)
@@ -335,23 +332,20 @@ def print_result(
     for note in plan.notes:
         if note.code in _SHOWN_NOTES:
             ctx.info(f"Note: {terminal_safe(note.message)}")
-    new_key = _key_not_recorded(plan, result)
+
+
+def print_differences(ctx: CliContext, differs: Sequence[Difference], new_key: bytes) -> None:
+    """Print what differs from the database when nothing of it was written.
+
+    Args:
+        ctx: The shared CLI context.
+        differs: What the answers say that the row does not.
+        new_key: The key the node info names when the database has none, else empty.
+    """
     if new_key:
-        ctx.info(new_key)
+        ctx.info(f"It names key {fingerprint(new_key)}; the database has none (not written).")
     for found in differs:
         ctx.info(_difference_line(found))
-    if result.has_answer and not (differs or new_key or result.other_key):
-        ctx.info("Nothing it answered differs from the database.")
-
-
-def _key_not_recorded(plan: ProbePlan, result: ProbeResult) -> str:
-    """Say which key a node info names when the database has none, else return ``""``."""
-    reply = result.reply(ProbeKind.NODE_INFO)
-    facts = None if reply is None else reply.facts
-    has_none = any(note.code is ProbeNoteCode.KEY_NOT_CHECKED for note in plan.notes)
-    if not (has_none and isinstance(facts, UserFacts) and facts.public_key):
-        return ""
-    return f"It names key {fingerprint(facts.public_key)}; the database has none (not written)."
 
 
 def _difference_line(found: Difference) -> str:

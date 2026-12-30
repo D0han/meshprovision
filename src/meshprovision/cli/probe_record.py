@@ -1,0 +1,366 @@
+"""Writes what a node answered to ``mesh probe`` to its database row, and says so.
+
+Runs once the gateway is disconnected. What may be written is decided in
+:mod:`meshprovision.probe.record`, for the answer to ``!ver`` in :mod:`meshprovision.dm.autorecord`;
+:mod:`meshprovision.cli.recording` writes it, judged again under the lock. What keeps the database
+from being written, a locked or broken one included, is said and is no error.
+
+A public key is only ever filed where the database has none at all, and never where that would
+make the node an admin of another one: a template or a row that names it as an admin does so by the
+reference, which has no key until then.
+Names no transport and no send API (``tests/unit/test_readonly_probe_boundary.py``).
+"""
+
+from __future__ import annotations
+
+import time
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass, field
+from datetime import UTC, datetime
+from typing import TYPE_CHECKING, Final
+
+from meshprovision.cli.recording import (
+    LABELS,
+    Judged,
+    Outcome,
+    print_changes,
+    record_observations,
+    row_name,
+)
+from meshprovision.crypto.redact import fingerprint
+from meshprovision.dm.autorecord import decide as decide_reply
+from meshprovision.dm.store import REPLIES_DIRNAME, ReplyStore
+from meshprovision.learn.decide import KEY_COLUMN, Change, Fact, Known, Skip, Trust
+from meshprovision.learn.journal import database_name, known_by_column, read_entries
+from meshprovision.probe.record import (
+    SOURCE,
+    KeyDoubt,
+    LeftOut,
+    NotTaken,
+    Reason,
+    decide_probe,
+    first_key,
+    identity_doubt,
+)
+from meshprovision.remote.probe_plan import ProbeKind
+from meshprovision.status.timefmt import isoformat_z
+from meshprovision.termsafe import terminal_safe
+
+if TYPE_CHECKING:
+    from pathlib import Path
+
+    from meshprovision.cli.common import CliContext, DbSession
+    from meshprovision.db.nodes import NodeRecord
+    from meshprovision.dm.store import StoredReply
+    from meshprovision.probe.collect import ProbeResult
+
+__all__ = ["Answered", "ProbeRecorded", "record_probe", "say_recorded"]
+
+_WHY: Final[Mapping[Reason, str]] = {
+    LeftOut.NOT_VALID: "no valid value: a name has at most 4 or 24 bytes and no control characters",
+    LeftOut.COARSER: (
+        "the node rounds its position, and the more exact one on record lies within that or is "
+        "the later one"
+    ),
+    LeftOut.KEY_NOT_CONFIRMED: "the gateway did not have the same key before the probe",
+    LeftOut.KEY_IN_USE: "the Keys sheet has that key, or a private key of this node, already",
+    LeftOut.KEY_IS_WEAK: "the key is weak or known to others",
+    LeftOut.KEY_OF_ADMIN: "the node is named as an admin, and the key would get it that right",
+    Skip.CHANGED_SINCE: "the cell was changed while the node was asked",
+    Skip.ROW_IS_NEWER: "the row was updated later than the answer came",
+    Skip.FUTURE_DATED: "the answer is dated in the future: is the clock right?",
+    Skip.PARTLY_READ: "mesh cannot read all of the answer to !ver",
+    Skip.NOT_NEWEST: "a newer answer to !ver is stored",
+}
+_ABOUT_KEY: Final[frozenset[Reason]] = frozenset(
+    {
+        LeftOut.KEY_NOT_CONFIRMED,
+        LeftOut.KEY_IN_USE,
+        LeftOut.KEY_IS_WEAK,
+        LeftOut.KEY_OF_ADMIN,
+    }
+)
+_WHY_NOTHING: Final[Mapping[Skip, str]] = {
+    Skip.TURNED_OFF: "--no-record",
+    Skip.DATABASE_BUSY: "database busy",
+    Skip.NO_DATABASE: "there is no database any more",
+    Skip.NOT_IN_DATABASE: "the node is not in the database any more",
+    Skip.ARCHIVED: "the node is archived",
+}
+_WHY_DOUBT: Final[Mapping[KeyDoubt, str]] = {
+    KeyDoubt.OTHER_KEY: "key conflict",
+    KeyDoubt.CHANGED_MEANWHILE: "the recorded key was changed while the node was asked",
+    KeyDoubt.GATEWAY_DISAGREES: (
+        "the database has no key of the node, and its node info names another one than the gateway "
+        "has: to tell which is right, connect to the node and run `mesh adopt`"
+    ),
+}
+
+
+@dataclass(frozen=True, slots=True)
+class Answered:
+    """What a probe brought, and what it was judged by.
+
+    Attributes:
+        result: The answers.
+        row: The node's row when it was asked.
+        asked_key: The recorded key then, empty without one.
+        gateway_key: The key the gateway held for the node before the probe.
+        version: The stored answer to ``!ver``, if there is one.
+        admins: The admins the template names.
+    """
+
+    result: ProbeResult
+    row: NodeRecord
+    asked_key: bytes = field(repr=False)
+    gateway_key: bytes = field(repr=False)
+    version: StoredReply | None
+    admins: tuple[str, ...]
+
+
+@dataclass(frozen=True, slots=True)
+class ProbeRecorded:
+    """What came of it.
+
+    Attributes:
+        judged: What was written, ``None`` when nothing was.
+        after: The row as it is now, then.
+        left_out: What differs and was left out by itself.
+        skip: What kept everything from being written, ``None`` when nothing did.
+        why: The same in words.
+    """
+
+    judged: Judged | None = None
+    after: NodeRecord | None = None
+    left_out: tuple[NotTaken, ...] = ()
+    skip: Skip | None = None
+    why: str = ""
+
+    @property
+    def has_version(self) -> bool:
+        """Whether what the node runs is on record now, or was before."""
+        is_out = any(found.change.column == "firmware_version" for found in self.left_out)
+        return self.skip is None and not is_out
+
+    def to_json_dict(self) -> dict[str, object]:
+        """Render the keys it adds to the ``--json`` document."""
+        judged = self.judged
+        return {
+            "recorded": []
+            if judged is None
+            else [_change_json(judged, change) for change in judged.noted],
+            "not_recorded": None if self.skip is None else self.skip.value,
+            "left_out": [
+                {
+                    "column": found.change.column,
+                    "recorded": found.change.before,
+                    "answered": found.change.after,
+                    "reason": found.reason.value,
+                }
+                for found in self.left_out
+            ],
+        }
+
+
+def _change_json(judged: Judged, change: Change) -> dict[str, object]:
+    fact = judged.facts[change.column]
+    return {
+        "node_id": judged.row.node_id,
+        "column": change.column,
+        "before": change.before,
+        "after": change.after,
+        "is_older": change.is_older,
+        "source": fact.source,
+        "observed_at": isoformat_z(fact.at),
+        "trust": fact.proof or None,
+    }
+
+
+@dataclass(slots=True)
+class _Judge:
+    """Judges the answers against the row of an open database, and keeps the last judgement."""
+
+    answered: Answered
+    cache_dir: Path
+    database: str
+    left_out: tuple[NotTaken, ...] = ()
+    skip: Skip | None = None
+    why: str = ""
+
+    def __call__(self, db: DbSession) -> tuple[Judged, ...]:
+        asked = self.answered
+        self.left_out, self.skip, self.why = (), None, ""
+        row = db.nodes.find(asked.row.node)
+        if row is None or row.is_archived:
+            self.skip = Skip.NOT_IN_DATABASE if row is None else Skip.ARCHIVED
+            self.why = _WHY_NOTHING[self.skip]
+            return ()
+        recorded_key = db.keys.public_key_map().get(row.public_key_ref, b"")
+        doubt = identity_doubt(
+            asked.result,
+            asked_key=asked.asked_key,
+            recorded_key=recorded_key,
+            gateway_key=asked.gateway_key,
+        )
+        if doubt is not None:
+            self.skip, self.why = Skip.WRONG_KEY, _WHY_DOUBT[doubt]
+            return ()
+        return (self._of_row(db, row, recorded_key),)
+
+    def _of_row(self, db: DbSession, row: NodeRecord, recorded_key: bytes) -> Judged:
+        asked, now = self.answered, time.time()
+        known = known_by_column(read_entries(self.cache_dir, self.database), row.node_id)
+        found = decide_probe(row, asked.result, asked.row.to_row(), now=now, known=known)
+        version, version_out, is_read = self._version(row, recorded_key, known, now)
+        key, key_out = self._first_key(db, row, recorded_key)
+        self.left_out = (*found.left_out, *version_out, *key_out)
+        return Judged(
+            row,
+            Trust.DIRECT,
+            {**found.facts, **version, **({KEY_COLUMN: self._key_fact(row, now)} if key else {})},
+            (*found.changes, *_changes(row, version)),
+            first_key=key,
+            is_read=is_read,
+        )
+
+    def _version(
+        self,
+        row: NodeRecord,
+        recorded_key: bytes,
+        known: Mapping[str, Sequence[Known]],
+        now: float,
+    ) -> tuple[dict[str, Fact], list[NotTaken], bool]:
+        """Judge the answer to ``!ver``: what to write, what to leave out, whether it counts."""
+        reply = self.answered.version
+        if reply is None:
+            return {}, [], False
+        found = decide_reply(
+            row,
+            reply,
+            ReplyStore(self.cache_dir / REPLIES_DIRNAME).of_node(row.node).replies,
+            now=now,
+            sender_key=self.answered.asked_key,
+            recorded_key=recorded_key,
+            known=known,
+        )
+        cells, before = row.to_row(), self.answered.row.to_row()
+        facts: dict[str, Fact] = {}
+        left_out: list[NotTaken] = []
+        for column, value in found.facts.items():
+            reason = found.skip or (Skip.ROW_IS_NEWER if column in found.outdated else None)
+            if reason is None and cells[column] != before[column]:
+                reason = Skip.CHANGED_SINCE
+            if reason is None:
+                facts[column] = Fact(value, SOURCE, reply.stored_at, proof="key")
+            elif cells[column] != value:
+                left_out.append(NotTaken(Change(column, cells[column], value), reason))
+        return facts, left_out, "firmware_version" in facts
+
+    def _first_key(
+        self, db: DbSession, row: NodeRecord, recorded_key: bytes
+    ) -> tuple[bytes, list[NotTaken]]:
+        """Return the key to file for a node without one, or why the named one is not filed."""
+        asked = self.answered
+        key, reason = first_key(
+            asked.result, recorded_key=recorded_key, gateway_key=asked.gateway_key
+        )
+        if key and reason is None:
+            reason = _against_key(db, row, key, asked.admins)
+        if reason is None:
+            return key, []
+        return b"", [NotTaken(Change(KEY_COLUMN, "", fingerprint(key)), reason)]
+
+    def _key_fact(self, row: NodeRecord, now: float) -> Fact:
+        reply = self.answered.result.reply(ProbeKind.NODE_INFO)
+        at = now if reply is None or reply.at is None else reply.at
+        proof = "" if reply is None or reply.trust is None else reply.trust.value
+        return Fact(row.public_key_ref, SOURCE, datetime.fromtimestamp(at, tz=UTC), proof=proof)
+
+
+def _changes(row: NodeRecord, facts: Mapping[str, Fact]) -> tuple[Change, ...]:
+    cells = row.to_row()
+    return tuple(
+        Change(column, cells[column], fact.value)
+        for column, fact in facts.items()
+        if cells[column] != fact.value
+    )
+
+
+def _against_key(
+    db: DbSession, row: NodeRecord, key: bytes, admins: Sequence[str]
+) -> LeftOut | None:
+    """Return why a first key must not be filed as the node's own."""
+    rows = db.nodes.all()
+    if (
+        row.node_id in {name.strip().lower() for name in admins}
+        or any(row.public_key_ref in other.authorized_admin_keys for other in rows)
+        or any(key in other.unregistered_admin_key_materials() for other in rows)
+    ):
+        return LeftOut.KEY_OF_ADMIN
+    refs = (row.public_key_ref, row.private_key_ref)
+    is_known = key in db.keys.public_key_map().values()
+    if is_known or any(db.keys.find(ref) is not None for ref in refs):
+        return LeftOut.KEY_IN_USE
+    return None
+
+
+def record_probe(ctx: CliContext, answered: Answered, *, is_on: bool) -> ProbeRecorded:
+    """Write what the answers prove to the node's row, in one save.
+
+    Args:
+        ctx: The shared CLI context.
+        answered: What the probe brought.
+        is_on: Whether to write at all, from ``--record``/``--no-record``.
+
+    Returns:
+        What came of it; never an error.
+
+    Raises:
+        KeyboardInterrupt: On Ctrl-C, or on a signal that counts as one.
+    """
+    if answered.result.other_key:
+        return ProbeRecorded(skip=Skip.WRONG_KEY, why=_WHY_DOUBT[KeyDoubt.OTHER_KEY])
+    if not answered.result.has_answer:
+        return ProbeRecorded()
+    if not is_on:
+        return ProbeRecorded(skip=Skip.TURNED_OFF, why=_WHY_NOTHING[Skip.TURNED_OFF])
+    cache_dir = ctx.trusted_cache_dir(create=False)
+    judge = _Judge(answered, cache_dir, database_name(ctx.settings.db_path))
+    outcome = record_observations(ctx, cache_dir, judge)
+    if outcome.skip is not None:
+        why = outcome.why or _WHY_NOTHING.get(outcome.skip, outcome.skip.value)
+        return ProbeRecorded(skip=outcome.skip, why=why)
+    return _recorded(judge, outcome)
+
+
+def _recorded(judge: _Judge, outcome: Outcome) -> ProbeRecorded:
+    judged, after = outcome.written[0] if outcome.written else (None, None)
+    return ProbeRecorded(judged, after, judge.left_out, judge.skip, judge.why)
+
+
+def say_recorded(ctx: CliContext, recorded: ProbeRecorded, row: NodeRecord) -> None:
+    """Print a line for each cell that was written, and for what was not and why.
+
+    Args:
+        ctx: The shared CLI context.
+        recorded: What came of it.
+        row: The node's row when it was asked.
+    """
+    judged, after = recorded.judged, recorded.after
+    if judged is not None and after is not None:
+        print_changes(ctx, "recorded", judged.row, after, judged.noted, facts=judged.facts)
+    reasons = dict.fromkeys(found.reason for found in recorded.left_out)
+    for reason in reasons:
+        cells = ", ".join(
+            f"{LABELS[found.change.column]} {found.change.before or '(empty)'} -> "
+            f"{found.change.after}"
+            for found in recorded.left_out
+            if found.reason is reason
+        )
+        why = _WHY.get(reason, reason.value)
+        if reason in _ABOUT_KEY:
+            why = f"first key seen, but {why}; to record it, connect to the node: `mesh adopt`"
+        ctx.info(f"not recorded: {row_name(row)} {terminal_safe(cells)}: {why}")
+    if recorded.skip is not None:
+        say = ctx.info if recorded.skip is Skip.TURNED_OFF else ctx.warn
+        say(f"not recorded ({terminal_safe(recorded.why)})")
