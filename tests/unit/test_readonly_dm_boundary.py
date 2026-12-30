@@ -37,6 +37,7 @@ CLI_SEED_LOG: Final[Path] = _PACKAGE / "cli" / "dm_seed_log.py"
 CLI_INSTALL: Final[Path] = _PACKAGE / "cli" / "dm_install.py"
 CLI_INSTALL_LOG: Final[Path] = _PACKAGE / "cli" / "dm_install_log.py"
 CLI_TRANSMIT: Final[Path] = _PACKAGE / "cli" / "dm_transmit.py"
+CLI_GATEWAY_LINK: Final[Path] = _PACKAGE / "cli" / "gateway_link.py"
 CLI_PROGRESS: Final[Path] = _PACKAGE / "cli" / "dm_progress.py"
 CLI_RECORD: Final[Path] = _PACKAGE / "cli" / "dm_record.py"
 CLI_RECORDING: Final[Path] = _PACKAGE / "cli" / "recording.py"
@@ -73,6 +74,7 @@ _ALLOWED_IMPORTS: Final[tuple[str, ...]] = (
     "click",
     "meshprovision.cli.common",
     "meshprovision.cli.db_discard",
+    "meshprovision.cli.dm_options",
     "meshprovision.cli.dm_next",  # names no transport either, see below
     "meshprovision.cli.dm_record",  # the same; the only one to write the database
     "meshprovision.cli.dm_seed_log",  # names no transport either, see below
@@ -183,6 +185,11 @@ _WAYS_TO_SEND: Final[frozenset[str]] = frozenset(
 """The library's methods that hand over a packet, whatever it is."""
 
 
+_NEVER_NAMED: Final[frozenset[str]] = frozenset(
+    {"localNode", "ToRadio", "_sendToRadio", "_sendToRadioImpl", "sendHeartbeat"}
+)
+
+
 def _ways_to_send(tree: ast.AST) -> list[str]:
     """Return each one named, as an attribute or as a whole string, as for ``getattr``."""
     names = (
@@ -213,10 +220,16 @@ def test_every_way_to_send_is_seen_also_by_its_name_as_text(name: str) -> None:
 
 def test_the_sending_module_names_no_other_way_to_send() -> None:
     names = _identifiers(_tree(CLI_TRANSMIT))
-    never = {"localNode"} | {"ToRadio", "_sendToRadio", "_sendToRadioImpl", "sendHeartbeat"}
 
     assert names & mesh_senders() == {"sendData"}
-    assert names & never == {"localNode"}  # its settings are read
+    assert names & _NEVER_NAMED == set()
+
+
+def test_what_the_two_senders_share_reads_the_gateway_and_sends_nothing() -> None:
+    names = _identifiers(_tree(CLI_GATEWAY_LINK))
+
+    assert names & (mesh_senders() | _WAYS_TO_SEND) == set()
+    assert names & _NEVER_NAMED == {"localNode"}  # its settings are read
 
 
 def _function(path: Path, name: str) -> ast.FunctionDef:

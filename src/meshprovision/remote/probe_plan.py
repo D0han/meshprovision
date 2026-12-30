@@ -27,6 +27,15 @@ from typing import Final
 
 from meshprovision.dm.parse import DmCommand
 from meshprovision.lora_ota import LoraOta, lora_ota_support
+from meshprovision.remote.airtime_share import (
+    DmEstimate,
+    ReplyTiming,
+    in_order,
+    is_ahead,
+    journal_findings,
+    share_findings,
+    spent_seconds,
+)
 from meshprovision.remote.budget import (
     MAX_LINKS,
     MAX_REPLY_BYTES,
@@ -42,15 +51,8 @@ from meshprovision.remote.budget import (
 from meshprovision.remote.dm_plan import (
     COMMAND_REPLIES,
     DM_NOTE_ORDER,
-    DmEstimate,
     DmInputs,
-    ReplyTiming,
-    _in_order,
-    _is_ahead,
-    _journal_findings,
-    _share_findings,
     plan_dm,
-    spent_seconds,
 )
 from meshprovision.remote.ledger import Ledger, firmware_spurious_factor
 from meshprovision.remote.plan import MODELLED_REGION, PATH_CAD_SYMBOLS
@@ -357,14 +359,14 @@ def plan_probe(
         raise ValueError("a probe asks for something")
     dropped = _REFUSES_ONLY_VERSION | (frozenset() if has_version else _ONLY_FOR_VERSION)
     findings = [f for f in found if f.code not in dropped]
-    findings.extend((*said, *_journal_findings(inputs.journal)))
+    findings.extend((*said, *journal_findings(inputs.journal)))
     dest = inputs.destination
     if dest.found and not dest.key_recorded:
         findings.append(_key_not_checked(dest.label))
     estimate = _modelled(inputs, ordered, asked.gateway_attempts)
     if estimate is not None:
-        ahead = any(_is_ahead(charge, inputs.now) for charge in inputs.journal or ())
-        findings.extend(_share_findings(estimate, ahead=ahead))
+        ahead = any(is_ahead(charge, inputs.now) for charge in inputs.journal or ())
+        findings.extend(share_findings(estimate, ahead=ahead))
     can_encrypt = dest.key_recorded and no_key is None
     return ProbePlan(
         destination=dest.label,
@@ -372,8 +374,8 @@ def plan_probe(
         packets=tuple(_packet(inputs, kind, estimate, can_encrypt=can_encrypt) for kind in ordered),
         gateway_attempts=asked.gateway_attempts,
         hop_limit=inputs.hop_limit,
-        refusals=_in_order(findings, PROBE_REFUSAL_ORDER),
-        notes=_in_order(findings, PROBE_NOTE_ORDER),
+        refusals=in_order(findings, PROBE_REFUSAL_ORDER),
+        notes=in_order(findings, PROBE_NOTE_ORDER),
         estimate=estimate,
     )
 

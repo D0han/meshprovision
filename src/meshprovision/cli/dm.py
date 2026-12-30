@@ -41,6 +41,7 @@ from meshprovision.cli.common import (
 )
 from meshprovision.cli.db_discard import DISCARD_FLAG, discard_extra_content_option
 from meshprovision.cli.dm_next import next_after_import, next_after_show
+from meshprovision.cli.dm_options import json_option, yes_option
 from meshprovision.cli.dm_record import (
     record_mode,
     record_option,
@@ -79,18 +80,6 @@ _IMPORTABLE: Final[tuple[DmCommand, ...]] = (
     DmCommand.INSTALL,
 )
 """The commands whose answers can be pasted."""
-
-_json_option = click.option(
-    "--json", "json_output", is_flag=True, default=False, help="Emit JSON instead of human text."
-)
-
-_yes_option = click.option(
-    "-y",
-    "--yes",
-    is_flag=True,
-    default=False,
-    help="Has no effect any more: nothing is asked. Kept for older scripts.",
-)
 
 
 class _CommandType(click.Choice[str]):
@@ -197,9 +186,9 @@ def _field_text(value: object) -> str:
 )
 @click.argument("file", type=click.Path(path_type=Path, allow_dash=True))
 @record_option
-@_yes_option
+@yes_option
 @discard_extra_content_option
-@_json_option
+@json_option
 @pass_cli
 @handle_cli_errors
 def dm_import(
@@ -305,7 +294,7 @@ def _require_record_use(
     ),
 )
 @click.argument("node_id", metavar="NODE", callback=node_id_callback)
-@_json_option
+@json_option
 @pass_cli
 @handle_cli_errors
 def dm_show(ctx: CliContext, *, node_id: NodeId, json_output: bool) -> None:

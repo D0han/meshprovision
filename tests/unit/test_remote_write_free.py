@@ -30,6 +30,7 @@ REMOTE: Final[Path] = PACKAGE / "remote"
 _REMOTE_MODULES: Final[frozenset[str]] = frozenset(
     {
         "__init__.py",
+        "airtime_share.py",
         "budget.py",
         "diff.py",
         "dm_install.py",
@@ -275,6 +276,7 @@ _IMPORTERS: Final[dict[str, tuple[str, ...]]] = {
     "cli/dm_seed.py": ("plan_types",),
     "cli/dm_seed_confirm.py": ("dm_install", "dm_plan", "plan_types"),
     "cli/dm_seed_log.py": ("dm_plan", "plan_types"),
+    "cli/gateway_link.py": ("dm_plan",),
     "cli/dm_transmit.py": ("dm_plan", "dm_render", "plan_types"),
     "cli/probe.py": ("dm_plan", "probe_plan", "probe_render"),
     "cli/probe_output.py": ("plan_types", "probe_plan", "probe_render"),

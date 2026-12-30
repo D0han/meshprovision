@@ -21,8 +21,8 @@ from meshprovision.cli.common import (
     node_id_callback,
     pass_cli,
 )
-from meshprovision.cli.dm import _json_option
 from meshprovision.cli.dm_next import next_after_progress
+from meshprovision.cli.dm_options import json_option
 from meshprovision.cli.help_format import MeshCommand, examples
 from meshprovision.dm.estimate import estimate_text, percent, span_text
 from meshprovision.dm.progress import node_progress
@@ -47,7 +47,7 @@ _TIME: Final[str] = "%Y-%m-%d %H:%M:%S"
     context_settings=CONTEXT_SETTINGS,
 )
 @click.argument("node_id", metavar="NODE", callback=node_id_callback)
-@_json_option
+@json_option
 @pass_cli
 @handle_cli_errors
 def dm_progress(ctx: CliContext, *, node_id: NodeId, json_output: bool) -> None:

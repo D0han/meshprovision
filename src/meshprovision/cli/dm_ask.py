@@ -23,9 +23,10 @@ from meshprovision.cli.common import (
     pass_cli,
 )
 from meshprovision.cli.db_discard import discard_extra_content_option
-from meshprovision.cli.dm import _CommandType, _json_option, _require_record_use, _yes_option
+from meshprovision.cli.dm import _CommandType, _require_record_use
 from meshprovision.cli.dm_inputs import Asking, command_inputs
 from meshprovision.cli.dm_next import Asked, next_after_dry_run
+from meshprovision.cli.dm_options import json_option, yes_option
 from meshprovision.cli.dm_record import RecordMode, record_mode, record_option
 from meshprovision.cli.dm_seed_confirm import confirm_install, confirm_seed
 from meshprovision.cli.dm_transmit import (
@@ -136,9 +137,9 @@ def require_mode(*, dry_run: bool, transmit: bool, command: str = "ask") -> None
 @dry_run_option
 @transmit_option
 @record_option
-@_yes_option
+@yes_option
 @discard_extra_content_option
-@_json_option
+@json_option
 @transport_options
 @pass_cli
 @handle_cli_errors

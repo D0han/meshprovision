@@ -33,16 +33,13 @@ the library, which takes the gateway's own setting. No key is ever logged or pri
 
 from __future__ import annotations
 
-import base64
-import binascii
 import dataclasses
 import time
 from contextlib import contextmanager
 from dataclasses import dataclass
 from enum import StrEnum
-from typing import TYPE_CHECKING, Any, Final
+from typing import TYPE_CHECKING, Final
 
-from meshprovision import enums
 from meshprovision.cli.common import echo_json
 from meshprovision.cli.dm import _print_parsed, _print_parts
 from meshprovision.cli.dm_install_log import InstallLog, report_install
@@ -50,6 +47,12 @@ from meshprovision.cli.dm_listen import received_packet
 from meshprovision.cli.dm_next import Asked, next_after_answer
 from meshprovision.cli.dm_record import Recorded, RecordMode, record_reply
 from meshprovision.cli.dm_seed_log import SeedLog, note_finish, report_seed
+from meshprovision.cli.gateway_link import (
+    Link,
+    read_gateway,
+    routing_error,
+    with_live_settings,
+)
 from meshprovision.cli.signals import terminate_as_interrupt
 from meshprovision.cli.transport import TransportOptions, connected_with_progress, resolve_backend
 from meshprovision.datasources.json_store import make_private_dirs
@@ -59,7 +62,6 @@ from meshprovision.dm.answers import ACT_COMMANDS, act_answer
 from meshprovision.dm.ask import (
     PAGES_EXTRA_SECONDS,
     Answer,
-    LiveGateway,
     Outcome,
     Peer,
     live_findings,
@@ -96,11 +98,6 @@ __all__ = ["AskRequest", "not_sent_json", "transmit_command"]
 _POLL_SECONDS: Final[float] = 0.5
 _LOCK_SECONDS: Final[float] = 5.0
 """How long to wait for another run's journal write, which takes milliseconds."""
-
-_MAX_HOP_LIMIT: Final[int] = 7
-
-_NO_SOCKET: Final[object] = object()
-"""Stands for the socket of a transport that has none."""
 
 _NOTHING_RECORDED: Final[Recorded] = Recorded()
 
@@ -265,58 +262,6 @@ def _add_charge(cache_dir: Path, charge: AirtimeCharge) -> bool:
         return False
 
 
-class _Link:
-    """The connection the checks are made over, to tell it from one made later.
-
-    The library makes a lost TCP connection again by itself, and ``isConnected`` stays set
-    meanwhile. Whatever answers then is not checked. Its socket shows that at once: ``None``
-    for the second it waits, then another one. The handshake count shows it for a transport
-    without a ``socket``, but only when the device has begun to answer.
-    """
-
-    def __init__(self, iface: MeshInterface, packets: PacketLog) -> None:
-        """Remember the connection as it is now."""
-        self._iface = iface
-        self._packets = packets
-        self._handshakes = packets.handshakes
-        self._socket = self._current_socket()
-
-    def _current_socket(self) -> object:
-        return getattr(self._iface, "socket", _NO_SOCKET)
-
-    @property
-    def made_again(self) -> bool:
-        """Whether a device began another handshake since."""
-        return self._packets.handshakes != self._handshakes
-
-    def require_same(self, *, charged: bool) -> None:
-        """Refuse to go on over any other connection.
-
-        Args:
-            charged: Whether the command is charged already, for the message.
-
-        Raises:
-            ConnectionFailedError: If it is gone, being made again, or another one.
-        """
-        if (
-            self._iface.isConnected.is_set()
-            and self._socket is not None
-            and self._current_socket() is self._socket
-            and not self.made_again
-        ):
-            return
-        cost = (
-            "but the command stays charged to the airtime journal"
-            if charged
-            else "and nothing was charged"
-        )
-        raise ConnectionFailedError(
-            "The connection to the gateway was lost or made again before the command was sent; "
-            f"nothing was sent, {cost}.",
-            hint="Another program may be connected to it, or it restarted.",
-        )
-
-
 @contextmanager
 def _told_on_interrupt(
     ctx: CliContext, run: _Run, store: ReplyStore, request: AskRequest, cache_dir: Path
@@ -377,7 +322,7 @@ def transmit_command(
         _told_on_interrupt(ctx, run, store, request, cache_dir),
     ):
         with connected_with_progress(ctx, backend) as iface:
-            link = _Link(iface, packets)
+            link = Link(iface, packets)
             plan, wait = _check_and_charge(iface, request, cache_dir, link=link, run=run)
             if wait is None:
                 run.settle_note(ctx)
@@ -419,7 +364,7 @@ def transmit_command(
 
 
 def _check_and_charge(
-    iface: MeshInterface, request: AskRequest, cache_dir: Path, *, link: _Link, run: _Run
+    iface: MeshInterface, request: AskRequest, cache_dir: Path, *, link: Link, run: _Run
 ) -> tuple[DmPlan, float | None]:
     """Check the command against the connected gateway, and charge it to the journal.
 
@@ -432,11 +377,11 @@ def _check_and_charge(
     """
     link.require_same(charged=False)
     findings = live_findings(
-        _read_gateway(iface, request.target), gateway=request.gateway, target=request.target
+        read_gateway(iface, request.target), gateway=request.gateway, target=request.target
     )
     inputs = request.inputs
     if not any(finding.code is DmLiveRefusalCode.WRONG_GATEWAY for finding in findings):
-        inputs = _with_live_settings(iface, inputs)
+        inputs = with_live_settings(iface, inputs)
     journal_path = cache_dir / JOURNAL_FILENAME
     unwritten = f"the airtime journal ({journal_path})"
     log = InstallLog if request.inputs.command is DmCommand.INSTALL else SeedLog
@@ -476,41 +421,6 @@ def _write_charge(cache_dir: Path, journal: tuple[AirtimeCharge, ...], run: _Run
     return write_journal(cache_dir, journal)
 
 
-def _read_gateway(iface: MeshInterface, target: Peer) -> LiveGateway:
-    """Read what the connected node says, from what the handshake brought."""
-    known = (iface.nodesByNum or {}).get(int(target.node))
-    status = iface.queueStatus
-    return LiveGateway(
-        number=0 if iface.myInfo is None else iface.myInfo.my_node_num,
-        key=bytes(iface.localNode.localConfig.security.public_key),
-        knows_target=known is not None,
-        target_key=_node_key(known or {}),
-        queue_full=status is not None and status.free <= 0,
-    )
-
-
-def _node_key(node: dict[str, Any]) -> bytes:
-    """Return the public key of an entry of the library's node list, empty without one."""
-    try:
-        return base64.b64decode(node.get("user", {}).get("publicKey", ""), validate=True)
-    except (binascii.Error, ValueError, TypeError):
-        return b""
-
-
-def _with_live_settings(iface: MeshInterface, inputs: DmInputs) -> DmInputs:
-    """Put the gateway's own radio settings in place of the template's."""
-    lora = iface.localNode.localConfig.lora
-    preset = enums.modem_preset_table().try_name(lora.modem_preset) or str(lora.modem_preset)
-    return dataclasses.replace(
-        inputs,
-        region=enums.region_table().try_name(lora.region) or str(lora.region),
-        preset=preset if lora.use_preset else None,
-        hop_limit=min(lora.hop_limit, _MAX_HOP_LIMIT),
-        override_duty_cycle=lora.override_duty_cycle,
-        settings_of="the gateway",
-    )
-
-
 def _send_and_wait(
     ctx: CliContext,
     iface: MeshInterface,
@@ -519,7 +429,7 @@ def _send_and_wait(
     plan: DmPlan,
     *,
     wait: float,
-    link: _Link,
+    link: Link,
     run: _Run,
 ) -> None:
     """Send the charged command and collect the reply in ``run.answer``.
@@ -560,7 +470,7 @@ def _send_and_wait(
         )
 
 
-def _send(iface: MeshInterface, text: str, target: Peer, *, link: _Link, run: _Run) -> int:
+def _send(iface: MeshInterface, text: str, target: Peer, *, link: Link, run: _Run) -> int:
     """Hand the command to the gateway, once.
 
     Returns:
@@ -602,38 +512,11 @@ def _look_at(
     message: mesh_pb2.MeshPacket, answer: Answer, *, packet_id: int, gateway: Peer
 ) -> None:
     """Give a received packet to the answer: a text, or a routing result for our packet."""
-    error = _routing_error(message, packet_id) if message.to == int(gateway.node) else None
+    error = routing_error(message, packet_id) if message.to == int(gateway.node) else None
     if error is not None:
         answer.add_routing(getattr(message, "from"), error)
     else:
         answer.add(received_packet(message), now=time.monotonic())
-
-
-def _routing_error(message: mesh_pb2.MeshPacket, packet_id: int) -> str | None:
-    """Return the routing error a packet reports for ours, ``None`` when it reports none.
-
-    ``NONE`` is an acknowledgement. A number without a name is returned as its digits.
-    """
-    from google.protobuf.message import DecodeError
-    from meshtastic.protobuf import mesh_pb2, portnums_pb2
-
-    if (
-        message.WhichOneof("payload_variant") != "decoded"
-        or message.decoded.portnum != portnums_pb2.PortNum.ROUTING_APP
-        or message.decoded.request_id != packet_id
-    ):
-        return None
-    routing = mesh_pb2.Routing()
-    try:
-        routing.ParseFromString(message.decoded.payload)
-    except DecodeError:
-        return None
-    if routing.WhichOneof("variant") != "error_reason":
-        return None
-    try:
-        return str(mesh_pb2.Routing.Error.Name(routing.error_reason))
-    except ValueError:
-        return str(routing.error_reason)
 
 
 def _report_refusal(ctx: CliContext, plan: DmPlan, *, json_output: bool) -> None:

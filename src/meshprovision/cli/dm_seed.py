@@ -23,7 +23,7 @@ from meshprovision.cli.common import (
     node_id_callback,
     pass_cli,
 )
-from meshprovision.cli.dm import _json_option, _print_parts, _reply_json
+from meshprovision.cli.dm import _print_parts, _reply_json
 from meshprovision.cli.dm_ask import (
     dry_run_option,
     gateway_option,
@@ -31,6 +31,7 @@ from meshprovision.cli.dm_ask import (
     run_command,
     transmit_option,
 )
+from meshprovision.cli.dm_options import json_option
 from meshprovision.cli.dm_progress import ask_ota, estimate_json, warn_of_future
 from meshprovision.cli.help_format import MeshCommand, examples
 from meshprovision.cli.next_steps import print_next
@@ -73,7 +74,7 @@ _TIME: Final[str] = "%Y-%m-%d %H:%M:%S"
 @gateway_option
 @dry_run_option
 @transmit_option
-@_json_option
+@json_option
 @transport_options
 @pass_cli
 @handle_cli_errors
@@ -170,7 +171,7 @@ def dm_seed(
 @gateway_option
 @dry_run_option
 @transmit_option
-@_json_option
+@json_option
 @transport_options
 @pass_cli
 @handle_cli_errors
@@ -246,7 +247,7 @@ def dm_seed_stop(
 
 
 @click.command(name="seed-status", cls=MeshCommand, context_settings=CONTEXT_SETTINGS)
-@_json_option
+@json_option
 @pass_cli
 @handle_cli_errors
 def dm_seed_status(ctx: CliContext, *, json_output: bool) -> None:

@@ -18,7 +18,6 @@ from meshprovision.cli.common import (
     node_id_callback,
     pass_cli,
 )
-from meshprovision.cli.dm import _json_option
 from meshprovision.cli.dm_ask import (
     dry_run_option,
     gateway_option,
@@ -26,6 +25,7 @@ from meshprovision.cli.dm_ask import (
     run_command,
     transmit_option,
 )
+from meshprovision.cli.dm_options import json_option
 from meshprovision.cli.help_format import MeshCommand, examples
 from meshprovision.cli.transport import TransportOptions, transport_options
 from meshprovision.dm.parse import DmCommand
@@ -51,7 +51,7 @@ __all__ = ["dm_install"]
 @gateway_option
 @dry_run_option
 @transmit_option
-@_json_option
+@json_option
 @transport_options
 @pass_cli
 @handle_cli_errors

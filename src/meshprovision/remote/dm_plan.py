@@ -20,15 +20,27 @@ with its class in brackets.
 from __future__ import annotations
 
 import math
-from collections.abc import Mapping, Sequence
+from collections.abc import Mapping
 from dataclasses import dataclass
-from enum import StrEnum
 from types import MappingProxyType
 from typing import Final
 
 from meshprovision.dm.parse import DmCommand
 from meshprovision.firmware import FirmwareOrigin, firmware_origin
 from meshprovision.lora_ota import LoraOta, lora_ota_support
+from meshprovision.remote.airtime_share import (
+    AHEAD_REMEDY,
+    AirtimeCharge,
+    DmEstimate,
+    ReplyTiming,
+    in_order,
+    is_ahead,
+    journal_findings,
+    seconds_since_command,
+    share_findings,
+    spent_seconds,
+    with_charge,
+)
 from meshprovision.remote.budget import (
     HEADER_BYTES,
     MAX_LINKS,
@@ -45,7 +57,7 @@ from meshprovision.remote.dm_install import install_findings
 from meshprovision.remote.dm_seed import seed_findings
 from meshprovision.remote.dm_versions import record_hint
 from meshprovision.remote.firmware import firmware_traits
-from meshprovision.remote.ledger import WINDOW_SECONDS, Ledger, command_ledger
+from meshprovision.remote.ledger import command_ledger
 from meshprovision.remote.plan import (
     MODELLED_REGION,
     PATH_CAD_SYMBOLS,
@@ -202,29 +214,6 @@ DM_NOTE_ORDER: Final[tuple[NoteCode | DmNoteCode, ...]] = (
 """Every note of this plan, in report order."""
 
 
-_JOURNAL: Final[str] = "dm/airtime.json in the cache directory"
-_DELETE_JOURNAL: Final[str] = "it can be deleted an hour after the last command"
-_AHEAD_REMEDY: Final[str] = (
-    f"the airtime journal ({_JOURNAL}) has a command dated in the future, which counts until an "
-    f"hour after that date; if the clock is right now, {_DELETE_JOURNAL}"
-)
-
-
-@dataclass(frozen=True, slots=True)
-class AirtimeCharge:
-    """One command in the airtime journal.
-
-    Attributes:
-        time: When it was charged, in Unix seconds.
-        node: The ``!hex`` label of the node it went to.
-        relay_seconds: What one relay was charged for it.
-    """
-
-    time: float
-    node: str
-    relay_seconds: float
-
-
 @dataclass(frozen=True, slots=True)
 class DmInputs(MeshFacts):
     """Everything :func:`plan_dm` needs, as plain facts; the gateway is required.
@@ -254,45 +243,6 @@ class DmInputs(MeshFacts):
     def text(self) -> str:
         """The message the command is sent as."""
         return f"{self.command.text} {self.seed_target}".rstrip()
-
-
-@dataclass(frozen=True, slots=True)
-class ReplyTiming:
-    """How long to wait for the first packet of the answer, for one link count.
-
-    Attributes:
-        links: The number of links to the node.
-        deadline_typical: The deadline at ``TYPICAL_CW``.
-        deadline_worst_case: The deadline at ``WORST_CASE_CW``.
-    """
-
-    links: int
-    deadline_typical: float
-    deadline_worst_case: float
-
-
-@dataclass(frozen=True, slots=True)
-class DmEstimate:
-    """The modelled cost of the command.
-
-    Attributes:
-        region: The region.
-        preset: The modem preset.
-        slot_ms: The relays' assumed slot time.
-        timings: One entry per link count the hop limit allows.
-        ledger: The airtime at ``TYPICAL_CW``, which decides the verdict.
-        ledger_worst_case: The airtime at ``WORST_CASE_CW``, shown only.
-        spent_seconds: What the journal charges one relay for the last hour, or ``None``
-            when it cannot be read.
-    """
-
-    region: str
-    preset: str
-    slot_ms: int
-    timings: tuple[ReplyTiming, ...]
-    ledger: Ledger
-    ledger_worst_case: Ledger
-    spent_seconds: float | None
 
 
 @dataclass(frozen=True, slots=True)
@@ -336,56 +286,6 @@ class DmPlan:
     def verdict(self) -> Verdict:
         """``REFUSED`` when any refusal stands, else ``ALLOWED``."""
         return Verdict.REFUSED if self.refusals else Verdict.ALLOWED
-
-
-def _age(charge: AirtimeCharge, now: float) -> float:
-    """Return a charge's age; one from the future (a clock set back) counts as made now."""
-    return max(0.0, now - charge.time)
-
-
-def spent_seconds(journal: Sequence[AirtimeCharge], now: float) -> float:
-    """Return what one relay was charged in the rolling hour before ``now``.
-
-    Args:
-        journal: The charges, to any node.
-        now: The time, in Unix seconds.
-
-    Returns:
-        Seconds of airtime.
-    """
-    return sum((c.relay_seconds for c in journal if _age(c, now) < WINDOW_SECONDS), 0.0)
-
-
-def seconds_since_command(journal: Sequence[AirtimeCharge], node: str, now: float) -> float | None:
-    """Return how long ago the last command to ``node`` was charged.
-
-    Args:
-        journal: The charges.
-        node: The node's ``!hex`` label.
-        now: The time, in Unix seconds.
-
-    Returns:
-        Seconds, 0 or more, or ``None`` when the journal has none to it.
-    """
-    return min((_age(c, now) for c in journal if c.node == node), default=None)
-
-
-def with_charge(
-    journal: Sequence[AirtimeCharge], charge: AirtimeCharge
-) -> tuple[AirtimeCharge, ...]:
-    """Return the journal with one charge added, without those over an hour older than it.
-
-    A charge is made before the command is sent and is never taken back.
-
-    Args:
-        journal: The charges so far.
-        charge: The new one.
-
-    Returns:
-        A new journal.
-    """
-    kept = (c for c in journal if _age(c, charge.time) < WINDOW_SECONDS)
-    return (*kept, charge)
 
 
 def extra_pages(plan: DmPlan, pages: int) -> int:
@@ -515,93 +415,16 @@ def _answer_notes(inputs: DmInputs, support: LoraOta | None) -> list[Finding]:
     return findings
 
 
-def _over_share_finding(ledger: Ledger, budget: float) -> Finding:
-    return Finding(
-        RefusalCode.OVER_POLITE_SHARE,
-        f"one relay would spend {ledger.relay_seconds:.2f} s of airtime on this command at "
-        f"contention window {TYPICAL_CW}, over the polite share of {budget:.2f} s per rolling "
-        "hour (a policy, not a legal limit).",
-    )
-
-
-def _is_ahead(charge: AirtimeCharge, now: float) -> bool:
-    return charge.time > now
-
-
-def _journal_findings(journal: Sequence[AirtimeCharge] | None) -> tuple[Finding, ...]:
-    """Refuse on a journal that cannot be read, whatever the region and preset."""
-    if journal is not None:
-        return ()
-    return (
-        Finding(
-            DmRefusalCode.BUDGET_SPENT,
-            f"the airtime journal ({_JOURNAL}) cannot be read, so what the last hour's commands "
-            f"cost is unknown; {_DELETE_JOURNAL}.",
-        ),
-    )
-
-
-def _share_findings(
-    estimate: DmEstimate, *, ahead: bool, exempt: bool = False
-) -> tuple[Finding, ...]:
-    """Judge the command alone, then with what the last hour's commands left of the share.
-
-    Args:
-        estimate: The command's cost, and what was spent.
-        ahead: The journal has a charge dated in the future.
-        exempt: The share does not refuse this command; the notes still say what it costs.
-    """
-    ledger, worst, spent = estimate.ledger, estimate.ledger_worst_case, estimate.spent_seconds
-    budget = ledger.budget_seconds
-    if budget is None:
-        return ()
-    if not ledger.fits and not exempt:
-        return (_over_share_finding(ledger, budget),)
-    if spent is None:
-        return ()
-    findings = []
-    if spent + ledger.relay_seconds > budget and not exempt:
-        remedy = _AHEAD_REMEDY if ahead else "wait until the older ones are an hour old"
-        return (
-            Finding(
-                DmRefusalCode.BUDGET_SPENT,
-                f"commands of the last hour cost one relay {spent:.2f} s and this one would "
-                f"cost {ledger.relay_seconds:.2f} s, together over the polite share of "
-                f"{budget:.2f} s per rolling hour; {remedy}.",
-            ),
-        )
-    before = f" with the {spent:.2f} s of the last hour's commands" if spent else ""
-    if spent + ledger.relay_largest_replies_seconds > budget:
-        findings.append(
-            Finding(
-                NoteCode.LARGEST_REPLIES_OVER_SHARE,
-                f"at the largest answer ({MAX_REPLY_BYTES} B a packet) one relay would spend "
-                f"{ledger.relay_largest_replies_seconds:.2f} s on it at contention window "
-                f"{TYPICAL_CW},{before} over the polite share.",
-            )
-        )
-    if spent + worst.relay_seconds > budget:
-        findings.append(
-            Finding(
-                NoteCode.WORST_CASE_OVER_SHARE,
-                f"at contention window {WORST_CASE_CW} on every link (strong links, SNR 10 to "
-                f"15 dB) one relay would spend {worst.relay_seconds:.2f} s on it,{before} over "
-                "the polite share; this does not refuse the command.",
-            )
-        )
-    return tuple(findings)
-
-
 def _gap_findings(inputs: DmInputs) -> tuple[Finding, ...]:
     node = inputs.destination.label
     since = seconds_since_command(inputs.journal or (), node, inputs.now)
     if since is None or since >= MIN_COMMAND_GAP_SECONDS:
         return ()
-    if any(c.node == node and _is_ahead(c, inputs.now) for c in inputs.journal or ()):
+    if any(c.node == node and is_ahead(c, inputs.now) for c in inputs.journal or ()):
         return (
             Finding(
                 DmRefusalCode.TOO_SOON,
-                f"when the last command to {node} was sent is not certain; {_AHEAD_REMEDY}.",
+                f"when the last command to {node} was sent is not certain; {AHEAD_REMEDY}.",
             ),
         )
     return (
@@ -648,12 +471,6 @@ def _estimate(inputs: DmInputs, preset: str, attempts: int) -> DmEstimate:
     )
 
 
-def _in_order(findings: Sequence[Finding], order: Sequence[StrEnum]) -> tuple[Finding, ...]:
-    return tuple(
-        sorted((f for f in findings if f.code in order), key=lambda f: order.index(f.code))
-    )
-
-
 def plan_dm(inputs: DmInputs) -> DmPlan:
     """Plan one admin command from plain facts, sending nothing.
 
@@ -683,7 +500,7 @@ def plan_dm(inputs: DmInputs) -> DmPlan:
         *gateway_findings,
         *_busy_findings(dest, region_ok=region_ok),
         *_gap_findings(inputs),
-        *_journal_findings(inputs.journal),
+        *journal_findings(inputs.journal),
     ]
     if inputs.seed is not None and inputs.command is DmCommand.SEED:
         findings.extend(
@@ -699,8 +516,8 @@ def plan_dm(inputs: DmInputs) -> DmPlan:
     estimate = None
     if region_ok and inputs.preset is not None and inputs.preset in PRESET_RADIO:
         estimate = _estimate(inputs, inputs.preset, attempts)
-        ahead = any(_is_ahead(charge, inputs.now) for charge in inputs.journal or ())
-        findings.extend(_share_findings(estimate, ahead=ahead, exempt=exempt))
+        ahead = any(is_ahead(charge, inputs.now) for charge in inputs.journal or ())
+        findings.extend(share_findings(estimate, ahead=ahead, exempt=exempt))
         findings.append(_path_note(inputs, len(estimate.timings), shown="deadlines"))
     return DmPlan(
         destination=dest.label,
@@ -714,7 +531,7 @@ def plan_dm(inputs: DmInputs) -> DmPlan:
         gateway_attempts=attempts,
         air_util_tx=dest.air_util_tx,
         reply=COMMAND_REPLIES[inputs.command],
-        refusals=_in_order(findings, DM_REFUSAL_ORDER),
-        notes=_in_order(findings, DM_NOTE_ORDER),
+        refusals=in_order(findings, DM_REFUSAL_ORDER),
+        notes=in_order(findings, DM_NOTE_ORDER),
         estimate=estimate,
     )

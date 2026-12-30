@@ -13,7 +13,7 @@ from typing import Any
 import pytest
 from meshtastic.protobuf import localonly_pb2, mesh_pb2, portnums_pb2
 
-from meshprovision.cli import dm_transmit
+from meshprovision.cli import dm_transmit, gateway_link
 from meshprovision.dm.airtime import read_journal, write_journal
 from meshprovision.dm.ask import Answer, Peer
 from meshprovision.errors import ConnectionFailedError
@@ -49,8 +49,8 @@ def _iface(*, hop_limit: int = 3, connected: bool = True) -> Any:
     )
 
 
-def _link(iface: Any) -> dm_transmit._Link:
-    return dm_transmit._Link(iface, PacketLog())
+def _link(iface: Any) -> gateway_link.Link:
+    return gateway_link.Link(iface, PacketLog())
 
 
 def _check_and_charge(iface: Any, cache_dir: Path) -> Any:
@@ -134,7 +134,7 @@ def _routing(payload: bytes, *, to: int = 0xDEADBE0A) -> mesh_pb2.MeshPacket:
 def test_a_routing_result_is_read_and_a_damaged_one_ignored(
     payload: bytes, error: str | None
 ) -> None:
-    assert dm_transmit._routing_error(_routing(payload), 9) == error
+    assert gateway_link.routing_error(_routing(payload), 9) == error
 
 
 @pytest.mark.parametrize(("to", "nak"), [(0xDEADBE0A, "PKI_FAILED"), (0xDEADBE02, None)])
@@ -171,7 +171,7 @@ def test_nothing_is_sent_over_another_connection_than_the_checked_one(change: An
     iface.socket = object()
     sent: list[object] = []
     iface.sendData = lambda *_, **__: sent.append(1)
-    link, run = dm_transmit._Link(iface, packets), dm_transmit._Run()
+    link, run = gateway_link.Link(iface, packets), dm_transmit._Run()
     change(iface, packets)
 
     with pytest.raises(ConnectionFailedError, match="nothing was sent"):

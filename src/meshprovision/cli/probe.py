@@ -24,9 +24,9 @@ from meshprovision.cli.common import (
     node_id_callback,
     pass_cli,
 )
-from meshprovision.cli.dm import _json_option, _yes_option
 from meshprovision.cli.dm_ask import require_mode
 from meshprovision.cli.dm_inputs import Asking, command_inputs
+from meshprovision.cli.dm_options import json_option, yes_option
 from meshprovision.cli.help_format import MeshCommand, examples
 from meshprovision.cli.known_nodes import print_missing_nodes
 from meshprovision.cli.next_steps import command_again, print_next, reach_options, typed_node
@@ -179,8 +179,8 @@ def _read_book(ctx: CliContext, node: NodeId, gateway: NodeId) -> _Book:
         "MESHPROVISION_NO_AUTO_RECORD=1, as you ask for them here; --no-record only shows them."
     ),
 )
-@_yes_option
-@_json_option
+@yes_option
+@json_option
 @transport_options
 @pass_cli
 @handle_cli_errors

@@ -28,11 +28,11 @@ from typing import TYPE_CHECKING, Any, Final
 
 from meshprovision.cli.dm_listen import received_packet
 from meshprovision.cli.dm_seed_log import note_finish
-from meshprovision.cli.dm_transmit import (
-    _Link,
-    _read_gateway,
-    _routing_error,
-    _with_live_settings,
+from meshprovision.cli.gateway_link import (
+    Link,
+    read_gateway,
+    routing_error,
+    with_live_settings,
 )
 from meshprovision.cli.signals import terminate_as_interrupt
 from meshprovision.cli.transport import TransportOptions, connected_with_progress, resolve_backend
@@ -221,7 +221,7 @@ def transmit_probe(
         _told_on_interrupt(ctx, run, cache_dir, on_interrupt),
         connected_with_progress(ctx, backend) as iface,
     ):
-        link = _Link(iface, packets)
+        link = Link(iface, packets)
         plan = run.plan = _check_and_charge(iface, run, cache_dir, link=link)
         if not plan.refusals:
             try:
@@ -232,7 +232,7 @@ def transmit_probe(
 
 
 def _check_and_charge(
-    iface: MeshInterface, run: ProbeRun, cache_dir: Path, *, link: _Link
+    iface: MeshInterface, run: ProbeRun, cache_dir: Path, *, link: Link
 ) -> ProbePlan:
     """Plan the probe as the connected gateway is set, and charge it to the journal.
 
@@ -244,11 +244,11 @@ def _check_and_charge(
     """
     request, inputs = run.request, run.request.inputs
     link.require_same(charged=False)
-    live = _read_gateway(iface, request.target)
+    live = read_gateway(iface, request.target)
     findings, no_key = _judge(live, request)
     run.gateway_key = live.target_key
     if not any(finding.code is DmLiveRefusalCode.WRONG_GATEWAY for finding in findings):
-        inputs = _with_live_settings(iface, inputs)
+        inputs = with_live_settings(iface, inputs)
 
     def planned(inputs: DmInputs, *more: Finding) -> ProbePlan:
         plan = plan_probe(inputs, request.kinds, version=request.version, no_key=no_key)
@@ -307,7 +307,7 @@ def _ask_all(
     run: ProbeRun,
     plan: ProbePlan,
     *,
-    link: _Link,
+    link: Link,
 ) -> None:
     """Send the charged requests one after the other, each once its forerunner is over.
 
@@ -362,7 +362,7 @@ def _send(
     run: ProbeRun,
     collector: Collector,
     *,
-    link: _Link,
+    link: Link,
 ) -> float:
     """Hand one request to the gateway, once.
 
@@ -433,7 +433,7 @@ def _reply_packet(message: mesh_pb2.MeshPacket) -> ReplyPacket:
         port=message.decoded.portnum if is_readable else -1,
         payload=message.decoded.payload if is_readable else b"",
         request_id=request_id,
-        error=_routing_error(message, request_id) if request_id else None,
+        error=routing_error(message, request_id) if request_id else None,
         is_signed=message.xeddsa_signed,
         hops=came if message.hop_start and 0 <= came <= message.hop_start else None,
         snr=round(message.rx_snr, 2) if is_heard else None,
