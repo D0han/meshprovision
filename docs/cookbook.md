@@ -523,7 +523,7 @@ mesh db learned --differs
 
 ## Ask a node over the radio
 
-*Who is it, where is it, and how is its battery? Any Meshtastic node in the database can be asked,
+*Ask a node what it is, and update the database. Who is it, where is it, and how is its battery? Any Meshtastic node in the database can be asked,
 also a friend's. Your gateway sends the questions.*
 
 First look at what would be sent, and what it costs the relays on the way. This contacts nothing:
@@ -569,15 +569,82 @@ mesh probe deadbe01 --gateway deadbe0a --host 192.0.2.10 --transmit --no-record
 ```
 
 Then type the names you want to keep into the database yourself: a node sends its node info to the same
-asker once in 12 h, so a second probe brings the position again, but no names.
+asker once in 12 h. mesh knows that, so a second probe leaves node info out and asks for the rest.
+`--force-node-info` asks for it all the same, for example after the node restarted.
+
+To type less, put the gateway in your `.env` file:
+
+```text
+MESHPROVISION_GATEWAY=deadbe0a
+MESHPROVISION_GATEWAY_HOST=192.0.2.10
+```
+
+Then this is enough:
+
+```bash
+mesh probe deadbe01
+```
 
 `not recorded: ...` names a value that was left out, and why: for example a position that the node
 rounds, when the database has a more exact one. `--trace` asks for the route too; `--no-position` and `--no-telemetry`
-leave a question out. A node often does not answer everything: firmware 2.8 sends its node info to
-the same asker once in 12 h. `channel key only` under `Proof` is normal for a position. Wait at least 60 s before you ask again, or mesh refuses with `too_soon`.
+leave a question out. A node often does not answer everything: firmware 2.8 also stays silent for 30
+minutes after it sent its node info to anybody. `channel key only` under `Proof` is normal for a position. Wait at least 60 s before you ask again, or mesh refuses with `too_soon`.
 
 `KEY CONFLICT` and exit code `5` mean that an answer came with another key than the recorded one, or,
 with none recorded, than the gateway has, or with another node's. Nothing is written then. Do not trust it, and see [Check keys and moved ids](#check-keys-and-moved-ids).
+
+### Refresh every node of a fleet politely
+
+*One connection, one node after the other with a pause in between, and never more than an hour's
+share of airtime.*
+
+Look first. This shows every node and what all of them cost together, and sends nothing:
+
+```bash
+mesh probe --fleet town --gateway deadbe0a --host 192.0.2.10
+```
+
+```text
+Dry run of a probe of 3 node(s): nothing was sent and no radio was contacted.
+...
+Verdict: allowed offline (every rule that can be checked without the gateway passes)
+Nodes, one after the other through !deadbe0a, 30 s apart, each request sent once:
+  !deadbe02  7.94 s  node info, position, telemetry
+  !deadbe01  7.94 s  node info, position, telemetry
+  !deadbe03  7.94 s  node info, position, telemetry
+Not asked:
+  !deadbe0a: it is the gateway
+All together: 23.83 s of airtime for each relay of 36.00 s an hour; the last hour's commands: 0.00 s
+It takes 14 min at most, if nobody answers.
+```
+
+Then the same with `--transmit`:
+
+```bash
+mesh probe --fleet town --gateway deadbe0a --host 192.0.2.10 --transmit
+```
+
+```text
+...
+recorded: Old hill (only observed) long name Old hill -> Hilltop (probe 13:37, channel key only)
+
+  Node                  Answered                         Written       Exit code
+ ────────────────────────────────────────────────────────────────────────────────
+  Mill (deadbe02)       node info, position, telemetry   3 change(s)   0
+  Old hill (deadbe01)   node info, position, telemetry   1 change(s)   0
+  Tower (deadbe03)      nothing                          -             5
+```
+
+A fleet over 5 nodes needs `--max-nodes`. One that costs more than the hour has left is refused, and
+mesh says how many of them fit now. Name those, and the others an hour later:
+
+```bash
+mesh probe deadbe01 deadbe02 deadbe03 deadbe04 --gateway deadbe0a --host 192.0.2.10 --transmit
+```
+
+You can press Ctrl-C at any time: the nodes that were done are recorded, and mesh names the others.
+The exit code is `5` when one node did not answer. That is common, and nothing is lost; the hint at the end names
+the command for those nodes. `mesh next` names nodes whose row lacks something they could tell.
 
 ## Update over LoRa
 

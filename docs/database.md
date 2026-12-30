@@ -63,7 +63,7 @@ website.
 | lorastats.pl | `mesh status`, `mesh health`, `mesh network keys`, `mesh network relays`, `mesh network impact`, `mesh network graph` | `hw_model`, only into an empty cell, as it gives no time | A website | `--no-record` or the setting |
 
 The setting is `MESHPROVISION_NO_AUTO_RECORD=1`, in the environment or in `.env`. It does not stop
-`mesh probe`, which you run to update one node. `main_chipset`
+`mesh probe`, which you run to update nodes, one or a few. `main_chipset`
 follows from `hw_model`, and `lora_ota` from `build_env`. What you type, and what `mesh fleet set`,
 `mesh db forget` and `mesh db renumber` do, is your decision and not in the table.
 
@@ -79,6 +79,10 @@ These commands get facts about nodes too and leave the rows alone:
 | `mesh dm show`, `mesh dm progress`, `mesh dm seed-status`, `mesh next` | stored answers | They only read; `mesh next` and `mesh dm show` name what is not recorded yet |
 | `mesh ota inspect` | a firmware file | It is about an image, not a node |
 | `mesh remote diff`, `mesh db renumber` | what is stored already | They ask nobody |
+
+Only five commands send anything over the radio, and only with `--transmit`: `mesh probe`, `mesh dm ask`,
+`mesh dm seed`, `mesh dm seed-stop` and `mesh dm install`. `mesh next` and the `Next:` lines may name
+them; you decide whether to run them.
 
 ### Cells mesh changes by itself
 

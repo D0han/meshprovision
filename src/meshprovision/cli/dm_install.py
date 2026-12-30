@@ -81,7 +81,7 @@ def dm_install(
     says ready, with every part there. --dry-run says whether the command
     would be allowed. --transmit first shows that answer and asks you to type
     NODE's short name, at a terminal: no option answers that. Then it sends
-    the command once, as mesh dm ask does. It does not look whether the
+    the command once over the radio, as mesh dm ask does. It does not look whether the
     install worked: ask NODE for ver after a minute.
 
     Exit code 5 when a rule refuses the command, there is no terminal, or no

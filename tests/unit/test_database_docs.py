@@ -166,3 +166,18 @@ def test_starting_a_transfer_or_an_install_hands_over_no_way_to_record() -> None
 def test_the_search_finds_what_it_should() -> None:
     assert {"status", "dm listen", "db scan"} <= set(_writing())
     assert not {"next", "db learned", "peers", "dm show"} & set(_writing())
+
+
+def test_every_command_that_sends_over_the_radio_is_named_and_says_so() -> None:
+    def leaves(group: click.Group, path: tuple[str, ...] = ()) -> Iterator[tuple[str, str]]:
+        for name, command in group.commands.items():
+            if isinstance(command, click.Group):
+                yield from leaves(command, (*path, name))
+            elif any("--transmit" in option.opts for option in command.params):
+                yield " ".join((*path, name)), command.help or ""
+
+    found = dict(leaves(cli))
+    [said] = re.findall(r"^Only five commands send .*?:(.*?)\. ", _DOCS, flags=re.S | re.M)
+    named = [" ".join(name.split()) for name in re.findall(r"`mesh ([^`]+)`", said)]
+    assert sorted(named) == sorted(found)
+    assert [name for name, text in found.items() if "radio" not in text] == []

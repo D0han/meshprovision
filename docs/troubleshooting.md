@@ -171,6 +171,20 @@ Part of the meshprovision docs — see the [README](../README.md).
   minutes. It also stays silent for 30 minutes after it sent its node info to anybody; then a later try helps. `no answer and no acknowledgement` means that nothing came back: the node is off, out of
   reach or on another channel. `mesh status` shows whether anybody else hears it. For a far node give
   the answers more time with `--wait 300`.
+- `mesh probe` says `node info is left out`? This gateway asked the node in the last 12 h, and the node
+  answered or at least got the request. It would probably stay silent. The line says until when;
+  `--force-node-info` asks all the same. `nothing_to_ask` means that node info was all you wanted.
+- `mesh probe` refuses with `budget_spent` or `over_polite_share`? What you ask, with the commands of the last hour, would
+  cost each relay more than 36 s. For several nodes the message says how many fit now: name only
+  those. `--no-telemetry` or `--no-position` makes each one cheaper. Airtime comes back an hour after each
+  command.
+- `mesh probe` says `gateway_not_authorized` or `version_left_out`? That is about `!ver` only: the node does not
+  have your gateway's key among its admin keys. Node info, position and telemetry need no admin key, so leave `--ver` out.
+- `mesh probe` says `not asked: ...`? The line gives the reason. A node of the fleet is archived or is
+  the gateway, the gateway has another key for it, or the run ended early because the connection
+  was lost or you pressed Ctrl-C. Nothing was charged for these nodes.
+- `mesh probe` says `Say whose radio asks`? Give `--gateway NODE`, or set `MESHPROVISION_GATEWAY`.
+  With another `--gateway` than that one, say also how to connect, as with `--host`.
 - `mesh probe` says that the node could not decrypt the request? It has no key or another key of your
   gateway, or does not have its channel. That happens after the gateway got a new key: the node has to
   hear the gateway's new node info, or forget the old one.
@@ -182,7 +196,7 @@ Part of the meshprovision docs — see the [README](../README.md).
 - `mesh probe` shows the answers, but `not recorded (database busy)`? Another `mesh` had the database
   locked. The answer to `!ver` is stored: `mesh dm record NODE` writes it. The position
   you can ask for again after 3 minutes. Names, hardware model and role come only once in 12 h: type them
-  from the output into the database, or probe again after that time.
+  from the output into the database, or probe again after that time. mesh leaves them out until then.
 - `mesh probe` says `not recorded: ... the node rounds its position`? The node, or its channel, is set
   to share only an approximate position, and yours is more exact. Yours stays. If the node was
   moved, type the new position or clear the cells and probe again.

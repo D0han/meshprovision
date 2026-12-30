@@ -105,7 +105,7 @@ def dm_seed(
 
     --dry-run says whether the command would be allowed. --transmit first
     asks you to type TARGET's short name, at a terminal: no option answers
-    that. Then it sends the command once, as mesh dm ask does.
+    that. Then it sends the command once over the radio, as mesh dm ask does.
 
     Exit code 5 when a rule refuses the command, there is no terminal, or no
     reply came.
@@ -193,7 +193,7 @@ def dm_seed_stop(
 ) -> None:
     """Make NODE stop sending the firmware image it holds.
 
-    Sends one command, as mesh dm ask does, and asks nothing first. Once
+    Sends one command over the radio, as mesh dm ask does, and asks nothing first. Once
     NODE answers OK seed stopped, or NO seed running, mesh counts no transfer of it as
     running, and another mesh dm seed is possible. Neither the hour's airtime budget nor
     a busy NODE holds it back, but the 60 s after the last command to NODE
