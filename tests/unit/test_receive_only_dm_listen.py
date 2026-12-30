@@ -60,6 +60,7 @@ _ALLOWED_IMPORTS: Final[tuple[str, ...]] = (
     "meshprovision.cli.dm_record",  # the same; writes the database, not the radio
     "meshprovision.cli.dm_seed_log",  # the same
     "meshprovision.cli.help_format",
+    "meshprovision.cli.known_nodes",  # reads the rows only; guarded elsewhere
     "meshprovision.cli.signals",
     "meshprovision.cli.transport",
     "meshprovision.dm.listen",
