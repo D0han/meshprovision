@@ -6,10 +6,12 @@ import json
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from types import SimpleNamespace
+from typing import TYPE_CHECKING, cast
 
 import pytest
 
-from meshprovision.cli.probe_asked import left_out_finding
+from meshprovision.cli.probe_asked import left_out_finding, note_node_info
 from meshprovision.learn import asked as module
 from meshprovision.learn.asked import (
     ASKED_FILENAME,
@@ -19,6 +21,12 @@ from meshprovision.learn.asked import (
     read_asked,
     silent_until,
 )
+from meshprovision.nodeid import NodeId
+from meshprovision.probe.collect import Outcome, ProbeReply, ProbeResult
+from meshprovision.remote.probe_plan import ProbeKind
+
+if TYPE_CHECKING:
+    from meshprovision.cli.probe_run import ProbeRun
 
 pytestmark = pytest.mark.unit
 
@@ -30,6 +38,17 @@ _SILENT = replace(_ANSWERED, is_answered=False, recorded_in="")
 _LOST = replace(_SILENT, is_received=False)
 _MINUTE = timedelta(minutes=1)
 _HALF_DAY = timedelta(hours=12)
+
+
+@pytest.mark.parametrize("other_key", [b"", b"k" * 32])
+def test_an_answer_is_not_kept_when_a_later_one_shows_another_key(
+    tmp_path: Path, other_key: bytes
+) -> None:
+    reply = ProbeReply(ProbeKind.NODE_INFO, Outcome.ANSWERED, is_acknowledged=True, at=1000.0)
+    ids = NodeId.from_hex("deadbe01"), NodeId.from_hex("deadbe0a")
+    result = ProbeResult(*ids, (reply,), other_key=other_key)
+    note_node_info(tmp_path, cast("ProbeRun", SimpleNamespace(result=result, node_info_at=990.0)))
+    assert bool(read_asked(tmp_path)) is not bool(other_key)
 
 
 def _hours(hours: float) -> datetime:

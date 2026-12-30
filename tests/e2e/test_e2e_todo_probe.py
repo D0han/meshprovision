@@ -13,6 +13,7 @@ from typing import TYPE_CHECKING, Any, Final
 
 import pytest
 
+from meshprovision.cli.probe_options import MAX_NODES
 from meshprovision.db.schema import ManagementMode
 from meshprovision.dm.airtime import write_journal
 from meshprovision.errors import ExitCode
@@ -188,6 +189,39 @@ def test_a_difference_from_before_the_last_question_is_settled(
     assert append_entries(cache, [replace(_seen(path), at=_NOW - timedelta(hours=20))])
     assert note_asked(cache, replace(_ASKED, recorded_in=database_name(path)))
     assert _probes(page()) == []
+
+
+def test_a_node_that_is_silent_now_is_not_named_for_a_later_difference(
+    page: Show, one: Any, cache: Path
+) -> None:
+    path = one()
+    lately = replace(_ASKED, at=_NOW - timedelta(hours=2), recorded_in=database_name(path))
+    assert note_asked(cache, lately)
+    assert append_entries(cache, [_seen(path)])
+    assert _probes(page()) == []
+
+
+def test_a_node_that_may_not_be_asked_yet_is_not_named(
+    page: Show, seed_db: Fleet, cache: Path
+) -> None:
+    _many(seed_db, 2)
+    (cache / "dm").mkdir(mode=0o700, exist_ok=True)
+    just_now = AirtimeCharge(_NOW.timestamp() - 20, "!deadbe11", 1.0)
+    assert write_journal(cache, (just_now,))
+    assert [item["command"] for item in _probes(page())] == [
+        "mesh probe deadbe12 --gateway deadbe0a"
+    ]
+
+
+def test_no_more_nodes_are_named_than_mesh_probe_takes(
+    page: Show, seed_db: Fleet, env: dict[str, str]
+) -> None:
+    template = Path(env["MESHPROVISION_TEMPLATE_PATH"])
+    template.write_text(template.read_text().replace("LONG_FAST", "SHORT_FAST"))
+    _many(seed_db, 7)
+    [item] = _probes(page())
+    assert len(item["command"].split()) == len(["mesh", "probe", "--gateway", "id"]) + MAX_NODES
+    assert "and 2 more" in item["text"]
 
 
 def test_the_gateway_of_the_settings_need_not_be_typed(

@@ -19,7 +19,7 @@ from meshprovision.cli.probe_options import MAX_NODES
 from meshprovision.db.schema import ManagementMode
 from meshprovision.dm.parse import DmCommand
 from meshprovision.learn.asked import SILENCE, Asked, last_asked, read_asked, silent_until
-from meshprovision.learn.decide import KEY_COLUMN, Trust
+from meshprovision.learn.decide import Trust
 from meshprovision.learn.journal import open_differences
 from meshprovision.nodeid import NodeId
 from meshprovision.remote.probe_group import plan_group
@@ -125,11 +125,10 @@ class ProbeDesk:
         return last.is_answered and last.recorded_in == self.database
 
     def _differs_since(self, row: NodeRecord, last: Asked | None) -> bool:
-        cells = row.to_row()
+        cells = row.to_row()  # without the key: another one is for `mesh peers`, not a probe
         return any(
             entry.node == row.node_id
             and entry.trust is Trust.HEARD
-            and entry.column != KEY_COLUMN
             and (last is None or entry.at > last.at)
             and cells.get(entry.column) == entry.before
             for entry in open_differences(self.learned).values()

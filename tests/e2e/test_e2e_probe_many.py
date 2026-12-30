@@ -25,6 +25,7 @@ from meshprovision.dm.airtime import write_journal
 from meshprovision.errors import ExitCode
 from meshprovision.learn.asked import read_asked
 from meshprovision.remote.airtime_share import AirtimeCharge
+from meshprovision.remote.probe_plan import ProbeKind
 from tests.e2e.conftest import db_fingerprint, invoke
 from tests.e2e.fake_daemon import FakeDaemon
 from tests.e2e.test_e2e_dm_transmit import (
@@ -372,6 +373,28 @@ def test_a_lost_connection_ends_the_run_and_keeps_what_came(
     assert _row(database, "deadbe01").long_name == "New 01"
     assert "not asked: Old 02: The connection to the gateway was lost" in result.stderr
     assert "not asked: Old 03" in result.stderr
+
+
+def test_a_connection_lost_with_one_node_is_not_waited_on_for_the_next(
+    probe: Callable[..., Result], pauses: list[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    daemon = _hills()
+    drop = _come_back_as(daemon, _GATEWAY)
+    original = probe_transmit._wait
+
+    def _wait(packets: Any, collector: Any, kind: Any) -> None:
+        original(packets, collector, kind)
+        if kind is ProbeKind.TELEMETRY:
+            drop()
+
+    monkeypatch.setattr(probe_transmit, "_wait", _wait)
+
+    result = probe(daemon, *_NODES)
+
+    assert result.exit_code == ExitCode.PROVISIONING
+    assert _asked(daemon) == _every_port("deadbe01")
+    assert pauses == []
+    assert "not asked: Old 02: the connection to the gateway was lost" in result.stderr
 
 
 # --- interrupts --------------------------------------------------------------------------
