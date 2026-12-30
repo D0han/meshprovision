@@ -50,6 +50,7 @@ from meshprovision.cli.dm_record import (
 )
 from meshprovision.cli.dm_seed_log import note_finish
 from meshprovision.cli.help_format import MeshGroup, examples
+from meshprovision.cli.known_nodes import print_if_unknown
 from meshprovision.cli.streams import print_operator_line
 from meshprovision.dm.anonymise import anonymise
 from meshprovision.dm.autorecord import Skip
@@ -248,6 +249,7 @@ def dm_import(
     note_finish(ctx, cache_dir, stored)
     parsed = parse_reply(asked, stored.parts)
     ctx.success(f"Stored as {stored.id}.")
+    print_if_unknown(ctx, node_id)
     _print_parsed(ctx, parsed)
 
     recorded = record_reply(ctx, cache_dir, stored, mode)
@@ -312,6 +314,7 @@ def dm_show(ctx: CliContext, *, node_id: NodeId, json_output: bool) -> None:
         json_output: Whether to emit JSON, from ``--json``.
     """
     found = _store(ctx, create=False).of_node(node_id)
+    print_if_unknown(ctx, node_id)
     if found.unusable:
         ctx.warn(
             f"{found.unusable} stored reply file(s) of {node_id.display} cannot be read "

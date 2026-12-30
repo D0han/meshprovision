@@ -43,6 +43,7 @@ import click
 from rich.console import Console
 
 from meshprovision.cli.command_text import with_invocation_globals
+from meshprovision.cli.help_format import command_words
 from meshprovision.cli.known_nodes import (
     ID_FORM_HINT,
     ID_ONLY_HINT,
@@ -52,7 +53,6 @@ from meshprovision.cli.known_nodes import (
 from meshprovision.cli.node_names import (
     ID_ONLY_COMMANDS,
     UnusableNameError,
-    command_words,
     resolve_name,
 )
 from meshprovision.cli.signals import TerminationSignal

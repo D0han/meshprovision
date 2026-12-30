@@ -8,17 +8,22 @@ from __future__ import annotations
 import shlex
 from collections.abc import Iterator
 from datetime import UTC, datetime
-from typing import Final
+from typing import TYPE_CHECKING, Final, cast
 
 import click
 import pytest
 
+from meshprovision.cli import node_words
 from meshprovision.cli.common import new_node_id_callback
 from meshprovision.cli.main import cli
 from meshprovision.cli.node_names import ID_ONLY_COMMANDS, UnusableNameError, find_named, name_for
-from meshprovision.cli.node_words import named_line, takes_known_node
+from meshprovision.cli.node_words import named_hint, named_line, takes_known_node
 from meshprovision.db.nodes import NodeRecord
+from meshprovision.hints import mesh_line
 from meshprovision.nodeid import NodeId
+
+if TYPE_CHECKING:
+    from meshprovision.cli.common import CliContext
 
 _HILL: Final = NodeId.from_hex("deadbe01")
 
@@ -73,7 +78,7 @@ def test_a_name_only_an_archived_row_has_is_refused() -> None:
         find_named("OLD", (*_ROWS, _row("deadbe07", "OLD", is_archived=True)))
 
 
-@pytest.mark.parametrize("name", ["HILL", "a.b_c-1", "x" * 24, "Z"])
+@pytest.mark.parametrize("name", ["HILL", "a.b_c-1", "x" * 24, "Z", ".Z"])
 def test_a_plain_name_is_suggested(name: str) -> None:
     assert name_for(_HILL, [_row("deadbe01", name)]) == name
 
@@ -84,6 +89,9 @@ def test_a_plain_name_is_suggested(name: str) -> None:
         "",
         "x" * 25,
         "-rf",
+        ".",
+        "..",
+        "._-",
         "a b",
         "$(x)",
         "a;b",
@@ -172,6 +180,29 @@ def test_only_the_words_that_are_nodes_of_the_database_get_a_name(line: str, nam
 
     assert found == named
     assert len(shlex.split(found)) == len(shlex.split(line))
+
+
+@pytest.mark.parametrize(
+    ("typed", "gateway"),
+    [
+        (("--gateway=deadbe0a",), "deadbe0a"),
+        (("--gateway=!deadbe0a",), "!deadbe0a"),
+        (("--gateway", "deadbe0a"), "deadbe0a"),
+        ((), "deadbe0a"),
+    ],
+)
+def test_an_id_that_was_typed_stays_in_either_form_of_the_option(
+    monkeypatch: pytest.MonkeyPatch, typed: tuple[str, ...], gateway: str
+) -> None:
+    monkeypatch.setattr(node_words, "node_rows", lambda _: _ROWS)
+    monkeypatch.setattr(node_words, "typed_arguments", lambda _: typed)
+    line = mesh_line("probe", "deadbe01", "--gateway", gateway)
+
+    with click.Context(cli, info_name="mesh"):
+        found = named_hint(cast("CliContext", None), line)
+
+    kept = gateway if typed else "BASE"
+    assert found == mesh_line("probe", "HILL", "--gateway", kept)
 
 
 def _node_params(command: click.Command, path: str = "") -> Iterator[tuple[str, click.Parameter]]:

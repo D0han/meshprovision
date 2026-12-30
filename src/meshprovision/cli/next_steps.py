@@ -18,7 +18,7 @@ import click
 from click.core import ParameterSource
 
 from meshprovision.cli.command_text import mesh_command
-from meshprovision.cli.help_format import typed_arguments
+from meshprovision.cli.help_format import command_words, typed_arguments
 from meshprovision.cli.node_words import named_hint
 from meshprovision.errors import NodeIdError
 from meshprovision.hints import mesh_line
@@ -77,7 +77,7 @@ def command_again(*added: str, before: Sequence[str] = ()) -> str:
     current = click.get_current_context(silent=True)
     if current is None:
         return mesh_line(*before, *added)
-    names = current.command_path.split(" ")[1:]
+    names = command_words(current)
     typed = typed_arguments(current)
     # What follows a "--" is no option, whatever it looks like.
     end = typed.index("--") if "--" in typed else len(typed)

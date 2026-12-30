@@ -1,7 +1,8 @@
 """Which node of the database the operator may have meant: the closest ids and names.
 
-Commands take a node's id. Someone who typed its name, only the last digits of
-its id or an id with a typing error is told which nodes come close. Nothing
+Commands take a node's id, most of them its short name too. Someone who typed
+its long name, only the last digits of its id or an id with a typing error is
+told which nodes come close. Nothing
 acts on a guess: the text is for the reader, who runs the command again.
 Pure: no I/O.
 """

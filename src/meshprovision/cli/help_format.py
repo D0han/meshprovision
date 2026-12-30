@@ -32,6 +32,7 @@ __all__ = [
     "MeshCommand",
     "MeshGroup",
     "clean_help_text",
+    "command_words",
     "examples",
     "help_requested",
     "typed_arguments",
@@ -182,6 +183,22 @@ def help_requested(ctx: click.Context) -> bool:
     return bool(ctx.meta.get(HELP_REQUESTED_KEY, False))
 
 
+def command_words(ctx: click.Context) -> tuple[str, ...]:
+    """Return the words of a subcommand, such as ``("dm", "ask")``.
+
+    From the contexts, not from ``command_path``: that starts with the file name of the
+    program, which may have a space in it.
+
+    Args:
+        ctx: The context of that subcommand.
+    """
+    words: list[str] = []
+    while ctx.parent is not None:
+        words.append(ctx.info_name or "")
+        ctx = ctx.parent
+    return tuple(reversed(words))
+
+
 def typed_arguments(ctx: click.Context) -> tuple[str, ...]:
     """Return the arguments of the running subcommand as they were typed.
 
@@ -250,7 +267,7 @@ class MeshCommand(click.Command):
             option = _root_options(ctx).get(exc.option_name) if ctx.parent else None
             if option is None:
                 raise
-            subcommand = ctx.command_path.split(" ", 1)[-1]
+            subcommand = " ".join(command_words(ctx))
             usage = f"{exc.option_name} {_value_name(option)}".rstrip()
             raise click.NoSuchOption(
                 exc.option_name,

@@ -15,6 +15,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   refused with exit code 2 and the ids. A node that may not be in the database yet (`mesh fleet add`, the
   new id of `mesh db renumber`, `mesh adopt --node-id`) is still named by its id only, and so is every node
   of `mesh dm seed`, `seed-stop` and `install`, which are about firmware.
+- `mesh dm import`, `show`, `progress` and `listen`, `mesh remote diff`, `mesh status --node`, `mesh health` and
+  `mesh network impact` say on STDERR when an id is not in the database but a node comes close. A short name such as
+  `be01` reads as an id, so a reply could be stored under a node that does not exist without a word.
 - The commands that `mesh next` and the `Next:` lines suggest name a node by its short name, if no other
   row has it, it does not read as an id and it needs no quotes; otherwise by the id as before. A node you
   typed as an id stays as you typed it. `--json` keeps the ids.

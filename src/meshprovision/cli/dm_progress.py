@@ -24,6 +24,7 @@ from meshprovision.cli.common import (
 from meshprovision.cli.dm_next import next_after_progress
 from meshprovision.cli.dm_options import json_option
 from meshprovision.cli.help_format import MeshCommand, examples
+from meshprovision.cli.known_nodes import print_if_unknown
 from meshprovision.dm.estimate import estimate_text, percent, span_text
 from meshprovision.dm.progress import node_progress
 from meshprovision.dm.seeds import SEEDS_FILENAME
@@ -66,6 +67,7 @@ def dm_progress(ctx: CliContext, *, node_id: NodeId, json_output: bool) -> None:
     cache_dir = ctx.trusted_cache_dir(create=False)
     now = time.time()
     known = node_progress(cache_dir, node_id, now=now)
+    print_if_unknown(ctx, node_id)
     if known.unusable:
         ctx.warn(
             f"{known.unusable} stored reply file(s) of {node_id.display} cannot be read "

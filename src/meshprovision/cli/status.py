@@ -52,7 +52,7 @@ from meshprovision.cli.common import (
 )
 from meshprovision.cli.fleet_views import FleetViews, fleet_filter_option, load_fleet_views
 from meshprovision.cli.help_format import MeshCommand
-from meshprovision.cli.known_nodes import ADD_A_NODE
+from meshprovision.cli.known_nodes import ADD_A_NODE, print_if_unknown
 from meshprovision.cli.learning import SourceLearner, source_record_option
 from meshprovision.cli.next_steps import print_next
 from meshprovision.datasources.base import SOURCE_LORANET, SOURCE_LORASTATS
@@ -622,6 +622,7 @@ def status(
     template = ctx.read_template_quietly()
     interval_of_template, preset_of_template = template_hints(template)
     views = load_fleet_views(ctx, only=fleets, template=template, nodes=nodes)
+    print_if_unknown(ctx, *nodes, only_close=True)
     options = _build_options(
         nodes=nodes,
         sources=sources,

@@ -27,6 +27,7 @@ from meshprovision.cli.common import (
     pass_cli,
 )
 from meshprovision.cli.help_format import MeshCommand, MeshGroup
+from meshprovision.cli.known_nodes import print_if_unknown
 from meshprovision.cli.learning import SourceLearner, source_record_option
 from meshprovision.cli.next_steps import print_next
 from meshprovision.errors import ExitCode, SettingsError
@@ -400,6 +401,7 @@ def impact(
     report = _collect(
         ctx, days=days, regions=regions, no_fetch=no_fetch, refresh=refresh, traffic=True
     )
+    print_if_unknown(ctx, *nodes, only_close=True)
     detail = [node.hex for node in dict.fromkeys(nodes)]
     _show(
         ctx,

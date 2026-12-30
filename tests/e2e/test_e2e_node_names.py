@@ -13,10 +13,11 @@ import pytest
 from meshprovision.cli import node_names
 from meshprovision.cli.common import CliContext, pass_cli
 from meshprovision.cli.dm import dm_show
+from meshprovision.cli.main import cli
 from meshprovision.cli.next_steps import command_again, print_next
 from meshprovision.db.nodes import NodeRecord
 from meshprovision.db.ods import OdsDatabase
-from meshprovision.errors import ExitCode
+from meshprovision.errors import ExitCode, SettingsError
 from meshprovision.hints import Hint, mesh_line
 from meshprovision.nodeid import NodeId
 from tests.e2e.conftest import db_fingerprint, invoke
@@ -134,6 +135,91 @@ def test_a_command_about_firmware_takes_no_name(run: Run, argv: tuple[str, ...])
     assert "For this command a node is named by its id, 8 hex digits" in _said(result)
     assert "Did you mean deadbe01" in _said(result)
     assert "Node name" not in result.stderr
+
+
+def test_the_name_of_the_program_does_not_open_a_command_about_firmware(
+    runner: CliRunner, env: dict[str, str], book: Path
+) -> None:
+    assert book.is_file()
+    argv = ["dm", "install", "HILL", "--gateway", "deadbe0a", "--dry-run"]
+
+    result = runner.invoke(cli, argv, env=env, prog_name="my mesh")
+
+    assert result.exit_code == ExitCode.CONFIG
+    assert "For this command a node is named by its id" in _said(result)
+
+
+def test_the_name_of_the_program_is_not_in_a_repeated_command(
+    runner: CliRunner, env: dict[str, str], book: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    assert book.is_file()
+
+    def _again(ctx: CliContext, **_: Any) -> None:
+        print_next(ctx, [Hint("Again:", command_again())])
+
+    monkeypatch.setattr(dm_show, "callback", pass_cli(_again))
+
+    result = runner.invoke(cli, ["dm", "show", "deadbe0a"], env=env, prog_name="my mesh")
+    misplaced = runner.invoke(cli, ["dm", "show", "--no-cache"], env=env, prog_name="my mesh")
+
+    assert next_commands(result.stderr) == ["mesh dm show deadbe0a"]
+    assert 'as in "mesh --no-cache dm show"' in _said(misplaced)
+
+
+_CLOSE: Final = "Hint: !0000be01 is not in the database. Did you mean deadbe05"
+
+
+@pytest.mark.parametrize(
+    "argv",
+    [
+        ("dm", "import", "be01", "ver", "-"),
+        ("dm", "show", "be01"),
+        ("dm", "progress", "be01"),
+        ("dm", "listen", "--gateway", "be01", "--port", "/dev/none"),
+        ("health", "be01", "--no-fetch"),
+        ("network", "impact", "be01", "--no-fetch", "--region", "PL"),
+        ("remote", "diff", "be01", "--dry-run"),
+        ("remote", "diff", "deadbe0a", "--gateway", "be01", "--dry-run"),
+        ("status", "--node", "be01"),
+    ],
+)
+def test_a_name_that_reads_as_the_id_of_no_node_is_pointed_out(
+    run: Run, seed_db: Callable[..., Path], monkeypatch: pytest.MonkeyPatch, argv: tuple[str, ...]
+) -> None:
+    seed_db(nodes=[_node("deadbe0a", "BASE"), _node("deadbe05", "be01")])
+    # Said before a website is asked, which a test may not do.
+    monkeypatch.setattr("meshprovision.cli.status._build_options", _stop)
+
+    result = run(*argv, input="Version 1")
+    known = run(*("deadbe05" if word == "be01" else word for word in argv), input="Version 1")
+
+    assert result.stderr.count(_CLOSE) == 1, result.stderr
+    assert "is not in the database" not in known.stderr
+    if argv[:2] == ("dm", "import"):
+        assert "Stored as 0000be01-" in result.stderr
+
+
+def _stop(*_: object, **__: object) -> None:
+    raise SettingsError("stopped")
+
+
+def test_an_id_that_no_node_comes_close_to_is_only_pointed_out_where_that_helps(run: Run) -> None:
+    stored = run("dm", "import", "77777777", "ver", "-", input="Version 1")
+    judged = run("health", "77777777", "--no-fetch")
+
+    assert "Hint: !77777777 is not in the database." in stored.stderr
+    assert "Hint: !77777777" not in judged.stderr
+
+
+def test_without_a_database_a_reply_is_stored_without_a_word_about_the_node(
+    run: Run, book: Path
+) -> None:
+    book.unlink()
+
+    result = run("dm", "import", "be01", "ver", "-", input="Version 1")
+
+    assert "Stored as 0000be01-" in result.stderr
+    assert "is not in the database" not in result.stderr
 
 
 def test_several_nodes_are_each_resolved_and_one_named_twice_is_one(run: Run) -> None:

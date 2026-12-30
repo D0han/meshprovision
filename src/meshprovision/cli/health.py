@@ -33,6 +33,7 @@ from meshprovision.cli.common import (
 )
 from meshprovision.cli.fleet_views import fleet_filter_option, fleet_text, load_fleet_views
 from meshprovision.cli.help_format import MeshCommand
+from meshprovision.cli.known_nodes import print_if_unknown
 from meshprovision.cli.learning import SourceLearner, source_record_option
 from meshprovision.cli.next_steps import print_next
 from meshprovision.datasources.lorastats_regions import RegionList
@@ -172,6 +173,7 @@ def health(
                 f"{health.node.node_id.display} is not in the database; it is assessed "
                 "from the sources and its history alone."
             )
+    print_if_unknown(ctx, *nodes, only_close=True)
     judged = [health.node for health in report.nodes]
     learner = SourceLearner(ctx, record)
     learned = learner.learn(

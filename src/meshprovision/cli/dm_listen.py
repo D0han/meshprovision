@@ -48,6 +48,7 @@ from meshprovision.cli.dm_record import (
 )
 from meshprovision.cli.dm_seed_log import note_finish
 from meshprovision.cli.help_format import MeshCommand, examples
+from meshprovision.cli.known_nodes import print_missing_nodes
 from meshprovision.cli.signals import terminate_as_interrupt
 from meshprovision.cli.transport import (
     TransportOptions,
@@ -448,6 +449,7 @@ def dm_listen(
             for record in records
             if record.public_key_ref in public_keys
         }
+    print_missing_nodes(ctx, (gateway,), records)
     cache_dir = ctx.trusted_cache_dir(create=True)
     backend = resolve_backend(
         ctx,

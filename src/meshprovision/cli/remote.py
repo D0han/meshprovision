@@ -39,6 +39,7 @@ from meshprovision.cli.common import (
     pass_cli,
 )
 from meshprovision.cli.help_format import MeshCommand, MeshGroup
+from meshprovision.cli.known_nodes import print_missing_nodes
 from meshprovision.cli.remote_facts import air_util_tx, destination_facts, gateway_facts
 from meshprovision.errors import ExitCode, SettingsError
 from meshprovision.health.store import HISTORY_DIRNAME, HistoryStore
@@ -167,6 +168,8 @@ def diff(
         dest_record = db.nodes.find(node)
         gateway_record = None if gateway is None else db.nodes.find(gateway)
         public_keys = db.keys.public_key_map()
+        rows = db.nodes.all()
+    print_missing_nodes(ctx, (node, *(() if gateway is None else (gateway,))), rows)
     history = HistoryStore(ctx.trusted_cache_dir(create=False) / HISTORY_DIRNAME).load(node)
     reading = air_util_tx(history, now=time.time())
     plan = plan_dry_run(

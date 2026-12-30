@@ -61,6 +61,7 @@ _ALLOWED_IMPORTS: Final[tuple[str, ...]] = (
     "click",
     "meshprovision.cli.common",
     "meshprovision.cli.help_format",
+    "meshprovision.cli.known_nodes",  # only reads the rows: test_readonly_dm_boundary.py
     "meshprovision.cli.remote_facts",
     "meshprovision.errors",
     "meshprovision.health.store",

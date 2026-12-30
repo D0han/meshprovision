@@ -66,8 +66,9 @@ Node name 'HILL' is !deadbe01.
 ...
 ```
 
-- What reads as an id is an id, never a name: 1 to 8 hex digits or a decimal number. A node whose
-  short name is `BEEF`, `be01` or `1234` is named by its id only.
+- What reads as an id is an id, never a name: 1 to 8 hex digits, also after `0x`, or a decimal number. A node
+  whose short name is `BEEF`, `be01`, `1234` or `0x1` is named by its id only. Type `be01` all the same, and mesh
+  says that this id is not in the database, and which node comes close.
 - The whole short name has to match; upper and lower case are the same. The long name does not
   count, nor does a part of a name. For those the error names the node that comes close.
 - A name that two rows have is refused with exit code `2` and both ids. An archived row counts
@@ -76,11 +77,13 @@ Node name 'HILL' is !deadbe01.
   `mesh dm install` take ids only, for the gateway too, and are suggested with ids. With the wrong
   node they could leave it without working firmware.
 - A name can move: when a node was renamed and another one has its old name now, an old command
-  that you paste again acts on that other node, so read the line that says which node it is.
+  that you paste again acts on that other node, so read the line that says which node it is. You need not
+  have changed the name yourself: `mesh probe` writes the one a node answers with to its row.
 - `mesh fleet add`, the `NEW` of `mesh db renumber`, `mesh adopt --node-id`, `MESHPROVISION_GATEWAY`
   and the template take an id only.
 - The commands that `mesh next` and the `Next:` lines suggest use the short name if it leads back to that
-  one node and needs no quotes: up to 24 letters, digits, `.`, `_` and `-`, not at the start a `-`.
+  one node and needs no quotes: up to 24 letters, digits, `.`, `_` and `-`, at least one letter or digit, and
+  no `-` at the start.
   For any other node they use the id. `--json` always has the id.
 
 Tables fit the terminal width, or 80 columns when the output is piped:
@@ -4318,7 +4321,8 @@ short. Under `nohup`, SIGHUP stays ignored.
 Exit code 2 (`CONFIG`) also covers command-line usage errors, which
 click reports with a `Usage:` line: an unknown option, a missing
 argument, or a node that is neither an id nor the [short name](#how-a-node-is-named) of exactly one node (`mesh status --node`,
-`mesh adopt --node-id`, `mesh db forget`, `mesh db renumber`, `mesh fleet add`, `mesh fleet set`, `mesh dm`, `mesh probe`). It also covers `mesh remote diff` without `--dry-run`, and `mesh dm ask`, `seed`, `seed-stop` and `install` without exactly one of `--dry-run` and `--transmit`, which stop before reading anything.
+`mesh db forget`, `mesh db renumber`, `mesh fleet set`, `mesh dm`, `mesh probe`). Where only an id is taken, that is any name
+(`mesh adopt --node-id`, `mesh fleet add`, the new id of `mesh db renumber`, `mesh dm seed`, `seed-stop` and `install`). It also covers `mesh remote diff` without `--dry-run`, and `mesh dm ask`, `seed`, `seed-stop` and `install` without exactly one of `--dry-run` and `--transmit`, which stop before reading anything.
 
 Exit code 6 (`CRYPTO`) is also what `mesh ota inspect` ends with unless a key
 in the `Keys` sheet signed the package and an active node lists it as an admin

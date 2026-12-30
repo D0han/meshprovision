@@ -969,7 +969,7 @@ No command takes that back: clear the `archived_at` cell of its row in the `Node
 |---|---|
 | `Node database not found` | You are in another directory, or setup is not done: `cd` to the one with `.env`, or run `mesh init`. |
 | `MESHPROVISION_CONTACT is not set` | Put your own e-mail address or URL in `.env`. |
-| `Cannot parse node id: 'Hilltop'` | Use the id, not the name. The message names the closest node; `mesh db list` shows them all. |
+| `Cannot parse node id: 'Hilltop'` | Use the id, or the whole short name; the long name does not count. The message names the closest node; `mesh db list` shows them all. |
 | `There is no config/fleets.yaml` | A fleet needs that file: [create it](#organise-nodes-in-fleets), or leave out `--fleet`. |
 | `too_soon` from a `mesh dm` command | Less than 60 s since the last command to that node: wait, then run it again. |
 | `target_no_lora_ota` or `build_mismatch` from `mesh dm seed` | Ask both nodes `ver` with `mesh dm ask`, which records what they run; they need the same build. |

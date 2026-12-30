@@ -79,6 +79,7 @@ _ALLOWED_IMPORTS: Final[tuple[str, ...]] = (
     "meshprovision.cli.dm_record",  # the same; the only one to write the database
     "meshprovision.cli.dm_seed_log",  # names no transport either, see below
     "meshprovision.cli.help_format",
+    "meshprovision.cli.known_nodes",  # names no transport and only reads the rows, see below
     "meshprovision.cli.streams",
     "meshprovision.dm.autorecord",
     "meshprovision.dm.anonymise",
@@ -93,6 +94,13 @@ _ALLOWED_IMPORTS: Final[tuple[str, ...]] = (
 
 def test_the_dm_commands_name_no_device_transport_or_send_api() -> None:
     assert _identifiers(_tree(CLI_DM)) & _TRANSPORT == set()
+
+
+@pytest.mark.parametrize("module", ["known_nodes", "node_names"])
+def test_what_looks_nodes_up_names_no_transport_and_saves_nothing(module: str) -> None:
+    named = _identifiers(_tree(_PACKAGE / "cli" / f"{module}.py"))
+
+    assert named & (_TRANSPORT | {"save", "upsert", "for_write", "open_database"}) == set()
 
 
 def test_the_dm_commands_import_only_what_they_use_today() -> None:

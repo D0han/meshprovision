@@ -33,7 +33,6 @@ if TYPE_CHECKING:
 __all__ = [
     "ID_ONLY_COMMANDS",
     "UnusableNameError",
-    "command_words",
     "find_named",
     "name_for",
     "node_rows",
@@ -55,8 +54,10 @@ _ROWS_KEY: Final[str] = "meshprovision.cli.node_rows"
 _RESOLVED_KEY: Final[str] = "meshprovision.cli.resolved_names"
 """``click.Context.meta`` key of the names typed in this run, each with its node."""
 
-_PLAIN_NAME_RE: Final[re.Pattern[str]] = re.compile(r"[A-Za-z0-9._][A-Za-z0-9._-]{0,23}")
-"""A name that is one word in every shell and cannot be taken for an option."""
+_PLAIN_NAME_RE: Final[re.Pattern[str]] = re.compile(
+    r"(?=[._-]*[A-Za-z0-9])[A-Za-z0-9._][A-Za-z0-9._-]{0,23}"
+)
+"""A name that is one word in every shell and cannot be taken for an option or a directory."""
 
 _MAX_SHOWN: Final[int] = 40
 """How much of a name a message repeats."""
@@ -64,15 +65,6 @@ _MAX_SHOWN: Final[int] = 40
 
 class UnusableNameError(Exception):
     """A name that nodes of the database have, but that does not say which one is meant."""
-
-
-def command_words(ctx: click.Context) -> tuple[str, ...]:
-    """Return the words of the running subcommand, such as ``("dm", "ask")``.
-
-    Args:
-        ctx: The context of that subcommand.
-    """
-    return tuple(ctx.command_path.split(" ")[1:])
 
 
 def node_rows(ctx: CliContext) -> tuple[NodeRecord, ...]:
