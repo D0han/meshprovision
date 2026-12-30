@@ -135,7 +135,7 @@ Part of the meshprovision docs — see the [README](../README.md).
   meant; nothing was done to it. `mesh db list` shows every id and short name. With `This takes
   an id` the command is about a node that may not be in the database yet, so it takes no name. `For this command a node
   is named by its id` comes from `mesh dm seed`, `seed-stop` and `install`, which are about
-  firmware, and from `mesh db forget`, which no command takes back.
+  firmware, and from `mesh db forget` and `mesh db renumber`, which retire or move a node.
 - `The name 'HILL' is used by 2 nodes`? mesh does not choose between them: use one of the ids it lists.
   An archived node counts too, for example the old device after you replaced one and kept its
   name. `is that of !deadbe01, which is archived` means that only an archived node has the name.

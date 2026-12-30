@@ -143,7 +143,8 @@ def db_renumber(
     a note saying which id it had until today. The pending-keypair
     file, the lorastats region memo and the health history follow (a
     history NEW already has is kept). Afterwards it says whether the
-    template's admin_nodes names OLD (never editing it). Without OLD, lists
+    template's admin_nodes names OLD (never editing it). OLD and NEW are ids,
+    not short names. Without OLD, lists
     the nodes the stored mesh network key data shows on their key-derived
     id, with the command to run for each, and changes nothing.
 

@@ -125,6 +125,8 @@ def test_a_name_that_does_not_say_which_node_changes_nothing(
         ("dm", "install", "HILL", "--gateway", "deadbe0a", "--transmit"),
         ("dm", "install", "deadbe0a", "--gateway", "HILL", "--dry-run"),
         ("db", "forget", "HILL", "--yes"),
+        ("db", "renumber", "HILL", "cafe0001", "--force", "--yes"),
+        ("db", "renumber", "HILL"),
     ],
 )
 def test_a_command_that_takes_ids_only_changes_nothing_by_a_name(

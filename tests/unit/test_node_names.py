@@ -151,7 +151,7 @@ def test_an_archived_node_and_one_without_a_row_keep_the_id() -> None:
         ("mesh probe --gateway=deadbe0a deadbe01", "mesh probe --gateway=BASE HILL"),
         ("mesh dm import deadbe01 ver deadbe0a", "mesh dm import HILL ver deadbe0a"),
         ("mesh dm import deadbe01 ver -", "mesh dm import HILL ver -"),
-        ("mesh db renumber deadbe01 deadbe0a", "mesh db renumber HILL deadbe0a"),
+        ("mesh db renumber deadbe01 deadbe0a", "mesh db renumber deadbe01 deadbe0a"),
         (
             "mesh -v dm seed-stop deadbe01 --gateway=deadbe0a",
             "mesh -v dm seed-stop deadbe01 --gateway=deadbe0a",
@@ -252,7 +252,15 @@ def test_which_parameters_take_a_name() -> None:
 def test_which_commands_take_ids_only() -> None:
     """Add one that could leave a node without working firmware, or that cannot be taken back."""
     assert (
-        frozenset({("dm", "seed"), ("dm", "seed-stop"), ("dm", "install"), ("db", "forget")})
+        frozenset(
+            {
+                ("dm", "seed"),
+                ("dm", "seed-stop"),
+                ("dm", "install"),
+                ("db", "forget"),
+                ("db", "renumber"),
+            }
+        )
         == ID_ONLY_COMMANDS
     )
     assert {tuple(path.split()) for path, _ in _node_params(cli)} >= ID_ONLY_COMMANDS

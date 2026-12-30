@@ -41,11 +41,12 @@ __all__ = [
 ]
 
 ID_ONLY_COMMANDS: Final[frozenset[tuple[str, ...]]] = frozenset(
-    {("dm", "seed"), ("dm", "seed-stop"), ("dm", "install"), ("db", "forget")}
+    {("dm", "seed"), ("dm", "seed-stop"), ("dm", "install"), ("db", "forget"), ("db", "renumber")}
 )
-"""The commands that steer a firmware transfer or an install on a node, or that retire a node.
+"""The commands that steer a firmware transfer or an install, or that retire or move a node.
 
-A wrong node could be left without working firmware, or archived, which no command takes back.
+A wrong node could be left without working firmware, archived, which no command takes back, or
+moved to another id with its keys.
 So every node of theirs, the gateway included, is named by its id."""
 
 _ROWS_KEY: Final[str] = "meshprovision.cli.node_rows"
