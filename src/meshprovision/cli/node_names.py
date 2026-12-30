@@ -4,7 +4,8 @@ The one place where a name stands for a node. A command that takes a node of the
 it from :func:`resolve_name`, which matches a whole name and refuses one that more than one row
 has, archived rows included: nothing here ever picks a node. What reads as an id is an id and
 does not get here. A suggested command gets :func:`name_for`, a name that needs no quotes and
-leads back to the same row, else the id.
+leads back to the same row, else the id. The commands of :data:`ID_ONLY_COMMANDS` take no name
+and are suggested with ids.
 
 The rows are read once per run, and again only when the file changed since: a command that
 renames a node suggests the new name. Nothing is written, not even the safety copy. Imports the
@@ -30,13 +31,23 @@ if TYPE_CHECKING:
     from meshprovision.db.nodes import NodeRecord
 
 __all__ = [
+    "ID_ONLY_COMMANDS",
     "UnusableNameError",
+    "command_words",
     "find_named",
     "name_for",
     "node_rows",
     "resolve_name",
     "resolved_names",
 ]
+
+ID_ONLY_COMMANDS: Final[frozenset[tuple[str, ...]]] = frozenset(
+    {("dm", "seed"), ("dm", "seed-stop"), ("dm", "install")}
+)
+"""The commands that steer a firmware transfer or an install on a node over the radio.
+
+A wrong node could be left without working firmware, so every node of theirs, the gateway
+included, is named by its id."""
 
 _ROWS_KEY: Final[str] = "meshprovision.cli.node_rows"
 """``click.Context.meta`` key of the rows read in this run, with the state of the file."""
@@ -53,6 +64,15 @@ _MAX_SHOWN: Final[int] = 40
 
 class UnusableNameError(Exception):
     """A name that nodes of the database have, but that does not say which one is meant."""
+
+
+def command_words(ctx: click.Context) -> tuple[str, ...]:
+    """Return the words of the running subcommand, such as ``("dm", "ask")``.
+
+    Args:
+        ctx: The context of that subcommand.
+    """
+    return tuple(ctx.command_path.split(" ")[1:])
 
 
 def node_rows(ctx: CliContext) -> tuple[NodeRecord, ...]:

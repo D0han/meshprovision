@@ -23,7 +23,8 @@ mesh db list
 The output below was printed by these commands against simulated devices; `...`
 marks what was left out. Most commands end with `Next:` and the command that usually
 follows, with your own nodes filled in. The recipes use ids; the commands mesh suggests use the short
-name [where that is safe](commands.md#how-a-node-is-named).
+name [where that is safe](commands.md#how-a-node-is-named). `mesh dm seed`, `seed-stop` and `install`
+take ids only.
 
 | I want to | Recipe |
 |---|---|
@@ -54,7 +55,7 @@ What to do now, by what is stored here; no node was asked.
   Stored: newest answer of a node 30 min ago (deadbe02); no health history; database changed 2 h ago.
   To refresh that: `mesh health` (from the web), or `mesh dm ask NODE ota --gateway GW --transmit` (over the radio).
 1. deadbe02 holds all of 2.8.4.2612262108. Installing it reboots the node. See first whether that is allowed:
-      mesh dm install MILL --gateway BASE --dry-run
+      mesh dm install deadbe02 --gateway deadbe0a --dry-run
 ```
 
 The most urgent comes first: the setup, then firmware transfers and installs, critical nodes,

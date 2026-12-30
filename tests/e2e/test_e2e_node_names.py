@@ -117,6 +117,25 @@ def test_a_name_that_does_not_say_which_node_changes_nothing(
     assert db_fingerprint(book) == before
 
 
+@pytest.mark.parametrize(
+    "argv",
+    [
+        ("dm", "seed", "HILL", "deadbe0a", "--gateway", "deadbe07", "--dry-run"),
+        ("dm", "seed", "deadbe0a", "hill", "--gateway", "deadbe07", "--dry-run"),
+        ("dm", "seed-stop", "HILL", "--gateway", "deadbe0a", "--transmit"),
+        ("dm", "install", "HILL", "--gateway", "deadbe0a", "--transmit"),
+        ("dm", "install", "deadbe0a", "--gateway", "HILL", "--dry-run"),
+    ],
+)
+def test_a_command_about_firmware_takes_no_name(run: Run, argv: tuple[str, ...]) -> None:
+    result = run(*argv)
+
+    assert result.exit_code == ExitCode.CONFIG
+    assert "For this command a node is named by its id, 8 hex digits" in _said(result)
+    assert "Did you mean deadbe01" in _said(result)
+    assert "Node name" not in result.stderr
+
+
 def test_several_nodes_are_each_resolved_and_one_named_twice_is_one(run: Run) -> None:
     result = run("fleet", "set", "HILL", "BASE", "deadbe01", "hill", "--watch", "quiet", "--yes")
 

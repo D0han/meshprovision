@@ -985,7 +985,7 @@ def test_a_result_that_comes_with_another_answer_leads_on(run: Run, env: dict[st
     )
 
     assert next_commands(result.stderr)[0] == (
-        "mesh dm seed deadbe01 EX02 --gateway deadbe0a --dry-run"
+        "mesh dm seed deadbe01 deadbe02 --gateway deadbe0a --dry-run"
     )
     [note] = _seeds(env) or ()
     assert note.state == "refused"

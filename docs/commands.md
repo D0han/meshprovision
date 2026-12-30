@@ -57,7 +57,8 @@ Node ids are 8 hex digits (`deadbe01`), the form nearly every example here uses.
 an unquoted `!` as history expansion.
 
 Where a command takes a node that is in the database (`NODE`, `TARGET`, `OLD`, `--gateway`,
-`mesh status --node`), its **short name** works as well. mesh says on STDERR which node it took:
+`mesh status --node`), its **short name** works as well, except for the three commands about firmware
+below. mesh says on STDERR which node it took:
 
 ```text
 $ mesh dm show HILL
@@ -71,6 +72,11 @@ Node name 'HILL' is !deadbe01.
   count, nor does a part of a name. For those the error names the node that comes close.
 - A name that two rows have is refused with exit code `2` and both ids. An archived row counts
   too, and a name that only an archived row has is refused as well: use the id.
+- **Names are for reading and asking, ids for sending firmware.** `mesh dm seed`, `mesh dm seed-stop` and
+  `mesh dm install` take ids only, for the gateway too, and are suggested with ids. With the wrong
+  node they could leave it without working firmware.
+- A name can move: when a node was renamed and another one has its old name now, an old command
+  that you paste again acts on that other node, so read the line that says which node it is.
 - `mesh fleet add`, the `NEW` of `mesh db renumber`, `mesh adopt --node-id`, `MESHPROVISION_GATEWAY`
   and the template take an id only.
 - The commands that `mesh next` and the `Next:` lines suggest use the short name if it leads back to that
@@ -179,11 +185,11 @@ What to do now, by what is stored here; no node was asked.
   Stored: newest answer of a node 30 min ago (deadbe02); no health history; database changed 2 h ago.
   To refresh that: `mesh health` (from the web), or `mesh dm ask NODE ota --gateway GW --transmit` (over the radio).
 1. deadbe02 holds all of 2.8.4.2612262108. Installing it reboots the node. See first whether that is allowed:
-      mesh dm install MILL --gateway BASE --dry-run
+      mesh dm install deadbe02 --gateway deadbe0a --dry-run
 ```
 
-The command names a node by its [short name](#how-a-node-is-named) where that is safe, the line above by
-its id.
+A command names a node by its [short name](#how-a-node-is-named) where that is safe, the line above it by
+its id. One that sends or installs firmware, as here, has ids only.
 
 **It is offline and read-only.** It asks no node and no website, writes no file, not even the
 known-good copy of the database, and charges no airtime. So it cannot know what changed since:

@@ -23,6 +23,7 @@ if TYPE_CHECKING:
 __all__ = [
     "ADD_A_NODE",
     "ID_FORM_HINT",
+    "ID_ONLY_HINT",
     "NEW_ID_FORM_HINT",
     "known_node_hint",
     "print_missing_nodes",
@@ -39,6 +40,12 @@ ID_FORM_HINT: Final[str] = (
     "it has in the database."
 )
 """How to name a node that is in the database."""
+
+ID_ONLY_HINT: Final[str] = (
+    "For this command a node is named by its id, 8 hex digits such as deadbe01 or '!deadbe01', "
+    "not by its name."
+)
+"""How to name a node to a command of :data:`~meshprovision.cli.node_names.ID_ONLY_COMMANDS`."""
 
 NEW_ID_FORM_HINT: Final[str] = (
     "This takes an id, 8 hex digits such as deadbe01 or '!deadbe01', and no name."

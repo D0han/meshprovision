@@ -768,7 +768,7 @@ def test_the_whole_text_and_the_shape_of_the_document(
         "--transmit` (over the radio).\n"
         f"1. deadbe02 holds all of {_NEW}. Installing it reboots the node. See first whether "
         "that is allowed:\n"
-        "      mesh dm install EX02 --gateway GW0A --dry-run\n"
+        "      mesh dm install deadbe02 --gateway deadbe0a --dry-run\n"
     )
     document = shown.document
     assert list(document) == ["generated_at", "stored", "setup_loads", "partial", "items"]
@@ -792,5 +792,5 @@ def test_the_commands_carry_the_file_options_of_the_run(
 
     result = invoke(runner, ["--db-path", database, "next"], env)
 
-    line = f"mesh --db-path {database} dm seed EX01 EX02 --gateway GW0A --dry-run"
+    line = f"mesh --db-path {database} dm seed deadbe01 deadbe02 {_VIA}"
     assert f"      {line}\n" in result.stderr

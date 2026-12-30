@@ -15,7 +15,7 @@ import pytest
 
 from meshprovision.cli.common import new_node_id_callback
 from meshprovision.cli.main import cli
-from meshprovision.cli.node_names import UnusableNameError, find_named, name_for
+from meshprovision.cli.node_names import ID_ONLY_COMMANDS, UnusableNameError, find_named, name_for
 from meshprovision.cli.node_words import named_line, takes_known_node
 from meshprovision.db.nodes import NodeRecord
 from meshprovision.nodeid import NodeId
@@ -132,7 +132,7 @@ def test_an_archived_node_and_one_without_a_row_keep_the_id() -> None:
         ("mesh --log-level INFO dm show deadbe01", "mesh --log-level INFO dm show HILL"),
         (
             "mesh dm seed deadbe0a deadbe01 --gateway <GATEWAY>",
-            "mesh dm seed BASE HILL --gateway <GATEWAY>",
+            "mesh dm seed deadbe0a deadbe01 --gateway <GATEWAY>",
         ),
         (
             "mesh fleet set deadbe01 deadbe0a cafe0001 --fleet deadbe01",
@@ -144,6 +144,18 @@ def test_an_archived_node_and_one_without_a_row_keep_the_id() -> None:
         ("mesh dm import deadbe01 ver deadbe0a", "mesh dm import HILL ver deadbe0a"),
         ("mesh dm import deadbe01 ver -", "mesh dm import HILL ver -"),
         ("mesh db renumber deadbe01 deadbe0a", "mesh db renumber HILL deadbe0a"),
+        (
+            "mesh -v dm seed-stop deadbe01 --gateway=deadbe0a",
+            "mesh -v dm seed-stop deadbe01 --gateway=deadbe0a",
+        ),
+        (
+            "mesh dm install deadbe01 --gateway deadbe0a",
+            "mesh dm install deadbe01 --gateway deadbe0a",
+        ),
+        (
+            "mesh dm ask deadbe01 ota --gateway <GATEWAY>",
+            "mesh dm ask HILL ota --gateway <GATEWAY>",
+        ),
         ("mesh fleet add deadbe01", "mesh fleet add deadbe01"),
         ("mesh fleet list deadbe01", "mesh fleet list deadbe01"),
         ("mesh no-such deadbe01", "mesh no-such deadbe01"),
@@ -203,6 +215,12 @@ def test_which_parameters_take_a_name() -> None:
         "remote diff node",
         "status --node",
     }
+
+
+def test_the_commands_about_firmware_are_the_ones_that_take_ids_only() -> None:
+    """Add a command here when it could leave a node without working firmware."""
+    assert frozenset({("dm", "seed"), ("dm", "seed-stop"), ("dm", "install")}) == ID_ONLY_COMMANDS
+    assert {tuple(path.split()) for path, _ in _node_params(cli)} >= ID_ONLY_COMMANDS
 
 
 def test_the_id_of_a_node_that_may_be_new_takes_no_name() -> None:

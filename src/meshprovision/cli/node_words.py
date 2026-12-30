@@ -2,7 +2,8 @@
 
 The hints and the items of ``mesh next`` are worded with ids. What stands for a node is told by
 the program itself: the words that go to a parameter whose callback resolves names. So a file, a
-fleet or the id of a node to add stays as it is, whatever it looks like. Names no transport.
+fleet or the id of a node to add stays as it is, whatever it looks like. So does every node of a
+command that takes ids only. Names no transport.
 """
 
 from __future__ import annotations
@@ -15,7 +16,7 @@ import click
 
 from meshprovision.cli.common import node_id_callback, node_ids_callback
 from meshprovision.cli.help_format import typed_arguments
-from meshprovision.cli.node_names import name_for, node_rows, resolved_names
+from meshprovision.cli.node_names import ID_ONLY_COMMANDS, name_for, node_rows, resolved_names
 from meshprovision.errors import NodeIdError
 from meshprovision.nodeid import NodeId
 
@@ -91,6 +92,7 @@ def _reworded(line: str, name_of: Callable[[NodeId], str], *, kept: frozenset[st
 def _node_words(root: click.Context, line: str) -> Iterator[tuple[int, int, str, str]]:
     """Yield where each node of a line is, the ``--option=`` before it, and the word itself."""
     command: click.Command = root.command
+    path: tuple[str, ...] = ()
     arguments = _arguments(command)
     value_of: click.Parameter | None = None
     is_literal = False
@@ -113,7 +115,9 @@ def _node_words(root: click.Context, line: str) -> Iterator[tuple[int, int, str,
             found = command.get_command(root, word)
             if found is None:
                 return
-            command, arguments = found, _arguments(found)
+            command, arguments, path = found, _arguments(found), (*path, word)
+            if path in ID_ONLY_COMMANDS:
+                return
             continue
         elif arguments:
             param = arguments[0] if arguments[0].nargs == -1 else arguments.pop(0)

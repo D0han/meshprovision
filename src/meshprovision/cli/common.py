@@ -43,8 +43,18 @@ import click
 from rich.console import Console
 
 from meshprovision.cli.command_text import with_invocation_globals
-from meshprovision.cli.known_nodes import ID_FORM_HINT, NEW_ID_FORM_HINT, known_node_hint
-from meshprovision.cli.node_names import UnusableNameError, resolve_name
+from meshprovision.cli.known_nodes import (
+    ID_FORM_HINT,
+    ID_ONLY_HINT,
+    NEW_ID_FORM_HINT,
+    known_node_hint,
+)
+from meshprovision.cli.node_names import (
+    ID_ONLY_COMMANDS,
+    UnusableNameError,
+    command_words,
+    resolve_name,
+)
 from meshprovision.cli.signals import TerminationSignal
 from meshprovision.cli.streams import (
     OperatorConsole,
@@ -239,6 +249,8 @@ def _parse_node_id_param(
     """Parse one operator-typed node, failing as a click usage error.
 
     What reads as an id is an id, also when a node has that for its name.
+    A command of :data:`~meshprovision.cli.node_names.ID_ONLY_COMMANDS`
+    takes no name.
 
     Args:
         value: The raw command-line value.
@@ -265,6 +277,9 @@ def _parse_node_id_param(
             message = f"{exc.message}. {NEW_ID_FORM_HINT}"
             raise click.BadParameter(terminal_safe(message), param=param) from exc
         shared: CliContext | None = ctx.find_root().obj
+        if command_words(ctx) in ID_ONLY_COMMANDS:
+            message = f"{exc.message}. {ID_ONLY_HINT}{known_node_hint(value, shared)}"
+            raise click.BadParameter(terminal_safe(message), param=param) from exc
         try:
             node = resolve_name(value, shared)
         except UnusableNameError as unusable:
