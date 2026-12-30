@@ -165,6 +165,7 @@ def _document(found: Findings, now: float) -> dict[str, object]:
             "answer_node_id": stored.answer_node or None,
             "health_at": _iso(stored.health_at),
             "database_at": _iso(stored.database_at),
+            "compared_at": _iso(stored.compared_at),
         },
         "setup_loads": not found.broken,
         "partial": found.is_partial,

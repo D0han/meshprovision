@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import base64
 import json
+import os
 import re
 import shlex
 import socket
@@ -32,6 +33,7 @@ from meshprovision.health.history import NodeHistory
 from meshprovision.health.store import HISTORY_DIRNAME, HistoryStore
 from meshprovision.learn.decide import Trust
 from meshprovision.learn.journal import Entry, EntryKind, append_entries, database_name
+from meshprovision.learn.looked import note_look
 from meshprovision.nodeid import NodeId
 from meshprovision.remote.dm_plan import AirtimeCharge
 from meshprovision.remote.plan_types import InstallNote, SeedNote
@@ -602,6 +604,79 @@ def test_an_admin_without_a_key_comes_last(env: dict[str, str], page: Show, flee
     assert shown.commands[-1] == "mesh admin bootstrap --ref ADMIN1 --dry-run"
 
 
+def _aged(path: Path, days: float) -> Path:
+    """Let a database be last changed so many days ago."""
+    os.utime(path, (_ago(24 * days),) * 2)
+    return path
+
+
+def test_a_database_nothing_was_compared_with_for_long_is_the_last_item(
+    page: Show, fleet: Fleet
+) -> None:
+    towns = {"fleet": "town"}
+    _aged(fleet(first=towns, second=towns), 15)
+
+    shown = page()
+
+    assert shown.kinds == ["firmware", "database"]
+    assert shown.commands[-1] == "mesh db scan"
+    assert "Nothing was compared with the database for 15 days" in shown.text
+    assert shown.document["stored"]["compared_at"] == "2026-12-14T14:00:00+00:00"
+    assert "database" not in page("--fleet", "town").kinds
+
+
+def test_after_fourteen_days_and_not_before(page: Show, fleet: Fleet) -> None:
+    path = fleet(second={"firmware_version": _NEW})
+
+    _aged(path, 14)
+    assert page().kinds == []
+    _aged(path, 14 + 1 / 24)
+    assert page().kinds == ["database"]
+
+
+@pytest.mark.parametrize("source", ["look", "answer", "row", "journal", "health"])
+def test_news_of_any_source_counts_as_a_comparison(
+    source: str, page: Show, fleet: Fleet, cache: Path, answer: Answer
+) -> None:
+    day_ago = _NOW - timedelta(days=1)
+    row = {"last_updated_ts": day_ago} if source == "row" else {}
+    path = _aged(fleet(first=row, second={"firmware_version": _NEW}), 30)
+    name = database_name(path)
+    if source == "look":
+        assert note_look(cache, name, day_ago)
+    if source == "answer":
+        answer("deadbe01", 24, *_VER, command=DmCommand.VER)
+    if source == "health":
+        _heard(cache, heard=24, asked=24)
+    if source == "journal":
+        entry = Entry(
+            at=day_ago,
+            database=name,
+            node="deadbe01",
+            name="Hilltop",
+            column="role",
+            before="",
+            after="CLIENT",
+            source="gateway deadbe0a",
+            observed_at=day_ago,
+            kind=EntryKind.DIFFERS,
+            trust=Trust.HEARD,
+        )
+        append_entries(cache, [entry])
+
+    shown = page()
+
+    assert "database" not in shown.kinds
+    assert shown.document["stored"]["compared_at"] == "2026-12-28T14:00:00+00:00"
+
+
+def test_another_databases_comparison_does_not_count(page: Show, fleet: Fleet, cache: Path) -> None:
+    _aged(fleet(second={"firmware_version": _NEW}), 30)
+    note_look(cache, "/other.ods", _NOW)
+
+    assert page().kinds == ["database"]
+
+
 def test_one_fleet_only(page: Show, fleet: Fleet, cache: Path) -> None:
     fleet(first={"fleet": "hilltops"}, second={"fleet": "town", "watch": "critical"})
 
@@ -670,7 +745,13 @@ def test_the_whole_text_and_the_shape_of_the_document(
     document = shown.document
     assert list(document) == ["generated_at", "stored", "setup_loads", "partial", "items"]
     assert document["generated_at"] == "2026-12-29T14:00:00+00:00"
-    assert document["stored"].keys() == {"answer_at", "answer_node_id", "health_at", "database_at"}
+    assert document["stored"].keys() == {
+        "answer_at",
+        "answer_node_id",
+        "health_at",
+        "database_at",
+        "compared_at",
+    }
     assert document["stored"]["answer_at"] == "2026-12-29T13:30:00+00:00"
     [item] = document["items"]
     assert list(item) == ["kind", "node_id", "target_id", "text", "command", "blocked_by"]

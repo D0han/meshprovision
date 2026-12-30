@@ -48,6 +48,7 @@ __all__ = [
     "critical_image_failed",
     "critical_unheard",
     "critical_unlooked",
+    "database_not_compared",
     "db_problems",
     "files_missing",
     "first_node",
@@ -89,6 +90,7 @@ class Kind(StrEnum):
     FIRMWARE = "firmware"
     FLEET = "fleet"
     ADMIN_KEY = "admin_key"
+    DATABASE = "database"
 
 
 @dataclass(frozen=True, slots=True)
@@ -727,6 +729,24 @@ def value_left_out(
         "to do unless you changed the node since. All such differences:",
         mesh_line("db", "learned", "--differs"),
         node,
+    )
+
+
+# The database
+
+
+def database_not_compared(age: float) -> Todo:
+    """Say that nothing told lately whether the rows are still right.
+
+    Args:
+        age: How long ago something last did, in seconds.
+    """
+    return Todo(
+        Kind.DATABASE,
+        f"Nothing was compared with the database for {span_text(age)}: no website, no answer of "
+        "a node, no connected device. See what a node you connect, such as the gateway, has "
+        "heard of the others; that sends nothing:",
+        mesh_line("db", "scan"),
     )
 
 

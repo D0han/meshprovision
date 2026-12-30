@@ -58,6 +58,7 @@ from meshprovision.learn.journal import (
     open_differences,
     read_entries,
 )
+from meshprovision.learn.looked import last_look
 from meshprovision.lora_ota import LoraOta, lora_ota_support
 from meshprovision.nodeid import NodeId
 from meshprovision.remote.dm_install import INSTALL_GAP_SECONDS, install_findings
@@ -90,6 +91,9 @@ OLD_SECONDS = 24 * 3600
 
 _LEFT_OUT_SECONDS = 7 * 24 * 3600
 """For how long a value that a website gave and mesh left out is worth a word."""
+
+_COMPARE_SECONDS = 14 * 24 * 3600
+"""After how long without news of any source the database is to be compared again."""
 
 _NOT_NOW = frozenset({DmRefusalCode.SEED_ACTIVE, DmRefusalCode.SAME_VERSION})
 """While a transfer runs mesh starts none, and it goes by the versions on record."""
@@ -126,6 +130,7 @@ class Stored:
         health_at: When ``mesh health`` last asked the web about a node.
         database_at: When the database file was last changed.
         has_nodes: Whether there is a node to ask about.
+        compared_at: When any source last told something the database could be compared with.
     """
 
     answer_at: float | None = None
@@ -133,6 +138,7 @@ class Stored:
     health_at: float | None = None
     database_at: float | None = None
     has_nodes: bool = False
+    compared_at: float | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -210,7 +216,15 @@ def find_todos(ctx: CliContext, *, only: tuple[str, ...], now: float) -> Finding
         # The fleet asked for may be in the file that does not load, which is listed.
         return Findings(todo.in_order(items), Stored(), broken, is_partial=True)
     items += desk.items()
-    return Findings(todo.in_order(items), desk.stored(ctx.settings.db_path), broken)
+    stored = desk.stored(ctx.settings.db_path)
+    items += () if only else _not_compared(stored, now)
+    return Findings(todo.in_order(items), stored, broken)
+
+
+def _not_compared(stored: Stored, now: float) -> tuple[Todo, ...]:
+    age = 0.0 if stored.compared_at is None else now - stored.compared_at
+    is_long = stored.has_nodes and age > _COMPARE_SECONDS
+    return (todo.database_not_compared(age),) if is_long else ()
 
 
 def _shown(path: Path) -> str:
@@ -331,13 +345,34 @@ class _Desk:
             changed: float | None = database.stat().st_mtime
         except OSError:
             changed = None
+        answer_at = None if newest is None else newest.stored_at.timestamp()
+        health_at = max((at for at in fetched if at is not None), default=None)
         return Stored(
-            answer_at=None if newest is None else newest.stored_at.timestamp(),
+            answer_at=answer_at,
             answer_node="" if newest is None else newest.node.hex,
-            health_at=max((at for at in fetched if at is not None), default=None),
+            health_at=health_at,
             database_at=changed,
             has_nodes=bool(self._book.active),
+            compared_at=self._compared_at(database, answer_at, health_at, changed),
         )
+
+    def _compared_at(
+        self,
+        database: Path,
+        answer_at: float | None,
+        health_at: float | None,
+        changed: float | None,
+    ) -> float | None:
+        """Return when a website, a node or a device last told something about our nodes.
+
+        Without any of that it is when the file was changed: then the rows were typed in.
+        """
+        looked = last_look(self._cache_dir, database_name(database))
+        read = [record.last_updated_ts for record in self._book.active]
+        noted = [entry.at for entry in self._learned]
+        dates = [at.timestamp() for at in (looked, *read, *noted) if at is not None]
+        dates += [at for at in (answer_at, health_at) if at is not None]
+        return max(dates, default=changed)
 
     def _of(self, node: NodeId) -> tuple[StoredReply, ...]:
         """Return a node's replies, the oldest first, without those dated in the future."""
