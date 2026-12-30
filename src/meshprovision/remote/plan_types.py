@@ -35,6 +35,7 @@ __all__ = [
     "NoteCode",
     "OtaReply",
     "ProbeNoteCode",
+    "ProbeRefusalCode",
     "RefusalCode",
     "ReplySize",
     "Request",
@@ -168,10 +169,17 @@ class DmNoteCode(StrEnum):
     INSTALL_REBOOTS = "install_reboots"
 
 
+class ProbeRefusalCode(StrEnum):
+    """Why a plan refuses a probe, besides the codes of the plan of an admin command."""
+
+    NOTHING_TO_ASK = "nothing_to_ask"
+
+
 class ProbeNoteCode(StrEnum):
     """What a plan of a probe tells, besides the codes of the plan of an admin command."""
 
     VERSION_LEFT_OUT = "version_left_out"
+    NODE_INFO_LEFT_OUT = "node_info_left_out"
     KEY_NOT_CHECKED = "key_not_checked"
 
 
@@ -184,7 +192,15 @@ class Finding:
         message: The sentence shown to the user.
     """
 
-    code: RefusalCode | NoteCode | DmRefusalCode | DmLiveRefusalCode | DmNoteCode | ProbeNoteCode
+    code: (
+        RefusalCode
+        | NoteCode
+        | DmRefusalCode
+        | DmLiveRefusalCode
+        | DmNoteCode
+        | ProbeRefusalCode
+        | ProbeNoteCode
+    )
     message: str
 
 

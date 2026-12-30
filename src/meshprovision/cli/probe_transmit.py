@@ -12,6 +12,11 @@ It works in the same order and with the same parts:
    once an answer shows another key than the recorded one;
 4. store an answer to ``!ver`` as ``mesh dm ask`` does, and disconnect.
 
+Several nodes are asked over one connection, one after the other, :data:`PAUSE_SECONDS` apart.
+Each is checked and charged by itself just before it is asked, so one that is never reached costs
+nothing; before the first of them the whole run is checked against the hour's share once more.
+What the gateway says against one node leaves that one out; anything else ends the run.
+
 No request is repeated by mesh. The firmware repeats one nobody acknowledged by itself, which
 the estimate includes. The library's own ``sendPosition``, ``sendTelemetry`` and
 ``sendTraceRoute`` are not used: they print, wait and end the process on an error. No request
@@ -24,30 +29,42 @@ import dataclasses
 import time
 from contextlib import contextmanager
 from dataclasses import dataclass, field
+from enum import StrEnum
 from typing import TYPE_CHECKING, Any, Final
 
 from meshprovision.cli.dm_listen import received_packet
-from meshprovision.cli.dm_seed_log import note_finish
 from meshprovision.cli.gateway_link import (
     Link,
     read_gateway,
     routing_error,
     with_live_settings,
 )
+from meshprovision.cli.probe_run import (
+    IN_DOUBT,
+    INTERRUPTED,
+    ProbeRequest,
+    ProbeRun,
+    ProbeSession,
+)
 from meshprovision.cli.signals import terminate_as_interrupt
 from meshprovision.cli.transport import TransportOptions, connected_with_progress, resolve_backend
 from meshprovision.datasources.json_store import make_private_dirs
 from meshprovision.db.locking import exclusive_lock
 from meshprovision.dm.airtime import JOURNAL_FILENAME, read_journal, write_journal
-from meshprovision.dm.ask import LiveGateway, Peer, live_findings
-from meshprovision.dm.parse import DmCommand
-from meshprovision.dm.store import REPLIES_DIRNAME, ReplyStore
-from meshprovision.errors import CacheError, ConnectionFailedError, DbError
-from meshprovision.probe.collect import Collector, ProbeResult, ReplyPacket, Request
+from meshprovision.dm.ask import LiveGateway, live_findings
+from meshprovision.errors import ConnectionFailedError, DbError
+from meshprovision.probe.collect import Collector, ReplyPacket, Request
 from meshprovision.probe.messages import own_user, port_of, request_payload
 from meshprovision.provisioning.fromradio_capture import MAX_PACKETS, collect_packets
 from meshprovision.remote.dm_plan import AirtimeCharge, DmInputs, with_charge
-from meshprovision.remote.plan_types import DmLiveRefusalCode, Finding
+from meshprovision.remote.plan_types import (
+    DmLiveRefusalCode,
+    DmRefusalCode,
+    Finding,
+    ProbeRefusalCode,
+    RefusalCode,
+)
+from meshprovision.remote.probe_group import PAUSE_SECONDS, plan_group
 from meshprovision.remote.probe_plan import (
     Encryption,
     ProbeKind,
@@ -58,17 +75,16 @@ from meshprovision.remote.probe_plan import (
 from meshprovision.remote.probe_render import KIND_NAMES
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Iterator
+    from collections.abc import Callable, Iterator, Sequence
     from pathlib import Path
 
     from meshtastic.mesh_interface import MeshInterface
     from meshtastic.protobuf import mesh_pb2
 
     from meshprovision.cli.common import CliContext
-    from meshprovision.dm.store import StoredReply
     from meshprovision.provisioning.fromradio_capture import PacketLog
 
-__all__ = ["ProbeRequest", "ProbeRun", "transmit_probe"]
+__all__ = ["transmit_probe"]
 
 _POLL_SECONDS: Final[float] = 0.5
 _LOCK_SECONDS: Final[float] = 5.0
@@ -80,155 +96,194 @@ _NO_OWN_RECORD: Final[str] = (
 )
 _OTHER_KEY: Final[str] = "an answer came with another key than the recorded one"
 _LINK_LOST: Final[str] = "the connection to the gateway was lost or made again"
-_IN_DOUBT: Final[str] = "the connection failed while it was handed over; it may have been sent"
-_INTERRUPTED: Final[str] = "mesh was interrupted"
-
-
-@dataclass(frozen=True, slots=True)
-class ProbeRequest:
-    """A probe that no offline rule refuses.
-
-    Attributes:
-        inputs: What it was planned from, the facts for ``!ver``.
-        kinds: What to ask for besides the version.
-        version: Whether to ask ``!ver``; ``None`` for a recorded build with LoRaOTA only.
-        gateway: The gateway and its recorded key.
-        target: The node to ask and its recorded key, empty when none is recorded.
-        wait: How long to wait for each answer at most, ``None`` for the model's deadline.
-    """
-
-    inputs: DmInputs
-    kinds: tuple[ProbeKind, ...]
-    version: bool | None
-    gateway: Peer
-    target: Peer
-    wait: float | None
-
-
-@dataclass(slots=True)
-class ProbeRun:
-    """What has happened so far, also when an interrupt ends the run.
-
-    Attributes:
-        request: What was to be asked.
-        plan: The plan as the gateway is set, once connected.
-        is_charged: Whether the journal has the charge, or may have it.
-        collector: What came, once the first request is about to go out.
-        sent: How many requests were handed over.
-        is_sending: Whether one more is being handed over, or may have been when that failed.
-        unsent: Why each of the others was not.
-        stored: The answer to ``!ver``, once it is stored.
-        failure: Why it could not be stored.
-        gateway_key: The key the gateway held for the node before the first request, empty
-            for none; one other than the recorded one refuses the probe.
-    """
-
-    request: ProbeRequest
-    plan: ProbePlan | None = None
-    is_charged: bool = False
-    collector: Collector | None = None
-    sent: int = 0
-    is_sending: bool = False
-    unsent: dict[ProbeKind, str] = field(default_factory=dict)
-    stored: StoredReply | None = None
-    failure: CacheError | None = None
-    gateway_key: bytes = field(default=b"", repr=False)
-
-    @property
-    def result(self) -> ProbeResult | None:
-        """What the probe found out, ``None`` while it was not allowed to begin."""
-        if self.collector is None:
-            return None
-        return ProbeResult(
-            node=self.request.target.node,
-            gateway=self.request.gateway.node,
-            replies=self.collector.replies(self.unsent),
-            ignored=self.collector.ignored_counts(),
-            other_key=self.collector.other_key,
-        )
-
-    def name_unsent(self) -> None:
-        """After an interrupt, say of each request that did not go out why."""
-        waiting = [kind for kind, reason in self.unsent.items() if not reason]
-        for place, kind in enumerate(waiting):
-            is_in_doubt = self.is_sending and place == 0
-            self.unsent[kind] = _IN_DOUBT if is_in_doubt else _INTERRUPTED
-
-    def store_version(self, ctx: CliContext, cache_dir: Path) -> None:
-        """Store what has come of the answer to ``!ver``, unless that was done or tried."""
-        texts = [] if self.collector is None else self.collector.texts()
-        if not texts or self.stored or self.failure:
-            return
-        try:
-            store = ReplyStore(cache_dir / REPLIES_DIRNAME)
-            self.stored = store.add(self.request.target.node, DmCommand.VER, texts)
-        except CacheError as exc:
-            self.failure = exc
-        else:
-            note_finish(ctx, cache_dir, self.stored)
+_ABOUT_THE_NODE: Final[frozenset[StrEnum]] = frozenset(
+    {
+        ProbeRefusalCode.NOTHING_TO_ASK,
+        RefusalCode.DESTINATION_BUSY,
+        DmRefusalCode.TOO_SOON,
+        DmLiveRefusalCode.TARGET_UNKNOWN_TO_GATEWAY,
+        DmLiveRefusalCode.TARGET_KEY_MISMATCH,
+    }
+)
+"""What the gateway or the journal may say against one node while the others can be asked. Any
+other refusal holds for all of them."""
 
 
 @contextmanager
 def _told_on_interrupt(
-    ctx: CliContext, run: ProbeRun, cache_dir: Path, tell: Callable[[ProbeRun], None]
+    ctx: CliContext, session: ProbeSession, cache_dir: Path, tell: Callable[[ProbeSession], None]
 ) -> Iterator[None]:
     """On an interrupt, store and show what had come and say what was sent and charged."""
     try:
         yield
     except KeyboardInterrupt:
-        run.store_version(ctx, cache_dir)
-        if run.is_charged and run.plan is not None:
-            more = ", and one more may have" if run.is_sending else ""
-            ctx.warn(
-                f"{run.sent} of {len(run.plan.packets)} request(s) went out{more}. The whole "
-                "probe stays charged to the airtime journal."
-            )
-        run.name_unsent()
-        tell(run)
+        session.store_versions(ctx, cache_dir)
+        run = session.current
+        if run is not None:
+            if run.is_charged and run.plan is not None:
+                more = ", and one more may have" if run.is_sending else ""
+                whose = "" if session.is_single else f" to {run.plan.destination}"
+                ctx.warn(
+                    f"{run.sent} of {len(run.plan.packets)} request(s){whose} went out{more}. The "
+                    "whole probe stays charged to the airtime journal."
+                )
+            run.name_unsent(INTERRUPTED)
+        tell(session)
         raise
 
 
 def transmit_probe(
     ctx: CliContext,
-    request: ProbeRequest,
+    requests: Sequence[ProbeRequest],
     options: TransportOptions,
     *,
-    on_interrupt: Callable[[ProbeRun], None],
-) -> ProbeRun:
-    """Send the requests of a probe through the gateway and collect the answers.
+    on_interrupt: Callable[[ProbeSession], None],
+) -> ProbeSession:
+    """Send the requests to each node through the gateway and collect the answers.
 
     Args:
         ctx: The shared CLI context.
-        request: The probe, which no offline rule refuses.
+        requests: One probe for each node, all through one gateway, which no offline rule refuses.
         options: How to reach the gateway.
         on_interrupt: Shows what had come when the run is interrupted, once disconnected.
 
     Returns:
-        The run: its ``result`` is ``None`` when the connected gateway refused the probe, and
-        its plan says why.
+        The runs: the ``result`` of one is ``None`` when the connected gateway refused it or it
+        was not reached.
 
     Raises:
         ConnectionFailedError: If the gateway cannot be reached, or the connection fails
-            before anything was answered.
+            before any request was sent.
         KeyboardInterrupt: On Ctrl-C, SIGTERM or SIGHUP; the charge stays.
     """
     cache_dir = ctx.trusted_cache_dir(create=True)
     backend = resolve_backend(ctx, options)
-    run = ProbeRun(request)
+    session = ProbeSession(tuple(ProbeRun(request) for request in requests))
     with (
         collect_packets() as packets,
         terminate_as_interrupt(),
-        _told_on_interrupt(ctx, run, cache_dir, on_interrupt),
+        _told_on_interrupt(ctx, session, cache_dir, on_interrupt),
         connected_with_progress(ctx, backend) as iface,
     ):
         link = Link(iface, packets)
-        plan = run.plan = _check_and_charge(iface, run, cache_dir, link=link)
-        if not plan.refusals:
+        if not session.is_single:
+            session.refusals = _refusals_together(iface, session, cache_dir)
+        if not session.refusals:
             try:
-                _ask_all(ctx, iface, packets, run, plan, link=link)
+                _ask_each(ctx, iface, packets, session, cache_dir, link=link)
             finally:
-                run.store_version(ctx, cache_dir)
-    return run
+                session.store_versions(ctx, cache_dir)
+    return session
+
+
+def _ask_each(
+    ctx: CliContext,
+    iface: MeshInterface,
+    packets: PacketLog,
+    session: ProbeSession,
+    cache_dir: Path,
+    *,
+    link: Link,
+) -> None:
+    """Ask one node after the other, and end the run when the gateway cannot go on.
+
+    Raises:
+        ConnectionFailedError: If the connection fails before any request was sent.
+    """
+    before: ProbeRun | None = None
+    for run in session.runs:
+        if before is not None:
+            node = run.request.target.node.display
+            ctx.info(f"Pausing for {PAUSE_SECONDS} s before {node} is asked...")
+            _pause(packets, before)
+            before.store_version(ctx, cache_dir)
+        session.current = run
+        try:
+            plan = run.plan = _check_and_charge(iface, run, cache_dir, link=link)
+            if not plan.refusals:
+                is_linked = _ask_all(ctx, iface, packets, run, plan, link=link)
+                before = run
+        except ConnectionFailedError as exc:
+            if not session.has_sent:
+                raise
+            run.name_unsent(_LINK_LOST)
+            session.stopped = exc.message
+            return
+        if not session.is_single:
+            session.current = None
+        against = [found for found in plan.refusals if found.code not in _ABOUT_THE_NODE]
+        if against:
+            session.stopped = against[0].message
+            return
+        if not plan.refusals and not is_linked:
+            session.stopped = _LINK_LOST
+            return
+
+
+def _pause(packets: PacketLog, run: ProbeRun) -> None:
+    """Send nothing for a while; an answer that still comes counts for the node asked last."""
+    until = time.monotonic() + PAUSE_SECONDS
+    while (left := until - time.monotonic()) > 0:
+        message = packets.take(timeout=min(_POLL_SECONDS, left))
+        if message is not None and run.collector is not None:
+            run.collector.add(_reply_packet(message), now=time.monotonic())
+
+
+@dataclass(frozen=True, slots=True)
+class _Facts:
+    """What a probe goes by once the gateway is connected.
+
+    Attributes:
+        request: What is to be asked.
+        inputs: The facts with the gateway's own radio settings.
+        findings: What the gateway says against it.
+        no_key: Why the gateway cannot encrypt to the node, ``None`` when it can.
+        gateway_key: The key it has for the node.
+    """
+
+    request: ProbeRequest
+    inputs: DmInputs
+    findings: tuple[Finding, ...]
+    no_key: Finding | None
+    gateway_key: bytes = field(repr=False)
+
+    def plan(self, journal: tuple[AirtimeCharge, ...] | None, now: float) -> ProbePlan:
+        """Plan the probe with the journal as it is now."""
+        plan = plan_probe(
+            dataclasses.replace(self.inputs, journal=journal, now=now),
+            self.request.kinds,
+            version=self.request.version,
+            no_key=self.no_key,
+            no_node_info=self.request.no_node_info,
+        )
+        return dataclasses.replace(plan, refusals=(*plan.refusals, *self.findings))
+
+
+def _read_facts(iface: MeshInterface, request: ProbeRequest) -> _Facts:
+    live = read_gateway(iface, request.target)
+    findings, no_key = _judge(live, request)
+    inputs = request.inputs
+    if not any(finding.code is DmLiveRefusalCode.WRONG_GATEWAY for finding in findings):
+        inputs = with_live_settings(iface, inputs)
+    return _Facts(request, inputs, findings, no_key, live.target_key)
+
+
+def _refusals_together(
+    iface: MeshInterface, session: ProbeSession, cache_dir: Path
+) -> tuple[Finding, ...]:
+    """Check the whole run against the hour's share, as the connected gateway is set.
+
+    A node the gateway speaks against is not asked, so it costs nothing. What speaks against
+    the gateway itself is found again before the first node.
+    """
+    journal, now = read_journal(cache_dir), time.time()
+    plans = [_read_facts(iface, run.request).plan(journal, now) for run in session.runs]
+    asked = [
+        plan for plan in plans if not any(found.code in _ABOUT_THE_NODE for found in plan.refusals)
+    ]
+    if not asked:
+        return ()
+    return plan_group(asked[0].gateway, asked).refusals
 
 
 def _check_and_charge(
@@ -242,25 +297,16 @@ def _check_and_charge(
     Raises:
         ConnectionFailedError: If the connection is gone, or was made again meanwhile.
     """
-    request, inputs = run.request, run.request.inputs
     link.require_same(charged=False)
-    live = read_gateway(iface, request.target)
-    findings, no_key = _judge(live, request)
-    run.gateway_key = live.target_key
-    if not any(finding.code is DmLiveRefusalCode.WRONG_GATEWAY for finding in findings):
-        inputs = with_live_settings(iface, inputs)
-
-    def planned(inputs: DmInputs, *more: Finding) -> ProbePlan:
-        plan = plan_probe(inputs, request.kinds, version=request.version, no_key=no_key)
-        return dataclasses.replace(plan, refusals=(*plan.refusals, *findings, *more))
-
+    facts = _read_facts(iface, run.request)
+    run.gateway_key = facts.gateway_key
+    journal, now = run.request.inputs.journal, run.request.inputs.now
     journal_path = cache_dir / JOURNAL_FILENAME
     try:
         make_private_dirs(journal_path.parent)
         with exclusive_lock(journal_path, timeout=_LOCK_SECONDS):
             now, journal = time.time(), read_journal(cache_dir)
-            inputs = dataclasses.replace(inputs, journal=journal, now=now)
-            plan = planned(inputs)
+            plan = facts.plan(journal, now)
             if plan.refusals or plan.estimate is None or journal is None:
                 return plan
             link.require_same(charged=False)
@@ -277,7 +323,8 @@ def _check_and_charge(
         f"the airtime journal ({journal_path}) cannot be written, and a probe that is not "
         "charged is not sent; check that the directory can be written and the disk is not full.",
     )
-    return planned(inputs, unwritten)
+    plan = facts.plan(journal, now)
+    return dataclasses.replace(plan, refusals=(*plan.refusals, unwritten))
 
 
 def _judge(live: LiveGateway, request: ProbeRequest) -> tuple[tuple[Finding, ...], Finding | None]:
@@ -308,8 +355,11 @@ def _ask_all(
     plan: ProbePlan,
     *,
     link: Link,
-) -> None:
+) -> bool:
     """Send the charged requests one after the other, each once its forerunner is over.
+
+    Returns:
+        Whether the connection is still the checked one.
 
     Raises:
         ConnectionFailedError: If the connection was made again before the first request, or
@@ -344,15 +394,17 @@ def _ask_all(
                 if not run.sent:
                     raise
                 lost = exc
-                run.unsent[packet.kind] = _IN_DOUBT if run.is_sending else _LINK_LOST
+                run.unsent[packet.kind] = IN_DOUBT if run.is_sending else _LINK_LOST
                 continue
             ctx.info(f"Asked for {KIND_NAMES[packet.kind]}. Waiting up to {wait:.0f} s...")
             _wait(packets, collector, packet.kind)
-    if lost is not None or link.made_again:
+    is_linked = lost is None and not link.made_again
+    if not is_linked:
         ctx.warn(
             "The connection to the gateway was made again meanwhile: another program may be "
             "connected to it, or it restarted. An answer may have gone to that program."
         )
+    return is_linked
 
 
 def _send(
@@ -398,6 +450,8 @@ def _send(
         iface.queue.clear()
     run.is_sending = False
     run.sent += 1
+    if packet.kind is ProbeKind.NODE_INFO:
+        run.node_info_at = sent_at
     del run.unsent[packet.kind]
     collector.sent(
         Request(packet.kind, int(message.id), packet.encryption, sent_at, started, started + wait)

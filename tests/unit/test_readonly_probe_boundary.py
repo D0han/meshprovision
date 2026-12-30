@@ -20,18 +20,23 @@ from tests.unit.test_remote_write_free import _identifiers, _imported, _tree
 pytestmark = pytest.mark.unit
 
 _COMMAND: Final[Path] = _PACKAGE / "cli" / "probe.py"
+_OPTIONS: Final[Path] = _PACKAGE / "cli" / "probe_options.py"
+_READERS: Final[tuple[Path, ...]] = tuple(
+    _PACKAGE / "cli" / f"probe_{name}.py" for name in ("asked", "report", "run", "select")
+)
 _OUTPUT: Final[Path] = _PACKAGE / "cli" / "probe_output.py"
 _SENDER: Final[Path] = _PACKAGE / "cli" / "probe_transmit.py"
 _RECORD: Final[Path] = _PACKAGE / "cli" / "probe_record.py"
 _PURE: Final[tuple[Path, ...]] = tuple(sorted((_PACKAGE / "probe").glob("*.py")))
-_ALL: Final[tuple[Path, ...]] = (_COMMAND, _OUTPUT, _SENDER, *_PURE)
+_ALL: Final[tuple[Path, ...]] = (_COMMAND, _OPTIONS, _OUTPUT, _SENDER, *_READERS, *_PURE)
 
 
-def test_the_command_itself_only_declares_the_transport_options() -> None:
-    assert _identifiers(_tree(_COMMAND)) & _TRANSPORT == {"transport_options"}
+def test_the_command_only_declares_the_transport_options() -> None:
+    assert _identifiers(_tree(_COMMAND)) & _TRANSPORT == set()
+    assert _identifiers(_tree(_OPTIONS)) & _TRANSPORT == {"transport_options"}
 
 
-@pytest.mark.parametrize("path", [_OUTPUT, _RECORD, *_PURE], ids=lambda path: path.name)
+@pytest.mark.parametrize("path", [_OUTPUT, _RECORD, *_READERS, *_PURE], ids=lambda path: path.name)
 def test_what_reads_and_prints_the_answers_names_no_transport(path: Path) -> None:
     assert _identifiers(_tree(path)) & (_TRANSPORT - {"getattr"}) == set()
 

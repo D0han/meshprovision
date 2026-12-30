@@ -61,7 +61,7 @@ __all__ = [
     "Answered",
     "ProbeRecorded",
     "owners_by_key",
-    "record_probe",
+    "record_probes",
     "say_recorded",
 ]
 
@@ -229,7 +229,8 @@ class _Judge:
     doubt: KeyDoubt | None = None
     owner: NodeId | None = None
 
-    def __call__(self, db: DbSession) -> tuple[Judged, ...]:
+    def judge(self, db: DbSession, filed: Mapping[bytes, NodeId]) -> tuple[Judged, ...]:
+        """Judge the answers; ``filed`` has the keys the nodes judged before get in this save."""
         asked = self.answered
         self.left_out, self.skip, self.why, self.doubt, self.owner = (), None, "", None, None
         row = db.nodes.find(asked.row.node)
@@ -239,7 +240,7 @@ class _Judge:
             return ()
         keys = db.keys.public_key_map()
         recorded_key = keys.get(row.public_key_ref, b"")
-        owners = owners_by_key(db.nodes.all(), keys, row.node)
+        owners = {**filed, **owners_by_key(db.nodes.all(), keys, row.node)}
         doubt = self.doubt = identity_doubt(
             asked.result,
             asked_key=asked.asked_key,
@@ -367,20 +368,48 @@ def _against_key(
     return None
 
 
-def record_probe(ctx: CliContext, answered: Answered, *, is_on: bool) -> ProbeRecorded:
-    """Write what the answers prove to the node's row, in one save.
+def record_probes(
+    ctx: CliContext, probes: Sequence[Answered], *, is_on: bool
+) -> tuple[ProbeRecorded, ...]:
+    """Write what the answers prove to the nodes' rows, all in one save.
 
     Args:
         ctx: The shared CLI context.
-        answered: What the probe brought.
+        probes: What the probe of each node brought.
         is_on: Whether to write at all, from ``--record``/``--no-record``.
 
     Returns:
-        What came of it; never an error.
+        What came of each, in the same order; never an error.
 
     Raises:
         KeyboardInterrupt: On Ctrl-C, or on a signal that counts as one.
     """
+    known = [_without_the_database(answered, is_on=is_on) for answered in probes]
+    if all(found is not None for found in known):
+        return tuple(found for found in known if found is not None)
+    cache_dir = ctx.trusted_cache_dir(create=False)
+    database = database_name(ctx.settings.db_path)
+    judges = [_Judge(answered, cache_dir, database) for answered in probes]
+    open_ones = [judge for judge, found in zip(judges, known, strict=True) if found is None]
+
+    def judge_all(db: DbSession) -> tuple[Judged, ...]:
+        filed: dict[bytes, NodeId] = {}
+        judged: list[Judged] = []
+        for judge in open_ones:
+            for one in judge.judge(db, filed):
+                judged.append(one)
+                if one.first_key:
+                    filed[one.first_key] = one.row.node
+        return tuple(judged)
+
+    outcome = record_observations(ctx, cache_dir, judge_all)
+    return tuple(
+        found or _recorded(judge, outcome) for judge, found in zip(judges, known, strict=True)
+    )
+
+
+def _without_the_database(answered: Answered, *, is_on: bool) -> ProbeRecorded | None:
+    """Return what comes of a probe that writes nothing, ``None`` when the row decides."""
     if (doubt := answered.doubt) is not None:
         owner = answered.owners.get(named_key(answered.result))
         return ProbeRecorded(skip=Skip.WRONG_KEY, why=_WHY_DOUBT[doubt], doubt=doubt, owner=owner)
@@ -388,17 +417,17 @@ def record_probe(ctx: CliContext, answered: Answered, *, is_on: bool) -> ProbeRe
         return ProbeRecorded()
     if not is_on:
         return ProbeRecorded(skip=Skip.TURNED_OFF, why=_WHY_NOTHING[Skip.TURNED_OFF])
-    cache_dir = ctx.trusted_cache_dir(create=False)
-    judge = _Judge(answered, cache_dir, database_name(ctx.settings.db_path))
-    outcome = record_observations(ctx, cache_dir, judge)
-    if outcome.skip is not None:
-        why = outcome.why or _WHY_NOTHING.get(outcome.skip, outcome.skip.value)
-        return ProbeRecorded(skip=outcome.skip, why=why)
-    return _recorded(judge, outcome)
+    return None
 
 
 def _recorded(judge: _Judge, outcome: Outcome) -> ProbeRecorded:
-    judged, after = outcome.written[0] if outcome.written else (None, None)
+    if outcome.skip is not None:
+        why = outcome.why or _WHY_NOTHING.get(outcome.skip, outcome.skip.value)
+        return ProbeRecorded(skip=outcome.skip, why=why)
+    node = judge.answered.row.node
+    judged, after = next(
+        (pair for pair in outcome.written if pair[0].row.node == node), (None, None)
+    )
     return ProbeRecorded(
         judged, after, judge.left_out, judge.skip, judge.why, judge.doubt, judge.owner
     )

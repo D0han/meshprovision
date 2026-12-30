@@ -101,8 +101,13 @@ CLI_HELPER_MODULES: Final[frozenset[str]] = frozenset(
         "next_steps",
         "peers_sync",
         "plan_output",
+        "probe_asked",
+        "probe_options",
         "probe_output",
         "probe_record",
+        "probe_report",
+        "probe_run",
+        "probe_select",
         "probe_transmit",
         "progress",
         "provision_apply",
@@ -281,6 +286,10 @@ FORBIDDEN_IMPORTS: Final[tuple[tuple[str, tuple[str, ...]], ...]] = (
         "cli/probe_output.py",
         (*_CLI_COMMANDS, *_WAYS_OUT, "meshprovision.provisioning", "meshprovision.db"),
     ),
+    ("cli/probe_asked.py", (*_CLI_COMMANDS, *_WAYS_OUT, "meshprovision.db")),
+    ("cli/probe_report.py", (*_CLI_COMMANDS, *_WAYS_OUT, "meshprovision.provisioning")),
+    ("cli/probe_run.py", (*_CLI_COMMANDS, *_WAYS_OUT, "meshprovision.provisioning")),
+    ("cli/probe_select.py", (*_CLI_COMMANDS, *_WAYS_OUT, "meshprovision.provisioning")),
     ("cli/probe_record.py", (*_CLI_COMMANDS, *_WAYS_OUT, "meshprovision.provisioning")),
     *(
         (f"probe/{name}.py", ("httpx", "meshprovision.cli", "meshprovision.db"))
@@ -519,6 +528,17 @@ STDLIB_PLUS: Final[tuple[tuple[str, tuple[str, ...]], ...]] = (
             "meshprovision.remote.ledger",
             "meshprovision.remote.plan",
             "meshprovision.remote.plan_types",
+        ),
+    ),
+    (
+        "remote/probe_group.py",
+        (
+            "meshprovision.remote.dm_render",
+            "meshprovision.remote.plan_types",
+            "meshprovision.remote.probe_plan",
+            "meshprovision.remote.probe_render",
+            "meshprovision.remote.render",
+            "meshprovision.termsafe",
         ),
     ),
     (

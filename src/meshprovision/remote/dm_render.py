@@ -13,22 +13,30 @@ from meshprovision.remote.plan import PATH_CAD_SYMBOLS
 from meshprovision.remote.plan_types import Verdict
 from meshprovision.remote.render import (
     ESTIMATE_LINE,
-    _finding_json,
-    _findings,
     _ledger_json,
-    _rounded,
     _share,
+    finding_json,
+    finding_lines,
+    rounded,
 )
 from meshprovision.termsafe import terminal_safe
 
-__all__ = ["dm_plan_to_json", "render_dm_text"]
+__all__ = [
+    "ALLOWED_LINE",
+    "dm_plan_to_json",
+    "estimate_json",
+    "estimate_lines",
+    "render_dm_text",
+]
 
-_ALLOWED_LINE: Final[str] = (
+ALLOWED_LINE: Final[str] = (
     "Verdict: allowed offline (every rule that can be checked without the gateway passes)"
 )
+"""The verdict of a plan that nothing refuses."""
 
 
-def _estimate_lines(estimate: DmEstimate) -> list[str]:
+def estimate_lines(estimate: DmEstimate) -> list[str]:
+    """Return the deadlines and the airtime of a plan as lines of a report."""
     t, w = estimate.ledger, estimate.ledger_worst_case
     spent = estimate.spent_seconds
     lines = [
@@ -85,9 +93,9 @@ def render_dm_text(plan: DmPlan, *, heading: str | None = None) -> str:
         "contacted.",
         ESTIMATE_LINE,
         "",
-        _ALLOWED_LINE if plan.verdict is Verdict.ALLOWED else "Verdict: refused",
-        *_findings("Refused:", plan.refusals),
-        *_findings("Notes:", plan.notes),
+        ALLOWED_LINE if plan.verdict is Verdict.ALLOWED else "Verdict: refused",
+        *finding_lines("Refused:", plan.refusals),
+        *finding_lines("Notes:", plan.notes),
         f"Destination: {plan.destination}, firmware {plan.firmware_recorded or 'not recorded'}, "
         f"build {plan.build_env or 'not recorded'}",
         f"Gateway: {plan.gateway}, {plan.gateway_authorization.value.replace('_', ' ')}, "
@@ -97,11 +105,12 @@ def render_dm_text(plan: DmPlan, *, heading: str | None = None) -> str:
     if plan.estimate is None:
         lines.append("No airtime estimate: the region or the preset is outside the model.")
     else:
-        lines.extend(_estimate_lines(plan.estimate))
+        lines.extend(estimate_lines(plan.estimate))
     return "\n".join(terminal_safe(line) for line in lines)
 
 
-def _estimate_json(estimate: DmEstimate) -> dict[str, object]:
+def estimate_json(estimate: DmEstimate) -> dict[str, object]:
+    """Return the same as ``--json`` has it."""
     spent = estimate.spent_seconds
     return {
         "region": estimate.region,
@@ -111,14 +120,14 @@ def _estimate_json(estimate: DmEstimate) -> dict[str, object]:
         "timings": [
             {
                 "links": timing.links,
-                "deadline_typical": _rounded(timing.deadline_typical),
-                "deadline_worst_case": _rounded(timing.deadline_worst_case),
+                "deadline_typical": rounded(timing.deadline_typical),
+                "deadline_worst_case": rounded(timing.deadline_worst_case),
             }
             for timing in estimate.timings
         ],
         "ledger": _ledger_json(estimate.ledger),
         "ledger_worst_case": _ledger_json(estimate.ledger_worst_case),
-        "spent_seconds": None if spent is None else _rounded(spent),
+        "spent_seconds": None if spent is None else rounded(spent),
     }
 
 
@@ -139,8 +148,8 @@ def dm_plan_to_json(plan: DmPlan) -> dict[str, object]:
         "command": plan.command.value,
         **({"seed_target": plan.seed_target} if plan.seed_target else {}),
         "verdict": plan.verdict.value,
-        "refusals": [_finding_json(finding) for finding in plan.refusals],
-        "notes": [_finding_json(finding) for finding in plan.notes],
+        "refusals": [finding_json(finding) for finding in plan.refusals],
+        "notes": [finding_json(finding) for finding in plan.notes],
         "firmware": {"recorded": plan.firmware_recorded, "build_env": plan.build_env},
         "gateway": {
             "node": plan.gateway,
@@ -151,8 +160,8 @@ def dm_plan_to_json(plan: DmPlan) -> dict[str, object]:
             None
             if reading is None
             else {
-                "percent": _rounded(reading.percent),
-                "age_seconds": _rounded(reading.age_seconds),
+                "percent": rounded(reading.percent),
+                "age_seconds": rounded(reading.age_seconds),
             }
         ),
         "requests": [
@@ -163,5 +172,5 @@ def dm_plan_to_json(plan: DmPlan) -> dict[str, object]:
                 "max_reply_packets": plan.reply.max_packets,
             }
         ],
-        "estimate": None if plan.estimate is None else _estimate_json(plan.estimate),
+        "estimate": None if plan.estimate is None else estimate_json(plan.estimate),
     }

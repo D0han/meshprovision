@@ -142,8 +142,8 @@ def test_a_name_the_sheet_cannot_hold_is_not_recorded_again_and_again(
     seed_db: Callable[..., Path],
 ) -> None:
     path = _seed(seed_db)
-    for _ in range(2):
-        result = probe(_daemon(node_info=_user(long_name="A\uffffB")), "--json")
+    for options in ((), ("--force-node-info",)):
+        result = probe(_daemon(node_info=_user(long_name="A\uffffB")), *options, "--json")
         [left] = _document(result)["left_out"]
         assert (left["column"], left["reason"]) == ("long_name", "not_valid")
     assert _row(path).long_name == "Hilltop"
@@ -207,6 +207,9 @@ def test_a_rounded_position_is_kept_as_it_came_and_says_how_exact_it_is(
 # --- answers that are not written, and do not come again ---------------------------------
 
 
+_FORCE = "--force-node-info"
+
+
 def test_answers_that_were_not_written_say_that_names_come_once(
     probe: Callable[..., Result],  # noqa: F811
     seed_db: Callable[..., Path],
@@ -216,10 +219,10 @@ def test_answers_that_were_not_written_say_that_names_come_once(
     path = _seed(seed_db, **_OLD)
     assert _ONCE in probe(_daemon(), "--no-record").stderr
     with locking.exclusive_lock(path, timeout=1):
-        assert _ONCE in probe(_daemon()).stderr
+        assert _ONCE in probe(_daemon(), _FORCE).stderr
 
-    assert _ONCE not in probe(_daemon()).stderr  # written now
-    assert _ONCE not in probe(_daemon(), "--no-record").stderr  # and nothing differs
+    assert _ONCE not in probe(_daemon(), _FORCE).stderr  # written now
+    assert _ONCE not in probe(_daemon(), _FORCE, "--no-record").stderr  # and nothing differs
 
 
 @pytest.mark.parametrize("options", [(), ("--json",)])

@@ -33,7 +33,6 @@ __all__ = [
     "after_install",
     "after_listen",
     "after_ota",
-    "after_probe",
     "after_progress",
     "after_seed",
     "after_seed_result",
@@ -382,69 +381,6 @@ def after_silence(
         ),
         Hint(f"{when} try once more:", retry),
     )
-
-
-def after_probe(
-    node: str,
-    route: Route,
-    retry: str,
-    *,
-    has_other_key: bool,
-    has_key_doubt: bool,
-    has_answer: bool,
-    has_recorded: bool,
-    has_version: bool,
-    lora_ota: bool,
-    when: str = SOON,
-) -> tuple[Hint, ...]:
-    """Return what follows ``mesh probe`` once its requests went out.
-
-    Args:
-        node: The node, as typed.
-        route: How it was asked.
-        retry: The same command line.
-        has_other_key: Whether an answer came with another key than the recorded one.
-        has_key_doubt: Whether the database has no key of the node, and what its node info names
-            is another node's, or another one than the gateway has.
-        has_answer: Whether the node answered anything.
-        has_recorded: Whether the database was changed.
-        has_version: Whether its answer to ``!ver``, which is stored, still differs from the
-            database.
-        lora_ota: Whether the build on record has LoRaOTA.
-        when: When the next command may go out.
-    """
-    if has_key_doubt:  # `mesh network keys` compares with recorded keys, and there is none
-        return (Hint("To record its key, connect to the node itself and run:", mesh_line("adopt")),)
-    if has_other_key:
-        return (
-            Hint("See who else was heard with a key of yours:", mesh_line("network", "keys")),
-            Hint(
-                "If you gave it a new key, connect to the node itself and run:", mesh_line("adopt")
-            ),
-        )
-    if not has_answer:
-        return (
-            Hint("See whether anybody else hears it:", mesh_line("status")),
-            Hint(f"{when} try once more:", retry),
-        )
-    hints = []
-    if has_recorded:
-        hints.append(Hint("See what mesh changed, and when:", mesh_line("db", "learned")))
-    if has_version:
-        hints.append(
-            Hint(
-                f"Write the firmware {node} stated to the database, without the radio:",
-                mesh_line("dm", "record", node),
-            )
-        )
-    if lora_ota:
-        hints.append(
-            Hint(
-                f"{node} takes updates over LoRa. {when} ask what it holds:",
-                route.sends("ask", node, "ota"),
-            )
-        )
-    return tuple(hints)
 
 
 def after_seed(

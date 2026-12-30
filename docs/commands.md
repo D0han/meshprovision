@@ -3715,6 +3715,8 @@ tried on a real node yet.
 ```bash
 mesh probe deadbe01 --gateway deadbe0a --host 192.0.2.10
 mesh probe deadbe01 --gateway deadbe0a --host 192.0.2.10 --transmit
+mesh probe deadbe01 deadbe02 --gateway deadbe0a --host 192.0.2.10 --transmit
+mesh probe --fleet town --gateway deadbe0a
 ```
 
 Asks NODE over the radio who it is, where it is and how it does, through the node that is
@@ -3728,13 +3730,16 @@ contacts nothing. With `--transmit` it sends them at once, without a question.
 
 | Option | Meaning |
 |---|---|
-| `--gateway NODE_ID` | The node whose radio asks. Required; it must be the one that is connected |
+| `--gateway NODE_ID` | The node whose radio asks; it must be the one that is connected. Required, unless [`MESHPROVISION_GATEWAY`](configuration.md#environment-variables) names it |
+| `--fleet NAME` | Ask the nodes of this [fleet](configuration.md#fleets-fleetsyaml) instead of named ones, see [Several nodes](#several-nodes). Repeatable |
+| `--max-nodes N` | Refuse to ask more nodes than this at once. The default is 5 |
 | `--dry-run` | Only show the plan. That is also what happens without `--transmit` |
 | `--transmit` | Connect to the gateway and send the requests |
 | `--no-position` | Do not ask for the position |
 | `--no-telemetry` | Do not ask for the battery and radio metrics |
 | `--trace` | Also ask for the route there and back |
 | `--ver`, `--no-ver` | Ask, or do not ask, a nightly fork build for its version with `!ver`. Without either it is asked when the recorded build has LoRaOTA and [the rules for `mesh dm ask`](#planning-a-command) allow it. With `--ver` a rule against `!ver` refuses the whole probe |
+| `--force-node-info` | Ask for node info also when NODE will probably not answer it, see [Node info once in 12 hours](#node-info-once-in-12-hours) |
 | `--wait SECONDS` | How long to wait for each answer at most, 1 to 600. The default is the longest deadline of the estimate |
 | `--record`, `--no-record` | Whether the answers go to the database. They do by default, also with `MESHPROVISION_NO_AUTO_RECORD=1`: that is for what mesh records by itself, and here you ask for it |
 | `-y`, `--yes` | No effect: nothing is asked |
@@ -3742,7 +3747,10 @@ contacts nothing. With `--transmit` it sends them at once, without a question.
 
 It takes the same connection options as `mesh provision`: `--port`, `--host`, `--ble-address`,
 `--ble-scan`, `--interface`, `--timeout` (for connecting, not for the answers) and
-`--ble-scan-timeout`.
+`--ble-scan-timeout`. Without one of the first five, and with the gateway that
+`MESHPROVISION_GATEWAY` names, it connects as `MESHPROVISION_GATEWAY_HOST`,
+`MESHPROVISION_GATEWAY_PORT` or `MESHPROVISION_GATEWAY_BLE_ADDRESS` says. With these in your `.env`
+file, `mesh probe deadbe01` is all you type. Only `mesh probe` reads them.
 
 **What is sent.** At most one packet for each line, to NODE only, with the gateway's own hop limit.
 mesh waits for one answer before it sends the next request and never sends one again; the gateway's
@@ -3772,8 +3780,59 @@ apply, those [after connecting](#sending-a-command) included, with these differe
 - `target_unknown_to_gateway` refuses only with `--ver`.
 - `target_key_mismatch`: the gateway holds another key for NODE than the
   recorded one. Nothing is sent.
+- `nothing_to_ask`: what you want of NODE is left out, so no request remains.
+- The note `node_info_left_out` says why node info is not asked for, see [below](#node-info-once-in-12-hours).
 - The note `key_not_checked` says that the database has no key of NODE, so nothing shows that an
   answer is its own.
+
+### Several nodes
+
+Name several nodes, or a fleet. mesh asks one after the other over one connection, 30 s apart, so that
+the relays can send what they hold. A node named twice is asked once. An answer that comes during the
+pause still counts for the node before it.
+
+Before anything is sent, all of them must be allowed. Nothing goes out when
+
+- a node is not in the database (exit code `3`, with the closest one), or there are more than
+  `--max-nodes` (exit code `2`);
+- a rule refuses one of the nodes you named, such as an archived one, the gateway itself or one that
+  got a command less than 60 s ago;
+- all of them together, with the commands of the last hour, would cost a relay more than 36 s
+  (`budget_spent`). mesh says how many of them fit now. By the estimate that is 4 nodes an hour on
+  `LONG_FAST`, 15 on `MEDIUM_FAST` and 48 on `SHORT_FAST`. This is checked again with the settings
+  of the connected gateway.
+
+Of a fleet, archived nodes and the gateway are left out and named. So is any node with nothing left
+to ask.
+
+Each node is checked and charged to the airtime journal just before it is asked. If the gateway
+holds another key for one node, or has no key for it with `--ver`, or the node got a command from
+another run meanwhile, only that node is left out. A key conflict in an answer stops the requests to that node, and the
+others are still asked. Anything else, such as a lost connection, ends the run; mesh says which nodes were not
+asked, and they are not charged.
+
+The answers are printed and written to the database at the end, in one save. A table then lists for
+each node what it answered, what was written and its exit code. After Ctrl-C the nodes that were
+finished are recorded; those of the node that was being asked are only shown.
+
+### Node info once in 12 hours
+
+A node sends its node info to the same asker at most once in 12 h. mesh therefore keeps in the cache
+directory (`learn/asked.json`) when each gateway asked each node, whether the node got the request,
+whether it answered and which database took it. It keeps no key and nothing the node said. Until the
+12 h are over, `mesh probe` leaves node info out, asks for the rest, and says so:
+
+- `answered at 09:12 (recorded)`: the row has it already. `not recorded in this database` means that
+  you used `--no-record`, another database, or that it could not be written.
+- `asked 3 h ago, unanswered; the node will probably stay silent until 21:12`: the node showed that it
+  got the request and sent no answer. Firmware 2.7 begins the 12 h with any request it gets, 2.8 with
+  an answer, and that can be lost.
+
+A request that nothing shows the node got does not count, so you can ask again. `--force-node-info` asks all the
+same, for example after the node restarted, which makes it forget whom it answered. A vain request does
+not make the 12 h begin again.
+
+### What the answers mean
 
 **What counts as an answer:** a packet from NODE that names the request. Packets that name one but
 come from another node, are of another kind, cannot be read or came before are ignored and counted.
@@ -3855,7 +3914,7 @@ cable is. A recorded key is never replaced.
 
 **No answer is common.** Firmware 2.8 stays silent when it sent its node info to the same asker in the
 last 12 h, or to anybody in the last 30 minutes (longer on a big mesh); only in the second case does it
-help to ask again soon. It sends a position at most every 3 minutes, whoever asks. mesh says when NODE
+help to ask again soon, with `--force-node-info`. It sends a position at most every 3 minutes, whoever asks. mesh says when NODE
 got the request all the same. `NO_CHANNEL` and `PKI_UNKNOWN_PUBKEY` from NODE mean that it could not
 decrypt the request. A gateway passes on one route request in 30 s.
 
@@ -3886,17 +3945,31 @@ were stated, and `key_digest`; for `position` `latitude`, `longitude`, `altitude
 `node` and `snr`; for `version` `texts` and `parsed`. Names come as the node sent them, cut to a
 sane length: escape them before you print them.
 
+With several nodes or `--fleet` the document is one for the whole run, also when only one node is left:
+
+| Key | Value |
+|---|---|
+| `dry_run`, `sent`, `verdict` | As for one node, for all of them |
+| `gateway` | The gateway's id |
+| `refusals` | What refuses all of them together. What refuses one node is in its result |
+| `pause_seconds`, `longest_seconds` | The time between two nodes, and how long the run takes if nobody answers |
+| `airtime` | `relay_seconds` for all nodes, `spent_seconds` in the last hour and `budget_seconds` of an hour |
+| `left_out_nodes` | The nodes of the fleet that are not asked: `node`, `code` (`archived`, `gateway` or `nothing_to_ask`), `reason` |
+| `results` | One document for each node, in the order asked, as for one node. With `--transmit` each has also `exit_code`, and `not_asked`: why the node was not asked, else `null` |
+| `exit_code` | Only with `--transmit`: the exit code of the run |
+
 **Exit codes:** `0` when at least one request was answered, whether or not it could be recorded, and
 after a dry run without a refusal.
 `5` when a rule refuses the probe, the gateway cannot be reached, nothing was answered, or a key in an
 answer contradicts the database or the gateway, also with `--no-record`. In that last case STDERR says
 `KEY CONFLICT`, `key_conflict` is set and nothing is written: do not trust the answers. With a recorded
 key see `mesh network keys`; without one, connect to NODE and run `mesh adopt`. `3` when NODE is not in the database, or the answer to `!ver`
-could not be stored. `2` for wrong options. On Ctrl-C (`130`) STDERR says how many requests went out. The answers that had come are printed, also
-with `--json`, and not written.
+could not be stored. `2` for wrong options, no gateway, or more nodes than `--max-nodes`. With several
+nodes each has its own code, and the highest one is that of the run: `0` means that every node answered. On Ctrl-C (`130`) STDERR says how many requests went out. The answers that had come are printed, also
+with `--json`, and not written; with several nodes, those of the finished ones are.
 
 Node info, position, telemetry and `!ver` were asked and answered through a real gateway; the route was
-only tested against a stand-in. Limits and signatures were read in the firmware source, not tried.
+only tested against a stand-in, and so were several nodes in one run. Limits and signatures were read in the firmware source, not tried.
 
 ## `mesh template`
 

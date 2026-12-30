@@ -63,6 +63,7 @@ from meshprovision.remote.plan_types import (
     Finding,
     NoteCode,
     ProbeNoteCode,
+    ProbeRefusalCode,
     RefusalCode,
     Verdict,
 )
@@ -163,6 +164,7 @@ _JUDGED_HERE: Final[frozenset[StrEnum]] = frozenset(
 """What depends on the cost, which is that of all requests together. [policy]"""
 
 PROBE_REFUSAL_ORDER: Final[tuple[StrEnum, ...]] = (
+    ProbeRefusalCode.NOTHING_TO_ASK,
     RefusalCode.NOT_IN_DATABASE,
     RefusalCode.ARCHIVED,
     RefusalCode.NOT_TEMPLATE_MANAGED,
@@ -186,6 +188,7 @@ PROBE_REFUSAL_ORDER: Final[tuple[StrEnum, ...]] = (
 name, once connected. [policy]"""
 
 PROBE_NOTE_ORDER: Final[tuple[StrEnum, ...]] = (
+    ProbeNoteCode.NODE_INFO_LEFT_OUT,
     ProbeNoteCode.VERSION_LEFT_OUT,
     ProbeNoteCode.KEY_NOT_CHECKED,
     *(code for code in DM_NOTE_ORDER if code is not DmNoteCode.PAGE_COUNT_UNKNOWN),
@@ -223,7 +226,7 @@ class ProbePlan:
         refusals: The refusals, in :data:`PROBE_REFUSAL_ORDER`.
         notes: The notes, in :data:`PROBE_NOTE_ORDER`.
         estimate: The cost of all requests together, its timings those of the slowest one;
-            ``None`` when the region or preset is outside the model.
+            ``None`` when the region or preset is outside the model, or nothing is asked.
     """
 
     destination: str
@@ -328,6 +331,7 @@ def plan_probe(
     *,
     version: bool | None = None,
     no_key: Finding | None = None,
+    no_node_info: Finding | None = None,
 ) -> ProbePlan:
     """Plan a probe from plain facts, sending nothing.
 
@@ -337,12 +341,13 @@ def plan_probe(
         version: Whether to ask ``!ver`` too; ``None`` for a recorded build with LoRaOTA only.
         no_key: Why the connected gateway cannot encrypt to the node, ``None`` when it can or
             nothing is connected.
+        no_node_info: Why node info is left out though it is in ``kinds``, as a note.
 
     Returns:
         The plan: requests, refusals, notes and the modelled cost.
 
     Raises:
-        ValueError: If the inputs are for another command, or nothing would be asked.
+        ValueError: If the inputs are for another command, or nothing is asked for.
     """
     if inputs.command is not DmCommand.VER:
         raise ValueError("a probe is planned from the facts for !ver")
@@ -352,15 +357,23 @@ def plan_probe(
     if no_key is not None:
         blocked.append(no_key)
     has_version, said = _version(inputs, version, blocked)
-    ordered = tuple(
-        kind for kind in ProbeKind if (has_version if kind is ProbeKind.VERSION else kind in kinds)
-    )
-    if not ordered:
+    wanted = {*kinds, *((ProbeKind.VERSION,) if has_version else ())}
+    if not wanted:
         raise ValueError("a probe asks for something")
+    is_silent = no_node_info is not None and ProbeKind.NODE_INFO in wanted
+    ordered = tuple(
+        kind
+        for kind in ProbeKind
+        if kind in wanted and not (is_silent and kind is ProbeKind.NODE_INFO)
+    )
     dropped = _REFUSES_ONLY_VERSION | (frozenset() if has_version else _ONLY_FOR_VERSION)
     findings = [f for f in found if f.code not in dropped]
     findings.extend((*said, *journal_findings(inputs.journal)))
+    if is_silent and no_node_info is not None:
+        findings.append(no_node_info)
     dest = inputs.destination
+    if not ordered:
+        findings.append(_nothing_to_ask(dest.label))
     if dest.found and not dest.key_recorded:
         findings.append(_key_not_checked(dest.label))
     estimate = _modelled(inputs, ordered, asked.gateway_attempts)
@@ -388,10 +401,22 @@ def _key_not_checked(label: str) -> Finding:
     )
 
 
+def _nothing_to_ask(label: str) -> Finding:
+    return Finding(
+        ProbeRefusalCode.NOTHING_TO_ASK,
+        f"nothing is left to ask {label}: what you want of it is left out, see the notes.",
+    )
+
+
 def _modelled(inputs: DmInputs, kinds: Sequence[ProbeKind], attempts: int) -> DmEstimate | None:
-    """Return the cost, ``None`` on radio settings that mesh has no model of."""
+    """Return the cost, ``None`` on radio settings that mesh has no model of, or of nothing."""
     preset = inputs.preset
-    if inputs.region != MODELLED_REGION or preset is None or preset not in PRESET_RADIO:
+    if (
+        not kinds
+        or inputs.region != MODELLED_REGION
+        or preset is None
+        or preset not in PRESET_RADIO
+    ):
         return None
     return _estimate(inputs, preset, kinds, attempts)
 

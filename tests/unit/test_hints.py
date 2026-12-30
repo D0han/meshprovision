@@ -8,7 +8,7 @@ from typing import Any
 import click
 import pytest
 
-from meshprovision import hints, hints_dm
+from meshprovision import hints, hints_dm, hints_probe
 from meshprovision.dm.estimate import Basis, Estimate
 from meshprovision.dm.seed_lines import ENDED_STATES, ActAnswer, SeedState
 from meshprovision.hints import Hint, Slot, StaleNode, mesh_line
@@ -64,7 +64,7 @@ def _probed(**more: Any) -> tuple[Hint, ...]:
         "has_version": False,
         "lora_ota": False,
     }
-    return hints_dm.after_probe("deadbe01", _ROUTE, _PROBE, **{**given, **more})
+    return hints_probe.after_probe("deadbe01", _ROUTE, _PROBE, **{**given, **more})
 
 
 def _seeded(answer: ActAnswer) -> tuple[Hint, ...]:

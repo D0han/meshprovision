@@ -21,7 +21,14 @@ from meshprovision.remote.plan_types import (
     Verdict,
 )
 
-__all__ = ["ESTIMATE_LINE", "plan_to_json", "render_text"]
+__all__ = [
+    "ESTIMATE_LINE",
+    "finding_json",
+    "finding_lines",
+    "plan_to_json",
+    "render_text",
+    "rounded",
+]
 
 ESTIMATE_LINE: Final[str] = (
     "A planning estimate from worst-case arithmetic calibrated in a simulator, not a measurement."
@@ -35,7 +42,8 @@ _ALLOWED_LINE: Final[str] = (
 _JSON_DECIMALS: Final[int] = 3
 
 
-def _findings(title: str, findings: tuple[Finding, ...]) -> list[str]:
+def finding_lines(title: str, findings: tuple[Finding, ...]) -> list[str]:
+    """Return a title and a line for each finding, nothing without one."""
     if not findings:
         return []
     return [title, *(f"  {finding.code.value}: {finding.message}" for finding in findings)]
@@ -122,8 +130,8 @@ def render_text(plan: DryRunPlan) -> str:
         ESTIMATE_LINE,
         "",
         _ALLOWED_LINE if plan.verdict is Verdict.ALLOWED else "Verdict: refused",
-        *_findings("Refused:", plan.refusals),
-        *_findings("Notes:", plan.notes),
+        *finding_lines("Refused:", plan.refusals),
+        *finding_lines("Notes:", plan.notes),
         f"Destination: {plan.destination}, firmware {_firmware(plan)}",
         _gateway(plan),
         f"Requests ({len(plan.requests)}, {kind}):",
@@ -136,7 +144,8 @@ def render_text(plan: DryRunPlan) -> str:
     return "\n".join(lines)
 
 
-def _rounded(value: float) -> float:
+def rounded(value: float) -> float:
+    """Return a number as ``--json`` has it."""
     return round(value, _JSON_DECIMALS)
 
 
@@ -145,13 +154,13 @@ def _ledger_json(ledger: Ledger) -> dict[str, object]:
     return {
         "cw": ledger.cw,
         "window_seconds": WINDOW_SECONDS,
-        "budget_seconds": None if budget is None else _rounded(budget),
-        "spurious_factor": _rounded(ledger.spurious_factor),
-        "gateway_seconds": _rounded(ledger.gateway_seconds),
-        "gateway_unanswered_seconds": _rounded(ledger.gateway_unanswered_seconds),
-        "relay_seconds": _rounded(ledger.relay_seconds),
-        "relay_largest_replies_seconds": _rounded(ledger.relay_largest_replies_seconds),
-        "destination_seconds": _rounded(ledger.destination_seconds),
+        "budget_seconds": None if budget is None else rounded(budget),
+        "spurious_factor": rounded(ledger.spurious_factor),
+        "gateway_seconds": rounded(ledger.gateway_seconds),
+        "gateway_unanswered_seconds": rounded(ledger.gateway_unanswered_seconds),
+        "relay_seconds": rounded(ledger.relay_seconds),
+        "relay_largest_replies_seconds": rounded(ledger.relay_largest_replies_seconds),
+        "destination_seconds": rounded(ledger.destination_seconds),
         "fits": ledger.fits,
         "per_window": ledger.per_window,
     }
@@ -165,17 +174,17 @@ def _estimate_json(estimate: Estimate) -> dict[str, object]:
         "slot_ms": estimate.slot_ms,
         "cad_symbols": PATH_CAD_SYMBOLS,
         "settle": {
-            "quiet_seconds": _rounded(settle.quiet_seconds),
-            "min_seconds": _rounded(settle.min_seconds),
-            "max_seconds": _rounded(settle.max_seconds),
+            "quiet_seconds": rounded(settle.quiet_seconds),
+            "min_seconds": rounded(settle.min_seconds),
+            "max_seconds": rounded(settle.max_seconds),
         },
         "timings": [
             {
                 "links": timing.links,
-                "deadline_typical": _rounded(timing.deadline_typical),
-                "deadline_worst_case": _rounded(timing.deadline_worst_case),
-                "longest_run_typical": _rounded(timing.longest_run_typical),
-                "longest_run_worst_case": _rounded(timing.longest_run_worst_case),
+                "deadline_typical": rounded(timing.deadline_typical),
+                "deadline_worst_case": rounded(timing.deadline_worst_case),
+                "longest_run_typical": rounded(timing.longest_run_typical),
+                "longest_run_worst_case": rounded(timing.longest_run_worst_case),
             }
             for timing in estimate.timings
         ],
@@ -184,7 +193,8 @@ def _estimate_json(estimate: Estimate) -> dict[str, object]:
     }
 
 
-def _finding_json(finding: Finding) -> dict[str, str]:
+def finding_json(finding: Finding) -> dict[str, str]:
+    """Return a finding as ``--json`` has it."""
     return {"code": finding.code.value, "message": finding.message}
 
 
@@ -202,8 +212,8 @@ def plan_to_json(plan: DryRunPlan) -> dict[str, object]:
         "dry_run": True,
         "node": plan.destination,
         "verdict": plan.verdict.value,
-        "refusals": [_finding_json(finding) for finding in plan.refusals],
-        "notes": [_finding_json(finding) for finding in plan.notes],
+        "refusals": [finding_json(finding) for finding in plan.refusals],
+        "notes": [finding_json(finding) for finding in plan.notes],
         "full_diff": plan.full_diff,
         "firmware": {
             "recorded": plan.firmware_recorded,
@@ -221,8 +231,8 @@ def plan_to_json(plan: DryRunPlan) -> dict[str, object]:
             None
             if reading is None
             else {
-                "percent": _rounded(reading.percent),
-                "age_seconds": _rounded(reading.age_seconds),
+                "percent": rounded(reading.percent),
+                "age_seconds": rounded(reading.age_seconds),
             }
         ),
         "requests": [

@@ -46,8 +46,10 @@ from meshprovision.errors import (
     CONTACT_POLICY,
     MISSING_CONTACT_HINT,
     MissingContactError,
+    NodeIdError,
     SettingsError,
 )
+from meshprovision.nodeid import NodeId
 from meshprovision.termsafe import terminal_safe
 
 _logger = logging.getLogger(__name__)
@@ -103,6 +105,10 @@ ENV_FIELD_MAP: Final[Mapping[str, str]] = MappingProxyType(
         "MESHPROVISION_LOG_LEVEL": "log_level",
         "MESHPROVISION_NO_HINTS": "no_hints",
         "MESHPROVISION_NO_AUTO_RECORD": "no_auto_record",
+        "MESHPROVISION_GATEWAY": "gateway",
+        "MESHPROVISION_GATEWAY_HOST": "gateway_host",
+        "MESHPROVISION_GATEWAY_PORT": "gateway_port",
+        "MESHPROVISION_GATEWAY_BLE_ADDRESS": "gateway_ble_address",
     }
 )
 """Maps every supported ``MESHPROVISION_*`` environment variable to the
@@ -306,6 +312,11 @@ class Settings(BaseModel):
             :mod:`meshprovision.cli.next_steps`).
         no_auto_record: Whether mesh leaves the database alone when a node or a
             website says what a node runs (see :mod:`meshprovision.cli.recording`).
+        gateway: The hex digits of the node ``mesh probe`` asks through when no ``--gateway``
+            is given, ``None`` when unset.
+        gateway_host: How to reach that node, as ``--host``.
+        gateway_port: The same, as ``--port``.
+        gateway_ble_address: The same, as ``--ble-address``.
     """
 
     model_config = ConfigDict(
@@ -325,6 +336,28 @@ class Settings(BaseModel):
     log_level: LogLevel = DEFAULT_LOG_LEVEL
     no_hints: bool = False
     no_auto_record: bool = False
+    gateway: str | None = None
+    gateway_host: str | None = None
+    gateway_port: str | None = None
+    gateway_ble_address: str | None = None
+
+    @field_validator("gateway", mode="after")
+    @classmethod
+    def _parse_gateway(cls, value: str | None) -> str | None:
+        """Return the hex digits of the gateway's node id.
+
+        Args:
+            value: The id as typed, ``None`` when unset.
+
+        Raises:
+            ValueError: If it is no node id.
+        """
+        if value is None:
+            return None
+        try:
+            return NodeId.parse(value).hex
+        except NodeIdError as exc:
+            raise ValueError("it is not a node id, 8 hex digits such as deadbe0a") from exc
 
     @field_validator("db_path", "template_path", "cache_dir", mode="after")
     @classmethod

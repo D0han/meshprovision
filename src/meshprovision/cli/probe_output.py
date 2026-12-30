@@ -61,7 +61,11 @@ _CHANNEL_ONLY: Final[str] = (
     "info, position and route; firmware 2.8 signs the first two only when set to."
 )
 _SHOWN_NOTES: Final[frozenset[StrEnum]] = frozenset(
-    {ProbeNoteCode.VERSION_LEFT_OUT, ProbeNoteCode.KEY_NOT_CHECKED}
+    {
+        ProbeNoteCode.NODE_INFO_LEFT_OUT,
+        ProbeNoteCode.VERSION_LEFT_OUT,
+        ProbeNoteCode.KEY_NOT_CHECKED,
+    }
 )
 """The notes of the plan that explain the answers, or a missing one."""
 _COULD_NOT_READ: Final[frozenset[str]] = frozenset({"NO_CHANNEL", "PKI_UNKNOWN_PUBKEY"})
