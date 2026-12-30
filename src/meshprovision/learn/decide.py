@@ -1,11 +1,11 @@
 """Whether what was observed of a node may update its row, and what it changes there.
 
-The one set of rules for every source: a node's stored reply, the device itself, or a website
-that passes on what it heard (loranet, lorastats). A row holds what was last seen, so a fact
-counts only when it is newer than the row and than what was recorded since. A website is
-trusted less than the node: it never replaces what the node said later, nor a hardware model,
-nor a cell that was changed since the website and the database agreed. What it does not date
-only fills an empty cell.
+The one set of rules for every source: a node's stored reply, the device itself, another node
+that heard it, or a website that passes on what it heard (loranet, lorastats). A row holds what
+was last seen, so a fact counts only when it is newer than the row and than what was recorded
+since. Whoever only heard a node is trusted less than the node: it never replaces what the node
+said later, nor a hardware model, nor a cell that was changed since that source and the database
+agreed. What it does not date only fills an empty cell.
 
 Pure: no I/O and no clock.
 """
@@ -23,6 +23,7 @@ from meshprovision.dm.versions import VersionOrder, compare_versions
 
 __all__ = [
     "CLOCK_GRACE",
+    "KEY_COLUMN",
     "RECORDABLE",
     "Change",
     "Decision",
@@ -46,11 +47,15 @@ RECORDABLE: Final[frozenset[str]] = frozenset(
 Never here: the node's id, names, role, region, keys, PIN and position, nor what a person
 decided (management, fleet, watch, notes, firmware type, archived)."""
 
+KEY_COLUMN: Final[str] = "key"
+"""That a node was heard with another public key than the recorded one. No column of the sheet:
+what is noted names the reference of the recorded key and never holds a key."""
+
 FUTURE_SLACK: Final[timedelta] = timedelta(minutes=5)
 """How far ahead of the clock a time may be before it must be wrong."""
 
 CLOCK_GRACE: Final[timedelta] = timedelta(minutes=5)
-"""How much newer a website's fact must be: its clock is not this computer's."""
+"""How much newer a fact at second hand must be: its clock is not this computer's."""
 
 
 class Row(Protocol):
@@ -69,10 +74,15 @@ class Row(Protocol):
 
 
 class Trust(IntEnum):
-    """How near to the node a source is; the greater one wins."""
+    """How near to the node a source is; the greater one wins.
+
+    ``AGGREGATOR`` is a website, ``HEARD`` the node list of a device we are connected to, and
+    ``DIRECT`` the node itself. The journal has its own numbers for them.
+    """
 
     AGGREGATOR = 1
-    DIRECT = 2
+    HEARD = 2
+    DIRECT = 3
 
 
 class Skip(StrEnum):
@@ -220,17 +230,19 @@ class _Judge:
         """Return why a fact must not be written, ``None`` when it may be."""
         if is_future(fact.at, self.now):
             return Skip.FUTURE_DATED
-        is_website = self.trust is Trust.AGGREGATOR
-        grace = CLOCK_GRACE if is_website else timedelta()
+        is_second_hand = self.trust < Trust.DIRECT
+        grace = CLOCK_GRACE if is_second_hand else timedelta()
         updated = self.row.last_updated_ts
         if updated is not None and fact.at <= updated + grace:
             return Skip.ROW_IS_NEWER
         said = self.known.get(column, ())
-        if any(k.trust > self.trust and fact.at <= k.at + grace for k in said):
+        if is_second_hand and any(
+            k.trust is Trust.DIRECT and fact.at <= k.at + grace for k in said
+        ):
             return Skip.DIRECT_IS_NEWER
-        if is_website and recorded and column == "hw_model":
+        if is_second_hand and recorded and column == "hw_model":
             return Skip.MODEL_IS_RECORDED  # a board does not change: a finding, not news
-        if is_website and self._was_changed_since(column, fact.value, recorded):
+        if is_second_hand and self._was_changed_since(column, fact.value, recorded):
             return Skip.CHANGED_SINCE
         if any(self._is_older(fact.at, k) for k in said):
             return Skip.ROW_IS_NEWER
@@ -240,14 +252,14 @@ class _Judge:
 
     def _is_older(self, at: datetime, known: Known) -> bool:
         """Whether what was recorded before is from a later time than a fact."""
-        if self.trust is Trust.AGGREGATOR:
+        if self.trust < Trust.DIRECT:
             return at <= known.at  # the same report again is no news either
         # The node's own answer is not held back by the clock of a website. The same reply may
         # be recorded again on request.
         return at + (CLOCK_GRACE if known.trust < self.trust else timedelta()) < known.at
 
     def _was_changed_since(self, column: str, value: str, recorded: str) -> bool:
-        """Whether a website still says what the cell once had too and has no longer."""
+        """Whether a source still says what the cell once had too and has no longer."""
         agreed = self.agreed.get(column, "")
         # One of the two may be cut short, as in says_the_same.
         is_the_same = f"{value}.".startswith(f"{agreed}.") or f"{agreed}.".startswith(f"{value}.")
@@ -279,7 +291,7 @@ def decide(
         observation: What was observed.
         now: The time, in Unix seconds.
         known: What was said of each cell before, by column.
-        agreed: The value at which a website and the cell last agreed, by column.
+        agreed: The value at which such a source and the cell last agreed, by column.
 
     Returns:
         The decision.

@@ -54,6 +54,20 @@ def test_what_is_written_is_read_back_owner_only(tmp_path: Path) -> None:
     assert stat.S_IMODE((tmp_path / JOURNAL_FILENAME).stat().st_mode) == 0o600
 
 
+@pytest.mark.parametrize(
+    ("trust", "code"), [(Trust.AGGREGATOR, 1), (Trust.DIRECT, 2), (Trust.HEARD, 3)]
+)
+def test_the_numbers_of_the_sources_keep_their_meaning(
+    tmp_path: Path, trust: Trust, code: int
+) -> None:
+    """Lines from before there was ``HEARD`` have 1 and 2."""
+    entry = dataclasses.replace(_ENTRY, trust=trust)
+    append_entries(tmp_path, [entry])
+
+    assert f'"trust": {code},' in (tmp_path / JOURNAL_FILENAME).read_text(encoding="utf-8")
+    assert read_entries(tmp_path, _DB) == (entry,)
+
+
 def test_reading_creates_nothing(tmp_path: Path) -> None:
     assert read_entries(tmp_path, _DB) == ()
     assert list(tmp_path.iterdir()) == []

@@ -73,6 +73,7 @@ __all__ = [
     "archived_node_ids",
     "build_contacts",
     "contact_url",
+    "decode_public_key",
     "plan_peers",
     "public_key_map",
     "read_live_peers",
@@ -405,7 +406,7 @@ def screen_held_keys(
     return tuple(screened)
 
 
-def _decode_public_key(raw: object) -> bytes | None:
+def decode_public_key(raw: object) -> bytes | None:
     """Decode a ``nodesByNum`` ``user.publicKey`` value, tolerating junk.
 
     Args:
@@ -450,7 +451,7 @@ def read_live_peers(iface: MeshInterface) -> dict[int, LivePeer]:
         user = entry.get("user")
         raw_key = user.get("publicKey") if isinstance(user, Mapping) else None
         live[num] = LivePeer(
-            public_key=_decode_public_key(raw_key),
+            public_key=decode_public_key(raw_key),
             is_favorite=entry.get("isFavorite") is True,
         )
     return live

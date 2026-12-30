@@ -22,7 +22,7 @@ from typing import TYPE_CHECKING, Final
 from meshprovision.cli.db_discard import discarded_json
 from meshprovision.db.schema import ManagementMode
 from meshprovision.errors import DatabaseLockedError, MeshprovisionError
-from meshprovision.learn.decide import Change, Fact, Skip, Trust
+from meshprovision.learn.decide import KEY_COLUMN, Change, Fact, Skip, Trust
 from meshprovision.learn.journal import Entry, EntryKind, append_entries, database_name
 from meshprovision.termsafe import terminal_safe
 
@@ -60,6 +60,7 @@ LABELS: Final[Mapping[str, str]] = {
     "role": "role",
     "region": "region",
     "lora_ota": "LoRaOTA",
+    KEY_COLUMN: "key",
 }
 """What a line calls a column."""
 

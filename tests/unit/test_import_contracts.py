@@ -47,6 +47,7 @@ CLI_COMMAND_MODULES: Final[frozenset[str]] = frozenset(
         "db_learned",
         "db_list",
         "db_renumber",
+        "db_scan",
         "dm",
         "dm_ask",
         "dm_install",
@@ -265,6 +266,7 @@ FORBIDDEN_IMPORTS: Final[tuple[tuple[str, tuple[str, ...]], ...]] = (
             *(name for name in _REMOTE_CLI_FORBIDDEN if name != "meshprovision.status"),
         ),
     ),
+    ("learn/looked.py", ("meshtastic", "httpx", "meshprovision.cli", "meshprovision.config")),
     ("learn/agreed.py", ("meshtastic", "httpx", "meshprovision.cli", "meshprovision.config")),
     ("learn/journal.py", ("meshtastic", "httpx", "meshprovision.cli", "meshprovision.config")),
     ("cli/dm_inputs.py", (*_CLI_COMMANDS, *_REMOTE_CLI_FORBIDDEN)),
@@ -413,6 +415,7 @@ STDLIB_PLUS: Final[tuple[tuple[str, tuple[str, ...]], ...]] = (
         ),
     ),
     ("learn/decide.py", ("meshprovision.dm.versions",)),
+    ("learn/heard.py", ("meshprovision.learn.decide", "meshprovision.nodeid")),
     (
         "learn/sources.py",
         (

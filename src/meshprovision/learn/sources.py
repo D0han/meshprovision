@@ -23,14 +23,32 @@ from typing import TYPE_CHECKING, Final
 
 from meshprovision.datasources.base import SOURCE_LORANET
 from meshprovision.enums import hw_model_table, region_table, role_table
-from meshprovision.learn.decide import CLOCK_GRACE, Fact, Observation, Row, Trust, is_future
+from meshprovision.learn.decide import (
+    CLOCK_GRACE,
+    KEY_COLUMN,
+    Fact,
+    Observation,
+    Row,
+    Trust,
+    is_future,
+)
 
 if TYPE_CHECKING:
     from meshprovision.datasources.models import NodeObservation
 
-__all__ = ["REPORT_ONLY", "Difference", "facts_of", "name_differences", "newest_facts"]
+__all__ = [
+    "REPORT_ONLY",
+    "Difference",
+    "compared_cell",
+    "facts_of",
+    "firmware_text",
+    "model_name",
+    "name_differences",
+    "newest_facts",
+    "role_name",
+]
 
-REPORT_ONLY: Final[tuple[str, ...]] = ("short_name", "long_name", "role", "region")
+REPORT_ONLY: Final[tuple[str, ...]] = ("short_name", "long_name", "role", "region", KEY_COLUMN)
 """What is compared with the row and never written: a person decides it."""
 
 _FIRMWARE_RE: Final[re.Pattern[str]] = re.compile(
@@ -71,9 +89,9 @@ def facts_of(observation: NodeObservation) -> Mapping[str, Fact]:
     if at is None:
         return {}
     values = {
-        "firmware_version": _firmware(observation.firmware_version),
-        "hw_model": _named(hw_model_table().try_name, observation.hw_model, _NO_MODEL),
-        "role": _named(role_table().try_name, observation.role),
+        "firmware_version": firmware_text(observation.firmware_version),
+        "hw_model": model_name(observation.hw_model),
+        "role": role_name(observation.role),
         "region": _named(region_table().try_name, observation.region, frozenset({"UNSET"})),
         "short_name": (observation.short_name or "").strip(),
         "long_name": (observation.long_name or "").strip(),
@@ -118,13 +136,12 @@ def name_differences(row: Row, observation: Observation) -> tuple[Difference, ..
     """
     if row.is_archived:
         return ()
-    cells = row.to_row()
     return tuple(
-        Difference(column, cells[column], fact)
+        Difference(column, recorded, fact)
         for column in REPORT_ONLY
         if (fact := observation.facts.get(column)) is not None
-        and cells[column].strip()
-        and cells[column].strip() != fact.value
+        and (recorded := compared_cell(row, column)).strip()
+        and recorded.strip() != fact.value
         and _is_after(fact.at, row.last_updated_ts)
     )
 
@@ -133,7 +150,28 @@ def _is_after(at: datetime, updated: datetime | None) -> bool:
     return updated is None or at > updated + CLOCK_GRACE
 
 
-def _firmware(raw: str | None) -> str:
+def compared_cell(row: Row, column: str) -> str:
+    """Return what the row has of something compared: a cell, or for the key its reference.
+
+    Args:
+        row: The node's row.
+        column: A column, or :data:`~meshprovision.learn.decide.KEY_COLUMN`.
+    """
+    return row.to_row()["public_key_ref" if column == KEY_COLUMN else column]
+
+
+def model_name(raw: str | None) -> str:
+    """Return the canonical name of a hardware model, ``""`` for none that says anything."""
+    return _named(hw_model_table().try_name, raw, _NO_MODEL)
+
+
+def role_name(raw: str | None) -> str:
+    """Return the canonical name of a role, ``""`` for an unknown one."""
+    return _named(role_table().try_name, raw)
+
+
+def firmware_text(raw: str | None) -> str:
+    """Return a whole firmware version, else ``""``."""
     text = (raw or "").strip().removeprefix("v")
     is_version = _FIRMWARE_RE.fullmatch(text) and not text.startswith("0.0.0")
     return text if is_version else ""

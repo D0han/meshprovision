@@ -15,8 +15,9 @@ import click
 from meshprovision.cli.common import CONTEXT_SETTINGS, echo_json, handle_cli_errors, pass_cli
 from meshprovision.cli.help_format import MeshCommand, examples
 from meshprovision.cli.recording import LABELS, time_text
-from meshprovision.learn.decide import Change, Skip
+from meshprovision.learn.decide import KEY_COLUMN, Change, Skip
 from meshprovision.learn.journal import EntryKind, database_name, open_differences, read_entries
+from meshprovision.learn.sources import compared_cell
 from meshprovision.status.timefmt import isoformat_z
 from meshprovision.termsafe import terminal_safe
 
@@ -24,6 +25,7 @@ if TYPE_CHECKING:
     from collections.abc import Sequence
 
     from meshprovision.cli.common import CliContext
+    from meshprovision.db.nodes import NodeRecord
     from meshprovision.learn.journal import Entry
 
 __all__ = ["db_learned"]
@@ -31,7 +33,7 @@ __all__ = ["db_learned"]
 _WHY = {
     Skip.DIRECT_IS_NEWER: "the node itself answered later",
     Skip.NOT_DATED: "the source does not say from when that is",
-    Skip.MODEL_IS_RECORDED: "a website never replaces a recorded model",
+    Skip.MODEL_IS_RECORDED: "a source that only heard the node never replaces a recorded model",
     Skip.CHANGED_SINCE: "the database had the same and was changed since",
     Skip.IMAGE_IN_DOUBT: "the node holds that image as installed, which does not show what runs",
     Skip.WRONG_KEY: "the node was last heard with another key than the recorded one",
@@ -90,6 +92,7 @@ def db_learned(
 
     mesh status, health and network take over a newer firmware version, or a
     hardware model where none is recorded, from loranet.pl and lorastats.pl,
+    mesh db scan what a connected node says of itself and has heard,
     and mesh dm what a node answers. Each change is noted with its time and source, in the
     cache directory; only the newest 256 to 512 KB are kept.
 
@@ -130,8 +133,16 @@ def _still_differing(ctx: CliContext, entries: Sequence[Entry]) -> list[Entry]:
     return [
         entry
         for entry in open_differences(entries).values()
-        if entry.node in rows and rows[entry.node].to_row()[entry.column] == entry.before
+        if entry.node in rows and _still_has(rows[entry.node], entry)
     ]
+
+
+def _still_has(row: NodeRecord, entry: Entry) -> bool:
+    """Whether a row is as it was when a difference was noted."""
+    updated = row.last_updated_ts
+    if entry.column == KEY_COLUMN and updated is not None and updated > entry.observed_at:
+        return False  # the reference stays when the key behind it is read anew
+    return compared_cell(row, entry.column) == entry.before
 
 
 def _line(entry: Entry, now: datetime) -> str:
@@ -143,6 +154,8 @@ def _line(entry: Entry, now: datetime) -> str:
     if entry.kind is EntryKind.RECORDED:
         is_older = Change(entry.column, entry.before, entry.after).is_older
         return f"{what} {before} -> {after} ({said}){' (older than before)' if is_older else ''}"
+    if entry.column == KEY_COLUMN:
+        return f"{what}: it was heard with {after} than the recorded one ({said})"
     why = "" if entry.reason is None else f"; {_WHY.get(entry.reason, entry.reason.value)}"
     return f"{what}: the database has {before}, but {after} was seen ({said}){why}"
 

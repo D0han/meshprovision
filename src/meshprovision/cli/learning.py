@@ -1,7 +1,8 @@
-"""Records what the websites said of our nodes while a command that shows it was at it.
+"""Records what the websites, or a connected device, said of our nodes.
 
 ``mesh status``, ``mesh health`` and ``mesh network`` hand the observations they fetched anyway
-to :class:`SourceLearner`; nothing is asked for this. Which facts may go to the database is
+to :class:`SourceLearner`; nothing is asked for this. ``mesh db scan`` hands over what is in the
+node list of a device. Which facts may go to the database is
 decided in :mod:`meshprovision.learn`, and :mod:`meshprovision.cli.recording` writes them. Names,
 role and region are only compared: a difference is counted in one line, listed in ``--json`` and
 kept in the journal for ``mesh db learned --differs``.
@@ -13,7 +14,7 @@ written is one line. The commands stay read-only toward every device.
 from __future__ import annotations
 
 import time
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Final
@@ -52,7 +53,8 @@ from meshprovision.learn.journal import (
     open_differences,
     read_entries,
 )
-from meshprovision.learn.sources import name_differences, newest_facts
+from meshprovision.learn.looked import note_look
+from meshprovision.learn.sources import compared_cell, name_differences, newest_facts
 from meshprovision.status.timefmt import isoformat_z
 from meshprovision.termsafe import json_dumps_safe, terminal_safe
 
@@ -65,7 +67,7 @@ if TYPE_CHECKING:
     from meshprovision.learn.decide import Fact, Observation
     from meshprovision.nodeid import NodeId
 
-__all__ = ["Learned", "SourceLearner", "source_record_option"]
+__all__ = ["Learned", "SourceLearner", "changes_json", "source_record_option"]
 
 source_record_option: Final = click.option(
     "--record/--no-record",
@@ -121,32 +123,29 @@ class Learned:
         differs: The nodes with differences that are only reported; ``None`` when nothing was
             compared (no source was asked, or it is turned off).
         new_differs: Whether the journal did not have one of them before.
+        would_record: What would be written, when it was only to be looked at.
     """
 
     outcome: Outcome = field(default_factory=Outcome)
     differs: tuple[_Seen, ...] | None = None
     new_differs: bool = False
+    would_record: tuple[Judged, ...] = ()
 
     @property
     def has_recorded(self) -> bool:
         """Whether a row was changed."""
         return bool(self.outcome.written)
 
+    def differences(self) -> Iterator[tuple[str, Change]]:
+        """Return each difference that is only reported, after its node's hex digits."""
+        for seen in self.differs or ():
+            for found in seen.differs:
+                yield seen.judged.row.node_id, _split(found)[0]
+
     def to_json_dict(self) -> dict[str, object]:
         """Render the keys it adds to a command's ``--json`` document."""
         return {
-            "recorded": [
-                {
-                    "node_id": judged.row.node_id,
-                    "column": change.column,
-                    "before": change.before,
-                    "after": change.after,
-                    "is_older": change.is_older,
-                    **_said_json(judged.facts[change.column]),
-                }
-                for judged, _ in self.outcome.written
-                for change in judged.changes
-            ],
+            "recorded": changes_json([judged for judged, _ in self.outcome.written]),
             "not_recorded": None if self.outcome.skip is None else self.outcome.skip.value,
             "differs": None
             if self.differs is None
@@ -183,6 +182,11 @@ class SourceLearner:
         self._is_on = not ctx.settings.no_auto_record if record is None else record
         self._told: object = None
 
+    @property
+    def is_on(self) -> bool:
+        """Whether it records."""
+        return self._is_on
+
     def learn(
         self,
         observations: Iterable[NodeObservation],
@@ -204,19 +208,44 @@ class SourceLearner:
             by_node.setdefault(observation.node_id, []).append(observation)
         if not by_node:
             return Learned()
+        now = time.time()
+        facts = {node: newest_facts(found, now=now) for node, found in by_node.items()}
+        return self.learn_facts(facts, rows, now=now)
+
+    def learn_facts(
+        self,
+        facts: Mapping[NodeId, Observation],
+        rows: Mapping[NodeId, NodeRecord] | None,
+        *,
+        now: float,
+        look_only: bool = False,
+    ) -> Learned:
+        """Record facts that are put together already.
+
+        Args:
+            facts: What was observed, by node.
+            rows: The rows the command has read already, if it has them.
+            now: The time, in Unix seconds.
+            look_only: Whether to write nothing at all, neither the database nor the journal,
+                and only say what would be done.
+
+        Returns:
+            What came of it; never an error.
+        """
         try:
-            return self._learn(by_node, rows)
+            return self._learn(facts, rows, now, look_only=look_only)
         except (MeshprovisionError, OSError, ValueError) as exc:
             return Learned(Outcome(skip=Skip.DATABASE_ERROR, why=str(exc)))
 
     def _learn(
         self,
-        by_node: Mapping[NodeId, Sequence[NodeObservation]],
+        facts: Mapping[NodeId, Observation],
         rows: Mapping[NodeId, NodeRecord] | None,
+        now: float,
+        *,
+        look_only: bool,
     ) -> Learned:
         cache_dir = self._ctx.trusted_cache_dir(create=False)
-        now = time.time()
-        facts = {node: newest_facts(found, now=now) for node, found in by_node.items()}
         if rows is None:
             if not has_database(self._ctx):
                 return Learned(Outcome(skip=Skip.NO_DATABASE))
@@ -226,10 +255,16 @@ class SourceLearner:
         judge = _Judge(cache_dir, database, facts, now)
         judge.read_again()
         looked = judge.of(rows)
-        if any(seen.judged.changes for seen in looked):
+        if any(seen.judged.changes and seen.judged.trust is Trust.AGGREGATOR for seen in looked):
             # Rare, and it reads the stored keys and the database: only when it matters.
             judge.other_keys = heard_with_other_key(self._ctx.settings, now=now)
             looked = judge.of(rows)
+
+        differs = tuple(seen for seen in looked if seen.differs)
+        if look_only:
+            would = tuple(seen.judged for seen in looked if seen.judged.changes)
+            skip = None if self._is_on else Skip.TURNED_OFF
+            return Learned(Outcome(skip=skip), differs, would_record=would)
 
         def again(db: DbSession) -> Sequence[Judged]:
             nonlocal looked
@@ -243,6 +278,7 @@ class SourceLearner:
         differs = tuple(seen for seen in looked if seen.differs)
         notes = _notes(looked, open_differences(judge.entries), database)
         append_entries(cache_dir, notes)
+        note_look(cache_dir, database, datetime.fromtimestamp(now, tz=UTC))
         is_new = any(note.kind is EntryKind.DIFFERS for note in notes)
         return Learned(outcome, differs, is_new)
 
@@ -352,6 +388,8 @@ def _agreements(looked: Sequence[_Seen], outcome: Outcome) -> dict[tuple[str, st
     for seen in looked:
         row = after.get(seen.judged.row.node_id, seen.judged.row)
         cells = row.to_row()
+        if seen.judged.trust is Trust.DIRECT:
+            continue  # the node's own word is not held against the cell later
         for column, fact in seen.judged.facts.items():
             if column in RECORDABLE and says_the_same(cells[column], fact.value, seen.judged.trust):
                 at = fact.at if fact.is_dated else None
@@ -361,6 +399,26 @@ def _agreements(looked: Sequence[_Seen], outcome: Outcome) -> dict[tuple[str, st
 
 def _split(found: Held | Change) -> tuple[Change, Skip | None]:
     return (found.change, found.skip) if isinstance(found, Held) else (found, None)
+
+
+def changes_json(found: Iterable[Judged]) -> list[dict[str, object]]:
+    """Render the cells that were, or would be, written.
+
+    Args:
+        found: What was judged.
+    """
+    return [
+        {
+            "node_id": judged.row.node_id,
+            "column": change.column,
+            "before": change.before,
+            "after": change.after,
+            "is_older": change.is_older,
+            **_said_json(judged.facts[change.column]),
+        }
+        for judged in found
+        for change in judged.changes
+    ]
 
 
 def _said_json(fact: Fact) -> dict[str, object]:
@@ -380,9 +438,9 @@ def _differ_line(differs: Sequence[_Seen]) -> str:
     return f"{nodes} from {' and '.join(sources)}: see `mesh db learned --differs`"
 
 
-def _is_said_later(entry: Entry, fact: Fact) -> bool:
-    """Whether the node itself said what differs after a website said what the row has."""
-    return entry.trust is Trust.DIRECT and fact.at <= entry.observed_at
+def _is_said_later(entry: Entry, fact: Fact, trust: Trust) -> bool:
+    """Whether a source nearer to the node said what differs after this one said what agrees."""
+    return entry.trust > trust and fact.at <= entry.observed_at
 
 
 def _notes(
@@ -398,7 +456,9 @@ def _notes(
         for column in sorted(seen.columns - written):
             entry = still_open.get((row.node_id, column))
             change, why = differs.get(column, (None, None))
-            if change is None and (entry is None or _is_said_later(entry, facts[column])):
+            if change is None and (
+                entry is None or _is_said_later(entry, facts[column], seen.judged.trust)
+            ):
                 continue
             if (
                 change is not None
@@ -407,7 +467,7 @@ def _notes(
             ):
                 continue
             kind = EntryKind.AGREES if change is None else EntryKind.DIFFERS
-            recorded = row.to_row()[column] if change is None else change.before
+            recorded = compared_cell(row, column) if change is None else change.before
             fact = facts[column]
             notes.append(
                 Entry(

@@ -34,6 +34,7 @@ __all__ = [
     "after_fleet_set",
     "after_provision",
     "after_recorded",
+    "after_scan",
     "after_setup",
     "after_stale",
     "after_template",
@@ -288,6 +289,40 @@ def after_recorded() -> tuple[Hint, ...]:
             mesh_line("db", "learned"),
         ),
     )
+
+
+def after_scan(
+    *, has_recorded: bool, has_noted: bool, has_other_key: bool, again: str = ""
+) -> tuple[Hint, ...]:
+    """Return what follows ``mesh db scan``, at most two hints.
+
+    Args:
+        has_recorded: Whether the database was changed.
+        has_noted: Whether differences were noted for ``mesh db learned``.
+        has_other_key: Whether a node was heard with another key than the recorded one, or its
+            key under another id.
+        again: The command that records what this run only showed, ``""`` when there is nothing.
+    """
+    hints: list[Hint] = []
+    if again:
+        hints.append(Hint("Nothing was written. To record what is marked above:", again))
+    if has_other_key:
+        hints.append(
+            Hint(
+                "See who else was heard with that key, by the websites:",
+                mesh_line("network", "keys"),
+            )
+        )
+    if has_noted:
+        hints.append(
+            Hint(
+                "See later what differs from the database, from every source:",
+                mesh_line("db", "learned", "--differs"),
+            )
+        )
+    elif has_recorded:
+        hints.extend(after_recorded())
+    return tuple(hints)
 
 
 def after_stale(nodes: Sequence[StaleNode], *, from_status: bool) -> tuple[Hint, ...]:
