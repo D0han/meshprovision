@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import base64
 import json
+import threading
 import time
 from collections.abc import Callable, Sequence
 from datetime import UTC, datetime, timedelta
@@ -320,6 +321,87 @@ def _journal(env: dict[str, str]) -> str:
     return (Path(env["MESHPROVISION_CACHE_DIR"]) / JOURNAL_FILENAME).read_text(encoding="utf-8")
 
 
+@pytest.mark.parametrize("changes", [{"key": _OTHER_KEY}, {"names": ("X", "Y"), "role": _CLIENT}])
+def test_a_record_from_the_future_is_shown_and_not_noted(
+    changes: dict[str, Any],
+    scan: Callable[..., Result],
+    seed: Callable[..., Path],
+    runner: CliRunner,
+    env: dict[str, str],
+) -> None:
+    path = seed()
+
+    result = scan(_listed(ago=-30 * 86400, **changes))
+
+    assert "in the future" in result.stderr
+    assert ("not its database key" in result.stderr) is ("key" in changes)
+    assert _cells(path)["hw_model"] == ""
+    assert "deadbe01" not in _journal(env)
+    assert "No difference is noted" in invoke(runner, ["db", "learned", "--differs"], env).stderr
+
+
+def test_another_key_of_the_connected_device_is_said_as_such(
+    scan: Callable[..., Result], seed: Callable[..., Path]
+) -> None:
+    path = seed()
+
+    result = scan(itself=_itself(key=_OTHER_KEY))
+
+    [line] = [text for text in result.stderr.splitlines() if text.startswith("warning: Base")]
+    assert "(deadbe0a) is the connected device and has a key that is not its database key" in line
+    assert "If it is yours, run `mesh adopt` on it." in line
+    assert "connect to the node" not in line
+    assert "old key" not in line
+    assert _cells(path, "deadbe0a")["firmware_version"] == _OLD
+
+
+def test_a_connected_device_that_uses_a_key_derived_id_is_another_device(
+    scan: Callable[..., Result], seed_db: Callable[..., Path]
+) -> None:
+    node = key_derived_id(_KEY)
+    seed_db(nodes=[_row(node.hex, "Hilltop")], keys=[_key(node.hex, _KEY)])
+    mine = mesh_pb2.FromRadio(my_info=mesh_pb2.MyNodeInfo(my_node_num=int(node)))
+
+    result = scan(itself=[mine, _listed(int(node), key=_OTHER_KEY)])
+
+    assert "is the connected device and has a key that is not" in result.stderr
+    assert "so this is another device using its id" in result.stderr
+
+
+def test_the_device_is_not_closed_before_the_library_has_said_hello(
+    scan: Callable[..., Result],
+    seed: Callable[..., Path],
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """The library sends its first heartbeat after it said that it is connected."""
+    seed()
+    send = MeshInterface.sendHeartbeat
+
+    def _slow(self: MeshInterface) -> None:
+        threading.Event().wait(0.2)  # time.sleep does nothing in the tests
+        send(self)
+
+    monkeypatch.setattr(MeshInterface, "sendHeartbeat", _slow)
+
+    result = scan(_listed())
+
+    assert result.exit_code == ExitCode.OK
+    assert "Traceback" not in result.stderr + caplog.text
+    assert "Socket send error" not in result.stderr + caplog.text
+
+
+def test_many_scans_in_a_row_print_no_traceback(
+    scan: Callable[..., Result], seed: Callable[..., Path], caplog: pytest.LogCaptureFixture
+) -> None:
+    seed()
+
+    said = "".join(scan(_listed()).stderr for _ in range(40)) + caplog.text
+
+    assert "Traceback" not in said
+    assert "Socket send error" not in said
+
+
 def test_a_key_difference_ends_when_the_node_was_read_since(
     scan: Callable[..., Result],
     seed: Callable[..., Path],
@@ -544,7 +626,7 @@ def test_hostile_records_change_and_print_nothing_odd(
     assert _cells(path)["long_name"] == "Hilltop"
     assert _cells(path, "deadbe0a")["firmware_version"] == _OLD
     # Of two records about one node the later counts, as in the library itself.
-    assert "Base station (deadbe0a) is listed with a key that is not its database" in result.stderr
+    assert "Base station (deadbe0a) is the connected device and has a key that" in result.stderr
     assert "A" * 65 not in _journal(env)
 
 

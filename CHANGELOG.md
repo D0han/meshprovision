@@ -27,7 +27,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   none. Other names, another role or model are shown and listed by `mesh db learned --differs`; another key
   than the recorded one, or one of our keys under another id, is a warning. `--dry-run` and
   `--no-record` write nothing; `--json`. `mesh next` has a new `kind` `database`: it names the
-  command when nothing was compared with the database for 14 days, and `stored` has the new key
+  command when mesh noted no news of your nodes for 14 days, and `stored` has the new key
   `compared_at`. `docs/database.md` has one table of what updates the database, and from where.
 - **Behaviour change: an answer to `ota` updates the database too.** When it calls a whole image
   `installed` that is newer than the recorded version, and that was built after that version was seen

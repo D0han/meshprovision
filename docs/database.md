@@ -53,7 +53,7 @@ website.
 
 | Source | Commands | Facts it may write | Trust | How to switch it off |
 |---|---|---|---|---|
-| The device itself, read over USB, Bluetooth or the network | `mesh provision`, `mesh adopt` | The whole row: what they read from the device or wrote to it, with `last_updated_ts` | The node itself | `--dry-run`; they ask first |
+| The device itself, read over USB, Bluetooth or the network, or a backup file (`mesh adopt --from-backup`) | `mesh provision`, `mesh adopt` | The whole row: what they read from the device or wrote to it, with `last_updated_ts` | The node itself | `--dry-run`; they ask first |
 | The connected device, about itself | `mesh db scan` | `firmware_version`, `build_env`, `bootloader_version`, `hw_model` | The node itself | `--no-record`, `--dry-run`, or the setting |
 | The connected device, about the nodes it heard | `mesh db scan` | `hw_model`, only into an empty cell. A node list has no firmware versions | Heard by your device: below the node, above a website | `--no-record`, `--dry-run`, or the setting |
 | The node's answer to `ver` | `mesh dm ask`, `mesh dm listen`, `mesh dm import`, `mesh dm record` | `firmware_version`, `build_env`, `bootloader_version`, each only when the answer states it | The node itself | `--no-record` or the setting; `mesh dm record` is how you write it later |
@@ -69,6 +69,7 @@ These commands get facts about nodes too and leave the rows alone:
 
 | Command | What it sees | Why it is not recorded |
 |---|---|---|
+| `mesh adopt` with `--from-backup` | loranet.pl's node list, when the file has no node id | It only suggests the id of a node with that name; the row comes from the file |
 | `mesh peers` | the device's node list | It compares keys and favorites only. `mesh db scan` reads the same list for the database |
 | `mesh admin bootstrap` | the settings of the admin node | It records that node's keys, not its row; `mesh adopt` does that |
 | `mesh dm seed`, `mesh dm seed-stop`, `mesh dm install` | the node's answer | It says what was begun or refused, not what runs |
@@ -96,7 +97,10 @@ newer report replaces that version once. Correct it again and it stays.
 
 **A connected device's list is hearsay too.** The device keeps what other nodes sent about themselves.
 mesh compares the key in the list with the recorded one. With another key nothing else of that node
-counts, and without one in the list nothing is written. The list says when a node was last heard, not
+counts, and when a key is recorded but the list has none nothing is written. Without a recorded key
+there is no check. A matching key is no proof either: a public key is public, so somebody can send a
+wrong model with your node's id and key. That fills an empty cell at most; `mesh db learned` shows it.
+The list says when a node was last heard, not
 when it sent its names or model, so names can be from before you changed them. See [What a device
 has heard](commands.md#what-a-device-has-heard).
 

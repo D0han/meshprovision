@@ -171,7 +171,7 @@ the second line says how old its newest facts are.
 | 5 | `firmware` | A node is behind the newest nightly fork version in the database and one with the same build could send it, or a node's newest `ver` reply, or a later `ota` reply about an installed image, states something else than its row (`mesh dm record`; only its `--dry-run` when the row has a newer version, nothing proves who sent the reply, or mesh cannot read all of it, and it says which), or a node holds a newer image as `installed` and nothing shows that it runs it (ask it for `ver`; it is not told to get an update until that or a later website report settles it), or a website gave another version in the last 7 days that mesh left out because the node answered later. One transfer at a time |
 | 6 | `fleet` | Nodes without a fleet and a watch level: your own when `fleets.yaml` has a fleet for them, observed ones always |
 | 7 | `admin_key` | An admin label of the template has no key |
-| 8 | `database` | For 14 days no website, no answer of a node and no connected device told anything the rows could be compared with. It names [`mesh db scan`](#what-a-device-has-heard). Not with `--fleet` |
+| 8 | `database` | For 14 days mesh noted no news of your nodes, by a website, an answer or a connected device. It names [`mesh db scan`](#what-a-device-has-heard). Not with `--fleet`, and not with `MESHPROVISION_NO_AUTO_RECORD=1`, as then nothing is noted |
 
 - **Commands of `mesh dm` are planned first**, by [the same rules](#planning-a-command) as the
   command itself, with every node of the database that has a key as the gateway. One that may send
@@ -2556,7 +2556,9 @@ positions in the list are not looked at. Connecting over TCP may disconnect anot
 
 **What is recorded.** Of the connected device itself a newer firmware version, its build, bootloader
 version and hardware model. Of the others only a hardware model where the row has none, when the
-device heard the node after the row was updated and has the recorded key for it. A node list has no
+device heard the node after the row was updated and has the recorded key for it, or no key is
+recorded. That is [no proof](database.md#cells-mesh-changes-by-itself). A record dated in the future
+counts for nothing. A node list has no
 firmware versions: ask the node (`mesh dm ask NODE ver`), or run `mesh status`. The database is
 locked for that save only, after the connection is closed.
 

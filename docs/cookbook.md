@@ -517,7 +517,7 @@ mesh db learned
 mesh db learned --differs
 ```
 
-`mesh next` reminds you when nothing was compared for 14 days. `--no-record`, or
+`mesh next` reminds you when mesh noted no news of your nodes for 14 days. `--no-record`, or
 `MESHPROVISION_NO_AUTO_RECORD=1` for every command, leaves the database alone.
 
 ## Update over LoRa

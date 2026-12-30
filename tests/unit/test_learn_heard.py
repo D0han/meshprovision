@@ -121,8 +121,11 @@ def test_a_device_with_another_key_than_recorded_is_not_believed() -> None:
     assert set(said.facts) == {KEY_COLUMN}
 
 
-def test_a_record_without_a_time_states_nothing() -> None:
-    record = _heard(last_heard=None)
+@pytest.mark.parametrize("last_heard", [None, _NOW + FUTURE_SLACK + _SECOND])
+def test_a_record_without_a_time_or_with_a_future_one_states_nothing(
+    last_heard: datetime | None,
+) -> None:
+    record = _heard(last_heard=last_heard)
 
     assert heard_observation(record, _row(), _KEY, gateway=_BASE, now=_NOW) is None
 
@@ -132,7 +135,6 @@ def test_a_record_without_a_time_states_nothing() -> None:
     [
         (_SECOND, _NOW),
         (FUTURE_SLACK, _NOW),
-        (FUTURE_SLACK + _SECOND, _NOW + FUTURE_SLACK + _SECOND),
         (-_SECOND, _NOW - _SECOND),
     ],
 )

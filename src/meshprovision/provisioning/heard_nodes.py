@@ -68,7 +68,9 @@ def read_heard_nodes(iface: MeshInterface, own: NodeId) -> tuple[HeardNode, ...]
         if node is not None and isinstance(entry, Mapping):
             found[node] = _heard(node, entry)
     mine = found.pop(own, HeardNode(own))
-    facts = {**_own_facts(iface), **mine.facts}
+    # Its own entry in the list can be changed by a received packet, the metadata cannot.
+    said = {column: value for column, value in mine.facts.items() if column != "hw_model"}
+    facts = {**_own_facts(iface), **said}
     itself = HeardNode(own, facts, mine.public_key, battery=mine.battery)
     return (itself, *found.values())
 
@@ -85,9 +87,10 @@ def _node_id(number: object) -> NodeId | None:
 
 def _own_facts(iface: MeshInterface) -> dict[str, str]:
     """Return what the device runs, as it said in the handshake."""
-    raw = None if iface.metadata is None else iface.metadata.firmware_version
+    said = iface.metadata
     values = {
-        "firmware_version": firmware_text(raw),
+        "firmware_version": "" if said is None else firmware_text(said.firmware_version),
+        "hw_model": "" if said is None else model_name(str(said.hw_model)),
         "build_env": read_build_env(iface),
         "bootloader_version": read_bootloader_version(iface),
     }

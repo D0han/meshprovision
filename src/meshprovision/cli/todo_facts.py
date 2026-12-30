@@ -217,7 +217,8 @@ def find_todos(ctx: CliContext, *, only: tuple[str, ...], now: float) -> Finding
         return Findings(todo.in_order(items), Stored(), broken, is_partial=True)
     items += desk.items()
     stored = desk.stored(ctx.settings.db_path)
-    items += () if only else _not_compared(stored, now)
+    if not (only or ctx.settings.no_auto_record):  # the scan could not note that it was run
+        items += _not_compared(stored, now)
     return Findings(todo.in_order(items), stored, broken)
 
 

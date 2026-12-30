@@ -620,9 +620,20 @@ def test_a_database_nothing_was_compared_with_for_long_is_the_last_item(
 
     assert shown.kinds == ["firmware", "database"]
     assert shown.commands[-1] == "mesh db scan"
-    assert "Nothing was compared with the database for 15 days" in shown.text
+    assert "For 15 days mesh noted no news of your nodes" in shown.text
     assert shown.document["stored"]["compared_at"] == "2026-12-14T14:00:00+00:00"
     assert "database" not in page("--fleet", "town").kinds
+
+
+def test_no_scan_is_named_where_mesh_may_note_nothing(
+    page: Show, fleet: Fleet, env: dict[str, str]
+) -> None:
+    """It would be named again right after it was run."""
+    _aged(fleet(second={"firmware_version": _NEW}), 40)
+    assert page().kinds == ["database"]
+    env["MESHPROVISION_NO_AUTO_RECORD"] = "1"
+
+    assert page().kinds == []
 
 
 def test_after_fourteen_days_and_not_before(page: Show, fleet: Fleet) -> None:

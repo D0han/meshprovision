@@ -36,6 +36,14 @@ _OWN_READBACK: Final = frozenset({"provision", "adopt"})
 """They write a whole row from the device; ``cli/recording.py`` has no part in it."""
 
 
+def _called(function: ast.expr) -> str:
+    """Return the name a call goes by, for one through an attribute only that of a writer."""
+    if isinstance(function, ast.Name):
+        return function.id
+    is_writer = isinstance(function, ast.Attribute) and function.attr in _WRITERS
+    return function.attr if is_writer else ""
+
+
 @functools.cache
 def _calls() -> dict[str, frozenset[str]]:
     """Return the names each function and class of ``cli/`` calls, by its own name."""
@@ -44,7 +52,7 @@ def _calls() -> dict[str, frozenset[str]]:
         for node in ast.parse(path.read_text(encoding="utf-8")).body:
             if isinstance(node, ast.FunctionDef | ast.ClassDef):
                 calls = (part.func for part in ast.walk(node) if isinstance(part, ast.Call))
-                names = {called.id for called in calls if isinstance(called, ast.Name)}
+                names = {name for called in calls if (name := _called(called))}
                 found.setdefault(node.name, set()).update(names)
     return {name: frozenset(names) for name, names in found.items()}
 
@@ -90,6 +98,27 @@ def test_the_table_and_the_commands_that_write_are_the_same() -> None:
     named = {name for row in _rows() for name in re.findall(r"`mesh ([a-z -]+?)`", row[1])}
 
     assert named == set(_writing()) | _OWN_READBACK
+
+
+def test_the_scan_is_named_for_the_device_itself_and_for_what_it_heard() -> None:
+    assert [row[0] for row in _rows() if "`mesh db scan`" in row[1]] == [
+        "The connected device, about itself",
+        "The connected device, about the nodes it heard",
+    ]
+
+
+@pytest.mark.parametrize(
+    ("call", "name"),
+    [
+        ("record_observations()", "record_observations"),
+        ("recording.save_changes()", "save_changes"),
+        ("table.add_row()", ""),
+    ],
+)
+def test_a_writer_is_found_through_its_module_too(call: str, name: str) -> None:
+    parsed = ast.parse(call, mode="eval").body
+    assert isinstance(parsed, ast.Call)
+    assert _called(parsed.func) == name
 
 
 def test_every_command_that_connects_to_a_device_is_in_one_of_the_tables() -> None:

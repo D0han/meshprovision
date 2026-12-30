@@ -736,16 +736,12 @@ def value_left_out(
 
 
 def database_not_compared(age: float) -> Todo:
-    """Say that nothing told lately whether the rows are still right.
-
-    Args:
-        age: How long ago something last did, in seconds.
-    """
+    """Say that nothing told for ``age`` seconds whether the rows are still right."""
     return Todo(
         Kind.DATABASE,
-        f"Nothing was compared with the database for {span_text(age)}: no website, no answer of "
-        "a node, no connected device. See what a node you connect, such as the gateway, has "
-        "heard of the others; that sends nothing:",
+        f"For {span_text(age)} mesh noted no news of your nodes, by a website, an answer or a "
+        "connected device. See what a node you connect, such as the gateway, has heard of the "
+        "others; that sends nothing:",
         mesh_line("db", "scan"),
     )
 

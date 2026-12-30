@@ -224,8 +224,16 @@ def _print_keys(ctx: CliContext, scan: _Scan) -> None:
         if scan.state_of(found) is not KeyState.OTHER:
             continue
         name = f"{row_name(scan.book.rows[found.node])} ({found.node.hex})"
+        listed = "is listed with"
+        if found.node == scan.gateway:
+            listed = "is the connected device and has"
         if key_derived_id(scan.book.key_of(found.node)) == found.node:
             why = "Its id derives from the database key, so this is another device using its id."
+        elif found.node == scan.gateway:
+            why = (
+                "It got a new key since, or it is another device with this id. If it is yours, "
+                "run `mesh adopt` on it."
+            )
         else:
             why = (
                 "The database is out of date, the node was re-flashed and the device still has "
@@ -233,7 +241,7 @@ def _print_keys(ctx: CliContext, scan: _Scan) -> None:
                 "itself and run `mesh adopt`."
             )
         ctx.warn(
-            f"{name} is listed with a key that is not its database key, so nothing else of it "
+            f"{name} {listed} a key that is not its database key, so nothing else of it "
             f"was compared. {why}"
         )
     for other in scan.elsewhere:

@@ -7,7 +7,8 @@ is dated: it fills an empty cell and is reported where it differs
 (:attr:`~meshprovision.learn.decide.Trust.HEARD`). What the device says of itself is the node's
 own word, from now (:attr:`~meshprovision.learn.decide.Trust.DIRECT`).
 
-The key tells whether a record is about our node. With another key than the recorded one
+The key tells whether a record can be about our node; it is no proof, as a public key is known to
+others too. With another key than the recorded one
 nothing else of it counts: either another device uses the id, or the list still has the key from
 before the node got a new one, which firmware keeps.
 
@@ -116,7 +117,7 @@ def key_state(heard: HeardNode, recorded_key: bytes) -> KeyState:
 def heard_observation(
     heard: HeardNode, row: Row, recorded_key: bytes, *, gateway: NodeId, now: datetime
 ) -> Observation | None:
-    """Return what a record states of a node, ``None`` when it does not say from when.
+    """Return what a record states of a node, ``None`` without a time or with a future one.
 
     Args:
         heard: The record.
@@ -127,9 +128,9 @@ def heard_observation(
     """
     is_own = heard.node == gateway
     at = now if is_own else heard.last_heard
-    if at is None:
-        return None
-    if now < at <= now + FUTURE_SLACK:
+    if at is None or at > now + FUTURE_SLACK:
+        return None  # what is noted with a future time would outlast every later news
+    if at > now:
         at = now  # a clock a little ahead must not make a value newer than what comes next
     source = OWN_SOURCE if is_own else f"gateway {gateway.hex}"
     state = key_state(heard, recorded_key)

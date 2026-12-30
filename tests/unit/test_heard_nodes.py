@@ -128,7 +128,7 @@ def test_a_long_name_is_cut() -> None:
 
 
 def test_the_device_comes_first_with_what_it_runs() -> None:
-    metadata = SimpleNamespace(firmware_version="2.8.4.abc1234", bootloader_version=0)
+    metadata = SimpleNamespace(firmware_version="2.8.4.abc1234", bootloader_version=0, hw_model=9)
     own = {"user": _USER, "lastHeard": 5, "deviceMetrics": {"batteryLevel": 55}}
     iface = _iface({_HILL: {}, int(_OWN): own}, metadata=metadata)
 
@@ -138,8 +138,19 @@ def test_the_device_comes_first_with_what_it_runs() -> None:
     assert itself.public_key == _KEY
     assert itself.facts["firmware_version"] == "2.8.4.abc1234"
     assert itself.facts["long_name"] == "Hilltop"
+    assert itself.facts["hw_model"] == "RAK4631"
     assert other.node == NodeId(_HILL)
     assert "firmware_version" not in other.facts
+
+
+@pytest.mark.parametrize(
+    "metadata", [None, SimpleNamespace(firmware_version="", bootloader_version=0, hw_model=0)]
+)
+def test_the_model_of_the_device_itself_is_not_taken_from_the_list(metadata: Any) -> None:
+    """A received packet can change that entry."""
+    [itself] = read_heard_nodes(_iface({int(_OWN): {"user": _USER}}, metadata=metadata), _OWN)
+
+    assert "hw_model" not in itself.facts
 
 
 @pytest.mark.parametrize("nodes", [None, [], "x"])
