@@ -48,14 +48,15 @@ class _UniqueKeySafeLoader(yaml.SafeLoader):
             raise yaml.composer.ComposerError(None, None, "aliases (*name) are not allowed", mark)
         return super().compose_node(parent, index)
 
-    def compose_mapping_node(self, anchor: dict[Any, yaml.Node]) -> yaml.MappingNode:
+    def compose_mapping_node(self, anchor: Any) -> yaml.MappingNode:
         """Compose a mapping, refusing a key it already holds.
 
         Checked on the mapping as written, before any ``<<`` merge is
         flattened into it, so a merge chain never looks like a repeat.
 
         Args:
-            anchor: The mapping's anchor, as PyYAML passes it (typed as its stubs do).
+            anchor: The mapping's anchor, as PyYAML passes it (typed loosely: the stubs of
+                PyYAML differ between releases).
 
         Returns:
             The composed mapping node.
