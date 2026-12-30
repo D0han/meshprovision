@@ -166,6 +166,15 @@ Part of the meshprovision docs — see the [README](../README.md).
   keys`). A website's value that is older than the row's `last_updated_ts` is not listed: `mesh
   provision` or `mesh adopt` read the node since. To see what it runs now, ask it: `mesh dm ask NODE
   ver --gateway GW --transmit`.
+- `mesh db scan` cannot connect? Close whatever else uses the device: a serial port and Bluetooth
+  serve one program at a time, so end the phone app's connection or another `mesh` first.
+- `mesh db scan` shows `OTHER` under `Key`, or warns that a key is listed for another id? It is not
+  always a clone. A device keeps the first key it got of a node, so after `mesh provision` gave a node
+  a new key the gateway can still have the old one. Connect to the node and run `mesh adopt`: when the
+  key it reports is the recorded one, the gateway is behind (`mesh peers` says how to renew it).
+  `mesh network keys` shows who else was heard with a key.
+- `mesh db scan` recorded nothing for a node? A row that was updated after the device last heard the
+  node is newer, a record without a key proves nothing, and only an empty hardware model is filled.
 - A firmware version or model in the database changed and you did not do it? `mesh db learned` says
   when and from which source. To undo it, correct the cell: websites leave it alone until they
   say something else than before. When the source is `ota reply`, that is not enough: a later answer to

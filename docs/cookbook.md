@@ -34,6 +34,7 @@ follows, with your own ids filled in.
 | know what is online, also from cron | [Check the network](#check-the-network) |
 | find copied keys and nodes that changed id | [Check keys and moved ids](#check-keys-and-moved-ids) |
 | know what firmware runs where | [Record firmware versions](#record-firmware-versions) |
+| compare the database with what the gateway has heard | [Keep the database current](#keep-the-database-current) |
 | update a node over LoRa | [Update over LoRa](#update-over-lora) |
 | undo a mistake in the database, retire a node | [Back up, restore, forget](#back-up-restore-forget) |
 
@@ -464,11 +465,60 @@ mesh db learned --differs
 2026-12-29 23:48  Hilltop (deadbe01) role: the database has ROUTER, but CLIENT was seen (loranet 22:48)
 ```
 
+To compare the database with what your gateway has heard, see [Keep the database
+current](#keep-the-database-current).
+
 Asked in the phone app instead? Save the answer to a file and import it:
 
 ```bash
 mesh dm import deadbe01 ver reply.txt
 ```
+
+## Keep the database current
+
+*mesh takes over newer facts whenever it gets some. This is how to give it some.*
+
+From the web, for all your nodes:
+
+```bash
+mesh status
+```
+
+From your gateway: connect to it and compare its list of nodes with the database. That sends nothing
+over the radio. First only look:
+
+```bash
+mesh db scan --host 192.0.2.10 --dry-run
+```
+
+```text
+deadbe0a has 2 node(s) in its list, itself included; 2 of them in the database:
+...
+would record: Base station firmware 2.8.3.2611010000 -> 2.8.4.2612281054 (device 04:09)
+would record: Hilltop hardware (empty) -> RAK4631 (gateway deadbe0a 03:09)
+```
+
+Then without `--dry-run`:
+
+```bash
+mesh db scan --host 192.0.2.10
+```
+
+```text
+recorded: Base station firmware 2.8.3.2611010000 -> 2.8.4.2612281054 (device 04:09)
+recorded: Hilltop hardware (empty) -> RAK4631 (gateway deadbe0a 03:09)
+```
+
+A list has no firmware version of other nodes. Ask the node for that, as in [Record firmware
+versions](#record-firmware-versions). What was changed, and what differs and is yours to decide:
+
+```bash
+mesh db learned
+mesh db learned --differs
+```
+
+`mesh next` reminds you when nothing was compared for 14 days. `--no-record`, or
+`MESHPROVISION_NO_AUTO_RECORD=1` for every command, leaves the database alone.
 
 ## Update over LoRa
 

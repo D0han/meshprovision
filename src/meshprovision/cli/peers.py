@@ -122,6 +122,9 @@ def peers(
     one not defined there, is not sent, and nothing is written to a device
     that is itself of such a fleet.
 
+    The database is only read. To take over what the device knows, run
+    mesh db scan.
+
     Args:
         ctx: The shared CLI context, injected by :data:`~meshprovision.
             cli.common.pass_cli`.

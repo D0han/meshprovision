@@ -45,25 +45,47 @@ loading. It is reported as a warning at every load, by `mesh db verify` as
 `unrecognized_value`, is kept as typed by every save, and counts as empty
 for `watch`.
 
+### What updates the database, and from where
+
+Everything that changes a node's facts in the sheet, and the commands that do it. The nearer to the
+node a source is, the more it counts: the node itself, then a device of yours that heard it, then a
+website.
+
+| Source | Commands | Facts it may write | Trust | How to switch it off |
+|---|---|---|---|---|
+| The device itself, read over USB, Bluetooth or the network | `mesh provision`, `mesh adopt` | The whole row: what they read from the device or wrote to it, with `last_updated_ts` | The node itself | `--dry-run`; they ask first |
+| The connected device, about itself | `mesh db scan` | `firmware_version`, `build_env`, `bootloader_version`, `hw_model` | The node itself | `--no-record`, `--dry-run`, or the setting |
+| The connected device, about the nodes it heard | `mesh db scan` | `hw_model`, only into an empty cell. A node list has no firmware versions | Heard by your device: below the node, above a website | `--no-record`, `--dry-run`, or the setting |
+| The node's answer to `ver` | `mesh dm ask`, `mesh dm listen`, `mesh dm import`, `mesh dm record` | `firmware_version`, `build_env`, `bootloader_version`, each only when the answer states it | The node itself | `--no-record` or the setting; `mesh dm record` is how you write it later |
+| The node's answer to `ota` | `mesh dm ask`, `mesh dm listen`, `mesh dm import`, `mesh dm record` | `firmware_version`, only when the answer calls a whole image `installed` that is newer than the recorded version, and that was built after that version was seen or was on its way (`rx`, `verify`, `ready`) since. Never for a hub | The node itself | as for `ver` |
+| loranet.pl | `mesh status`, `mesh health`, `mesh network relays`, `mesh network graph` | `firmware_version`; `hw_model` only into an empty cell | A website | `--no-record` or the setting |
+| lorastats.pl | `mesh status`, `mesh health`, `mesh network keys`, `mesh network relays`, `mesh network impact`, `mesh network graph` | `hw_model`, only into an empty cell, as it gives no time | A website | `--no-record` or the setting |
+
+The setting is `MESHPROVISION_NO_AUTO_RECORD=1`, in the environment or in `.env`. `main_chipset`
+follows from `hw_model`, and `lora_ota` from `build_env`. What you type, and what `mesh fleet set`,
+`mesh db forget` and `mesh db renumber` do, is your decision and not in the table.
+
+These commands get facts about nodes too and leave the rows alone:
+
+| Command | What it sees | Why it is not recorded |
+|---|---|---|
+| `mesh peers` | the device's node list | It compares keys and favorites only. `mesh db scan` reads the same list for the database |
+| `mesh admin bootstrap` | the settings of the admin node | It records that node's keys, not its row; `mesh adopt` does that |
+| `mesh dm seed`, `mesh dm seed-stop`, `mesh dm install` | the node's answer | It says what was begun or refused, not what runs |
+| the same, `mesh dm ask` and `mesh dm listen` | the gateway's own version and node list | They check at most who the gateway is and which key it has for the node. `mesh db scan` records it |
+| `mesh dm show`, `mesh dm progress`, `mesh dm seed-status`, `mesh next` | stored answers | They only read; `mesh next` and `mesh dm show` name what is not recorded yet |
+| `mesh ota inspect` | a firmware file | It is about an image, not a node |
+| `mesh remote diff`, `mesh db renumber` | what is stored already | They ask nobody |
+
 ### Cells mesh changes by itself
 
-These columns change without a question when mesh learns something newer:
-
-| From | By | Columns |
-|---|---|---|
-| The node's own answer to `ver` | `mesh dm ask --transmit`, `mesh dm listen`, `mesh dm import` | `firmware_version`, `build_env`, `bootloader_version`, each only when the reply states it; `lora_ota` follows from `build_env` |
-| The node's own answer to `ota` | the same | `firmware_version`, only when the answer calls a whole image `installed` that is newer than the recorded version, and that was built after that version was seen or was on its way (`rx`, `verify`, `ready`) since. Never for a hub |
-| loranet.pl | `mesh status`, `mesh health`, `mesh network relays` and `graph` | `firmware_version`; `hw_model` only into an empty cell; `main_chipset` follows from the model |
-| lorastats.pl | `mesh status`, `mesh health`, `mesh network` | `hw_model`, only into an empty cell, as it gives no time; `main_chipset` follows |
-
-No other command does by itself: other answers of a node (`directs`, `help`, `seed`, `install`, the
-result of a transfer) state nothing the sheet has a column for, and `mesh ota inspect` reads a file
-about an image, not a node. `mesh provision` and `mesh adopt` write what they read from the device,
-as ever. Other columns stay as they are, `last_updated_ts`, `notes`, names, role, region and keys
+The columns in the table above change without a question when mesh learns something newer, except for
+`mesh provision` and `mesh adopt`, which ask. Other columns stay as they are, `last_updated_ts`, `notes`, names, role, region and keys
 included. A node's newer answer replaces a value you typed. What a node said itself counts more than
-a website: a website never replaces it with something older. The rules are in [What the websites
+a website: a website never replaces it with something older. A device that heard the node counts in
+between. The rules are in [What the websites
 change in the database](commands.md#what-the-websites-change-in-the-database). `mesh db learned`
-lists every change, and with `--differs` where a website says something else, where a node
+lists every change, and with `--differs` where a website or a connected device says something else, where a node
 answered as only a build with LoRaOTA does and the recorded build has none, or where a node holds an
 image as `installed` and nothing shows that it runs it.
 
@@ -71,6 +93,12 @@ image as `installed` and nothing shows that it runs it.
 the cell afterwards, the website does not undo that, however new its report, until it says something
 else than before. mesh cannot tell a correction you typed before any website and the cell agreed: a
 newer report replaces that version once. Correct it again and it stays.
+
+**A connected device's list is hearsay too.** The device keeps what other nodes sent about themselves.
+mesh compares the key in the list with the recorded one. With another key nothing else of that node
+counts, and without one in the list nothing is written. The list says when a node was last heard, not
+when it sent its names or model, so names can be from before you changed them. See [What a device
+has heard](commands.md#what-a-device-has-heard).
 
 **A website's value is unproven.** loranet.pl passes on map reports that anybody can send under any node
 id. The one check is against the keys that `mesh network` stored: when the node was last heard with
@@ -85,9 +113,10 @@ database](commands.md#what-a-reply-changes-in-the-database).
 
 To keep mesh from doing it, use `--no-record` or `MESHPROVISION_NO_AUTO_RECORD=1`. `mesh dm record
 NODE --dry-run` then shows what the newest replies would change, and without `--dry-run` writes it.
-A website's value is written by the next `mesh status` with `--record`.
+A website's value is written by the next `mesh status` with `--record`, a device's by the next
+`mesh db scan`.
 
-While LibreOffice has the file open, a website's value is not written (`not recorded (open in
+While LibreOffice has the file open, a value from a website or from `mesh db scan` is not written (`not recorded (open in
 LibreOffice)`), and the next run learns it again. A node's answer is written all the same: reload
 the file (*File > Reload*) before you save there: LibreOffice would write its older copy over the
 recorded cells.

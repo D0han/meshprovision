@@ -20,6 +20,7 @@ from [loranet.pl](https://loranet.pl) and [lorastats.pl](https://lorastats.pl).
 | see who is online and what is wrong | `mesh status`, `mesh health` | [Check the network](docs/cookbook.md#check-the-network) |
 | find copied keys, or a node that changed id | `mesh network keys`, `mesh db renumber` | [Keys and moved ids](docs/cookbook.md#check-keys-and-moved-ids) |
 | know what firmware runs where | `mesh fleet firmware` | [Firmware versions](docs/cookbook.md#record-firmware-versions) |
+| keep the database current | `mesh db scan`, `mesh db learned` | [Keep the database current](docs/cookbook.md#keep-the-database-current) |
 | update a node over LoRa (nightly fork) | `mesh dm seed`, `mesh dm install` | [Update over LoRa](docs/cookbook.md#update-over-lora) |
 | undo a mistake in the database | `mesh db backup --list`, `mesh db restore` | [Back up, restore, forget](docs/cookbook.md#back-up-restore-forget) |
 
@@ -80,7 +81,7 @@ lists what is open over the whole setup.
 - Network status reporting (`mesh status`), merging
   loranet.pl and lorastats.pl through a TTL disk cache.
 - A database that keeps itself current: a newer firmware version from a node's
-  answer or from those websites goes to its row, with a line that says so (`mesh db learned` lists
+  answer, from a device you connect (`mesh db scan`) or from those websites goes to its row, with a line that says so (`mesh db learned` lists
   them; `--no-record` or `MESHPROVISION_NO_AUTO_RECORD=1` switches it off).
 - Per-node health from lorastats.pl's packet reports (`mesh health`):
   a verdict, an importance and configuration suggestions, from a local
@@ -169,7 +170,7 @@ Everything is a subcommand of one console script, `mesh`.
 | `mesh network` | Region-wide views from lorastats raw packets: `keys` (network-wide key scan), `relays` (relays we depend on but don't own), `impact` (what depends on our nodes), `graph` (single points of failure). |
 | `mesh remote` | `diff --dry-run`: what reading a node over the mesh would cost the relays, and whether it would be allowed. Offline; sends nothing. |
 | `mesh admin` | Admin-key custody: `bootstrap`, `import`, `list`. |
-| `mesh db` | Database integrity/backup: `verify`, `backup`, `restore`, `list`, `learned` (what mesh changed by itself), `forget`, `renumber` (alone: list the nodes firmware 2.8 gave a new id; `renumber OLD`: move one). |
+| `mesh db` | Database integrity/backup: `verify`, `backup`, `restore`, `list`, `learned` (what mesh changed by itself), `scan` (compare with the nodes a connected device has heard; sends nothing), `forget`, `renumber` (alone: list the nodes firmware 2.8 gave a new id; `renumber OLD`: move one). |
 | `mesh fleet` | Group nodes into fleets: `list`, `add` (a node you cannot connect to, such as a friend's), `set` (fleet and watch level), `firmware` (what each node runs, and which are behind the newest nightly fork version in the database or the one you give). Database only. |
 | `mesh ota` | `inspect`: check a signed LoRaOTA seed package, and which of your admin keys signed it. Offline; flashes nothing. |
 | `mesh dm` | Replies of a node on the nightly fork to admin commands you sent it from the phone app: `import` (store one), `show`, `record` (write the version and build a stored one states to the database, which `import`, `listen` and `ask` do by themselves), `fixture` (a copy without ids and known names); and `ask --dry-run`: what sending such a command would cost the relays, and whether it would be allowed. These are offline. `listen` connects to a gateway node and stores the replies it receives. `ask --transmit` sends one such command over the gateway's radio and waits for the reply. `seed` makes a node send the firmware image it holds to a neighbour over LoRa for hours to days, after you typed the receiver's name; `seed-stop` ends that, `seed-status` shows what was started, and `progress` how far it is and how long it still takes. `install` makes a node install the image it received, and reboot, after you typed its name. Only `ask`, `seed`, `seed-stop` and `install` send, and only with `--transmit`. |

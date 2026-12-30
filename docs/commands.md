@@ -171,6 +171,7 @@ the second line says how old its newest facts are.
 | 5 | `firmware` | A node is behind the newest nightly fork version in the database and one with the same build could send it, or a node's newest `ver` reply, or a later `ota` reply about an installed image, states something else than its row (`mesh dm record`; only its `--dry-run` when the row has a newer version, nothing proves who sent the reply, or mesh cannot read all of it, and it says which), or a node holds a newer image as `installed` and nothing shows that it runs it (ask it for `ver`; it is not told to get an update until that or a later website report settles it), or a website gave another version in the last 7 days that mesh left out because the node answered later. One transfer at a time |
 | 6 | `fleet` | Nodes without a fleet and a watch level: your own when `fleets.yaml` has a fleet for them, observed ones always |
 | 7 | `admin_key` | An admin label of the template has no key |
+| 8 | `database` | For 14 days no website, no answer of a node and no connected device told anything the rows could be compared with. It names [`mesh db scan`](#what-a-device-has-heard). Not with `--fleet` |
 
 - **Commands of `mesh dm` are planned first**, by [the same rules](#planning-a-command) as the
   command itself, with every node of the database that has a key as the gateway. One that may send
@@ -197,7 +198,7 @@ the second line says how old its newest facts are.
 | `--json` | Emit JSON, with every item |
 
 `--json` prints `generated_at`, `stored` (`answer_at`, `answer_node_id`, `health_at`, `database_at`,
-each or `null`), `setup_loads`, `partial` (whether a missing or broken file kept it from looking at
+`compared_at`, each or `null`), `setup_loads`, `partial` (whether a missing or broken file kept it from looking at
 the nodes) and `items`, in order, each with `kind`, `node_id`, `target_id`, `text`, `command` (`null`
 for a step outside mesh) and `blocked_by` (the codes by which mesh would refuse the radio command now).
 A new `kind` may be added.
@@ -2297,6 +2298,8 @@ mesh db list --fleet hilltops
 mesh db learned
 mesh db learned --since 2026-12-01
 mesh db learned --differs
+mesh db scan --port /dev/ttyUSB0
+mesh db scan --host 192.0.2.10 --dry-run
 mesh db forget deadbe01
 mesh db renumber
 mesh db renumber deadbe01
@@ -2313,6 +2316,9 @@ mesh db renumber deadbe01 3a7c19e2
 | `--fleet` (`list`) | List the nodes of this fleet only, archived ones too (repeatable). An unknown name is refused with exit code `2`, naming the known fleets. The table has a `Fleet` column when a listed node is in a fleet, and a fleet that `fleets.yaml` does not define is a warning |
 | `--since DATE` (`learned`) | Only what was noted from this day on, or from a time such as `2026-12-28T14:30` (local time) |
 | `--differs` (`learned`) | Instead of the changes, list where the sources say something else than the database and mesh does not write it |
+| `--dry-run` (`scan`) | Compare and show only. Neither the database nor the journal is written |
+| `--record`/`--no-record` (`scan`) | Whether what may be recorded is written. It is by default; `MESHPROVISION_NO_AUTO_RECORD=1` turns that off. `--no-record` writes nothing, like `--dry-run` |
+| `--port`, `--ble-address`, `--ble-scan`, `--host`, `--interface`, `--timeout`, `--ble-scan-timeout` (`scan`) | Which device to connect to, as for [`mesh provision`](#mesh-provision). No other `mesh db` command connects to one |
 | `-y`/`--yes` (`restore`, `forget`, `renumber`) | Assume yes to the confirmation |
 | `--force` (`renumber`) | Move the row even when `NEW` is not the id derived from a key `OLD` is known to hold (the other guards still apply) |
 | `--discard-extra-content` (`forget`, `renumber`) | Save even though the database holds content mesh does not keep; the save deletes it, after a backup of the file as it is now (see [Content mesh does not keep](#content-mesh-does-not-keep)) |
@@ -2328,6 +2334,7 @@ them with care:
 | `verify` | `path`, `node_count`, `key_count`, `problems` (each `kind`, `severity`, `message`, `sheet`, `ref`) |
 | `backup` | `source`, `backup`, `created_at`, `size_bytes` |
 | `learned` | `recorded`, or with `--differs` only `differs` (each `at`, `node_id`, `name`, `column`, `before`, `after`, `source`, `observed_at`; in `differs` `before` is what the database has, `after` what the source says, and `reason` is as in [`mesh status`](#what-the-websites-change-in-the-database)) |
+| `scan` | `generated_at`, `gateway_id`, `dry_run`, `listed` (how many nodes the device has in its list), `nodes` (ours among them, each `node_id`, `name`, `is_gateway`, `heard_at`, `hops`, `snr`, `battery_percent`, `key`: `same`, `other`, `not_heard` or `not_recorded`), `not_listed`, `keys_elsewhere` (each `node_id`, `key_of`, `is_derived_id`), `would_record` (with `--dry-run` or `--no-record`; as `recorded`), and `recorded`, `not_recorded`, `differs` as for [`mesh status`](#what-the-websites-change-in-the-database). In `differs` a `column` can be `key`: then `recorded` names the key's reference and `observed` is `another key` |
 | `backup --list` | `backups` (each `path`, `created_at`, `size_bytes`); `known_good` (the same and `provenance`) when there is one; `legacy_backup_notice` when backups sit in an old location |
 | `restore` | `target`, `restored_from`, `pre_restore_backup` |
 | `list` | `nodes` (each `node_id`, `short_name`, `long_name`, `hw_model`, `firmware_type`, `firmware_version`, `management`, `region`, `role`, `authorized_admin_keys`, `notes`, `archived_at`, `build_env`, `bootloader_version`, `lora_ota`, `fleet`, `watch`; text that is not recorded is `""`) |
@@ -2493,7 +2500,8 @@ them with care:
 
 `mesh db learned` lists each cell that mesh changed without a question, from a
 [website](#what-the-websites-change-in-the-database) or from [a node's
-answer](#what-a-reply-changes-in-the-database), the oldest first:
+answer](#what-a-reply-changes-in-the-database) or from [a connected
+device](#what-a-device-has-heard), the oldest first:
 
 ```text
 2026-12-29 23:48  Hilltop (deadbe01) firmware 2.8.3.2611010000 -> 2.8.4.2612281054 (loranet 22:48)
@@ -2501,7 +2509,7 @@ answer](#what-a-reply-changes-in-the-database), the oldest first:
 2026-12-30 01:37  Hilltop (deadbe01) firmware 2.8.4.2612281054 -> 2.8.4.2612290930 (ota reply 01:37)
 ```
 
-First is when mesh wrote it, last the source (`reply` is an answer to `ver`, `ota reply` one to `ota`)
+First is when mesh wrote it, last the source (`reply` is an answer to `ver`, `ota reply` one to `ota`, `device` a connected device about itself, `gateway` and its id one about a node it heard)
 and from when its value is. `--differs` lists what is
 only reported, until the database or the source changes. An image that may not run (`image_in_doubt`)
 is listed until the node answers to `ver`, or a website reports the recorded version later than that:
@@ -2516,13 +2524,55 @@ follows from the build, so mesh does not write it: an answer to `ver` gives the 
 
 It is offline and changes no file. The list is `learn/learned.jsonl` in the cache directory, one
 line per change, readable by you only and without any key. At 256 KB it becomes `learned.1.jsonl`,
-which replaces the one before. Another database has its own lines. When you delete the file, mesh
+which replaces the one before. `learn/looked.json` has the time of the last comparison, for `mesh
+next`. Another database has its own lines. When you delete the file, mesh
 forgets which answers of a node it recorded, so a website's value may replace one sooner; replies
 that are still stored count all the same. `learn/agreed.json` beside it holds the value at which a
 website and a cell last agreed, by which mesh knows that you changed the cell; without it the next
 newer report counts again. [`mesh db renumber`](#mesh-db) moves neither: a node starts anew under
 its new id, and only reports about the new id count there. With `--no-cache` it is used as usual. A
 line that cannot be written costs only the line.
+
+### What a device has heard
+
+`mesh db scan` connects to a device, such as your gateway, and compares the database with the list of
+nodes that device keeps:
+
+```text
+deadbe0a has 4 node(s) in its list, itself included; 3 of them in the database:
+
+  Node       Name           Heard        Hops   SNR   Key     Heard differently
+  deadbe0a   Base station   connected    -      -     same    -
+  deadbe01   Hilltop        1 h ago      1      5.5   same    role CLIENT
+  deadbe02   Old mill       7 days ago   1      5.5   OTHER   -
+
+recorded: Base station firmware 2.8.3.2611010000 -> 2.8.4.2612281054 (device 04:09)
+recorded: Hilltop hardware (empty) -> RAK4631 (gateway deadbe0a 03:09)
+```
+
+**It sends nothing.** The device hands over its list when mesh connects, as for every command that
+connects. Nothing goes over the radio, no node is asked, and nothing is written to the device. The
+positions in the list are not looked at. Connecting over TCP may disconnect another program from it.
+
+**What is recorded.** Of the connected device itself a newer firmware version, its build, bootloader
+version and hardware model. Of the others only a hardware model where the row has none, when the
+device heard the node after the row was updated and has the recorded key for it. A node list has no
+firmware versions: ask the node (`mesh dm ask NODE ver`), or run `mesh status`. The database is
+locked for that save only, after the connection is closed.
+
+**What is only shown.** Another short or long name, role or hardware model is in the last column and
+in [`mesh db learned --differs`](#what-mesh-changed-by-itself). The names in the list are those the
+node last sent, so after you rename a node the list can have the old ones for some hours.
+
+**Keys.** `OTHER` is a key that is not the recorded one: the database is out of date, the node was
+re-flashed and the device still has its old key, or another device uses the id. When the id derives
+from the recorded key it is another device. Nothing else of that node is compared then. A warning
+also says when one of our keys is in the list for another id: the node itself after its update
+to firmware 2.8 ([`mesh db renumber`](#mesh-db)), or a clone. No key is printed.
+
+The exit code is `0`, also with differences and when the database is busy (`not recorded (database
+busy)`). It is `4` when the database does not load, before mesh connects, and `5` when the device
+cannot be reached.
 
 ### Content mesh does not keep
 
