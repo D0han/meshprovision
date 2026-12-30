@@ -295,6 +295,22 @@ def test_an_older_installed_image_of_the_receiver_does_not_silence_the_warning(
         assert said in text
 
 
+def test_an_image_that_ver_settled_does_not_warn_of_a_downgrade(
+    run: Run, env: dict[str, str], seed_nodes: Callable[..., Path]
+) -> None:
+    updated = datetime.now(tz=UTC) - timedelta(days=2)
+    seed_nodes(firmware_version=_A, last_updated_ts=updated)
+    _told(env, "deadbe01", 180, _holds(_B))
+    _told(env, "deadbe02", 80, f"{_ver(_A)}\n{_holds(_C)}")
+    _told(env, "deadbe02", 60, _holds(_C))
+
+    result = run(_daemon(), mode="--dry-run", typed=None)
+
+    assert result.exit_code == ExitCode.OK, result.stderr
+    assert "downgrade" not in result.stdout + result.stderr
+    assert "image_" not in result.stdout
+
+
 def test_an_older_installed_image_does_not_silence_the_warning_of_an_install(
     run: Run, env: dict[str, str]
 ) -> None:

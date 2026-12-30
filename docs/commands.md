@@ -2928,9 +2928,13 @@ installed after the other version was seen:
 The other version was seen when the row was last updated, when mesh recorded it by itself, or when the
 node answered to `ver`, whichever is latest. Without such a sign nothing is written,
 `mesh db learned --differs` lists the image, and an answer to `ver` settles it. The images of a hub
-(`LoRaOTA` `hub`) are for other boards and never count. mesh cannot see one case: an image that was
-installed after the row was written and replaced over USB before the node was asked again. The row then
-has the version of the image until `ver` or `mesh adopt` corrects it.
+(`LoRaOTA` `hub`) are for other boards and never count. A website that reports the recorded version later ends the line in `--differs`, but
+`mesh next` still says to ask `ver`.
+
+mesh cannot see two cases, both with an image that arrived after the row was written: it was installed
+and then replaced over USB before the node was asked again, or its install failed and the node calls it
+`installed` all the same. The row then has the version of the image until `ver` or `mesh adopt`
+corrects it.
 
 **The other replies change nothing.** `OK installing` only says that an install began, `verified` at
 the end of a transfer is about an image, and `directs` lists other nodes with values the database has

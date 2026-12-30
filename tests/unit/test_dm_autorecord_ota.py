@@ -258,6 +258,28 @@ def test_an_answer_from_before_the_cell_is_old_and_not_in_doubt() -> None:
     assert decide(_row(), reply, (reply,), now=_NOW, known=later).skip is Skip.ROW_IS_NEWER
 
 
+@pytest.mark.parametrize(
+    ("minutes", "skip"),
+    [
+        (-1, Skip.IMAGE_IN_DOUBT),
+        (0, Skip.IMAGE_IN_DOUBT),
+        (3, Skip.IMAGE_IN_DOUBT),
+        (5, Skip.IMAGE_IN_DOUBT),
+        (6, Skip.ROW_IS_NEWER),
+    ],
+)
+def test_what_a_website_recorded_about_then_does_not_let_an_image_through(
+    minutes: float, skip: Skip
+) -> None:
+    """The clock of a website is not this computer's, so mesh takes 5 minutes for the same time."""
+    reply = _ota("installed", days=12)
+    seen = Known(reply.stored_at + timedelta(minutes=minutes), Trust.AGGREGATOR)
+
+    decision = decide(_row(), reply, (reply,), now=_NOW, known={"firmware_version": (seen,)})
+
+    assert decision.skip is skip
+
+
 def test_the_image_of_a_hub_states_nothing_it_runs() -> None:
     reply, row = _ota("installed"), _row(build_env="rak4631-ota-hub")
 
@@ -323,8 +345,15 @@ def test_mesh_next_does_not_take_a_left_over_image_for_what_runs() -> None:
     runs = running_version(replies, B, _ROW_AT + timedelta(days=1))
 
     assert runs.version == B
-    assert runs.disputed_by is not None
-    assert runs.disputed_by.version == C
+    assert runs.disputed_by is None  # ver has settled it
+
+
+def test_an_older_image_left_over_is_still_told_of() -> None:
+    replies = (_ver(B, more=f"\nOTA installed {A} 277/277"), _ota("installed", A, days=2))
+
+    runs = running_version(replies, B, _ROW_AT)
+
+    assert (runs.version, runs.disputed_by and runs.disputed_by.version) == (B, A)
 
 
 # --- all stored replies together --------------------------------------------------

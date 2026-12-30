@@ -149,7 +149,8 @@ def running_version(
     Its row and ``FW`` in an answer to ``!ver`` tell what runs, and the newest of them ends what
     was said before. ``installed`` tells the state of the image the node holds, which can stay
     when the node is updated in another way. So it counts only when nothing speaks against it
-    (:func:`image_doubt`); else it is kept beside that, as a doubt.
+    (:func:`image_doubt`); else it is kept beside that, as a doubt. One left over is none, as
+    ``ver`` settled it; it is kept only when it is older, to say why the sources disagree.
 
     Args:
         replies: Its stored replies, the oldest first, without those dated in the future.
@@ -176,7 +177,10 @@ def running_version(
             doubt = image_doubt(reply, replies, runs.version, since, is_hub=is_hub)
             if doubt is None:
                 runs, since = image, reply.stored_at
-            elif doubt is not Skip.HUB_IMAGE:
+            elif doubt is Skip.IMAGE_IN_DOUBT or (
+                doubt is Skip.IMAGE_LEFT_OVER
+                and compare_versions(version, runs.version) is VersionOrder.OLDER
+            ):
                 runs = dataclasses.replace(runs, disputed_by=image)
     return runs
 

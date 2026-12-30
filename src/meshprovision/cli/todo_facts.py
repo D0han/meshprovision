@@ -487,6 +487,8 @@ class _Desk:
         sends, runs = self._version_of(node), self._version_of(target)
         if note.state not in ENDED_STATES or None in map(fork_build_number, (sends, runs)):
             return todo.transfer_unclear(node, target, note.state)
+        if self._unclear_image(target) is not None:
+            return None  # it is asked what it runs first
         sender = self._rows.get(node)
         if _is_at_least(runs, sends) or (sender and self._has_nothing_newer(sender, target)):
             return None

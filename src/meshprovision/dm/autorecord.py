@@ -29,7 +29,16 @@ from typing import TYPE_CHECKING, Final
 from meshprovision.dm.known_versions import image_doubt, installed_image
 from meshprovision.dm.parse import device_facts, parse_reply
 from meshprovision.dm.store import until
-from meshprovision.learn.decide import Change, Fact, Known, Observation, Row, Skip, Trust
+from meshprovision.learn.decide import (
+    CLOCK_GRACE,
+    Change,
+    Fact,
+    Known,
+    Observation,
+    Row,
+    Skip,
+    Trust,
+)
 from meshprovision.learn.decide import decide as decide_observation
 from meshprovision.lora_ota import LoraOta, lora_ota_support
 
@@ -188,7 +197,8 @@ def _image_doubt(
     updated, cells = row.last_updated_ts, row.to_row()
     dates = [said.at for said in known.get("firmware_version", ())]
     since = max((*dates, *(() if updated is None else (updated,))), default=None)
-    if since is not None and reply.stored_at <= since:
+    is_older_than_row = updated is not None and reply.stored_at <= updated
+    if is_older_than_row or (since is not None and reply.stored_at + CLOCK_GRACE < since):
         return None  # another reason counts
     is_hub = lora_ota_support(cells["build_env"]) is LoraOta.HUB
     return image_doubt(reply, replies, cells["firmware_version"].strip(), since, is_hub=is_hub)

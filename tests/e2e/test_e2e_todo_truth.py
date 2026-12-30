@@ -193,6 +193,38 @@ def test_a_node_that_may_run_the_image_by_now_is_asked_and_sent_nothing(
     assert f"holds {_NEW} as installed" in shown.text
 
 
+def test_an_image_that_ver_settled_is_not_asked_about_again(
+    page: Show, fleet: Fleet, answer: Answer
+) -> None:
+    fleet(second={"last_updated_ts": _NOW - timedelta(hours=9)})
+    image = f"OTA installed {_NEW} 277/277 seed"
+    ver = f"FW {_OLD} @b91ac37 rak4631-tiny-router"
+    answer("deadbe02", 3, f"{ver}\n{image}", command=DmCommand.VER)
+    before = page()
+    answer("deadbe02", 1, image)
+
+    shown = page()
+
+    assert _seeds(before) == _seeds(shown) == [f"mesh dm seed deadbe01 deadbe02 {_VIA}"]
+    assert "as installed" not in shown.text
+
+
+@pytest.mark.parametrize("is_in_doubt", [False, True])
+def test_a_failed_transfer_is_not_offered_to_a_node_that_may_run_something_newer(
+    page: Show, fleet: Fleet, answer: Answer, cache: Path, is_in_doubt: bool
+) -> None:
+    fleet(second={"last_updated_ts": _NOW - timedelta(hours=20)})
+    if is_in_doubt:
+        answer("deadbe02", 15, "OTA installed 2.8.4.2612262200 277/277 seed")
+    _note(cache, 12, finished_at=_ago(10), state="failed")
+
+    shown = page()
+
+    asks = "mesh dm ask deadbe02 ver --gateway deadbe0a --dry-run"
+    assert _seeds(shown) == ([] if is_in_doubt else [f"mesh dm seed deadbe01 deadbe02 {_VIA}"])
+    assert (asks in shown.commands) is is_in_doubt
+
+
 @pytest.mark.parametrize("why", ["hub", "transfer"])
 def test_a_node_is_not_asked_about_its_image_without_reason(
     page: Show, fleet: Fleet, answer: Answer, cache: Path, why: str
