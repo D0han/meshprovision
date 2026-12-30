@@ -52,6 +52,7 @@ from meshprovision.remote.dm_plan import (
     COMMAND_REPLIES,
     DM_NOTE_ORDER,
     DmInputs,
+    DmPlan,
     plan_dm,
 )
 from meshprovision.remote.ledger import Ledger, firmware_spurious_factor
@@ -336,6 +337,28 @@ def _version(
     return False, (left_out,)
 
 
+def _judged(
+    inputs: DmInputs,
+    asked: DmPlan,
+    version: bool | None,
+    no_key: Finding | None,
+    *,
+    may_drop: bool,
+) -> tuple[bool, list[Finding]]:
+    """Say whether ``!ver`` is sent, and what of the findings about it holds for the probe."""
+    found = [f for f in (*asked.refusals, *asked.notes) if f.code not in _JUDGED_HERE]
+    unencrypted = () if no_key is None else (no_key,)
+    blocked = [*(f for f in found if f.code in _REFUSES_ONLY_VERSION), *unencrypted]
+    has_version, said = _version(inputs, version, blocked, may_drop=may_drop)
+    dropped = _REFUSES_ONLY_VERSION | (frozenset() if has_version else _ONLY_FOR_VERSION)
+    findings = [*(f for f in found if f.code not in dropped), *said]
+    findings.extend(journal_findings(inputs.journal))
+    dest = inputs.destination
+    if dest.found and not dest.key_recorded:
+        findings.append(_key_not_checked(dest.label))
+    return has_version, findings
+
+
 def plan_probe(
     inputs: DmInputs,
     kinds: Sequence[ProbeKind],
@@ -366,29 +389,17 @@ def plan_probe(
     if inputs.command is not DmCommand.VER:
         raise ValueError("a probe is planned from the facts for !ver")
     asked = plan_dm(inputs)
-    found = [f for f in (*asked.refusals, *asked.notes) if f.code not in _JUDGED_HERE]
-    unencrypted = () if no_key is None else (no_key,)
-    blocked = [*(f for f in found if f.code in _REFUSES_ONLY_VERSION), *unencrypted]
-    has_version, said = _version(inputs, version, blocked, may_drop=may_drop_version)
+    has_version, findings = _judged(inputs, asked, version, no_key, may_drop=may_drop_version)
     wanted = {*kinds, *((ProbeKind.VERSION,) if has_version else ())}
     if not wanted:
         raise ValueError("a probe asks for something")
-    is_silent = no_node_info is not None and ProbeKind.NODE_INFO in wanted
-    ordered = tuple(
-        kind
-        for kind in ProbeKind
-        if kind in wanted and not (is_silent and kind is ProbeKind.NODE_INFO)
-    )
-    dropped = _REFUSES_ONLY_VERSION | (frozenset() if has_version else _ONLY_FOR_VERSION)
-    findings = [f for f in found if f.code not in dropped]
-    findings.extend((*said, *journal_findings(inputs.journal)))
-    if is_silent and no_node_info is not None:
+    if no_node_info is not None and ProbeKind.NODE_INFO in wanted:
+        wanted.remove(ProbeKind.NODE_INFO)
         findings.append(no_node_info)
+    ordered = tuple(kind for kind in ProbeKind if kind in wanted)
     dest = inputs.destination
     if not ordered:
         findings.append(_nothing_to_ask(dest.label))
-    if dest.found and not dest.key_recorded:
-        findings.append(_key_not_checked(dest.label))
     estimate = _modelled(inputs, ordered, asked.gateway_attempts)
     if estimate is not None:
         ahead = any(is_ahead(charge, inputs.now) for charge in inputs.journal or ())

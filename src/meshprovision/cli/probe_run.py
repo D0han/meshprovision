@@ -77,6 +77,7 @@ class ProbeRun:
         node_info_at: When its node info was asked for, in Unix seconds.
         heard_ago: How many seconds before it was asked the gateway had heard it by radio,
             ``None`` when it does not say.
+        is_link_lost: Whether the connection was lost or made again while it was asked.
     """
 
     request: ProbeRequest
@@ -91,6 +92,7 @@ class ProbeRun:
     gateway_key: bytes = field(default=b"", repr=False)
     node_info_at: float | None = None
     heard_ago: float | None = None
+    is_link_lost: bool = False
 
     @property
     def result(self) -> ProbeResult | None:

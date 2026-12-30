@@ -8,12 +8,11 @@ Pure: no I/O and no clock.
 
 from __future__ import annotations
 
-from collections.abc import Sequence
 from typing import Final
 
 from meshprovision.dm.estimate import span_text
 from meshprovision.learn.decide import FUTURE_SLACK
-from meshprovision.probe.collect import Outcome, ProbeReply
+from meshprovision.probe.collect import Ignored, Outcome, ProbeReply, ProbeResult
 
 __all__ = ["RECENT_SECONDS", "silence_text"]
 
@@ -21,22 +20,37 @@ RECENT_SECONDS: Final[int] = 2 * 3600
 """How long ago the gateway may have heard a node that is probably still in range. [policy: the
 firmware counts a node as online for the same time]"""
 
+_NO_ANSWER_OF_ITS_OWN: Final[frozenset[str]] = frozenset({Ignored.OTHER_NODE, Ignored.REPEATED})
+"""Ignored packets that are no sign of an answer to a silent request."""
+
 
 def silence_text(
-    name: str, replies: Sequence[ProbeReply], *, heard_ago: float | None, scan: str
+    name: str, result: ProbeResult, *, is_link_lost: bool, heard_ago: float | None, scan: str
 ) -> str:
-    """Say why nothing may have come back, ``""`` when every request has another outcome.
+    """Say why nothing may have come back, ``""`` when there is nothing to explain.
+
+    Nothing is said either when a packet came that could not be used: the count of those is shown,
+    and it is not proven to be the node's.
 
     Args:
         name: What to call the node.
-        replies: What became of each request.
+        result: What the probe found out.
+        is_link_lost: Whether the connection to the gateway was lost or made again meanwhile.
         heard_ago: How many seconds before it was asked the gateway had heard the node by radio,
             ``None`` when it does not say.
         scan: The command line that shows the gateway's node list.
     """
+    replies = result.replies
     if any(reply.outcome is Outcome.OTHER_KEY for reply in replies):
         return ""  # the warning about the key says more
     if not any(_is_silent(reply) for reply in replies):
+        return ""
+    if is_link_lost:
+        return (
+            f"The connection to the gateway was lost while {name} was being asked, so a missing "
+            "answer says nothing about the node."
+        )
+    if set(result.ignored) - _NO_ANSWER_OF_ITS_OWN:
         return ""
     if any(reply.is_acknowledged for reply in replies):
         return (

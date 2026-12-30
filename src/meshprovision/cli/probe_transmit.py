@@ -400,6 +400,7 @@ def _ask_all(
         ctx.info(f"Asked for {KIND_NAMES[packet.kind]}. Waiting up to {wait:.0f} s...")
         _wait(packets, collector, packet.kind)
         ended = _GATEWAY_SPENT if collector.is_gateway_spent else ""
+    run.is_link_lost = ended == _LINK_LOST or not link.is_same
     if ended == _LINK_LOST or link.made_again:
         ended = _LINK_LOST
         ctx.warn(

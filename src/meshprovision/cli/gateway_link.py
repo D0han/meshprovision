@@ -56,6 +56,16 @@ class Link:
         """Whether a device began another handshake since."""
         return self._packets.handshakes != self._handshakes
 
+    @property
+    def is_same(self) -> bool:
+        """Whether it is still the connection the checks were made over."""
+        return (
+            self._iface.isConnected.is_set()
+            and self._socket is not None
+            and self._current_socket() is self._socket
+            and not self.made_again
+        )
+
     def require_same(self, *, charged: bool) -> None:
         """Refuse to go on over any other connection.
 
@@ -65,12 +75,7 @@ class Link:
         Raises:
             ConnectionFailedError: If it is gone, being made again, or another one.
         """
-        if (
-            self._iface.isConnected.is_set()
-            and self._socket is not None
-            and self._current_socket() is self._socket
-            and not self.made_again
-        ):
+        if self.is_same:
             return
         cost = (
             "but the command stays charged to the airtime journal"
@@ -100,9 +105,11 @@ def read_gateway(iface: MeshInterface, target: Peer) -> LiveGateway:
 
 def _heard_at(node: dict[str, Any]) -> int | None:
     """Return when an entry was last heard by radio; over the internet says nothing of range."""
-    at = node.get("lastHeard")
+    at, last = node.get("lastHeard"), node.get("lastReceived")
     is_time = isinstance(at, int) and not isinstance(at, bool) and at > 0
-    return at if is_time and not node.get("viaMqtt") else None
+    # The library puts the time of any packet there, and says how it came only in the packet.
+    is_online = node.get("viaMqtt") or (isinstance(last, dict) and last.get("viaMqtt"))
+    return at if is_time and not is_online else None
 
 
 def _node_key(node: dict[str, Any]) -> bytes:

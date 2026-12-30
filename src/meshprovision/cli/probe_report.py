@@ -413,7 +413,8 @@ class Report:
             return ""
         return silence_text(
             row_name(asked.planned.row),
-            asked.answered.result.replies,
+            asked.answered.result,
+            is_link_lost=asked.run.is_link_lost,
             heard_ago=asked.run.heard_ago,
             scan=mesh_line("db", "scan", *self.reach.words),
         )

@@ -3813,7 +3813,8 @@ to ask.
 
 With `--ver`, `!ver` goes only to the nodes that can answer it. For each of the others, such as one that
 is not template-managed or runs no fork build, a note names the node and the reason, and it is still
-asked for the rest. What is left out costs no airtime. The run is refused only when nothing is left to ask
+asked for the rest. A fork build without LoRaOTA is asked for it
+too, though none was seen to answer yet. What is left out costs no airtime. The run is refused only when nothing is left to ask
 any node. This also holds for a `--fleet` with one node.
 
 Each node is checked and charged to the airtime journal just before it is asked. If the gateway
@@ -3941,6 +3942,9 @@ the node what that may mean:
 - The same, but the gateway had heard it by radio in the 2 h before: it is probably in range, and may not
   answer requests. mesh reads that from the node list the gateway sends when mesh connects.
 - It confirmed or answered another request: it is in range, and that one packet was probably lost.
+- The connection to the gateway was lost meanwhile: a missing answer then says nothing about the node.
+
+It says none of this when a packet came that it could not use: the line `Ignored packet(s)` tells why.
 
 **JSON.** A dry run prints `dry_run`, `sent`, `node`, `gateway` (`node`, `unanswered_attempts`),
 `hop_limit`, `verdict` (`allowed` or `refused`), `refusals`, `notes` (each `code` and `message`; `version_left_out` says that `!ver` is not asked, and why), `requests` (`kind`, `port`,

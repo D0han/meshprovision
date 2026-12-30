@@ -21,10 +21,23 @@ from meshprovision.db.nodes import NodeRecord
 from meshprovision.db.schema import KeyType, ManagementMode, ref_for
 from meshprovision.errors import ExitCode
 from meshprovision.learn.asked import Asked, note_asked
+from meshprovision.remote.probe_plan import ProbeKind
 from tests.e2e.conftest import invoke
 from tests.e2e.fake_daemon import FakeDaemon, text_packet
-from tests.e2e.test_e2e_dm_transmit import _GATEWAY_KEY, _VER, _journal, _packets
-from tests.e2e.test_e2e_probe import _document, _short_waits  # noqa: F401  # applies here too
+from tests.e2e.test_e2e_dm_transmit import (
+    _GATEWAY,
+    _GATEWAY_KEY,
+    _VER,
+    _come_back_as,
+    _journal,
+    _packets,
+)
+from tests.e2e.test_e2e_probe import (
+    _METRICS,
+    _answer,
+    _document,
+    _short_waits,  # noqa: F401  # applies here too
+)
 from tests.e2e.test_e2e_probe_many import (
     _ALL_PORTS,
     _KEYS,
@@ -184,6 +197,16 @@ def test_one_node_with_ver_is_still_refused(
     assert (_packets(daemon), _journal(env)) == ([], [])
 
 
+def test_one_node_with_ver_is_still_refused_once_connected(
+    probe: Callable[..., Result], env: dict[str, str]
+) -> None:
+    daemon = _hills_with_fork(listed={"deadbe01": b""})
+    result = probe(daemon, "deadbe01", "--ver", "--json")
+    assert result.exit_code == ExitCode.PROVISIONING
+    assert [one["code"] for one in _document(result)["refusals"]] == ["target_key_mismatch"]
+    assert (_packets(daemon), _journal(env)) == ([], [])
+
+
 def test_a_fleet_of_one_node_is_not_refused_for_ver(probe: Callable[..., Result]) -> None:
     """A fleet names no node, so nobody asked this one for its version by name."""
     document = _document(probe(None, "--fleet", "hills", "--ver", "--json"))
@@ -260,6 +283,42 @@ def test_a_silent_node_the_gateway_heard_lately_is_said_to_be_in_range(
     said = _one_line(probe(daemon, "deadbe02").stderr)
     assert "The gateway had heard it 20 min before, so it is probably in range" in said
     assert _asked(daemon) == _every_port("deadbe02")
+
+
+@pytest.mark.parametrize("nodes", [("deadbe01",), _BOTH])
+@pytest.mark.parametrize("last", [ProbeKind.NODE_INFO, ProbeKind.TELEMETRY])
+def test_a_link_lost_during_the_wait_is_not_blamed_on_the_node(
+    probe: Callable[..., Result],
+    monkeypatch: pytest.MonkeyPatch,
+    nodes: tuple[str, ...],
+    last: ProbeKind,
+) -> None:
+    daemon = _hills_with_fork(n01=_nothing)
+    drop = _come_back_as(daemon, _GATEWAY)
+    original = probe_transmit._wait
+
+    def _wait(packets: Any, collector: Any, kind: Any) -> None:
+        original(packets, collector, kind)
+        if kind is last:
+            drop()
+
+    monkeypatch.setattr(probe_transmit, "_wait", _wait)
+
+    said = _one_line(probe(daemon, *nodes).stderr)
+
+    assert said.count("The connection to the gateway was lost while Old 01 was being asked") == 1
+    assert "Nothing came back" not in said
+
+
+def test_an_answer_that_is_ignored_is_not_called_silence(probe: Callable[..., Result]) -> None:
+    def _in_the_clear(request: mesh_pb2.MeshPacket) -> list[mesh_pb2.FromRadio]:
+        is_telemetry = request.decoded.portnum == _Port.TELEMETRY_APP
+        return [_answer(request, _METRICS, sender=request.to)] if is_telemetry else []
+
+    said = _one_line(probe(_hills_with_fork(n02=_in_the_clear), *_BOTH).stderr)
+
+    assert "Ignored packet(s): 1 not encrypted" in said
+    assert "Nothing came back" not in said
 
 
 def test_an_interrupted_wait_is_not_explained(probe: Callable[..., Result]) -> None:

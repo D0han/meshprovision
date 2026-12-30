@@ -52,7 +52,7 @@ def test_a_rounding_that_is_not_stated_is_null(bits: int | None, metres: int | N
     assert (values["precision_bits"], values["tolerance_m"]) == (bits, metres)
 
 
-def _printed(reply: ProbeReply) -> str:
+def _printed(reply: ProbeReply, *, silence: str = "") -> str:
     """Return what the report says when that is the only answer."""
     err = Console(file=io.StringIO(), width=200)
     ctx = CliContext(
@@ -64,7 +64,7 @@ def _printed(reply: ProbeReply) -> str:
         err=err,
     )
     plan = plan_probe(_inputs(), (reply.kind,), version=False)
-    print_result(ctx, "Hilltop", plan, ProbeResult(_NODE, _GATEWAY, (reply,)))
+    print_result(ctx, "Hilltop", plan, ProbeResult(_NODE, _GATEWAY, (reply,)), silence=silence)
     assert isinstance(err.file, io.StringIO)
     return err.file.getvalue()
 
@@ -73,3 +73,9 @@ def test_answers_with_proof_bring_no_line_about_the_channels_key() -> None:
     facts = MetricFacts(80, False, None, None, None, None)
     reply = ProbeReply(ProbeKind.TELEMETRY, Outcome.ANSWERED, trust=Trust.KEY, facts=facts)
     assert "Channel key only" not in _printed(reply)
+
+
+def test_a_name_in_the_line_about_silence_can_neither_steer_the_terminal_nor_add_a_line() -> None:
+    reply = ProbeReply(ProbeKind.NODE_INFO, Outcome.NO_ANSWER)
+    printed = _printed(reply, silence="Nothing came back from Hill\x1b[2J\nrecorded: top.")
+    assert "Nothing came back from Hill\\x1b[2J\\x0arecorded: top." in printed.splitlines()
